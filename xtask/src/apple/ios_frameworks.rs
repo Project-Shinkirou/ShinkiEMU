@@ -651,7 +651,12 @@ pub(crate) fn build_device_closure(inv: &Inventory, version: &str) -> Result<Man
     Ok(manifest)
 }
 
-fn load_framework(inputs: &Inputs, inv: &Inventory, core: &Core, target: &str) -> Result<CoreInput> {
+fn load_framework(
+    inputs: &Inputs,
+    inv: &Inventory,
+    core: &Core,
+    target: &str,
+) -> Result<CoreInput> {
     let input = inputs.core(inv, core, target)?;
     validate_image(&input.library, target, Some(&core.id))
         .with_context(|| format!("validating iOS Framework {}/{target}", core.id))?;
@@ -756,7 +761,11 @@ fn stage_framework(
     })
 }
 
-fn copy_framework_payload(core: &Core, stage: &Path, mut files: Vec<(PathBuf, String)>) -> Result<()> {
+fn copy_framework_payload(
+    core: &Core,
+    stage: &Path,
+    mut files: Vec<(PathBuf, String)>,
+) -> Result<()> {
     let id = &core.id;
     let notices = format!("licenses/frameworks/{id}");
     let sidecar = format!("cores/{id}");
@@ -807,9 +816,10 @@ pub(crate) mod tests {
                     let version = identity
                         .as_ref()
                         .map_or_else(|| "1.2.3-beta.4".into(), CoreIdentity::version);
-                    let source_commit = identity
-                        .as_ref()
-                        .map_or_else(|| "c".repeat(40), |identity| identity.adapter.commit.clone());
+                    let source_commit = identity.as_ref().map_or_else(
+                        || "c".repeat(40),
+                        |identity| identity.adapter.commit.clone(),
+                    );
                     let sha256 = package::sha256_reader(id.as_bytes()).unwrap();
                     (
                         id.into(),
@@ -910,7 +920,10 @@ pub(crate) mod tests {
                 abi: shinki_emu_build::ABI.into(),
                 files,
             };
-            put(&dir.join("core.json"), &serde_json::to_vec(&sidecar).unwrap());
+            put(
+                &dir.join("core.json"),
+                &serde_json::to_vec(&sidecar).unwrap(),
+            );
         }
     }
 

@@ -10,7 +10,10 @@ use std::{
 };
 
 const HOSTS: &[(&str, &str)] = &[
-    ("kirikiroid2-web", "org.shinkirou.krkr.AndroidActivityAdapter"),
+    (
+        "kirikiroid2-web",
+        "org.shinkirou.krkr.AndroidActivityAdapter",
+    ),
     ("krkr2", "org.shinkirou.krk2.AndroidActivityAdapter"),
 ];
 
@@ -57,8 +60,11 @@ fn stage_inputs(
             .context("missing Android host source pin")?;
         let (receipt, host): (_, Host) = supply.receipt(&format!("android-host/{id}/host.json"))?;
         ensure!(
-            (host.repo.as_str(), host.commit.as_str(), host.activity_class.as_str())
-                == (origin.repo.as_str(), origin.commit.as_str(), class),
+            (
+                host.repo.as_str(),
+                host.commit.as_str(),
+                host.activity_class.as_str()
+            ) == (origin.repo.as_str(), origin.commit.as_str(), class),
             "{id}: Android host origin or Java adapter class differs from the current contract"
         );
         let root = receipt.parent().context("Android host receipt parent")?;
@@ -105,18 +111,26 @@ fn verify_files<'a>(
     for record in manifest {
         super::portable(&record.path)?;
         ensure!(
-            expected.insert(record.path.as_str(), &record.sha256).is_none(),
+            expected
+                .insert(record.path.as_str(), &record.sha256)
+                .is_none(),
             "duplicate Android host receipt path: {}",
             record.path
         );
     }
     for (source, path) in files {
-        let digest = expected.remove(path.as_str()).with_context(|| {
-            format!("Android host receipt does not declare {path}")
-        })?;
-        ensure!(&sha256(source)? == digest, "Android host input changed: {path}");
+        let digest = expected
+            .remove(path.as_str())
+            .with_context(|| format!("Android host receipt does not declare {path}"))?;
+        ensure!(
+            &sha256(source)? == digest,
+            "Android host input changed: {path}"
+        );
     }
-    ensure!(expected.is_empty(), "Android host receipt lists missing files");
+    ensure!(
+        expected.is_empty(),
+        "Android host receipt lists missing files"
+    );
     Ok(())
 }
 
@@ -176,7 +190,12 @@ mod tests {
         let assets = scratch.path().join("artifacts");
         let mut receipts = std::collections::BTreeMap::new();
         for &(id, class) in HOSTS {
-            let origin = inv.core(id).unwrap().android_host_source(root).unwrap().unwrap();
+            let origin = inv
+                .core(id)
+                .unwrap()
+                .android_host_source(root)
+                .unwrap()
+                .unwrap();
             let host = assets.join("android-host").join(id);
             let java = format!("java/{}.java", class.replace('.', "/"));
             let files = [
@@ -188,20 +207,35 @@ mod tests {
                 let path = host.join(relative);
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 fs::write(&path, bytes).unwrap();
-                declared.push(serde_json::json!({"path":relative, "sha256":sha256(&path).unwrap()}));
+                declared
+                    .push(serde_json::json!({"path":relative, "sha256":sha256(&path).unwrap()}));
             }
             let receipt = host.join("host.json");
             fs::write(&receipt, serde_json::to_vec(&serde_json::json!({
                 "repo":origin.repo, "commit":origin.commit, "activity_class":class, "files":declared
             })).unwrap()).unwrap();
-            receipts.insert(format!("android-host/{id}/host.json"), sha256(&receipt).unwrap());
+            receipts.insert(
+                format!("android-host/{id}/host.json"),
+                sha256(&receipt).unwrap(),
+            );
         }
         let lock = scratch.path().join("review.json");
-        fs::write(&lock, serde_json::to_vec(&serde_json::json!({
-            "schema":"shinki.emu.core-input-lock.v1", "receipts":receipts
-        })).unwrap()).unwrap();
+        fs::write(
+            &lock,
+            serde_json::to_vec(&serde_json::json!({
+                "schema":"shinki.emu.core-input-lock.v1", "receipts":receipts
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         let supply = Inputs::open(assets.clone(), &lock).unwrap();
-        let entries = stage_inputs(&inv, &super::super::ANDROID_TARGETS, scratch.path(), &supply).unwrap();
+        let entries = stage_inputs(
+            &inv,
+            &super::super::ANDROID_TARGETS,
+            scratch.path(),
+            &supply,
+        )
+        .unwrap();
 
         let input = |target: &str| {
             let (source, _) = entries
@@ -230,9 +264,22 @@ mod tests {
             .find("new org.shinkirou.krk2.AndroidActivityAdapter()")
             .unwrap();
         assert!(kiri_web < krkr2);
-        fs::write(assets.join("android-host/krkr2/licenses/LICENSE"), "modified").unwrap();
-        assert!(stage_inputs(&inv, &super::super::ANDROID_TARGETS, scratch.path(), &supply)
-            .unwrap_err().to_string().contains("input changed"));
+        fs::write(
+            assets.join("android-host/krkr2/licenses/LICENSE"),
+            "modified",
+        )
+        .unwrap();
+        assert!(
+            stage_inputs(
+                &inv,
+                &super::super::ANDROID_TARGETS,
+                scratch.path(),
+                &supply
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("input changed")
+        );
     }
 
     #[test]

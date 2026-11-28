@@ -122,7 +122,11 @@ impl CoreCatalogEntry {
             .split_once('/')?;
         if designated_release_repo(&self.plugin_id) != Some(repo)
             || self.identity.as_ref().is_some_and(|identity| {
-                identity.adapter.repo.strip_prefix(CORE_REPOSITORY_URL_PREFIX) != Some(repo)
+                identity
+                    .adapter
+                    .repo
+                    .strip_prefix(CORE_REPOSITORY_URL_PREFIX)
+                    != Some(repo)
             })
         {
             return None;
@@ -383,7 +387,10 @@ mod tests {
                 parsed.latest(id, "windows-x86_64", "shinki.emu.native.c.v3"),
                 Some(&separate)
             );
-            for schema in [LEGACY_CORE_CATALOG_SCHEMA_VERSION, CORE_CATALOG_V2_SCHEMA_VERSION] {
+            for schema in [
+                LEGACY_CORE_CATALOG_SCHEMA_VERSION,
+                CORE_CATALOG_V2_SCHEMA_VERSION,
+            ] {
                 assert_core_url_error(&CoreCatalog {
                     schema: schema.into(),
                     entries: vec![separate.clone()],
@@ -409,11 +416,20 @@ mod tests {
             format!("{base}/{tail}#x"),
             format!("{base}/{tail}\n"),
             format!("{base}/{tail}\\extra"),
-            format!("{}/{tail}", base.replace("shinki-emu-musica", "shinki-emu-cmvs")),
+            format!(
+                "{}/{tail}",
+                base.replace("shinki-emu-musica", "shinki-emu-cmvs")
+            ),
             format!("{}/{tail}", base.replace("shinki-emu-musica", "unknown")),
-            format!("{}/{tail}", base.replace("Project-Shinkirou", "another-org")),
+            format!(
+                "{}/{tail}",
+                base.replace("Project-Shinkirou", "another-org")
+            ),
             format!("{}/{tail}", base.replace("https://", "http://")),
-            format!("{}/{tail}", base.replace("github.com", "github.com.evil.example")),
+            format!(
+                "{}/{tail}",
+                base.replace("github.com", "github.com.evil.example")
+            ),
             format!("{}/{tail}", base.replace("github.com", "other@github.com")),
             format!("{}/{tail}", base.replace("github.com", "github.com:443")),
         ] {
@@ -497,7 +513,10 @@ mod tests {
         result.plugin_id = "engine".into();
         result.version = identity.version();
         result.release_tag = format!("core-engine-{}", result.version);
-        result.url = format!("{LEGACY_CORE_RELEASE_URL_PREFIX}{}/engine.zip", result.release_tag);
+        result.url = format!(
+            "{LEGACY_CORE_RELEASE_URL_PREFIX}{}/engine.zip",
+            result.release_tag
+        );
         result.identity = Some(identity);
         result
     }

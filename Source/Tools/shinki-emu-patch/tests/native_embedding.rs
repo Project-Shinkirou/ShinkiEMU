@@ -1,7 +1,7 @@
-#[path = "support/musica.rs"]
-mod native;
 #[path = "support/musica_display.rs"]
 mod display;
+#[path = "support/musica.rs"]
+mod native;
 use shinki_emu_musica_patch_tools as musica;
 use shinki_emu_patch::{PatchMode, PatchRequest, apply};
 use std::{
@@ -71,17 +71,24 @@ fn native_reader_embeds_literal_text_and_choices_without_runtime_tables() {
     )
     .unwrap();
     let bytes = fs::read(result.output.join("scripts/test.sc")).unwrap();
-    assert_eq!(display::display_messages(&bytes), [("姓名".into(), "译文\\a\\v".into())]);
+    assert_eq!(
+        display::display_messages(&bytes),
+        [("姓名".into(), "译文\\a\\v".into())]
+    );
     let script = musica::parse_sc_with_encoding(
         &bytes,
         &musica::ScOpcodeCatalog::observed_musica(),
         musica::ScriptEncoding::Gbk,
     )
     .unwrap();
-    let choice = script.lines.iter().find_map(|line| match &line.kind {
-        musica::ScLineKind::Command { command } if command.opcode == "select" => Some(command),
-        _ => None,
-    }).expect("choice expected");
+    let choice = script
+        .lines
+        .iter()
+        .find_map(|line| match &line.kind {
+            musica::ScLineKind::Command { command } if command.opcode == "select" => Some(command),
+            _ => None,
+        })
+        .expect("choice expected");
     let mut choices = choice.raw_operands.split(|byte| *byte == b' ');
     let mut first = choices.next().unwrap().splitn(2, |byte| *byte == b':');
     let (label, target) = (first.next().unwrap(), first.next().unwrap());

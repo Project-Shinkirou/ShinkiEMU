@@ -1,7 +1,7 @@
-#[path = "support/musica.rs"]
-mod native;
 #[path = "support/musica_display.rs"]
 mod display;
+#[path = "support/musica.rs"]
+mod native;
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
     fs,

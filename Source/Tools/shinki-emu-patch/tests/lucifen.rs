@@ -1,4 +1,4 @@
-#[path = "../../../Families/shinki-emu-lucifen-formats/tests/support/mod.rs"]
+#[path = "../../../../Fixtures/Lucifen/script_lpk.rs"]
 mod fixture;
 
 use sha2::{Digest, Sha256};

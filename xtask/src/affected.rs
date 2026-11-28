@@ -61,7 +61,12 @@ mod tests {
         ] {
             assert!(is_build_input(path), "{path}");
         }
-        for path in ["", "README.md", "Docs/en/core-abi.html", "Metadata/baseline.json"] {
+        for path in [
+            "",
+            "README.md",
+            "Docs/en/core-abi.html",
+            "Metadata/baseline.json",
+        ] {
             assert!(!is_build_input(path), "{path}");
         }
     }

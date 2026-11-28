@@ -114,7 +114,10 @@ fn producer_core(
     let mut files = vec![];
     for (path, contents) in [
         (library, b"Public synthetic test library".as_slice()),
-        (PRODUCER_LICENSE, b"Public synthetic test fixture, CC0-1.0\n".as_slice()),
+        (
+            PRODUCER_LICENSE,
+            b"Public synthetic test fixture, CC0-1.0\n".as_slice(),
+        ),
     ] {
         let file = dir.join(path);
         fs::write(&file, contents).unwrap();
@@ -136,7 +139,11 @@ fn producer_core(
         abi: shinki_emu_build::ABI.into(),
         files,
     };
-    fs::write(dir.join("core.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(
+        dir.join("core.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
     dir
 }
 
@@ -493,7 +500,9 @@ fn manager_entrypoints_reject_cores_before_target_validation() {
     ];
     for error in errors {
         assert!(
-            error.to_string().contains("https://github.com/Project-Shinkirou/shinki-emu-musica"),
+            error
+                .to_string()
+                .contains("https://github.com/Project-Shinkirou/shinki-emu-musica"),
             "{error:#}"
         );
     }

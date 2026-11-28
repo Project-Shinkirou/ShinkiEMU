@@ -5,7 +5,9 @@ use crate::{
     paths::AuthorizedRoot,
 };
 use shinki_emu_musica_keys::{MAX_KEY_BYTES, MusicaTextureVariant, parse_key_file};
-use shinki_emu_musica_patch_tools::{self as musica, MusicaResourcePaths, MusicaTranslationTable, ScriptEncoding};
+use shinki_emu_musica_patch_tools::{
+    self as musica, MusicaResourcePaths, MusicaTranslationTable, ScriptEncoding,
+};
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -25,18 +27,15 @@ pub(crate) fn validate_title_frontend(
 ) -> Result<(), PatchError> {
     check_cancelled(cancelled)?;
     crate::paths::relative(profile, false)?;
-    let archive =
-        musica::mount_musica(archive_root, Path::new(profile)).map_err(native_error)?;
-    musica::validate_musica_title_frontend(
-        root, &archive, frontend, encoding, width, height,
-    )
-    .map_err(|error| {
-        PatchError::with_source(
-            PatchErrorKind::Integrity,
-            "invalid generated Musica title frontend",
-            error,
-        )
-    })?;
+    let archive = musica::mount_musica(archive_root, Path::new(profile)).map_err(native_error)?;
+    musica::validate_musica_title_frontend(root, &archive, frontend, encoding, width, height)
+        .map_err(|error| {
+            PatchError::with_source(
+                PatchErrorKind::Integrity,
+                "invalid generated Musica title frontend",
+                error,
+            )
+        })?;
     check_cancelled(cancelled)
 }
 
@@ -68,8 +67,7 @@ pub(crate) fn gallery_source_resources(
             "invalid Musica gallery resource probe count",
         ));
     }
-    let archive =
-        musica::mount_musica(source, Path::new(profile)).map_err(native_error)?;
+    let archive = musica::mount_musica(source, Path::new(profile)).map_err(native_error)?;
     let mut matches = Vec::with_capacity(probes.len());
     for probe in probes {
         check_cancelled(cancelled)?;
@@ -145,9 +143,8 @@ pub(crate) fn embed(
     crate::paths::relative(profile, false)?;
     crate::paths::relative(destination, false)?;
     let table = MusicaTranslationTable::from_json(translations).map_err(native_error)?;
-    let (archive, _) =
-        musica::mount_musica_with_resources(root, Path::new(profile), resources)
-            .map_err(native_error)?;
+    let (archive, _) = musica::mount_musica_with_resources(root, Path::new(profile), resources)
+        .map_err(native_error)?;
     let scripts: Vec<_> = archive
         .manifest()
         .entries
@@ -179,14 +176,12 @@ pub(crate) fn embed(
                 "native loose scripts require flat names",
             ));
         }
-        let source =
-            musica::read_expanded_script(&archive, &entry.uri).map_err(|_| {
-                PatchError::new(PatchErrorKind::Codec, "native script cannot be decoded")
-            })?;
+        let source = musica::read_expanded_script(&archive, &entry.uri).map_err(|_| {
+            PatchError::new(PatchErrorKind::Codec, "native script cannot be decoded")
+        })?;
         buffer::bounded(source.len())?;
-        let (bytes, hits) =
-            musica::embed_sc_localization(&source, &table, ScriptEncoding::Gbk)
-                .map_err(native_error)?;
+        let (bytes, hits) = musica::embed_sc_localization(&source, &table, ScriptEncoding::Gbk)
+            .map_err(native_error)?;
         buffer::bounded(bytes.len())?;
         let path = format!("{destination}/{name}");
         let mut file = output.create(&path)?;

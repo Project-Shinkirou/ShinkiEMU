@@ -54,8 +54,9 @@ impl Core {
         if self.attribution.is_none() {
             return Ok(None);
         }
-        let lock: toml::Value =
-            toml::from_str(&std::fs::read_to_string(root.join("build/core-producers.toml"))?)?;
+        let lock: toml::Value = toml::from_str(&std::fs::read_to_string(
+            root.join("build/core-producers.toml"),
+        )?)?;
         let Some(adapter) = core_adapters::declared_adapter(&lock, &self.id) else {
             return Ok(None);
         };
@@ -67,7 +68,11 @@ impl Core {
                 .and_then(|producer| producer.get(field))
                 .and_then(toml::Value::as_str)
                 .with_context(|| format!("missing {field} for {}", self.id))?;
-            if commit.len() != 40 || !commit.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            if commit.len() != 40
+                || !commit
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
                 bail!("invalid {field} for {}", self.id);
             }
             commit
@@ -453,7 +458,13 @@ mod tests {
         .unwrap();
         let identity = core.identity(temp.path()).unwrap().unwrap();
         assert_eq!(identity.adapter.commit, commit);
-        assert_eq!(core.android_host_source(temp.path()).unwrap().unwrap().commit, host);
+        assert_eq!(
+            core.android_host_source(temp.path())
+                .unwrap()
+                .unwrap()
+                .commit,
+            host
+        );
         assert_eq!(
             identity.adapter.repo,
             "https://github.com/Project-Shinkirou/rfvp"
@@ -638,7 +649,14 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let inventory = Inventory::load(root).unwrap();
         for ci in [false, true] {
-            assert!(inventory.job_matrix(ci, None).unwrap().include.iter().all(|row| row.component == "manager"));
+            assert!(
+                inventory
+                    .job_matrix(ci, None)
+                    .unwrap()
+                    .include
+                    .iter()
+                    .all(|row| row.component == "manager")
+            );
         }
         let android_managers = |ci| {
             inventory

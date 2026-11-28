@@ -75,7 +75,9 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
         } => {
             let files = collect(&root, 0, true)?;
             let catalog = parse_core_catalog(
-                files.get("cores-v3.json").unwrap_or(&files["cores-v2.json"]),
+                files
+                    .get("cores-v3.json")
+                    .unwrap_or(&files["cores-v2.json"]),
             )?;
             let entry = catalog
                 .latest(&plugin_id, &platform, &abi)
@@ -587,7 +589,10 @@ mod tests {
             "windows-x86_64"
         }
         .into();
-        monorepo.url = format!("{LEGACY_CORE_RELEASE_URL_PREFIX}{}/core.zip", new.release_tag);
+        monorepo.url = format!(
+            "{LEGACY_CORE_RELEASE_URL_PREFIX}{}/core.zip",
+            new.release_tag
+        );
         let mut first_party = existing
             .entries
             .iter()

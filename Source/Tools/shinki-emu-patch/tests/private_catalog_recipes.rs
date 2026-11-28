@@ -187,7 +187,10 @@ fn convert_game_copy(id: &str) {
             for title in titles {
                 for art in ["background", "hover"] {
                     let stat = archive.stat(title[art].as_str().unwrap()).unwrap();
-                    assert_eq!(stat.kind, shinki_emu_musica_patch_tools::ArchiveNodeKind::File);
+                    assert_eq!(
+                        stat.kind,
+                        shinki_emu_musica_patch_tools::ArchiveNodeKind::File
+                    );
                 }
             }
         }

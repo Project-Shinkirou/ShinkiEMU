@@ -1,7 +1,7 @@
-#[path = "support/musica.rs"]
-mod native;
 #[path = "support/musica_display.rs"]
 mod display;
+#[path = "support/musica.rs"]
+mod native;
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
@@ -306,7 +306,10 @@ fn ordered_acr_rows_embed_into_native_sc_and_backgrounds_preserve_alpha() {
     let bytes = fs::read(result.output.join("scripts/test.sc")).unwrap();
     assert_eq!(
         display::display_messages(&bytes),
-        [("中文".into(), "中".into()), ("first-name".into(), "literal".into())]
+        [
+            ("中文".into(), "中".into()),
+            ("first-name".into(), "literal".into())
+        ]
     );
     let coverage: serde_json::Value =
         serde_json::from_slice(&fs::read(result.output.join("yorino-coverage.json")).unwrap())

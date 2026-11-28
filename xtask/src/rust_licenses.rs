@@ -12,7 +12,9 @@ pub(crate) fn entries(
     artifact: &BuildArtifact,
     scratch: &Path,
 ) -> Result<Vec<(PathBuf, String)>> {
-    let manifest = inv.root.join("Source/Manager/shinki-emu-manager/Cargo.toml");
+    let manifest = inv
+        .root
+        .join("Source/Manager/shinki-emu-manager/Cargo.toml");
     let report = std::path::absolute(scratch)?.join("rust-licenses.html");
     let mut command = Command::new("cargo-about");
     command

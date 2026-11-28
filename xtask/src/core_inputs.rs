@@ -80,18 +80,16 @@ impl Inputs {
         Ok((path, receipt))
     }
 
-    pub(crate) fn core(
-        &self,
-        inv: &Inventory,
-        core: &Core,
-        target: &str,
-    ) -> Result<CoreInput> {
+    pub(crate) fn core(&self, inv: &Inventory, core: &Core, target: &str) -> Result<CoreInput> {
         let id = &core.id;
         let (receipt, origin): (_, Origin) = self.receipt(&format!("{target}/{id}/origin.json"))?;
         ensure!(origin.target == target, "wrong producer target for {id}");
         ensure!(
             origin.commit.len() == 40
-                && origin.commit.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
+                && origin
+                    .commit
+                    .bytes()
+                    .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
             "invalid source revision for {id}"
         );
         let expected = core.identity(&inv.root)?;
@@ -101,7 +99,10 @@ impl Inputs {
                 "unexpected producer origin for {id}"
             );
         } else {
-            ensure!(core.attribution.is_none(), "missing source identity for {id}");
+            ensure!(
+                core.attribution.is_none(),
+                "missing source identity for {id}"
+            );
             let name = id.replace('.', "-");
             ensure!(
                 origin.repo == format!("https://github.com/Project-Shinkirou/{name}"),
@@ -120,7 +121,10 @@ impl Inputs {
         );
         shinki_emu_metadata::validate_core_version(&manifest.version, manifest.identity.as_ref())?;
         package::portable(&manifest.library)?;
-        ensure!(!manifest.library.contains('/'), "expected a library basename for {id}");
+        ensure!(
+            !manifest.library.contains('/'),
+            "expected a library basename for {id}"
+        );
         let library = dir.join(&manifest.library);
         let mut paths = BTreeSet::from(["core.json".to_owned(), "origin.json".to_owned()]);
         let mut files = Vec::with_capacity(manifest.files.len());
@@ -147,7 +151,10 @@ impl Inputs {
                     has_license = true;
                 }
                 if file.path == "source-commit.txt" {
-                    ensure!(expected.is_none(), "external core {id} has a first-party marker");
+                    ensure!(
+                        expected.is_none(),
+                        "external core {id} has a first-party marker"
+                    );
                     ensure!(
                         read_small(&source)?.as_slice() == origin.commit.as_bytes(),
                         "core source marker differs from its producer revision"
@@ -157,8 +164,14 @@ impl Inputs {
                 files.push((source, file.path.clone()));
             }
         }
-        ensure!(has_library && has_license, "missing library or notices for {id}");
-        ensure!(has_source_commit || expected.is_some(), "missing source marker for {id}");
+        ensure!(
+            has_library && has_license,
+            "missing library or notices for {id}"
+        );
+        ensure!(
+            has_source_commit || expected.is_some(),
+            "missing source marker for {id}"
+        );
         Ok(CoreInput {
             manifest,
             commit: origin.commit,
@@ -170,7 +183,8 @@ impl Inputs {
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     package::plain(path)?;
-    serde_json::from_slice(&read_small(path)?).with_context(|| format!("reading {}", path.display()))
+    serde_json::from_slice(&read_small(path)?)
+        .with_context(|| format!("reading {}", path.display()))
 }
 
 fn verified_json<T: DeserializeOwned>(path: &Path, expected: &str) -> Result<T> {
@@ -188,7 +202,13 @@ fn read_small(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read as _;
     const LIMIT: u64 = 4 * 1024 * 1024;
     let mut bytes = Vec::new();
-    fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= LIMIT, "oversized input receipt: {}", path.display());
+    fs::File::open(path)?
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= LIMIT,
+        "oversized input receipt: {}",
+        path.display()
+    );
     Ok(bytes)
 }

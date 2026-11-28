@@ -221,7 +221,11 @@ pub fn read_output_profile(
     check_cancelled(cancelled)?;
     let metadata = metadata.map_err(|cause| {
         if cause.is_io() {
-            return PatchError::with_source(PatchErrorKind::Io, "cannot read output receipt", cause);
+            return PatchError::with_source(
+                PatchErrorKind::Io,
+                "cannot read output receipt",
+                cause,
+            );
         }
         let detail = io::Error::new(
             io::ErrorKind::InvalidData,

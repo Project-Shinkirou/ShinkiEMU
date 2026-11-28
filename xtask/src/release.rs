@@ -469,11 +469,7 @@ struct PreparedRelease {
     blocked: Vec<String>,
 }
 
-fn collect_records(
-    inv: &Inventory,
-    id: &Identity<'_>,
-    scope: Scope,
-) -> Result<PreparedRelease> {
+fn collect_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<PreparedRelease> {
     let require_all = scope == Scope::WindowsAndroid || scope.local_manager(inv);
     let mut records = Vec::new();
     let mut blocked = Vec::new();
@@ -590,7 +586,9 @@ pub(crate) fn publish(inv: &Inventory, version: &str, scope: Scope) -> Result<()
                 if !redistribution
                     .iter()
                     .any(|path| path.file_name().and_then(|part| part.to_str()) == Some(name))
-                    && !records.iter().any(|(_, record)| record["archive"]["name"] == name)
+                    && !records
+                        .iter()
+                        .any(|(_, record)| record["archive"]["name"] == name)
                 {
                     bail!("draft {tag} already has an unreviewed asset: {name}");
                 }
@@ -607,10 +605,7 @@ pub(crate) fn publish(inv: &Inventory, version: &str, scope: Scope) -> Result<()
     };
     let release_id = release["id"].as_u64().context("release id")?;
     for (directory, record) in &records {
-        gh.upload(
-            &release,
-            &directory.join(asset_name(&record["archive"])?),
-        )?;
+        gh.upload(&release, &directory.join(asset_name(&record["archive"])?))?;
     }
     for asset in redistribution {
         gh.upload(&release, &asset)?;
@@ -633,7 +628,10 @@ mod tests {
     fn release_version_rejects_core_builds_with_the_owner_repository() {
         let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
         for (core, owner) in [
-            ("siglus_rs", "https://github.com/Project-Shinkirou/siglus_rs"),
+            (
+                "siglus_rs",
+                "https://github.com/Project-Shinkirou/siglus_rs",
+            ),
             (
                 "shinki.emu.musica",
                 "https://github.com/Project-Shinkirou/shinki-emu-musica",

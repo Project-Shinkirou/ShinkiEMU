@@ -1078,7 +1078,9 @@ fn verify_native_closure(
         visit(name, target, contents, needed, &mut visiting, &mut closure)?;
         closure.remove(name);
         if closure.len() != core.dependencies.len()
-            || closure.iter().any(|name| !core.dependencies.contains(*name))
+            || closure
+                .iter()
+                .any(|name| !core.dependencies.contains(*name))
         {
             bail!("{name} does not match its OHOS core input dependency closure");
         }
@@ -1825,7 +1827,11 @@ mod tests {
             fs::write(directory.path().join(name), payload)?;
         }
         let mut staged = StagedHap::default();
-        staged.add_native(MANAGER, &directory.path().join(MANAGER), NativeRole::Manager)?;
+        staged.add_native(
+            MANAGER,
+            &directory.path().join(MANAGER),
+            NativeRole::Manager,
+        )?;
         let mut entries = Vec::new();
         let basename = "libshinki_emu_core_alpha.so";
         let input = fixture_core(directory.path(), directory.path(), ONE, &[DEP], None)?;
@@ -1894,7 +1900,8 @@ mod tests {
             .join(if cfg!(windows) { "clang.exe" } else { "clang" });
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let source = root.join("tests/fixtures/ohos_hap.c");
-        let includes = shinki_emu_build::corekit_root().join("Source/FamilyApi/shinki-emu-abi/include");
+        let includes =
+            shinki_emu_build::corekit_root().join("Source/FamilyApi/shinki-emu-abi/include");
         for target in Target::ALL {
             let directory = scratch.path().join(target.abi());
             fs::create_dir(&directory)?;
