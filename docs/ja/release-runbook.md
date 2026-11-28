@@ -11,54 +11,52 @@ description: Cargo によるパッケージング、署名、公開条件とリ�
 
 ## パッケージングとリリース
 
-`package` はロック済みのリリースビルドを実行し、Cargo が報告するライブラリ、リソース、ネイティブランタイムを新しい出力ディレクトリに配置します。先に `cargo-about` を導入してください。コアパッケージは ABI v3 の `core.json` とファイルハッシュを保持します。`cargo-about` が生成する Rust のライセンス、コア・ネイティブ依存関係の通知、該当する Manager のオフラインメタデータを同梱します。サードパーティーのライセンスや再リンクの義務も引き続き適用されます。
+Manager リポジトリの `package` は、ロック済みの Manager ビルドを新しい出力ディレクトリに配置します。先に `cargo-about` を導入してください。ネイティブコアはそれぞれのリポジトリでビルドし、対応するターゲットについて単独 ZIP またはリンク済みの組み込み入力を作ります。単独 ZIP の ABI v3、`core.json`、ファイルハッシュ、ライセンス、対応ソースと再リンクの要件は変わりません。
 
 ```sh
-cargo xtask package --target x86_64-pc-windows-msvc --core rfvp --out .work/rfvp-package
 cargo xtask package --target x86_64-pc-windows-msvc --manager --version 0.1.0-qa.1 --out .work/manager-package
 cargo xtask package --target aarch64-linux-android --manager --version 0.1.0-qa.1 --out .work/android-test
 cargo xtask package --target x86_64-unknown-linux-gnu --manager --version 0.1.0-qa.1 --out .work/linux-manager
-cargo xtask package --target aarch64-linux-android --core impacto --out .work/impacto-arm64
 ```
 
 テストビルドには `0.1.0-qa.1` など、ほかのビルドと重複しない SemVer を使用します。Gradle の初回同期後は `SHINKI_EMU_GRADLE_OFFLINE=1` でオフラインのパッケージングができます。
 
-通常の Android Manager パッケージは両 ABI を 1 個のユニバーサル APK にまとめます。デバッグ鍵用に `GRADLE_USER_HOME` を設定します。リリース署名用の入力がなければデバッグ署名のテスト APK になります。APK には KiriKiri の Java ホストが含まれます。動的コアは独立した ZIP で配布し、Gradle 署名は不要です。
+通常の Android Manager パッケージは ARM64 と x86_64 を 1 個のユニバーサル APK にまとめます。デバッグ鍵用に `GRADLE_USER_HOME` を設定します。リリース署名用の入力がなければデバッグ署名のテスト APK になります。ネイティブコアは ABI ごとの独立 ZIP で配布し、APK には組み込みません。
 
 デバッグ版とリリース版のどちらでも、公式カタログから取得するか、互換性のあるローカルのコア ZIP を取り込めます。ローカルの ZIP はカタログ掲載を必要としません。Manager を再起動してインストールを反映します。
 
-KiriKiri の Java、AIDL、JAR はネイティブコアと同じ fork のコミットに固定したホスト用 Cargo ライブラリで生成します。Manager の APK を作る際はこれらを一度だけ用意し、ネイティブコアはビルドしません。コアの ZIP は `package --core <id>` で個別に作成します。
-Activity のライフサイクルは同梱のアダプターに通知します。コア固有の JNI はアダプター内に置き、ネイティブコアは有効化時に既存の `AndroidContextV1` からプロセスのコンテキストを受け取ります。
+APK は `kirikiroid2-web` と `krkr2` の各 fork が生成した Java、AIDL、JAR、ライセンスだけをホスト入力として取り込みます。`SHINKI_EMU_CORE_INPUTS` に配置した `android-host/<core>/host.json` と各ファイルを `SHINKI_EMU_CORE_INPUT_LOCK`、[`build/core-producers.toml`](../../build/core-producers.toml) の `host_commit`、Activity アダプターのクラスに照合してから Gradle を実行します。Activity のライフサイクルは同梱のアダプターに通知します。コア固有の JNI はアダプター内に置き、ネイティブコアは有効化時に既存の `AndroidContextV1` からプロセスのコンテキストを受け取ります。
 
-Impacto の切り替えでは、`Cargo.lock` の正確なコミットが組織の fork から取得できることを確認し、連番 4 を先に公開します。`cargo xtask release --component impacto --target <triple>` で Android の両 ABI の ZIP と対応ソースを用意し、公式カタログに両方が載ってから静的組み込みを廃止した Manager を公開します。既存の連番 3 の配布物は変更しません。
+正式 APK の署名には `SHINKI_EMU_ANDROID_KEYSTORE`（パス）または `SHINKI_EMU_ANDROID_KEYSTORE_BASE64` と、`SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD`、`SHINKI_EMU_ANDROID_KEY_ALIAS`、`SHINKI_EMU_ANDROID_KEY_PASSWORD` を指定します。`SHINKI_EMU_ANDROID_VERSION_CODE` は前回公開した値より大きくしてください。`package` は正式な署名証明書、パッケージ ID `org.shinkirou.shinkiemu`、指定された `versionName` と `versionCode`、`minSdk` 28 を照合します。
 
-リリース APK の作成時に `cargo xtask package` は正式な署名証明書、パッケージ ID `org.shinkirou.shinkiemu`、指定された `versionName` と `versionCode`、`minSdk` 28 を照合します。`release.yml` は `github.run_number` を `SHINKI_EMU_ANDROID_VERSION_CODE` に設定します。公開する APK のコードは前回より大きくしてください。ワークフローの作り直し、改名、別ファイルへの差し替えで連番が 1 に戻ると、インストール済みのアプリが更新できなくなります。既存のワークフローファイルを使い続けてください。
+macOS では `.app` を作ります。iOS はテスト配布です。シミュレーター用 `.app` は ad hoc 署名、実機用 `.ipa` は Apple Development の証明書と対応する開発用プロファイルを使用します。OHOS は SDK のテスト PKI で署名した ARM64 の配布テスト用 HAP を DevEco で作ります。x86_64 HAP はローカル QA 専用です。iOS と OHOS には、対象用にあらかじめリンクした ABI v3 ライブラリを組み込みます。`<target>/<plugin_id>/origin.json` を同じ審査済みロックで照合して、Manager のコミットとは別に各コアのコミットとハッシュを記録します。入力の構成と署名の設定は[モバイル用の入力](build-and-release.md#モバイル用の入力)を参照してください。通常の CI は署名シークレットやインストール可能な実機 IPA を扱いません。
 
-macOS では `.app` を作ります。iOS の配布物はテスト用です。シミュレーター用 `.app` は ad hoc 署名、実機用 `.ipa` は Apple Development の証明書と対応する開発用プロファイルを使用します。CI とリリースの記録は 8 個の署名済みフレームワークと製品コミットを照合します。
-通常の CI の実機行はビルドとネイティブ依存関係の検証だけを行い、署名シークレットやインストール可能な IPA は扱いません。
+`SHINKI_EMU_MANAGER_FEATURES` でパッケージング時に追加する Cargo feature をカンマ区切りで指定できます。
 
-`SHINKI_EMU_MANAGER_FEATURES` でパッケージング時に追加する Cargo feature をカンマ区切りで指定できます。OHOS の既定の ARM64 HAP には独立した Musica ライブラリが入り、OpenHarmony SDK のテスト PKI で署名します。x86_64 HAP は引き続きローカル QA 専用です。
+### リリースの識別子
 
-Manager やリポジトリ内のコアのパッケージングとリリースには、製品の SemVer を `--version` で指定します。外部コアでは省略します。
+Manager と自社コアは、各リポジトリで独立した製品 SemVer を使います。外部コアの識別子は元のプロジェクトの `upstream_identity` と、適応版を管理する組織リポジトリ、`adapter_branch`、ビルドしたコミット、審査済みの `release_sequence` から決まります。上流には実際のタグまたはブランチと完全なコミットを記録します。Manager の Cargo 依存関係は識別子の計算に使いません。
 
-外部コアの識別子は、元のプロジェクトの `upstream_identity`、`Cargo.lock` から解決したアダプターのリポジトリとコミット、`adapter_branch`、コアごとの `release_sequence` から決まります。上流には実際のタグまたはブランチと完全なコミットを記録します。版の形式は `<tag|branch>-<ref slug>-<digest>` です。ref の先頭 16 バイトの ASCII 英数字を小文字にし、他はハイフンに置き換えます。上流のリポジトリ・ref 種別・ref 名・コミット、アダプターのリポジトリ・ブランチ・コミット、十進数の連番を UTF-8 で並べ、各項目に LF を付けて SHA-256 を求めます。タグは Manager が `manager-v<semver>`、リポジトリ内のコアが `core-<slug>-v<semver>`、外部コアが `core-<slug>-<version>` です。タグの slug はコア ID を小文字にし、ピリオドとアンダースコアをハイフンに置き換えます。外部コアのリビジョンを変えるか新しいリリースを出すときは連番を増やします。カタログは識別子を持つエントリーのうち連番が最大のものを選びます。
+外部コアの版の形式は `<tag|branch>-<ref slug>-<digest>` です。ref の先頭 16 バイトの ASCII 英数字を小文字にし、他はハイフンに置き換えます。上流のリポジトリ・ref 種別・ref 名・コミット、アダプターのリポジトリ・ブランチ・コミット、十進数の連番を UTF-8 で並べ、各項目に LF を付けて SHA-256 を求めます。タグは Manager が `manager-v<semver>`、自社コアが `core-<slug>-v<semver>`、外部コアが `core-<slug>-<version>` です。タグの slug はコア ID を小文字にし、ピリオドとアンダースコアをハイフンに置き換えます。再リリースには未公開の承認済み連番を使います。カタログで最新版を選ぶ基準は公開順ではなく連番です。
+
+### Manager の公開
 
 ```sh
-cargo xtask release --component rfvp --dry-run
-cargo xtask release --component rfvp --target x86_64-pc-windows-msvc
+cargo xtask release --component manager --dry-run
+cargo xtask release --component manager --target x86_64-pc-windows-msvc
 ```
 
-`--dry-run` はビルドせずにバージョン、タグ、ターゲットを表示します。`--target` はビルドして `.work/release/<tag>/<target>/` に配布物と `release.json` を用意します。`--publish` は `GH_TOKEN` または `GITHUB_TOKEN` を使って準備済みの配布物を公開し、コアの場合はカタログ更新の PR を作ります。公開時に配布物のハッシュを確認し、カタログには公開ファイルの SHA-256 とサイズを記録します。Windows/Android のみを公開する場合は計画、準備、公開のすべてに `--scope windows-android` を付けます。既定は `all` です。
+`--dry-run` はビルドせずに Manager のバージョン、タグ、ターゲットを表示します。`--target` は `.work/release/<tag>/<target>/` に配布物と `release.json` を用意します。`--publish` は `GH_TOKEN` または `GITHUB_TOKEN` を使って審査済みの Manager の配布物だけを公開します。コアは公開せず、カタログも変更しません。既定の範囲は `all` です。Windows/Android のみの場合は、ワークフローで `release_scope=windows-android` を選び、ローカルでの計画、準備、公開のすべてに `--scope windows-android` を付けます。
 
 各リリース記録には公開対象の製品コミットが必要です。別のコミットで準備した場合や記録にコミットがない場合は、パッケージを作り直してください。
 
-[リリースワークフロー](../../.github/workflows/release.yml)は手動でのみ実行され、選んだコンポーネントの配布物を準備します。公開は、実際の配布物のライセンス、対応ソース、再リンク資料を確認した後、ローカルで `cargo xtask release --publish` を実行して行います。[配布資料と記録](../../xtask/README.md#redistribution-review)も一緒に用意してください。プレイ検証はビルドを妨げません。
+[リリースワークフロー](../../.github/workflows/release.yml)は手動実行で Manager のデスクトップ用パッケージだけを準備します。Android、iOS、OHOS は必要な SDK と署名材料を備えた非公開のビルド環境で、審査済みの入力から別途組み立てます。プレイ検証はビルドを妨げません。
 
 公開リポジトリの Actions 成果物は、そのリポジトリを閲覧できる利用者が取得できます。選んだすべてのバイナリのアップロードが許可されている場合に限り `upload_packages=true` を指定してください。それ以外はローカルまたは非公開リポジトリで準備します。
 
 `source_commit` に対象製品の正確な 40 桁のコミットを指定できます。指定時はワークフローを起動した SHA と製品の SHA を区別してください。
 
-全プラットフォーム向け Manager の公開には、`source_commit` を上書きしていない成功実行を 1 件使います。実行 ID を `RUN_ID` に設定し、2 つのコミット SHA が一致することを確認してからダウンロードします。
+全プラットフォーム向け Manager の公開には、`source_commit` を上書きしていない成功実行を 1 件使います。実行 ID を `RUN_ID` に設定し、2 つのコミット SHA が一致することを確認してからデスクトップ用の成果物をダウンロードします。
 
 ```sh
 gh run view "$RUN_ID" --json headSha --jq .headSha
@@ -66,13 +64,36 @@ git rev-parse HEAD
 gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
 ```
 
-サポート対象のすべてに公開可能なパッケージが必要です。デバッグ署名の Android APK は正式版の代わりに使えません。
+選んだ公開範囲の全ターゲットに公開可能なパッケージが必要です。デバッグ署名の Android APK は正式版の代わりに使えません。
 
-ダウンロードすると成果物ごとにディレクトリが作られます。その中の `<tag>/<target>/` を `.work/release/<tag>/` にまとめます。DevEco、署名ディレクトリ、`cargo-about` を用意し、同じ作業ツリーで HAP を作ります。すべての配布物と再配布資料を確認してから公開してください。`VERSION` にはその実行の製品バージョンを設定します。
+ダウンロードした各成果物の `<tag>/<target>/` を `.work/release/<tag>/` にまとめます。モバイル用の環境を整え、同じ Manager のコミット、製品バージョン、公開範囲で残りのターゲットを準備します。`VERSION` にはワークフローで使った製品バージョンを設定し、次のコマンドは対象のビルド環境ごとに実行します。
 
 ```sh
+cargo xtask release --component manager --target aarch64-linux-android --version "$VERSION"
+cargo xtask release --component manager --target aarch64-apple-ios --version "$VERSION"
+cargo xtask release --component manager --target aarch64-apple-ios-sim --version "$VERSION"
+cargo xtask release --component manager --target x86_64-apple-ios --version "$VERSION"
 cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION"
+```
+
+モバイル側で準備したディレクトリも同じ `.work/release/<tag>/` にまとめます。実際のパッケージのバージョン、コミット、サイズ、ハッシュ、署名を確認し、Windows では展開した `shinki-emu-manager.exe --version` も確認します。配布するバイナリごとにライセンス、正確な対応ソース、必要な再リンク資料を確認してください。[再配布の審査手順](../../xtask/README.md#redistribution-review)に沿って、ルートに `SOURCE.md` を置いた `redistribution.zip` と、実際の配布物のハッシュにひも付く `redistribution.json` を `.work/release/<tag>/` に用意します。非公開 SDK、ゲームデータ、署名材料は含めません。
+
+```sh
 cargo xtask release --component manager --version "$VERSION" --scope all --publish
+```
+
+### コアの公開とカタログ更新
+
+1. **Manager を先に公開**し、正しいタグとコミットを匿名で確認できることを確かめます。
+2. **審査済みのコアだけを各コアのリポジトリから公開**します。確認済みターゲットの ZIP、受領書、対応ソースと再リンク資料をそろえ、[CoreKit の公開仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)に沿って審査記録を作成します。`redistribution.json` には公開済み Manager のタグとコミット、コアのリポジトリとコミット、配布物のハッシュを記録します。[Ren’Py の配布要件](../licenses/renpy/README.md)など、コア固有の条件も確認します。
+3. **公開された配布物を検証してからカタログに追加**します。匿名で取得し、サイズと SHA-256 が審査済みの配布物と一致することを確認します。対応する組織リポジトリの公開 URL、サイズ、SHA-256 を新規記録として追加し、旧タグ、旧資産、既存のカタログ項目は変更しません。
+
+コアのリポジトリのクリーンな作業ツリーから、公開する対象ごとに `--artifact` を指定します。まず検証だけを行い、審査が済んだら同じコマンドに `--publish` を加えます。
+
+```sh
+python -B /path/to/CoreKit/tools/core-ci/publish_core.py \
+  --source . --review /path/to/redistribution.json \
+  --artifact /path/to/windows --artifact /path/to/linux
 ```
 
 スナップショットとカタログのコマンドは [Metadata](metadata.md)、ネイティブパッケージの形式は[コア ABI](core-abi.md)を参照してください。

@@ -33,11 +33,13 @@ sequenceDiagram
 
 ## プロトコルとエントリーポイント
 
-ネイティブプロトコルは `shinki.emu.native.c.v3` で、ABI の数値バージョンは **3** です。動的コアは `shinki_emu_query` をエクスポートし、静的統合では同じ形の Query 関数を登録します。Rust の契約は `Source/FamilyApi/shinki-emu-abi` にあり、生成される C ヘッダーは `include/shinki_emu.h` です。C++ はこのヘッダーを使い、ABI 定義を別に保守することはしません。Rust の型を変更したら、リポジトリのルートで cbindgen 0.29.2 によりヘッダーを再生成して一緒にコミットします。CI の tools ジョブは同じ 2 つのコマンドを実行し、コミットされたヘッダーが生成結果と異なると失敗します。
+ネイティブプロトコルは `shinki.emu.native.c.v3` で、ABI の数値バージョンは **3** です。動的コアは `shinki_emu_query` をエクスポートし、静的統合では同じ形の Query 関数を登録します。Rust の契約は公開 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) の `Source/FamilyApi/shinki-emu-abi` にあります。C と C++ は同じリビジョンの[生成済み `shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h) を使います。契約を変更したら、CoreKit のルートで cbindgen 0.29.2 を使ってヘッダーを再生成し、Rust の変更と一緒にコミットします。CoreKit の CI は生成結果との一致と C の構文を検証します。
 
 ```sh
+mkdir -p .work
+abi=Source/FamilyApi/shinki-emu-abi
 cargo metadata --locked --format-version 1 > .work/metadata.json
-cbindgen --config Source/FamilyApi/shinki-emu-abi/cbindgen.toml --crate shinki-emu-abi --metadata .work/metadata.json --output Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h Source/FamilyApi/shinki-emu-abi
+cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/metadata.json --output "$abi/include/shinki_emu.h" "$abi"
 ```
 
 `--metadata` を渡すのは、cbindgen 自身の `cargo metadata` 呼び出しが `Cargo.lock` を書き換えないようにするためです。
@@ -111,7 +113,7 @@ Manager が WGPU のデバイスとキューを所有し、コアはセッショ
 
 `GpuSceneServiceV2` は変更のない v1 の末尾に `present_raster` を追加し、テーブルの大きさでその存在を通知します。先頭のバージョンは 1 のままです。CPU で描画済みのエフェクトをこのコールバックに渡しても、基本の CPU リース API には切り替わりません。二つのコールバックはターゲットのシーケンス番号とホストの出力世代を共有します。ホストは不変のラスターデータを保持し、表示時だけアップロードします。ハードウェア合成を有効にした ADV32 は `SpritesWithNativeRaster` を選びます。通常フレームはホストの GPU 上に留まり、画面破砕エフェクトの開始時に限って必要に応じ一度だけキャプチャします。CPU でのセーブ画像生成は従来どおりです。
 
-古いホスト、headless、現行 Android の Skia/Vulkan、OpenHarmony のソフトウェア表示では、必要なサービスがなければ従来のオフスクリーン描画と CPU リースをセッション全体で使います。ツリー内の CMVS は SDK のオフスクリーン経路に固定します。プロトコルにないカメラ、メッシュ、射影メッシュ、クロスフェードに加え、親子レイヤーのマスクは中間パスとバイト精度の alpha ルックアップを必要とします。ホストでの描画へ移すには、その結果を同じデバイス上のテクスチャとして元の描画順に挿入できなければなりません。Lucifen は変更可能な CPU キャンバスの不変スナップショットを既存の `native::lease_cpu` API で公開し、シーンコマンドは生成しません。
+古いホスト、headless、現行 Android の Skia/Vulkan、OpenHarmony のソフトウェア表示では、必要なサービスがなければ従来のオフスクリーン描画と CPU リースをセッション全体で使います。自社の CMVS コアは SDK のオフスクリーン経路に固定します。プロトコルにないカメラ、メッシュ、射影メッシュ、クロスフェードに加え、親子レイヤーのマスクは中間パスとバイト精度の alpha ルックアップを必要とします。ホストでの描画へ移すには、その結果を同じデバイス上のテクスチャとして元の描画順に挿入できなければなりません。Lucifen は変更可能な CPU キャンバスの不変スナップショットを既存の `native::lease_cpu` API で公開し、シーンコマンドは生成しません。
 
 ## 変換結果の互換性
 
@@ -127,7 +129,7 @@ Luau レシピは profile の `plugin_id`、`configuration` と並べて `requir
 
 ## テキスト置換のレベル
 
-判断基準は descriptor の能力ビットだけです。`CAP_TEXT_HOOK` がなければ **none**、`CAP_TEXT_HOOK` だけなら **synchronous**、`CAP_TEXT_HOOK | CAP_ASYNC_TEXT` の両方があれば **async-v1** です。`CAP_ASYNC_TEXT` だけを宣言しても無効です。現在バージョンを固定している外部コア 9 個はすべて none を宣言しています。外部コアは、自身のスケジューリング方式を保ったまま同期置換を採用できます。SDK コアかどうかは所有関係で決まります。Musica は SDK の自社コアで、Artemis は SDK の音声を使っていても外部コアです。CMVS は独立したワークツリーで保守されています。
+判断基準は descriptor の能力ビットだけです。`CAP_TEXT_HOOK` がなければ **none**、`CAP_TEXT_HOOK` だけなら **synchronous**、`CAP_TEXT_HOOK | CAP_ASYNC_TEXT` の両方があれば **async-v1** です。`CAP_ASYNC_TEXT` だけを宣言しても無効です。外部コアは、自身のスケジューリング方式を保ったまま同期置換を採用できます。Musica と自社の CMVS はそれぞれのリポジトリで保守する自社コアです。Artemis は SDK の音声を使う外部コアです。
 
 ABI バージョンは **3** のままです。`OpenRequestTextV1` は基本の `OpenRequest` をそのまま含み、末尾に `AsyncTextServiceV1` へのポインターだけを追加します。サービステーブルは自身のバージョン 1 とサイズを持ちます。ホストは基本ヘッダーの size を拡張構造体のサイズに設定します。コアはまず size が拡張部分を含むかを確認し、そのうえでサービスのバージョン、サイズ、コールバックを検証します。null ポインターは置換の無効化を意味します。既存の外部バイナリは、レイアウトが変わらない `HostServices.text` の同期コールバックを引き続き使います。async-v1 コアは同期パスにフォールバックしません。
 
@@ -146,24 +148,23 @@ Ready 状態の `FrameSurface` には、実際のサイズ、stride、ピクセ�
 
 ## SDK の役割
 
-`Source/SDK/shinki-emu-sdk` は共通の仕組みを提供するもので、別のゲームランタイムを作るものではありません。`runtime` の値はプロセス内部でのみ使われます。`native` は設定の検証、epoch、キャンセル、遅れて届いたウィンドウ結果の拒否、独立した CPU リースを共通化し、`native_input` は VM を呼ばずに長さ上限のある入力をコピーします。`NativeAudioOutput`/`NativeAudioConverter` は、コアが所有するデバイススレッドに使われます。`NativeAudioOutput::progress()` は、受け付けたフレーム数と実際に再生されたフレーム数を 48 kHz のソース時間軸で返します。再生フレーム数からはデバイス遅延とリサンプラー遅延を差し引いてあり、コアはこれでメディアクロックを進めます。`progress_reader()` が返す `NativeAudioProgressReader` は複製でき、デバイススレッドが書き込み中でも待機中でも、別のスレッドから同じ時間軸を読めます。`write` は任意の長さを受け付け、デバイスブロックに満たない端数は次回へ持ち越します。デバイススレッドが待機に入る前に `flush()` を呼ぶと、受け付けた全フレームが再生まで届きます（詰めた無音も受け付け済みとして数えます）。ミキシング、メディアクロック、ネイティブのセーブ形式、ゲームのルールは引き続き各コアが担当します。具体的な API は [SDK](https://github.com/Project-Shinkirou/ShinkiEMU/tree/main/Source/SDK/shinki-emu-sdk) を参照してください。
+CoreKit の [SDK](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/Source/SDK/shinki-emu-sdk) は共通の仕組みを提供するもので、別のゲームランタイムを作るものではありません。`runtime` の値はプロセス内部でのみ使われます。`native` は設定の検証、epoch、キャンセル、遅れて届いたウィンドウ結果の拒否、独立した CPU リースを共通化し、`native_input` は VM を呼ばずに長さ上限のある入力をコピーします。`NativeAudioOutput`/`NativeAudioConverter` は、コアが所有するデバイススレッドに使われます。`NativeAudioOutput::progress()` は、受け付けたフレーム数と実際に再生されたフレーム数を 48 kHz のソース時間軸で返します。再生フレーム数からはデバイス遅延とリサンプラー遅延を差し引いてあり、コアはこれでメディアクロックを進めます。`progress_reader()` が返す `NativeAudioProgressReader` は複製でき、デバイススレッドが書き込み中でも待機中でも、別のスレッドから同じ時間軸を読めます。`write` は任意の長さを受け付け、デバイスブロックに満たない端数は次回へ持ち越します。デバイススレッドが待機に入る前に `flush()` を呼ぶと、受け付けた全フレームが再生まで届きます（詰めた無音も受け付け済みとして数えます）。ミキシング、メディアクロック、ネイティブのセーブ形式、ゲームのルールは引き続き各コアが担当します。
 
 ## コアパッケージ
 
-パッケージ内のコアディレクトリ名は、ライブラリファイルの stem と同じです。
+各コアのリポジトリが生成する単独 ZIP では、`core.json` とライブラリを ZIP のルートに置きます。Manager がインストールすると、ライブラリのファイル名から拡張子を除いた名前のディレクトリに配置します。
 
 ```text
-<library-stem>/
-  core.json
-  source-commit.txt          # 公式の製品ビルド
-  shinki_emu_<core>.dll       # または libshinki_emu_<core>.so/.dylib
-  Resources/                 # ネイティブコアが必要とする場合
-  licenses/
-  <ネイティブ依存ファイル>
+core.json
+source-commit.txt          # 自社コアの製品ビルド
+shinki_emu_<core>.dll     # または libshinki_emu_<core>.so/.dylib
+Resources/                # ネイティブコアが必要とする場合
+licenses/
+<ネイティブ依存ファイル>
 ```
 
-`core.json` は `shinki.emu.core_package.v1` を使い、`plugin_id`、`library`、`version`、`abi`、ファイルパスと SHA256 を記録します。マニフェストは自身を除くすべてのパッケージファイルを対象とします。ライブラリの名前には `shinki_emu_`、query には `shinki_emu_query` を使います。パッケージングは不正なパス、リンク、大文字小文字の衝突を拒否し、新しいディレクトリにだけ出力します。Manager はインストール前にパッケージを検証します。コマンドは[ビルドとリリース](build-and-release.md)を参照してください。
+`core.json` は `shinki.emu.core_package.v1` を使い、`plugin_id`、`library`、`version`、`abi`、ファイルパスと SHA-256 を記録します。ZIP のマニフェストは自身を除くすべてのファイルを対象とします。ライブラリの名前には `shinki_emu_`、query には `shinki_emu_query` を使います。パッケージングは不正なパス、リンク、大文字小文字の衝突を拒否し、新しいディレクトリにだけ出力します。Manager はインストール前にパッケージを検証します。生成手順は [CoreKit のコアビルド仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci)を参照してください。
 
-公式コアの製品ビルドは `source-commit.txt` に Git コミットを記録します。ASCII の小文字 16 進数 40 バイトで、改行は付けません。`core.json` の `files` に SHA-256 を記録するため、従来の Manager でも v1 のフィールドを読み取れます。同梱のカタログが公式コアを識別し、公式リリースカタログの SHA-256 とサイズでアーカイブを検証します。Manager に表示するコミットはこのファイルから読み取ります。Android の公式コアには検証済みのファイルが必要です。OHOS に同梱する Musica は、コミットが Manager のビルドと一致する場合にのみ使用できます。このファイルがない旧デスクトップパッケージもインストールでき、バージョンのみを表示します。
+自社コアの製品ビルドは、コアのリポジトリのコミットを `source-commit.txt` に記録します。ASCII の小文字 16 進数 40 バイトで、改行は付けません。ハッシュは `core.json` の `files` に含まれ、従来の Manager でも v1 のフィールドを読み取れます。Manager に表示するコミットはこのファイルから読み取ります。Android の自社コアには検証済みのファイルが必要です。iOS と OHOS の組み込み入力ではコアのコミットを `origin.json` および `source-commit.txt` と照合し、Manager のコミットとは別に記録します。このファイルのない旧デスクトップパッケージもインストールでき、バージョンのみを表示します。
 
-外部パッケージの `identity` には元の上流と Cargo が固定した組織 fork のコミットを記録し、`version` は計算した識別子と一致させます。旧パッケージには `identity` がなく、元の SemVer を保持します。Manager は配置前に plugin、version、identity をカタログと照合し、上流とアダプターの完全なラベルを表示します。C ABI と descriptor の版は独立しています。[版識別子の規則](release-runbook.md#パッケージングとリリース)を参照してください。
+外部パッケージの `identity` には原作者の上流と、ビルドした組織 fork のコミットを記録します。`version` は計算した識別子と一致させます。旧パッケージには `identity` がなく、元の SemVer を保持します。公式カタログからダウンロードする場合、Manager は公開アーカイブの SHA-256、サイズ、plugin、version、identity をカタログと照合します。検証済みのローカル ZIP をインストールする際にカタログへの掲載は不要です。C ABI と descriptor の版は独立しています。[版識別子の規則](release-runbook.md#リリースの識別子)を参照してください。

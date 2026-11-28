@@ -11,58 +11,57 @@ Build and test locally using [Build from Source](build-and-release.md). This run
 
 ## Package and release
 
-`package` runs the locked release build and stages Cargo's reported library, resources and native runtime inputs in a new output directory. Core packages keep the ABI v3 `core.json` and its file hashes. Packages include Rust license notices from `cargo-about`, explicit core and native notices, and the Manager's offline metadata where applicable. Retain applicable third-party license and relinking obligations.
+Manager's `package` command runs the locked host build and stages it in a new output directory. The owning core repositories build their own native libraries, producing standalone ABI v3 packages with `core.json` and per-file hashes or already linked inputs for signed mobile hosts. Install [`cargo-about`](build-and-release.md#inputs-and-prerequisites) before packaging. License, corresponding-source and relinking obligations apply to the binaries actually shipped.
 
 ```sh
-cargo xtask package --target x86_64-pc-windows-msvc --core rfvp --out .work/rfvp-package
+# Run from the Manager repository; stage the reviewed Android host inputs below first.
 cargo xtask package --target x86_64-pc-windows-msvc --manager --version 0.1.0-qa.1 --out .work/manager-package
 cargo xtask package --target aarch64-linux-android --manager --version 0.1.0-qa.1 --out .work/android-test
 cargo xtask package --target x86_64-unknown-linux-gnu --manager --version 0.1.0-qa.1 --out .work/linux-manager
-cargo xtask package --target aarch64-linux-android --core impacto --out .work/impacto-arm64
 ```
 
 Use a distinct SemVer such as `0.1.0-qa.1` for a test build. After the first Gradle sync, set `SHINKI_EMU_GRADLE_OFFLINE=1` to package offline.
 
 The normal Android Manager package builds both ABIs into one universal APK. Set `GRADLE_USER_HOME` for the debug key. Without release signing inputs, the APK is debug-signed for testing. The APK stages the KiriKiri Java hosts; dynamic cores ship as separate ZIPs and do not need Gradle signing.
 
-The Java/AIDL/JAR inputs come from host-side Cargo libraries at the same KiriKiri fork pins as the native cores. Manager APK packaging generates them once without building either native core. Build the core ZIPs separately with `package --core <id>`.
+The two KiriKiri producers supply Java, AIDL, JAR and license files under `android-host/<core>/`, with a `host.json` receipt for each. Set `SHINKI_EMU_CORE_INPUTS` to the private staging root and `SHINKI_EMU_CORE_INPUT_LOCK` to the path of a separately reviewed JSON document with schema `shinki.emu.core-input-lock.v1`. In its `receipts` object, map each `android-host/<core>/host.json` path to its SHA-256. Before Gradle runs, Manager checks the receipt, adapter class, each file hash and the `host_commit` listed in [`build/core-producers.toml`](../../build/core-producers.toml).
 The APK dispatches Activity lifecycle callbacks through the packaged adapters. Core-specific JNI stays in the adapters, and the native core still receives the existing process-scoped `AndroidContextV1` on activation.
 
-For the Impacto cutover, first publish sequence 4 from the exact organization fork SHA in `Cargo.lock`. Prepare both Android ABIs with `cargo xtask release --component impacto --target <triple>` and retain the corresponding-source assets. Confirm both ZIPs are available in the official catalog before publishing the Manager that removes static Impacto. Do not change the historical sequence 3 assets.
+For the repository cutover, publish Manager first. Once that release is public, publish verified standalone core packages from their owning repositories, then add the public asset records to the catalog. Do not overwrite historical tags, assets or release sequences.
 
 For both debug and release builds, download cores from the official catalog or import a compatible local core ZIP. Local imports do not require a catalog entry. Restart Manager to apply the installation.
 
-For a release APK, `cargo xtask package` checks the official signing certificate, package ID `org.shinkirou.shinkiemu`, the expected `versionName` and `versionCode`, and `minSdk` 28. `release.yml` sets `SHINKI_EMU_ANDROID_VERSION_CODE` from `github.run_number`. Each published APK needs a higher code than the last one. Keep the existing workflow file and run-number sequence: recreating, renaming or replacing the workflow can restart numbering at 1 and prevent installed copies from updating.
+For a release APK, `cargo xtask package` checks the official signing certificate, package ID `org.shinkirou.shinkiemu`, expected `versionName` and `versionCode`, and `minSdk` 28. On the private signing builder, set `SHINKI_EMU_ANDROID_VERSION_CODE` strictly higher than the last published APK's code so installed copies can update. See [Android signing inputs](../../xtask/README.md) for the production keystore configuration.
 
 The APK metadata check accepts `minSdkVersion` from current Android Build Tools
 and `sdkVersion` from older badging output; both must indicate API 28.
 
-macOS packaging produces a `.app`. iOS distribution is for testing: simulators use ad hoc-signed `.app` bundles; the device `.ipa` needs an Apple Development certificate and matching provisioning profile. The hosted device release signs only the checked-out workflow commit on a protected `Project-Shinkirou/ShinkiEMU` main branch, release branch, or Manager tag. It requires the Actions secrets `SHINKI_EMU_IOS_CERTIFICATE_BASE64` (PKCS#12), `SHINKI_EMU_IOS_CERTIFICATE_PASSWORD`, `SHINKI_EMU_IOS_PROVISIONING_PROFILE_BASE64`, and `SHINKI_EMU_IOS_ENTITLEMENTS_BASE64`. A missing secret fails the device release row before signing.
+macOS packaging produces a `.app`. iOS packages are for testing: simulators use ad hoc-signed `.app` bundles; a device-test `.ipa` requires an Apple Development identity, matching development profile and entitlements on a private Xcode builder. See [iOS test distribution](build-and-release.md#ios-test-distribution) for the signing variables. Ordinary CI does not receive signing credentials or produce an installable IPA.
 
-Ordinary CI builds the device Manager and all eight Framework executables, verifies their native closure, and records an unsigned build report. It receives no signing credentials and produces no installable IPA. The iOS release records require all eight signed Frameworks and the exact product commit.
+For iOS and OHOS, stage the already linked producer library, `core.json`, its payload files and `origin.json` under `<target>/<plugin_id>/` in `SHINKI_EMU_CORE_INPUTS`. Map each relative `<target>/<plugin_id>/origin.json` path to its reviewed SHA-256 in `SHINKI_EMU_CORE_INPUT_LOCK`, using the same schema as for the Android host receipts. Verify the producer repository, commit, target and manifest digest before recording the receipt hash; a receipt alone does not grant trust. Manager verifies the declared roster and hashes before composing and signing the host. The resulting records distinguish the Manager commit from the bundled core commits.
 
 `SHINKI_EMU_MANAGER_FEATURES` adds comma-separated Cargo features during packaging. The default OHOS ARM64 HAP contains a separate Musica library and uses the OpenHarmony SDK test PKI; the x86_64 HAP stays local QA only.
 
-Pass an explicit product `--version` (SemVer) to package or release the Manager and in-tree cores. Omit it for external cores.
+Manager and first-party cores use their own repositories' SemVer. Pass `--version` to select a specific Manager product version; use the same value for planning, preparation and publication.
 
-An external core's identity combines `upstream_identity`, the adapter repository and commit resolved from `Cargo.lock`, the `adapter_branch` attribution and a per-core `release_sequence`. Use the real upstream tag or branch and full upstream commit. The external version is `<tag|branch>-<ref slug>-<digest>`: lowercase ASCII alphanumerics in the first 16 ref bytes and replace other bytes with hyphens; hash the UTF-8 upstream repo/kind/ref/commit, adapter repo/branch/commit and decimal sequence with SHA-256, ending each field with LF. Release tags are `manager-v<semver>`, `core-<slug>-v<semver>` for in-tree cores and `core-<slug>-<version>` for external cores. For release tags, lowercase the core ID and replace dots and underscores with hyphens. Increment the sequence for a changed external pin or a new publication; the latest typed catalog entry is selected by sequence.
+An external core's identity combines `upstream_identity`, the owning adapter repository and exact producer commit, `adapter_branch` and a reviewed `release_sequence`. Use a real upstream tag or branch and full upstream commit. The external version is `<tag|branch>-<ref slug>-<digest>`: lowercase ASCII letters in the first 16 ref bytes, keep ASCII digits and replace other bytes with hyphens; hash the UTF-8 upstream repo/kind/ref/commit, adapter repo/branch/commit and decimal sequence with SHA-256, ending each field with LF. Release tags are `manager-v<semver>` for Manager, `core-<slug>-v<semver>` for first-party cores and `core-<slug>-<version>` for external cores. Lowercase the core ID and replace dots and underscores with hyphens for the tag slug. Reserve a new, unused sequence for a new external publication; the catalog selects the latest typed entry by sequence.
 
 ```sh
-cargo xtask release --component rfvp --dry-run
-cargo xtask release --component rfvp --target x86_64-pc-windows-msvc
+cargo xtask release --component manager --dry-run
+cargo xtask release --component manager --target x86_64-pc-windows-msvc
 ```
 
-`--dry-run` prints the version, tag, build targets without building a product. `--target` builds and prepares the asset and `release.json` under `.work/release/<tag>/<target>/`. `--publish` uses `GH_TOKEN` or `GITHUB_TOKEN` to publish staged assets and opens a catalog PR for a core. Publication checks the staged asset hash; the catalog carries the public asset's SHA-256 and size. Use the same `--scope windows-android` during planning, preparation and publication for a Windows/Android-only release; the default scope is `all`.
+`--dry-run` prints the Manager version, tag and targets. `--target` builds and prepares the asset and `release.json` under `.work/release/<tag>/<target>/`. `--publish` uses `GH_TOKEN` or `GITHUB_TOKEN` to publish the reviewed Manager assets from the same checkout. The default scope is `all`; for a Windows/Android-only release use `--scope windows-android` for planning, preparation and publication, and `release_scope=windows-android` on the workflow.
 
 Each release record must name the product commit being published. Prepare the package again if the record is from a different commit or does not record a commit.
 
-Before publishing, review the actual binaries against the applicable notices, corresponding source and relinking requirements, including the [Ren’Py requirements](../licenses/renpy/README.md). Stage the reviewed material and [its receipt](../../xtask/README.md#redistribution-review) next to the prepared target directories. Gameplay and QA inform the maintainer’s decision and never prevent compilation.
+Review the actual binaries against the applicable notices, corresponding source and relinking requirements, including the [Ren’Py requirements](../licenses/renpy/README.md) when applicable. Put `redistribution.zip` with `SOURCE.md` at its root and the [review receipt](../../xtask/README.md#redistribution-review) in `.work/release/<tag>/`. List each binary's exact sources, licenses and applicable replacement or relinking steps. Keep restricted SDKs, game files and credentials out of the archive. The publish command verifies the receipt against the prepared binaries and uploads the reviewed material before making the release public. Gameplay and QA inform the maintainer's release decision; they are not compilation gates.
 
-[The release workflow](../../.github/workflows/release.yml) runs only on manual dispatch and prepares the selected components without publishing. Maintainers publish the reviewed artifacts locally with `cargo xtask release --publish`. Manager and in-tree cores share `version` only when selected together. Use `release_scope=windows-android` to narrow the scope.
+[The manually dispatched release workflow](../../.github/workflows/release.yml) prepares Manager desktop packages only; it does not publish. Assemble Android, iOS and OpenHarmony separately on private builders with the signing materials and reviewed producer inputs above.
 
 Artifacts from a public repository are downloadable by its readers. Set `upload_packages=true` only after confirming that every selected binary may be uploaded. Otherwise prepare locally or in a private repository.
 
-Set `source_commit` to select an exact 40-character product commit. The workflow dispatch SHA is not the product SHA when this override is used.
+Set `source_commit` to select an exact lowercase 40-character product commit. With this override, the workflow records both the dispatch SHA and the distinct product SHA.
 
 For an all-platform Manager release, use one successful run with no `source_commit` override. Set `RUN_ID` to that run's ID; compare the two commit SHAs before downloading:
 
@@ -72,14 +71,32 @@ git rev-parse HEAD
 gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
 ```
 
-All supported targets must have publishable packages. A debug-signed Android APK cannot stand in for the production APK.
+Every target in the release scope needs a publishable package. A debug-signed Android APK cannot stand in for the production APK.
 
-The download creates one directory per artifact. Merge their `<tag>/<target>/` directories into `.work/release/<tag>/`. With DevEco, the signing directory and `cargo-about` configured, prepare the HAP from that checkout, then review every binary and stage the redistribution materials before publishing. Set `VERSION` to the run's product version:
+The download creates one directory per artifact. Merge the `<tag>/<target>/` directories into `.work/release/<tag>/`. Use the same checkout, Manager `VERSION` and release scope on the private builders: use the reviewed KiriKiri host inputs and production key on Android, native Xcode and reviewed Framework inputs on iOS, and DevEco, the private signing directory and reviewed linked inputs on OpenHarmony. For an all-platform release, prepare these targets on their respective builders:
 
 ```sh
-cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION"
+cargo xtask release --component manager --target aarch64-linux-android --version "$VERSION" --scope all
+cargo xtask release --component manager --target aarch64-apple-ios --version "$VERSION" --scope all
+cargo xtask release --component manager --target aarch64-apple-ios-sim --version "$VERSION" --scope all
+cargo xtask release --component manager --target x86_64-apple-ios --version "$VERSION" --scope all
+cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION" --scope all
+```
+
+Merge these target directories into the same release tree. After reviewing all binaries and staging the redistribution materials, publish from the matching Manager checkout:
+
+```sh
 cargo xtask release --component manager --version "$VERSION" --scope all --publish
 ```
+
+Verify the Manager release is publicly accessible before publishing any core. From a clean checkout of the owning core repository, use the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). Set `COREKIT_DIR` to the CoreKit checkout, `REVIEW` to the core's reviewed `redistribution.json`, and `ARTIFACT_DIR` to a verified producer output directory:
+
+```sh
+python -B "$COREKIT_DIR/tools/core-ci/publish_core.py" \
+  --source . --review "$REVIEW" --artifact "$ARTIFACT_DIR"
+```
+
+Repeat `--artifact` for each selected target and add `--publish` only after review. After publication, verify the public downloads and add the owning repository's asset URLs, byte sizes and SHA-256 digests to the core catalog without changing older entries.
 
 See [Metadata](metadata.md) for snapshot and catalog commands and [Core ABI](core-abi.md) for the native package format.
 

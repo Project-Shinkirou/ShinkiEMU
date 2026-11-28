@@ -33,11 +33,13 @@ sequenceDiagram
 
 ## 协议与入口
 
-原生协议为 `shinki.emu.native.c.v3`，ABI 数值版本为 **3**。动态核心导出 `shinki_emu_query`，静态集成注册相同形状的 Query 函数。Rust 契约位于 `Source/FamilyApi/shinki-emu-abi`，生成的 C 头文件为 `include/shinki_emu.h`。C++ 使用这份头文件，不另行维护 ABI 定义。改动 Rust 类型后，在仓库根目录用 cbindgen 0.29.2 重新生成头文件并一起提交；CI 的 tools job 跑同样两条命令，提交的头文件与生成结果不一致就失败：
+原生协议为 `shinki.emu.native.c.v3`，ABI 数值版本为 **3**。动态核心导出 `shinki_emu_query`，静态集成注册同一签名的 Query 函数。Rust 契约位于公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 仓库的 `Source/FamilyApi/shinki-emu-abi`。C 和 C++ 使用同一提交中生成的 [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h)。修改契约后，在 CoreKit 仓库根目录用 cbindgen 0.29.2 重新生成头文件，与 Rust 改动一同提交。CoreKit CI 核对生成结果并检查 C 语法。
 
 ```sh
+mkdir -p .work
+abi=Source/FamilyApi/shinki-emu-abi
 cargo metadata --locked --format-version 1 > .work/metadata.json
-cbindgen --config Source/FamilyApi/shinki-emu-abi/cbindgen.toml --crate shinki-emu-abi --metadata .work/metadata.json --output Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h Source/FamilyApi/shinki-emu-abi
+cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/metadata.json --output "$abi/include/shinki_emu.h" "$abi"
 ```
 
 传入 `--metadata` 是为了让 cbindgen 自己的 `cargo metadata` 调用不去改写 `Cargo.lock`。
@@ -111,7 +113,7 @@ Manager 持有 WGPU 设备和队列。核心只拿到当前会话内有效的目
 
 `GpuSceneServiceV2` 在原样保留的 v1 表尾部加上 `present_raster`，用表大小声明支持，前缀的版本仍为 1。已经在 CPU 上画好的特效可以走这个回调，不会改用基础 CPU 帧租约；两个提交回调共用同一目标序号和宿主帧代次。宿主保留不可变的特效画面，只在显示时上传。启用硬件合成的 ADV32 请求 `SpritesWithNativeRaster`。普通场景一直留在宿主 GPU 上；碎屏特效只在进入时按需捕获一次画面，原有的 CPU 存档绘制不变。
 
-旧宿主、headless、Android 当前的 Skia/Vulkan 舞台和 OpenHarmony 软件舞台缺少所需服务时，整个会话沿用离屏渲染与 CPU 帧租约。树内 CMVS 固定选择 SDK 离屏路径：除了协议未覆盖的相机、网格、投影网格和交叉淡入淡出，父子层遮罩还要求先合成中间画面，精确地按字节应用 alpha 查找表，再按原绘制顺序插入结果。接入宿主 GPU 前，合成器必须能在同一设备完成这些步骤，并把中间纹理直接用作后续绘制资源。Lucifen 继续用 `native::lease_cpu` 发布可变 CPU 画布的不可变快照，不产生可交给宿主的场景命令。
+旧宿主、headless、Android 当前的 Skia/Vulkan 舞台和 OpenHarmony 软件舞台缺少所需服务时，整个会话沿用离屏渲染与 CPU 帧租约。自研 CMVS 核心固定选择 SDK 离屏路径：除了协议未覆盖的相机、网格、投影网格和交叉淡入淡出，父子层遮罩还要求先合成中间画面，精确地按字节应用 alpha 查找表，再按原绘制顺序插入结果。接入宿主 GPU 前，合成器必须能在同一设备完成这些步骤，并把中间纹理直接用作后续绘制资源。Lucifen 继续用 `native::lease_cpu` 发布可变 CPU 画布的不可变快照，不产生可交给宿主的场景命令。
 
 ## 转换结果兼容性
 
@@ -127,7 +129,7 @@ Luau recipe 在输出 profile 的 `plugin_id`、`configuration` 旁声明 `requi
 
 ## 文本替换等级
 
-descriptor 能力位是唯一依据：不带 `CAP_TEXT_HOOK` 为 **none**；仅带 `CAP_TEXT_HOOK` 为 **synchronous**；同时带 `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` 为 **async-v1**。单独声明 `CAP_ASYNC_TEXT` 无效。目前固定版本的九个外部核心均声明 none；外部核心可以选择同步替换，保留自己的调度方式。SDK 核心按归属划分：Musica 属于 SDK 自研核心；Artemis 即使使用 SDK 音频，仍是外部核心。CMVS 在独立工作树维护。
+descriptor 能力位是唯一依据：不带 `CAP_TEXT_HOOK` 为 **none**；仅带 `CAP_TEXT_HOOK` 为 **synchronous**；同时带 `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` 为 **async-v1**。单独声明 `CAP_ASYNC_TEXT` 无效。第三方核心可以选择同步替换，保留自己的调度方式。Musica 和自研 CMVS 各自在独立仓库维护；Artemis 使用 SDK 音频，仍是第三方核心。
 
 ABI 版本保持 **3**。`OpenRequestTextV1` 保留完整的基础 `OpenRequest`，只在末尾追加 `AsyncTextServiceV1` 指针；服务表自带版本 1 和大小。宿主将基础 header 的 size 设为扩展结构大小。核心先检查 size 是否覆盖扩展，再校验服务版本、大小和回调；空指针表示关闭替换。已有外部二进制继续使用布局不变的 `HostServices.text` 同步回调。async-v1 核心不回退到同步路径。
 
@@ -146,24 +148,23 @@ Ready 状态的 `FrameSurface` 包含实际尺寸、stride、像素/颜色/行�
 
 ## SDK 职责
 
-`Source/SDK/shinki-emu-sdk` 提供共用机制，不另建游戏运行时。`runtime` 值只在进程内部使用；`native` 复用配置校验、epoch、取消、窗口迟到结果拒绝和独立 CPU 租约；`native_input` 有界复制输入，不调用 VM。`NativeAudioOutput`/`NativeAudioConverter` 服务于核心拥有的设备线程；`NativeAudioOutput::progress()` 按 48 kHz 来源时间轴返回已接收帧和已播放帧，已播放帧扣除了设备与重采样延迟，核心据此推进媒体时钟。`progress_reader()` 返回可克隆的 `NativeAudioProgressReader`，设备线程阻塞在写入或空闲时，其他线程也能读到同一时间轴。`write` 接受任意长度，不足一个设备块的尾部会留到下一次写入；设备线程空闲前调用 `flush()`，已接收的帧就都能播放出来（补入的静音计入已接收帧）。混音、媒体时钟、原生存档和游戏规则仍由核心负责。具体 API 见 [SDK](https://github.com/Project-Shinkirou/ShinkiEMU/tree/main/Source/SDK/shinki-emu-sdk)。
+CoreKit 的 [SDK](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/Source/SDK/shinki-emu-sdk) 提供共用机制，不另建游戏运行时。`runtime` 值只在进程内部使用；`native` 复用配置校验、epoch、取消、窗口迟到结果拒绝和独立 CPU 租约；`native_input` 有界复制输入，不调用 VM。`NativeAudioOutput`/`NativeAudioConverter` 服务于核心拥有的设备线程；`NativeAudioOutput::progress()` 按 48 kHz 来源时间轴返回已接收帧和已播放帧，已播放帧扣除了设备与重采样延迟，核心据此推进媒体时钟。`progress_reader()` 返回可克隆的 `NativeAudioProgressReader`，设备线程阻塞在写入或空闲时，其他线程也能读到同一时间轴。`write` 接受任意长度，不足一个设备块的尾部会留到下一次写入；设备线程空闲前调用 `flush()`，已接收的帧就都能播放出来（补入的静音计入已接收帧）。混音、媒体时钟、原生存档和游戏规则仍由核心负责。
 
 ## 核心包
 
-包内核心目录与库文件 stem 同名：
+核心仓库生成的独立 ZIP 将 `core.json` 和原生库放在归档根目录。Manager 安装时使用库文件去掉扩展名后的名字作为核心目录名：
 
 ```text
-<library-stem>/
-  core.json
-  source-commit.txt          # 第一方产品构建
-  shinki_emu_<core>.dll       # 或 libshinki_emu_<core>.so/.dylib
-  Resources/                 # 原生核心需要时提供
-  licenses/
-  <原生依赖文件>
+core.json
+source-commit.txt          # 自研核心的产品构建
+shinki_emu_<core>.dll     # 或 libshinki_emu_<core>.so/.dylib
+Resources/                # 原生核心需要时提供
+licenses/
+<原生依赖文件>
 ```
 
-`core.json` 使用 `shinki.emu.core_package.v1`，记录 `plugin_id`、`library`、`version`、`abi` 及各文件的路径与 SHA256。清单覆盖除自身外的所有包文件。核心库使用 `shinki_emu_` 文件名前缀和 `shinki_emu_query` 符号。打包拒绝不安全路径、链接和大小写冲突，只输出到新目录。Manager 在安装前校验核心包。命令见[构建与发布](build-and-release.md)。
+`core.json` 使用 `shinki.emu.core_package.v1`，记录 `plugin_id`、`library`、`version`、`abi` 及各文件的路径与 SHA-256。ZIP 中的清单覆盖除自身外的所有文件。核心库使用 `shinki_emu_` 文件名前缀和 `shinki_emu_query` 符号。打包拒绝不安全路径、链接和大小写冲突，只输出到新目录。Manager 在安装前校验核心包。产物生成规则见 [CoreKit 核心构建规范](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci)。
 
-第一方核心的产品构建把 Git 提交写入 `source-commit.txt`，固定为 40 个小写十六进制 ASCII 字符，不带换行。`core.json` 在 `files` 中记录该文件的 SHA-256，旧版 Manager 仍可读取 v1 清单。第一方核心由内置目录识别，发布归档以官方发布目录中的 SHA-256 和大小为准，Manager 显示的提交则取自包内文件。Android 第一方包必须带有通过校验的提交文件；OHOS 随附的 Musica 还要求该提交与 Manager 的构建提交一致。没有该文件的旧桌面包仍可安装，只显示版本号。
+自研核心的产品构建把核心仓库的 Git 提交写入 `source-commit.txt`，固定为 40 个小写十六进制 ASCII 字符，不带换行。`core.json` 的 `files` 记录该文件的 SHA-256，旧版 Manager 仍可读取 v1 清单。Manager 显示的提交取自包内文件。Android 自研核心包必须带有通过校验的提交文件。iOS 和 OHOS 组装时，用 `origin.json` 和 `source-commit.txt` 核对自研核心的提交，与 Manager 提交分开记录。没有该文件的旧桌面包仍可安装，只显示版本号。
 
-第三方包的 `identity` 分别记录原作者上游与 Cargo 锁定的组织 fork 提交，`version` 必须与算出的标识一致。旧包不含 `identity`，保留原有 SemVer。Manager 在暂存前用目录核对 plugin、version 和 identity，并显示完整的上游/适配标签。C ABI 与 descriptor 的版本独立。详见[版本身份规则](release-runbook.md#打包与发布)。
+第三方包的 `identity` 分别记录原作者上游与构建所用的组织 fork 提交，`version` 必须与算出的标识一致。旧包不含 `identity`，保留原有 SemVer。通过官方目录下载时，Manager 按目录核对归档的 SHA-256、大小、plugin、version 和 identity；安装通过校验的本地 ZIP 不要求目录已收录。C ABI 与 descriptor 的版本独立。详见[版本身份规则](release-runbook.md#打包与发布)。

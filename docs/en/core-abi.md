@@ -33,14 +33,17 @@ sequenceDiagram
 
 ## Protocol and entry point
 
-The native protocol is `shinki.emu.native.c.v3`, with numeric ABI version **3**. Dynamic cores export `shinki_emu_query`; static integration registers the same Query function shape. The Rust contract is `Source/FamilyApi/shinki-emu-abi`, and its generated C header is `include/shinki_emu.h`. C++ consumers use this header rather than maintaining another ABI definition. After changing the Rust types, regenerate the header with cbindgen 0.29.2 from the repository root and commit it; the CI tools job runs the same two commands and fails when the committed header differs:
+The native protocol is `shinki.emu.native.c.v3`, with numeric ABI version **3**. Dynamic cores export `shinki_emu_query`; static integration uses the same Query function shape. The public [CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) repository owns the Rust contract in `Source/FamilyApi/shinki-emu-abi` and its generated [C header](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h). Use this header from the CoreKit revision selected by your consumer. After changing the Rust types, install cbindgen 0.29.2 and regenerate the header from the CoreKit repository root:
 
 ```sh
+cargo install --locked cbindgen@0.29.2
+mkdir -p .work
+abi=Source/FamilyApi/shinki-emu-abi
 cargo metadata --locked --format-version 1 > .work/metadata.json
-cbindgen --config Source/FamilyApi/shinki-emu-abi/cbindgen.toml --crate shinki-emu-abi --metadata .work/metadata.json --output Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h Source/FamilyApi/shinki-emu-abi
+cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/metadata.json --output "$abi/include/shinki_emu.h" "$abi"
 ```
 
-The `--metadata` input keeps cbindgen's own `cargo metadata` call from rewriting `Cargo.lock`.
+Commit the regenerated header in CoreKit. [CoreKit CI](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/.github/workflows/abi.yml) checks it against regeneration and validates C syntax. The `--metadata` input keeps cbindgen's own `cargo metadata` call from rewriting `Cargo.lock`.
 
 Only C-layout values cross the boundary: versioned headers, bounded borrowed spans, opaque handles, status codes and function pointers. No Rust-owned containers or unwinding cross the ABI. Libraries and immutable descriptor storage remain resident. Query accepts a version and an output table pointer; unsupported versions leave the output null. Query does no I/O, starts no workers and installs no logger.
 
@@ -70,7 +73,7 @@ The registered families from `build/cores.toml` use these checks:
 | `mages` | MPK v2 complete bounded index and resource ranges | MPK alone identifies the family, not Impacto's selected runtime profile |
 | `renpy` | RPA2/3 header/index, RPC2 slots, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized renpy.ast object | Pickle is inspected as bytes, never imported/constructed/executed. Generic zlib/pickle, RPA1 and source-only layouts remain unidentified |
 
-The rules come from pinned adapters and upstream parsers, without game-name matches. Musica's PAZ transforms/index parser and SC parser live in the pure `shinki-emu-musica-format` crate shared with playback; it has no VM, ABI, GPU or audio dependency. Scans and library/core lists use the detector, the data-only `core_catalog`, and validated `core.json` identities, without registering or querying native providers.
+The rules come from adapter and upstream format parsers, without game-name matches. Musica's PAZ transforms/index parser and SC parser live in CoreKit's pure `shinki-emu-musica-format` crate shared by recognition and playback; it has no VM, ABI, GPU or audio dependency. Scans and library/core lists use the detector, the data-only `core_catalog`, and validated `core.json` identities, without registering or querying native providers.
 
 The deferred owner activates one selected plugin for explicit advanced configuration, diagnosis, or launch. Activation completion is asynchronous; diagnosis does not open a game. Launch obtains a fresh selected probe and retains the existing open-time recheck. Resident packages and pending updates still require restart; there is no automatic alternate-core fallback. Unknown plugins/bare libraries remain visible without discovery queries.
 
@@ -113,7 +116,7 @@ Manager owns the WGPU device and queue. The core gets an opaque session-scoped t
 
 `GpuSceneServiceV2` adds a size-advertised `present_raster` callback after the unchanged v1 prefix; the prefix's version stays 1. This callback publishes an effect already composed by the core's CPU canvas. Both callbacks share the target's sequence and host output generation, and the base frame API stays pending. The host retains the immutable effect raster and uploads it only when it displays that raster. ADV32 requests `SpritesWithNativeRaster` when hardware compositing is enabled. Its ordinary scene frames stay on the host GPU, and screen break captures its frozen input once on entry if needed. Existing CPU save composition is unchanged.
 
-Without the required table, such as on older hosts, headless, Android's current Skia/Vulkan stage or OpenHarmony's software stage, the SDK keeps the original offscreen/CPU lease flow for the whole session. In-tree CMVS deliberately uses the SDK offscreen path: besides camera, mesh/projective and crossfade commands absent from the wire, a masked family needs an intermediate pass, a byte-precise alpha LUT and a GPU-produced texture source at the original insertion point. Any hosted CMVS implementation must reproduce these on the same device before it can opt in. Lucifen already publishes immutable snapshots of its mutable CPU canvas through `native::lease_cpu`; it has no scene-command producer to feed the hosted path.
+Without the required table, such as on older hosts, headless, Android's current Skia/Vulkan stage or OpenHarmony's software stage, the SDK keeps the original offscreen/CPU lease flow for the whole session. CMVS deliberately uses the SDK offscreen path: besides camera, mesh/projective and crossfade commands absent from the wire, a masked family needs an intermediate pass, a byte-precise alpha LUT and a GPU-produced texture source at the original insertion point. Any hosted CMVS implementation must reproduce these on the same device before it can opt in. Lucifen already publishes immutable snapshots of its mutable CPU canvas through `native::lease_cpu`; it has no scene-command producer to feed the hosted path.
 
 ## Converted-game compatibility
 
@@ -148,7 +151,7 @@ Both use this same descriptor/receipt check, with no version-string fallback.
 
 ## Text replacement levels
 
-The descriptor capability bits are the source of truth: no `CAP_TEXT_HOOK` means **none**; `CAP_TEXT_HOOK` alone means **synchronous**; `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` means **async-v1**. `CAP_ASYNC_TEXT` without the hook bit is invalid. The nine pinned external cores currently declare none; external cores may adopt synchronous replacement without changing their scheduling model. Ownership defines SDK cores: Musica is SDK-owned; Artemis remains external despite using SDK audio. CMVS is maintained separately.
+The descriptor capability bits are the source of truth: no `CAP_TEXT_HOOK` means **none**; `CAP_TEXT_HOOK` alone means **synchronous**; `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` means **async-v1**. `CAP_ASYNC_TEXT` without the hook bit is invalid. Check the loaded core's descriptor rather than inferring support from its producer or version. A core may adopt synchronous replacement without changing its scheduling model.
 
 ABI version remains **3**. `OpenRequestTextV1` embeds the unchanged base `OpenRequest` and appends a pointer to `AsyncTextServiceV1` (version 1 and explicit size). The host sets the base header size to cover the wrapper. Cores read the tail only when that size covers the wrapper, then validate the service version, size and callbacks. A null pointer disables replacement. Base-only external binaries keep using the unchanged `HostServices.text` synchronous callbacks. An async-v1 core never falls back to the synchronous path.
 
@@ -167,24 +170,24 @@ Return each lease exactly once, only after the real upload API no longer reads i
 
 ## SDK ownership
 
-`Source/SDK/shinki-emu-sdk` contains shared mechanisms, not a second game runtime. Its `runtime` values stay inside the process. `native` shares configuration validation, epochs, cancellation, window-result rejection and independent CPU leases; `native_input` copies bounded input without running the VM. `NativeAudioOutput`/`NativeAudioConverter` serve core-owned device threads; `NativeAudioOutput::progress()` reports accepted and audible frames on the 48 kHz source timeline, net of device and resampler latency, so cores can drive their media clocks. `progress_reader()` returns a cloneable `NativeAudioProgressReader` that reads the same timeline from other threads while the device thread is blocked or idle. `write` accepts any length and carries a partial device block; call `flush()` before the device thread idles so every accepted frame becomes audible (the silence padding counts as accepted). Mixing, media clocks, native save formats and game rules remain with each core. Use the [SDK reference](https://github.com/Project-Shinkirou/ShinkiEMU/tree/main/Source/SDK/shinki-emu-sdk) for concrete APIs.
+CoreKit's [SDK](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/Source/SDK/shinki-emu-sdk) contains shared mechanisms, not a second game runtime. Its `runtime` values stay inside the process. `native` shares configuration validation, epochs, cancellation, window-result rejection and independent CPU leases; `native_input` copies bounded input without running the VM. `NativeAudioOutput`/`NativeAudioConverter` serve core-owned device threads; `NativeAudioOutput::progress()` reports accepted and audible frames on the 48 kHz source timeline, net of device and resampler latency, so cores can drive their media clocks. `progress_reader()` returns a cloneable `NativeAudioProgressReader` that reads the same timeline from other threads while the device thread is blocked or idle. `write` accepts any length and carries a partial device block; call `flush()` before the device thread idles so every accepted frame becomes audible (the silence padding counts as accepted). Mixing, media clocks, native save formats and game rules remain with each core.
 
 ## Core package
 
-A package contains a directory named after the library stem:
+A producer's standalone ZIP puts `core.json` and the payload at the archive root. Manager installs those files in a directory named after the library stem:
 
 ```text
 <library-stem>/
   core.json
-  source-commit.txt          # first-party product builds
+  source-commit.txt          # first-party producer builds
   shinki_emu_<core>.dll       # or libshinki_emu_<core>.so/.dylib
   Resources/                 # when the native core requires it
   licenses/
   <native dependency files>
 ```
 
-`core.json` uses `shinki.emu.core_package.v1` and records `plugin_id`, `library`, `version`, `abi` and file paths/SHA256 hashes. The file inventory includes every payload file except the manifest itself. Libraries use the `shinki_emu_` filename prefix and `shinki_emu_query`. Packaging rejects unsafe paths, links and case collisions and writes to a new directory. Manager verifies the package before installation. See [Build and release](build-and-release.md).
+`core.json` uses `shinki.emu.core_package.v1` and records `plugin_id`, `library`, `version`, `abi` and file paths/SHA-256 hashes. The file inventory includes every payload file except the manifest itself. The dynamic library exports `shinki_emu_query`. Producers stage each package in a new directory and reject unsafe paths, links and case collisions. Manager verifies the package before installation. See the [CoreKit producer contract](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci) and [Build and release](build-and-release.md).
 
-First-party product builds put the Git commit in `source-commit.txt`: exactly 40 lowercase hexadecimal ASCII bytes, with no newline. `core.json` lists its SHA-256 in `files`, keeping the v1 fields readable by older Managers. The embedded catalog identifies first-party cores; the official release catalog supplies the archive SHA-256 and size, and the payload supplies the commit shown in Manager. Android requires the verified payload for first-party packages. Bundled OHOS Musica also requires the commit to match the Manager build. Older desktop packages without the payload remain installable and show their version without a product commit.
+First-party packages put their producer checkout's Git commit in `source-commit.txt`: exactly 40 lowercase hexadecimal ASCII bytes, with no newline. It identifies the core build, not the Manager build. `core.json` lists its SHA-256 in `files`, keeping the v1 fields readable by older Managers. The embedded catalog identifies first-party cores; the official release catalog supplies the archive SHA-256 and size, and the payload supplies the commit shown in Manager. Android requires the verified payload for first-party packages. Bundled OHOS Musica carries its own verified producer commit, distinct from the Manager commit in the HAP receipt. Older desktop packages without the payload remain installable and show only their version.
 
-External packages add `identity` with the original upstream and the organization fork commit locked by Cargo; `version` must equal the computed identifier. Legacy packages omit `identity` and keep their original SemVer. Manager checks plugin, version and identity against the catalog before staging and displays the full upstream/adapter label. The C ABI and descriptor version remain independent. See [version identity rules](release-runbook.md#package-and-release).
+External packages add `identity` with the original upstream and exact owning adapter repository and commit; `version` must equal the computed identifier. Legacy packages omit `identity` and keep their original SemVer. Manager checks plugin, version and identity against the catalog before staging and displays the full upstream/adapter label. The C ABI and descriptor version remain independent. See [version identity rules](release-runbook.md#package-and-release).

@@ -5,7 +5,7 @@ description: Cargo 本地构建、固定的原生依赖和构建目标矩阵。
 
 # 从源码构建
 
-在仓库根目录用 Cargo 构建 Manager 和独立核心，用 `cargo xtask` 查看目标矩阵和运行 CI。打包、发布和历史交付记录见[发布与维护手册](release-runbook.md)，出帧验收、回放和界面截图见[无窗口执行](headless.md)。
+ShinkiEMU 仓库用 Cargo 构建 Manager。各原生核心在自己的仓库构建、测试和打包。`cargo xtask` 可查看目标矩阵并运行 Manager CI。打包、发布和历史交付记录见[发布与维护手册](release-runbook.md)，出帧验收、回放和界面截图见[无窗口执行](headless.md)。
 
 ## 游戏目录中的磁盘布局
 
@@ -13,11 +13,11 @@ ShinkiEMU 自己写入游戏目录的文件统一放在 `<game>/.shinki/` 下。
 
 ## 输入与依赖
 
-Cargo 根据 [Cargo.toml](../../Cargo.toml) 和 [Cargo.lock](../../Cargo.lock) 解析外部核心的固定提交。另见[原生依赖](../../build/dependencies.toml)、[核心清单](../../build/cores.toml)和[目标定义](../../build/targets.toml)。
+Manager 的 [Cargo.toml](../../Cargo.toml) 和 [Cargo.lock](../../Cargo.lock) 将 ABI、SDK 和共用库固定在公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 同一个提交上。Manager 的 Cargo 依赖不包含核心运行时。[核心清单](../../build/cores.toml)记录目标支持和加载策略，[核心来源](../../build/core-producers.toml)记录组织 fork 的 URL 和经审查的提交。另见 [Manager 依赖](../../build/dependencies.toml)和[目标定义](../../build/targets.toml)。
 
 用 `git clone --recurse-submodules https://github.com/Project-Shinkirou/ShinkiEMU` 克隆。已有工作副本时，运行 `git submodule update --init --recursive` 初始化工作区使用的 `ThirdParty/cpal` 补丁。安装 Git 和 rustup，由 [`rust-toolchain.toml`](../../rust-toolchain.toml) 选用 Rust 1.99.1。按需安装 Rust 目标和对应的原生编译器、CMake、Ninja、SDK。
 
-构建脚本会在 `.work/vcpkg` 准备固定版本的 vcpkg，按清单和 triplet 安装到 `.work/vcpkg-installs/<triplet>-<key>/installed/`。下载和二进制缓存分别在 `.work/vcpkg-downloads/`、`.work/vcpkg-binary-cache/`。如果要共用一份固定版本的 vcpkg，设置 `SHINKI_EMU_VCPKG_ROOT`。系统包和 SDK 仍要单独安装。KiriKiri 的解析器生成工具在构建主机上运行：Windows 的构建脚本可获取固定版 WinFlexBison，其他主机需要安装 Bison，也可用 `BISON_EXECUTABLE` 指定路径。KrKr2 要求 Bison 3.8.2 或更新版本。
+CoreKit 构建工具会在 `.work/vcpkg` 准备固定版本的 vcpkg，按清单和 triplet 安装到 `.work/vcpkg-installs/<triplet>-<key>/installed/`。下载和二进制缓存分别在 `.work/vcpkg-downloads/`、`.work/vcpkg-binary-cache/`。如需共用一份固定版本的 vcpkg，设置 `SHINKI_EMU_VCPKG_ROOT`。系统包和 SDK 要单独安装。核心专用依赖按各核心仓库的构建说明准备。
 
 打包、运行 `ci` 或准备发布前，先安装固定版本的许可证工具：
 
@@ -25,24 +25,34 @@ Cargo 根据 [Cargo.toml](../../Cargo.toml) 和 [Cargo.lock](../../Cargo.lock) �
 cargo install cargo-about --version 0.9.3 --locked --features cli --bin cargo-about
 ```
 
+### 移动端打包输入
+
+在私有构建环境中组装需要签名的移动端包。`SHINKI_EMU_CORE_INPUTS` 指向已暂存的生产方产物根目录，`SHINKI_EMU_CORE_INPUT_LOCK` 指向单独审查过的 JSON 文件。锁文件的 `schema` 为 `shinki.emu.core-input-lock.v1`，`receipts` 将每份回执相对于输入根目录的路径映射到其 SHA-256。回执本身不授予信任，锁文件应独立于输入产物管理。
+
+| 平台 | 锁文件记录的回执 | Manager 校验的输入 |
+| --- | --- | --- |
+| Android | `android-host/<core>/host.json` | `kirikiroid2-web` 和 `krkr2` 的 Java、AIDL、JAR 和许可文件；运行 Gradle 前核对仓库、`host_commit`、Activity 适配器与逐文件哈希 |
+| iOS、OpenHarmony | `<target>/<plugin_id>/origin.json` | 为目标预先链接的 ABI v3 库、`core.json`、资源、许可及所需共享依赖；核对目标、仓库、提交、清单及逐文件哈希 |
+
+iOS 和 OpenHarmony 核心由所属仓库以 `signed-input` 模式产出，Manager 签名最终应用包，不重编或重链接核心。产物和回执的生成规则见 [CoreKit 核心构建规范](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci)。
+
 ### Windows x64
 
 安装 Visual Studio C++ 工具、CMake、Ninja 和 NASM。在 x64 Visual Studio 开发者环境中运行 Cargo 和打包命令（`vcvars64.bat`，PowerShell 用 `Launch-VsDevShell.ps1 -Arch amd64`）。打包从 `%VCToolsRedistDir%\x64` 取 `VCRUNTIME140.dll` 等可再分发的 MSVC 运行库。
 
 `Assets/Effects/dxc.lock.json` 记录的是 ZIP 内的原始条目名，不是文件系统路径。当前 DXC 压缩包的条目名使用反斜杠，部分 ZIP 工具会显示成正斜杠。
 
-Windows 会按文件名复用已加载的 DLL，Impacto 与 KiriKiri 必须使用兼容的 `fmt.dll` ABI。当前固定的 Impacto 提交用 fmt 11.2.0 处理 [#37](https://github.com/Project-Shinkirou/ShinkiEMU/issues/37)。
+同一进程运行 Impacto 和 KiriKiri 时，Windows 会按文件名复用已加载的 DLL，两者的 `fmt.dll` 必须 ABI 兼容。Impacto 使用 fmt 11.2.0 处理 [#37](https://github.com/Project-Shinkirou/ShinkiEMU/issues/37)。
 
 ### Linux 桌面
 
 Ubuntu 24.04 上的桌面构建需要以下开发包：
 
 ```sh
-sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm patchelf autoconf automake libtool libltdl-dev autoconf-archive python3-jinja2 python3-venv libxtst-dev libxxf86vm-dev libxinerama-dev bison flex gperf libssl-dev libasound2-dev libudev-dev libx11-dev libx11-xcb-dev libxcb1-dev libxrandr-dev libxi-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev unzip
-sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libglib2.0-dev
+sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm patchelf autoconf automake libtool libltdl-dev autoconf-archive python3-jinja2 python3-venv libxtst-dev libxxf86vm-dev libxinerama-dev bison flex gperf libssl-dev libasound2-dev libudev-dev libx11-dev libx11-xcb-dev libxcb1-dev libxrandr-dev libxi-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers xvfb xauth unzip jq
 ```
 
-RFVP 通过 `pkg-config` 找到 GStreamer 和 GLib，核心 ZIP 不包含这些库。在运行 Ubuntu 的设备上安装 `libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libglib2.0-0t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav`。尚未切换到 t64 的发行版使用 `libglib2.0-0`。
+RFVP 的构建在自己的仓库通过 `pkg-config` 找到 GStreamer 和 GLib，核心 ZIP 不包含这些库。在运行 Ubuntu 的设备上安装 `libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libglib2.0-0t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav`。尚未切换到 t64 的发行版使用 `libglib2.0-0`。
 
 在带图形驱动的 X11 或 Wayland 环境中，从解压后的 Manager 目录运行 `./shinki-emu-manager`。Manager 使用发行版的 glibc、libstdc++、fontconfig、udev 和 ALSA，商店登录还需 GTK 3 和 WebKitGTK 4.1（Ubuntu 安装 `libwebkit2gtk-4.1-0` 会同时装上 GTK 3）。Impacto 另需 `libdrm2`。KiriKiri2 使用系统的 OpenGL、X11、OpenMP、Pango 和 GTK（Ubuntu 24.04 上为 `libgl1 libglx0 libopengl0 libx11-6 libgomp1 libpangocairo-1.0-0 libpangoft2-1.0-0 libgtk-3-0t64`）。
 
@@ -60,17 +70,13 @@ sdkmanager --sdk_root="$ANDROID_HOME" --channel=0 "platforms;android-37.2" "buil
 
 `xtask package` 把 NDK 的 CMake 工具链传给 Cargo，ABI 与 API 28 均沿用 cargo-ndk 的目标设置。shaderc 等从 Cargo 构建脚本调用 CMake 的依赖也使用同一套配置。
 
-Impacto 按 ABI 单独构建。分别用 `aarch64-linux-android` 和 `x86_64-linux-android` 运行 `cargo xtask package --core impacto --target <triple> --out <新目录>`。Cargo 构建原生共享库，xtask 打包对应 ABI 的运行库、许可证和共享库旁的 `Resources/`。独立核心包不需要 Gradle。
-
-构建 Android 独立 Ren’Py 核心需要对应 ABI 的原生运行库。配置好 Ubuntu 24.04 x86_64 主机后，Cargo 会在 `.work/native-downloads/renpy-android/<Rust target>/<recipe key>/` 里准备运行库。配方需要装有 Jinja2 的 Python 3、LLVM/Clang/LLD 18、ccache 和 [CI](../../.github/workflows/ci.yml) 中列出的开发包。用非 Linux 主机构建时，把 Linux 生成的对应 ABI 的完整运行库目录复制过去，将 `RENPY_STATIC_ROOT` 指向它。目录应包含 `include/`、`lib/`、`Resources/` 和许可声明；换 ABI 时也要换目录。Ren’Py 配方用独立的 Linux NDK r29，ShinkiEMU 的 Cargo 构建用上面的 NDK r30。配方输入见 [Ren’Py](cores/renpy.md)。
+打包 APK 前，按[移动端打包输入](#移动端打包输入)准备两套 KiriKiri 宿主文件。APK 不含原生核心。[Impacto](https://github.com/Project-Shinkirou/impacto)、[Ren’Py](https://github.com/Project-Shinkirou/renpy) 等核心由各自的仓库分别生成 `aarch64-linux-android` 和 `x86_64-linux-android` 的独立 ZIP。使用与进程 ABI 一致的 ZIP。Gradle 签名只用于 APK。
 
 ### Apple
 
 在 macOS 上安装 Xcode，用 `xcode-select` 选中并接受许可。最低部署版本为 macOS 13、iOS 16。macOS 安装 `x86_64-apple-darwin` 或 `aarch64-apple-darwin`，iOS 实机安装 `aarch64-apple-ios`，模拟器安装 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。
 
-iOS Manager 内嵌的 [KrKr2](cores/krkr2.md) 还需要运行 `rustup component add llvm-tools-preview`。
-
-在 Linux 上交叉构建需要带 Buildx 的 Docker、cross 0.2.5、apple-codesign 0.29.0（`rcodesign`）。在安装了 [Xcode](https://developer.apple.com/download/all/) 的 macOS 上，用 `xcrun --sdk <sdk> --show-sdk-path` 找到目标的 `macosx`、`iphoneos` 或 `iphonesimulator` SDK，再私下传输。`SHINKI_APPLE_SDK_DIR` 指向解压后含 `SDKSettings.json`、`System/` 和 `usr/` 的目录。按目标生成私有镜像，不公开 SDK 或含 SDK 的镜像。
+在 Linux 上交叉构建 macOS 桌面 Manager 需要带 Buildx 的 Docker、cross 0.2.5、apple-codesign 0.29.0（`rcodesign`）。在安装了 [Xcode](https://developer.apple.com/download/all/) 的 macOS 上，用 `xcrun --sdk macosx --show-sdk-path` 找到 SDK，再私下传输。`SHINKI_APPLE_SDK_DIR` 指向解压后含 `SDKSettings.json`、`System/` 和 `usr/` 的目录。按目标生成私有镜像，不公开 SDK 或含 SDK 的镜像。iOS 包须在 macOS 上用 Xcode 制作。
 
 固定版本的 [Buildx v0.38.1 Linux x86_64 二进制](https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-amd64) 的 SHA-256 是 `e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4`。核对下载后，可将它放到私有 Docker 配置的 `$DOCKER_CONFIG/cli-plugins/docker-buildx` 并赋予执行权限，无需 sudo。用 `docker buildx version` 检查；创建镜像前在 `/` 留出至少 8 GiB。
 
@@ -81,7 +87,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS 测试包
 
-在装有 Xcode 的 macOS 上，默认将 RFVP、Siglus、Musica、CMVS、Sena、Ethornell、ReMinori 和 KrKr2 打包为各自签名的 ABI v3 Framework。真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。Manager 只从应用包加载这些核心，不下载核心，也不回退到静态核心。
+为 [`build/cores.toml`](../../build/cores.toml) 中 `ios_framework` 选中的每个核心准备对应目标的[已链接输入](#移动端打包输入)。真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。Manager 只从应用包加载签名的 ABI v3 Framework，不下载核心，也不回退到静态核心。
 
 先按上文安装 `cargo-about`。真机打包时，把 `SHINKI_EMU_IOS_SIGN_IDENTITY` 设为 Apple Development 签名身份，确保钥匙串内有对应私钥。`SHINKI_EMU_IOS_PROVISIONING_PROFILE` 指向适用于 `org.shinkirou.shinkiemu` 和测试设备的开发描述文件，`SHINKI_EMU_IOS_ENTITLEMENTS` 指向与该描述文件匹配的权限文件。模拟器用 ad hoc 签名，不需要这三项。
 
@@ -92,7 +98,7 @@ cargo xtask package \
   --target "$target" --manager --version "$version" --out ".work/ios-test-$target"
 ```
 
-模拟器产出 `ShinkiEMU-simulator-test.app`；真机产出 `*-device-test.ipa`，其中的 `Payload/ShinkiEMU.app` 含 `embedded.mobileprovision`。打包时先逐个签名 Framework，再签名应用。`ios.json` 记录八个框架的哈希和源码来源；CI 和发布准备会与实际包和产品提交核对。
+模拟器产出 `ShinkiEMU-simulator-test.app`；真机产出 `*-device-test.ipa`，其中的 `Payload/ShinkiEMU.app` 含 `embedded.mobileprovision`。打包时先逐个签名 Framework，再签名应用。`ios.json` 分开记录 Manager 提交、各核心的来源和哈希，并与实际应用包核对。
 
 验收时，先确认打开 Manager 或扫描游戏不会加载核心。再用各核心已有的可玩样本验证 ABI v3 和首帧，在同一进程内关闭并重开游戏。查看日志中是否有 dyld 错误或 Objective-C 类名冲突。
 
@@ -102,7 +108,7 @@ cargo xtask package \
 
 #### HAP 核心清单与 Musica 真机验收
 
-在 [`build/cores.toml`](../../build/cores.toml) 中用 `ohos_hap` 声明核心库文件名。`abis` 可只选 `arm64-v8a` 或 `x86_64`，省略则两者都打包。Manager 用编译进自身的清单定位 ABI v3 核心，只从系统安装的同目录或同一签名 HAP 加载。解包后的可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) 要求直接加载的 HAP 成员不压缩、按页对齐；共享依赖由应用链接器命名空间按 `DT_NEEDED` 解析，无需 Manager 预加载。
+在 [`build/cores.toml`](../../build/cores.toml) 中用 `ohos_hap` 声明核心库文件名。`abis` 可只选 `arm64-v8a` 或 `x86_64`，省略则两者都打包。为当前 ABI 的每个核心准备[已链接输入](#移动端打包输入)。外部核心只有在上游已支持 HarmonyOS 时才可加入。Manager 用编译进自身的清单定位 ABI v3 核心，只从系统安装的同目录或同一签名 HAP 加载。解包后的可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) 要求直接加载的 HAP 成员不压缩、按页对齐；共享依赖由应用链接器命名空间按 `DT_NEEDED` 解析，无需 Manager 预加载。
 
 打包时核对签名证书、签名配置、版本、源码提交、ABI、ELF 入口及全部随包库和资源的哈希。同名且内容一致的共享依赖只打包一次，同名但内容不同则拒绝打包。`ohos.json` 和发布记录通过 `bundled_cores` 数组记载各核心的来源，通过 `native_libraries` 列出 Manager、核心和共享依赖的路径及 SHA-256，并记录签名 HAP 的哈希。
 
@@ -134,9 +140,7 @@ hdc -t $device shell aa start -D -a EntryAbility -b org.shinkirou.shinkiemu
 
 在专用 HarmonyOS x86_64 模拟器上测试时，使用本地的 `x86_64-unknown-linux-ohos` Manager 目标。Musica 的打包和加载方式与 ARM64 一致。该目标不生成独立核心包，也不进入托管 CI、公开发布或公开核心目录，HAP 和 `ohos.json` 只在内部保存。
 
-使用带 x86_64 sysroot 库和 `libc++_shared.so` 的 DevEco OpenHarmony API 26 Native SDK。按上文配置 `OHOS_SDK_NATIVE`、私有签名目录和 `cargo-about`。
-
-Meson 依赖使用 `OHOS` 目标声明，在同为 x86_64 的 Windows 主机上也会走交叉编译。固定版 FFmpeg port 使用自身的 Linux 配置分支，编译器和 sysroot 仍来自 DevEco OHOS SDK。
+使用带 x86_64 sysroot 库和 `libc++_shared.so` 的 DevEco OpenHarmony API 26 Native SDK。按上文配置 `OHOS_SDK_NATIVE`、私有签名目录和 `cargo-about`，准备 x86_64 的已链接核心输入。
 
 在 x64 Visual Studio 开发者终端中，从已提交的工作树运行：
 
@@ -149,59 +153,47 @@ cargo xtask package --target x86_64-unknown-linux-ohos --manager --version 0.1.0
 
 ## 构建、检查与测试
 
-Manager 的包名是 `shinki-emu-manager`，独立核心选择 [`Source/Cores/`](../../Source/Cores/) 下的入口包。包名以 `shinki-emu-core-` 开头，核心 ID 中的点换成连字符，保留大小写和下划线。例如 `rfvp` 对应 `shinki-emu-core-rfvp`，`shinki.emu.musica` 对应 `shinki-emu-core-shinki-emu-musica`。
+在 Manager 仓库根目录构建 `shinki-emu-manager`：
 
 ```sh
 cargo build --locked --release -p shinki-emu-manager
-cargo build --locked --release -p shinki-emu-core-shinki-emu-musica
-cargo check --locked -p shinki-emu-core-rfvp
-cargo test --locked -p shinki-emu-musica
-cargo test --locked -p xtask -p shinki-emu-build
+cargo test --locked -p xtask
 ```
 
 要指定原生目标，传入 `--target <triple>`。宿主测试直接选实现相应行为的 crate。本地构建通过 Cargo feature 选择变体，例如给 Manager 加 `--features no-core-download`。可用 `SHINKI_EMU_PRODUCT_VERSION` 指定 Manager 的产品版本，未指定时使用 Manager 的包版本。
 
-Android 用 cargo-ndk 指定 API 28。下面分别构建 ARM64 Manager 和 x86_64 独立 Siglus 核心：
+只构建 Android 宿主库时，用 cargo-ndk 指定 API 28。以下以 ARM64 为例：
 
 ```sh
 cargo ndk -t arm64-v8a -P 28 build --locked --release -p shinki-emu-manager --lib
-cargo ndk -t x86_64 -P 28 build --locked --release -p shinki-emu-core-siglus_rs
 ```
 
-Manager 只加载独立核心。Android 只接受符合 `android_dynamic` 校验策略的独立 ZIP；iOS 从应用中加载已签名的 `ios_framework` 核心，OHOS 从已签名的 HAP 中加载为当前 ABI 打包的核心。iOS 和 OHOS 不下载安装核心。各目标的支持范围见 [`build/cores.toml`](../../build/cores.toml)。能构建不等于游戏已验证可玩。
+桌面端和 Android 安装各核心仓库生成的独立 ZIP。Android 核对进程 ABI、ABI v3、清单哈希和 `android_dynamic` 的最低发行版本，自研核心还须带有通过校验的 `source-commit.txt`。导入本地 ZIP 无需上架官方目录。iOS 和 OHOS 只加载已签名应用包中的库，不下载安装核心。各目标的支持范围见 [`build/cores.toml`](../../build/cores.toml)。能构建不等于游戏已验证可玩。
 
 ### 编译进程序的商店插件
 
 Manager 默认启用 `store-steam`、`store-dlsite` 和 `store-dmm`。只启用 Steam 时，给 Cargo 传 `--no-default-features --features store-steam`。要接入新商店，添加实现 `shinki-emu-store` trait 的 crate，接上可选依赖和 feature，再到 `manager_app/store.rs` 注册。商店插件返回不透明的计划、不含凭据的固定错误和账号拥有的作品。临时文件写进传入的 `.shinki/store/<provider>/` 目录，凭据通过 `SecretStore` 保存。
 
-## 新增核心或更新固定提交
+## 构建核心与更新来源
 
-1. 参考现有实现在 `Source/Cores/<id>/` 添加入口 crate。自研 Rust 核心通过路径依赖引用实现，由入口 `cdylib` 导出 ABI query；Rust fork 继承工作区依赖，按需开启独立构建用的导出 feature。原生 adapter 由构建脚本提供库。
-2. 在根目录 [`Cargo.toml`](../../Cargo.toml) 的 `[workspace.dependencies]` 里新增或更新 fork 的 `git` URL 和完整 `rev`。`build/cores.toml` 管理核心 ID、许可和声明、目标支持，以及外部核心的上游身份与发布序号。`adapter_licenses` 的路径相对于 fork 根目录，`licenses` 的路径相对于 ShinkiEMU 根目录。
-3. 不加 `--locked` 运行一次 `cargo metadata --format-version 1`，更新 [`Cargo.lock`](../../Cargo.lock)。检查差异是否与本次新增或调整的提交一致，不批量更新无关依赖。将 manifest 和锁文件一起提交。日常构建使用 `--locked`。
+自研核心分别维护在 [Musica](https://github.com/Project-Shinkirou/shinki-emu-musica)、[CMVS](https://github.com/Project-Shinkirou/shinki-emu-cmvs)、[ADV32](https://github.com/Project-Shinkirou/shinki-emu-adv32) 和 [Lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen) 仓库。第三方核心使用 [`build/core-producers.toml`](../../build/core-producers.toml) 指定的组织 fork。例如，在 Musica 的工作副本中运行：
 
-**每个外部核心的公开源码就是 `Cargo.lock` 记录的公开 fork 提交。** 发包前要确认公众可以获取该提交。自研核心的源码在 ShinkiEMU 的发布提交中。
-
-### 在本地修改 fork
-
-把本地 fork 放在仓库外，在工作区根目录的 `Cargo.toml` 临时增加 patch。表名用原始 Git URL，路径指向本地 fork 中的 adapter crate。以 RFVP 为例：
-
-```toml
-[patch."https://github.com/Project-Shinkirou/rfvp"]
-shinki-emu-rfvp = { path = "../rfvp/crates/shinki-emu-rfvp" }
+```sh
+cargo build --locked --release -p shinki-emu-core-shinki-emu-musica
+cargo test --locked -p shinki-emu-musica --lib
 ```
 
-使用 fork 的实际包名和兼容版本。运行 `cargo metadata --format-version 1` 解析 patch，然后照常构建入口包。提交发布改动前移除这个 patch，将锁文件恢复为公开 Git 提交。
+适配器、CoreKit 固定提交、原生依赖、许可和 `Cargo.lock` 均由核心仓库维护。临时依赖补丁也放在核心的工作树，发布前切回公开提交。Manager 的 `build/cores.toml` 记录核心 ID、目标支持与加载策略，`build/core-producers.toml` 记录第三方核心的仓库和经审查的提交。更新核心时无需往 Manager 的 Cargo 清单添加依赖。
 
 ## 矩阵与 CI
 
 ```sh
 cargo xtask matrix
 cargo xtask matrix --json --ci --since origin/main
-cargo xtask ci --target x86_64-pc-windows-msvc --component rfvp --report .work/reports/rfvp-windows.json
+cargo xtask ci --target x86_64-pc-windows-msvc --component manager --report .work/reports/manager-windows.json
 ```
 
-`matrix` 列出已声明的组合及阻塞原因。JSON 只列可在托管 runner 上构建的行。ARM64 行负责生成通用 APK 时，`--ci` 会去掉重复的 Android x86_64 Manager 行。`--since` 只保留受改动影响的行。`ci` 打包所选目标，报告产物或阻塞原因。OpenHarmony 在装有 DevEco 的本地机器上处理。
+`matrix` 展示 Manager 与核心的目标支持情况和阻塞原因。`matrix --json` 和 `ci` 只处理 Manager 行。ARM64 行负责通用 APK 时，`--ci` 会去掉重复的 Android x86_64 行；`--since` 只保留受改动影响的行。缺少经审查的移动端输入时，CI 只编译 Manager，不产出可安装的签名包。OpenHarmony 在装有 DevEco 的本地机器上处理。核心 CI 在各自的仓库运行。
 
 ## 应用图标
 
