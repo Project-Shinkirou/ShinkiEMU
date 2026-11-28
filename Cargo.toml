@@ -88,6 +88,7 @@ winit = { version = "0.30.13", default-features = false }
 keyring = "=4.2.0"
 keyring-core = "=1.0.1"
 apple-native-keyring-store = { version = "=1.0.2", default-features = false, features = ["protected"] }
+# Keep gpu-allocator's Windows lock edge on the same bindings as wgpu-hal's DX12 backend.
 wgpu = { version = "30.0.1", features = ["static-dxc"] }
 anyhow = "1.0.104"
 oboe = "0.6.1"

@@ -363,6 +363,7 @@ pub(super) fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub fn verify_core(dir: &Path) -> Result<CorePackage> {
     let m: CorePackage = serde_json::from_slice(&fs::read(dir.join("core.json"))?)?;
     if m.schema != "shinki.emu.core_package.v1" || m.abi != shinki_emu_build::ABI {
