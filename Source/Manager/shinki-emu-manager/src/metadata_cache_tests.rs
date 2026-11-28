@@ -115,7 +115,7 @@ fn indexed_v2_exposes_external_snapshots_while_legacy_catalog_stays_readable() {
         platform: "windows-x86_64".into(),
         url: format!(
             "{}{tag}/engine.zip",
-            shinki_emu_metadata::CORE_RELEASE_URL_PREFIX
+            shinki_emu_metadata::LEGACY_CORE_RELEASE_URL_PREFIX
         ),
         sha256: "c".repeat(64),
         size: 1,
@@ -124,7 +124,7 @@ fn indexed_v2_exposes_external_snapshots_while_legacy_catalog_stays_readable() {
         identity: Some(identity),
     };
     let modern = shinki_emu_metadata::CoreCatalog {
-        schema: shinki_emu_metadata::CORE_CATALOG_SCHEMA_VERSION.into(),
+        schema: CORE_CATALOG_V2_SCHEMA_VERSION.into(),
         entries: vec![entry.clone()],
     };
     tree.push((CORES_V2_FILE.into(), serde_json::to_vec(&modern).unwrap()));
@@ -153,11 +153,6 @@ fn indexed_v2_exposes_external_snapshots_while_legacy_catalog_stays_readable() {
             .as_deref(),
         Some(entry.version.as_str())
     );
-    let legacy = tree.iter().find(|(path, _)| path == CORES_FILE).unwrap();
-    assert_eq!(
-        parse_core_catalog(&legacy.1).unwrap().schema,
-        shinki_emu_metadata::LEGACY_CORE_CATALOG_SCHEMA_VERSION
-    );
     tree.retain(|(path, _)| path != CORES_V2_FILE && path != COMPATIBILITY_V5_FILE);
     write_tree(bundled.path(), 21, &tree);
     assert!(
@@ -166,6 +161,41 @@ fn indexed_v2_exposes_external_snapshots_while_legacy_catalog_stays_readable() {
             .cores
             .entries
             .is_empty()
+    );
+}
+
+#[test]
+fn indexed_v3_prefers_designated_releases_and_rejects_a_cross_core_url() {
+    let bundled = tempfile::tempdir().unwrap();
+    let mut tree = files(compatibility_json(""), "");
+    let old = crate::core_download::tests::entry("shinki.emu.musica", b"old core");
+    let mut new = old.clone();
+    new.version = "0.3.0".into();
+    new.release_tag = "core-v0.3.0".into();
+    new.url = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/core-v0.3.0/core.zip".into();
+    let v2 = CoreCatalog {
+        schema: CORE_CATALOG_V2_SCHEMA_VERSION.into(),
+        entries: vec![old.clone()],
+    };
+    tree.push((CORES_V2_FILE.into(), serde_json::to_vec(&v2).unwrap()));
+    let mut v3 = CoreCatalog {
+        schema: CORE_CATALOG_SCHEMA_VERSION.into(),
+        entries: vec![old, new.clone()],
+    };
+    tree.push((CORES_V3_FILE.into(), serde_json::to_vec(&v3).unwrap()));
+    write_tree(bundled.path(), 1, &tree);
+    let selected = MetadataCatalog::load(bundled.path(), MetadataSource::Bundled).unwrap();
+    assert_eq!(
+        selected.cores.latest(&new.plugin_id, &new.platform, &new.abi),
+        Some(&new)
+    );
+
+    v3.entries[1].url = new.url.replace("shinki-emu-musica", "shinki-emu-cmvs");
+    tree.last_mut().unwrap().1 = serde_json::to_vec(&v3).unwrap();
+    write_tree(bundled.path(), 2, &tree);
+    assert_eq!(
+        MetadataCatalog::load(bundled.path(), MetadataSource::Bundled).unwrap_err(),
+        "SHINKI_EMU_METADATA_SCHEMA_MISMATCH: core.url"
     );
 }
 

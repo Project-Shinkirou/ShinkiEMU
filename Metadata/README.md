@@ -11,6 +11,10 @@ This directory is the sole source for the public metadata snapshot. Data is CC0-
 
 Official intake, validation and snapshot builds require exact core IDs from [`build/cores.toml`](../build/cores.toml). The metadata parsers accept any syntactically valid, path-safe core ID and preserve its case.
 
+Separate core repositories use `cores-v3.json`, which includes both the new releases and the immutable monorepo releases. The snapshot builder emits v3 only when a separate-repository entry is present. It keeps `cores-v2.json` monorepo-only and `cores.json` monorepo-only without typed identities. New Managers prefer indexed v3; older Managers continue to read v2 or v1 from the same snapshot. Release the v3-capable Manager before adding the first separate-repository entries. Keep all published tags, asset URLs, hashes and snapshots unchanged.
+
+Each separate release URL must name the exact Project-Shinkirou repository registered for its plugin ID. If the entry carries an upstream identity, its adapter repository must match as well.
+
 Every catalog patch is an offline embedding recipe with nonempty concrete `releases` and a `downloads` declaration array. Each release uses the existing VNDB `release_id`/`vn_id`, localized title, actual edition label, optional actual game version and a nonempty `{path,size,sha256}` source fingerprint group. Manager identifies exactly one matching release before creating writable transaction state in either output mode. Local `.luau` scripts or ZIP packages use the same executor, are labelled unreviewed, and may run without a release manifest; those scripts validate their own inputs. Optional local release bindings use `<script-stem>.patch.json`.
 
 The [Lucifen LPK repacking recipe](../Tools/Research/lucifen-oretsuba-cn.luau) is a local script outside the exported snapshot. Select it as a local patch with a matching original installation and authorized translation files; the repository supplies only the recipe.

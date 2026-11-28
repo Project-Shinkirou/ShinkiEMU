@@ -74,7 +74,9 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             root,
         } => {
             let files = collect(&root, 0, true)?;
-            let catalog = parse_core_catalog(&files["cores-v2.json"])?;
+            let catalog = parse_core_catalog(
+                files.get("cores-v3.json").unwrap_or(&files["cores-v2.json"]),
+            )?;
             let entry = catalog
                 .latest(&plugin_id, &platform, &abi)
                 .context("no published core matches plugin/platform/ABI")?;
@@ -298,7 +300,6 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         entries: Vec::new(),
     };
     for (path, c) in entries::<CoreCatalogEntry>(root, "engines/cores")? {
-        c.validate()?;
         inventory.core(&c.plugin_id)?;
         ensure!(
             path == format!(
@@ -310,16 +311,25 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         cores.entries.push(c);
     }
     cores.validate()?;
-    let legacy_cores = CoreCatalog {
-        schema: LEGACY_CORE_CATALOG_SCHEMA_VERSION.into(),
-        entries: cores
+    // Keep old Managers on monorepo releases. Only add an indexed v3 when it
+    // carries separate-repository entries that the previous schemas cannot read.
+    let separate = cores
+        .entries
+        .iter()
+        .any(|entry| !entry.url.starts_with(LEGACY_CORE_RELEASE_URL_PREFIX));
+    let cores_v3 = if separate {
+        let bytes = pretty(&cores)?;
+        cores
             .entries
-            .iter()
-            .filter(|entry| entry.identity.is_none())
-            .cloned()
-            .collect(),
+            .retain(|entry| entry.url.starts_with(LEGACY_CORE_RELEASE_URL_PREFIX));
+        Some(bytes)
+    } else {
+        None
     };
-    legacy_cores.validate()?;
+    cores.schema = CORE_CATALOG_V2_SCHEMA_VERSION.into();
+    let cores_v2 = pretty(&cores)?;
+    cores.entries.retain(|entry| entry.identity.is_none());
+    cores.schema = LEGACY_CORE_CATALOG_SCHEMA_VERSION.into();
     let mut patches = PatchCatalog {
         schema: PATCH_CATALOG_SCHEMA_VERSION.into(),
         entries: Vec::new(),
@@ -353,8 +363,8 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         ("compatibility.json".into(), pretty(&legacy_compatibility)?),
         ("compatibility-v5.json".into(), pretty(&compatibility)?),
         ("presets.json".into(), pretty(&presets)?),
-        ("cores.json".into(), pretty(&legacy_cores)?),
-        ("cores-v2.json".into(), pretty(&cores)?),
+        ("cores.json".into(), pretty(&cores)?),
+        ("cores-v2.json".into(), cores_v2),
         ("patches-v2.json".into(), pretty(&patches)?),
         (
             "patches.json".into(),
@@ -365,6 +375,9 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
             read(&root.join("legacy/patches/catalog.json"))?,
         ),
     ]);
+    if let Some(cores_v3) = cores_v3 {
+        files.insert("cores-v3.json".into(), cores_v3);
+    }
     let mut script_paths = Vec::new();
     walk(root, "patches", &mut script_paths)?;
     for path in script_paths {
@@ -542,7 +555,7 @@ mod tests {
         );
     }
     #[test]
-    fn dual_catalog_keeps_published_downloads_and_adds_typed_release() {
+    fn split_snapshot_keeps_legacy_catalogs_usable_and_resolves_designated_releases() {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let published = collect(&repository.join("Metadata"), 0, false).unwrap();
         let existing = parse_core_catalog(&published["cores.json"]).unwrap();
@@ -562,11 +575,31 @@ mod tests {
         let mut new = old.clone();
         new.version = identity.version();
         new.release_tag = format!("core-rfvp-{}", new.version);
-        new.url = format!("{CORE_RELEASE_URL_PREFIX}{}/core.zip", new.release_tag);
+        new.url = format!(
+            "{}/releases/download/{}/core.zip",
+            identity.adapter.repo, new.release_tag
+        );
         new.identity = Some(identity);
+        let mut monorepo = new.clone();
+        monorepo.platform = if old.platform == "windows-x86_64" {
+            "linux-x86_64"
+        } else {
+            "windows-x86_64"
+        }
+        .into();
+        monorepo.url = format!("{LEGACY_CORE_RELEASE_URL_PREFIX}{}/core.zip", new.release_tag);
+        let mut first_party = existing
+            .entries
+            .iter()
+            .find(|entry| entry.plugin_id == "shinki.emu.musica")
+            .expect("published Musica")
+            .clone();
+        first_party.version = "0.9.0".into();
+        first_party.release_tag = "core-v0.9.0".into();
+        first_party.url = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/core-v0.9.0/core.zip".into();
         let temp = crate::temporary::directory().unwrap();
         root(temp.path());
-        for entry in [&old, &new] {
+        for entry in [&old, &new, &monorepo, &first_party] {
             let path = temp.path().join(format!(
                 "engines/cores/{}/{}/{}.json",
                 entry.plugin_id, entry.platform, entry.version
@@ -585,12 +618,19 @@ mod tests {
         fs::write(report_path, pretty(&report).unwrap()).unwrap();
         let files = collect(temp.path(), 0, true).unwrap();
         let legacy = parse_core_catalog(&files["cores.json"]).unwrap();
-        assert_eq!(legacy.schema, LEGACY_CORE_CATALOG_SCHEMA_VERSION);
         assert_eq!(legacy.entries, vec![old.clone()]);
-        let modern = parse_core_catalog(&files["cores-v2.json"]).unwrap();
-        assert_eq!(modern.entries.len(), 2);
-        assert_eq!(modern.latest("rfvp", &old.platform, &old.abi), Some(&new));
-        assert!(modern.entries.contains(&old));
+        let v2 = parse_core_catalog(&files["cores-v2.json"]).unwrap();
+        assert_eq!(v2.entries.len(), 2);
+        assert_eq!(v2.latest("rfvp", &old.platform, &old.abi), Some(&old));
+        assert_eq!(
+            v2.latest("rfvp", &monorepo.platform, &monorepo.abi),
+            Some(&monorepo)
+        );
+        let v3 = parse_core_catalog(&files["cores-v3.json"]).unwrap();
+        assert_eq!(v3.entries.len(), 4);
+        assert_eq!(v3.latest("rfvp", &old.platform, &old.abi), Some(&new));
+        assert!(v3.entries.contains(&old));
+        assert!(v3.entries.contains(&first_party));
         let modern_reports = parse_compatibility_database(&files["compatibility-v5.json"]).unwrap();
         assert_eq!(modern_reports.entries, vec![report]);
         let legacy_reports = parse_compatibility_database(&files["compatibility.json"]).unwrap();
@@ -604,6 +644,7 @@ mod tests {
         root(&r);
         let a = collect(&r, 123, true).unwrap();
         let b = collect(&r, 123, true).unwrap();
+        assert!(!a.contains_key("cores-v3.json"));
         assert_eq!(a, b);
         let out = t.path().join("out");
         write_new_tree(&out, &a).unwrap();

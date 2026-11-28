@@ -31,8 +31,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 /// Transfer rate is averaged over windows of at least this length.
 const SPEED_WINDOW: Duration = Duration::from_millis(500);
 
-const CORE_REDIRECT_HOSTS: [&str; 3] = [
-    "github.com",
+const CORE_ASSET_CDN_HOSTS: [&str; 2] = [
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 ];
@@ -343,17 +342,18 @@ fn network(error: reqwest::Error) -> String {
 }
 
 async fn open_github(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), String> {
-    let url = reqwest::Url::parse(&entry.url).map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_URL")?;
-    if !core_redirect_allowed(&url) {
-        return Err("SHINKI_EMU_CORE_DOWNLOAD_URL".into());
-    }
+    let url = initial_release_url(&entry)?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= MAX_CORE_REDIRECTS {
                 attempt.error("SHINKI_EMU_CORE_DOWNLOAD_REDIRECT")
-            } else if core_redirect_allowed(attempt.url()) {
+            } else if attempt
+                .previous()
+                .first()
+                .is_some_and(|origin| core_redirect_allowed(origin, attempt.url()))
+            {
                 attempt.follow()
             } else {
                 attempt.error("SHINKI_EMU_CORE_DOWNLOAD_REDIRECT")
@@ -375,14 +375,24 @@ async fn open_github(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), Str
     Ok((length, Box::pin(body)))
 }
 
-/// GitHub release assets redirect to its asset CDN; nothing else is followed.
-pub(crate) fn core_redirect_allowed(url: &reqwest::Url) -> bool {
-    url.scheme() == "https"
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url
-            .host_str()
-            .is_some_and(|host| CORE_REDIRECT_HOSTS.contains(&host))
+fn initial_release_url(entry: &CoreCatalogEntry) -> Result<reqwest::Url, String> {
+    entry
+        .validate_release_url()
+        .map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_URL".to_owned())?;
+    reqwest::Url::parse(&entry.url).map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_URL".to_owned())
+}
+
+/// Follow GitHub's asset CDN redirects without switching to another release URL.
+fn core_redirect_allowed(origin: &reqwest::Url, url: &reqwest::Url) -> bool {
+    url == origin
+        || (url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port().is_none()
+            && url.fragment().is_none()
+            && url
+                .host_str()
+                .is_some_and(|host| CORE_ASSET_CDN_HOSTS.contains(&host)))
 }
 
 /// Running length/SHA-256 check of a core package download against its
@@ -541,21 +551,43 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn redirects_are_limited_to_github_release_hosts_over_https() {
-        for allowed in [
-            "https://github.com/Project-Shinkirou/ShinkiEMU/releases/download/x/y.zip",
-            "https://objects.githubusercontent.com/github-production-release-asset/1",
-            "https://release-assets.githubusercontent.com/github-production-release-asset/1",
+    fn initial_download_rejects_spoofed_or_normalized_release_urls() {
+        let mut entry = entry("shinki.emu.musica", b"core");
+        assert!(initial_release_url(&entry).is_ok());
+        let base = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/emu-v0.2.0";
+        entry.url = format!("{base}/core.zip");
+        assert!(initial_release_url(&entry).is_ok());
+        for url in [
+            format!("{base}/drop/../core.zip"),
+            format!("{base}/core.zip").replace("shinki-emu-musica", "shinki-emu-cmvs"),
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1".into(),
         ] {
-            assert!(core_redirect_allowed(&reqwest::Url::parse(allowed).unwrap()), "{allowed}");
+            entry.url = url;
+            assert!(initial_release_url(&entry).is_err(), "{}", entry.url);
+        }
+    }
+
+    #[test]
+    fn redirects_stay_on_the_release_url_or_github_asset_cdns() {
+        let origin = initial_release_url(&entry("shinki.emu.musica", b"core")).unwrap();
+        assert!(core_redirect_allowed(&origin, &origin));
+        for allowed in [
+            "https://objects.githubusercontent.com/github-production-release-asset/1",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1?signature=fixture",
+        ] {
+            let url = reqwest::Url::parse(allowed).unwrap();
+            assert!(core_redirect_allowed(&origin, &url), "{allowed}");
         }
         for rejected in [
-            "http://github.com/x",
+            "http://release-assets.githubusercontent.com/x",
+            "https://release-assets.githubusercontent.com:8443/x",
+            "https://release-assets.githubusercontent.com.evil.example/x",
+            "https://user:pass@release-assets.githubusercontent.com/x",
             "https://example.com/core.zip",
-            "https://github.com.evil.example/x",
-            "https://user:pass@github.com/x",
+            "https://github.com/Project-Shinkirou/shinki-emu-cmvs/releases/download/emu-v0.2.0/core.zip",
         ] {
-            assert!(!core_redirect_allowed(&reqwest::Url::parse(rejected).unwrap()), "{rejected}");
+            let url = reqwest::Url::parse(rejected).unwrap();
+            assert!(!core_redirect_allowed(&origin, &url), "{rejected}");
         }
     }
 

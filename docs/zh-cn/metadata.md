@@ -57,7 +57,7 @@ description: 如何提交游戏兼容性报告与 Luau 补丁，以及维护者�
 
 ### 快照格式与版本兼容
 
-- **核心目录**：快照同时发布 `cores-v2.json`（`shinki.emu.cores.v2`，含第三方 `identity` 身份字段）与兼容旧 Manager 的 `cores.json`（v1）；新版本优先读取 v2。
+- **核心目录**：有独立仓库发行条目时，快照生成 `cores-v3.json`，新版 Manager 优先读取。`cores-v2.json`（支持第三方 `identity`）和 `cores.json`（v1）仍只收录主仓库发行条目，供旧版 Manager 使用。发布顺序见[目录维护说明](../../Metadata/README.md)。
 - **兼容性索引**：`compatibility-v5.json` 的核心版本字段最长 88 字节，Manager 版本仍为 64 字节。旧 `compatibility.json`（v4）仅包含核心版本不超过 64 字节的记录，源条目保持不变。
 - **补丁目录**：`patches-v2.json`（`shinki.emu.patches.v2`）汇总 `Metadata/patches/entries/<id>.json` 与已审查 `.luau` 脚本；旧 Manager 继续读取从 `Metadata/legacy` 生成的 v1 `patches.json` 与 `patches/catalog.json`。
 - **确定性快照与限额**：`index.json` 记录全部索引文件的 SHA-256、大小与源提交哈希（单文件 ≤ 8 MiB、总计 ≤ 64 MiB、≤ 4096 个文件）。
@@ -75,4 +75,4 @@ cargo xtask metadata intake --kind patch --event event.json --out .work/patch-ca
 
 Schema 由 Rust DTO 自动导出至 `Metadata/schema/`，请勿手工维护第二份 schema。
 
-`validate` 与 `build` 接受 `--root`。`build` 和 `intake` 需要尚未创建的输出目录。v2 核心目录同时保留旧条目与新身份，详见[外部核心版本规则](release-runbook.md#打包与发布)。
+`validate` 与 `build` 接受 `--root`。`build` 和 `intake` 需要尚未创建的输出目录。v2、v3 核心目录都保留旧条目与带身份字段的条目，详见[外部核心版本规则](release-runbook.md#打包与发布)。

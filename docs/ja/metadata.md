@@ -42,7 +42,7 @@ description: 互換性レポートおよび Luau パッチの投稿手順と、�
 - **Intake レビュー**：権限を持つメンテナーが `compat:accepted` / `patch:accepted` を付与すると、自動化ワークフローが本文 SHA-256 と `updated_at` を記録したレビュー PR を生成します。承認後に本文が編集された場合は自動でラベル解除・PR クローズされます。
 - **投稿のマージ**：メンテナーがキーと保存先、スキーマ、参照、配布許諾、承認時の本文との一致を確認してから PR をマージします。ローカルの `intake` は候補ファイルと `approval.json` を生成するだけです。
 - **コア配布カタログ**：コアリリース時に自動で `Metadata/engines/cores/<plugin_id>/<platform>/<version>.json` の PR が作成され、検証通過後にマージ・ポータルへ公開されます。
-- **後方互換スナップショット**：`cores-v2.json` を優先し、旧 Manager 向けに `cores.json` も保持します。`compatibility-v5.json` のコアバージョンは 88 バイトまで、Manager バージョンは 64 バイトまでです。旧 `compatibility.json` はコアの版が 64 バイト以下の記録のみ収録し、元の記録は変更しません。`patches-v2.json` と旧 `patches.json`／`patches/catalog.json` を並行して生成します。`index.json` に SHA-256、サイズ、ソースコミットを記録します（ファイルごとに 8 MiB、合計 64 MiB、最大 4096 件）。
+- **後方互換スナップショット**：個別のコアリポジトリからのリリースがある場合は `cores-v3.json` を生成し、新しい Manager はそれを優先します。旧 Manager 向けの `cores-v2.json` と `cores.json` には従来のモノレポのリリースだけを収録します。[公開順序](../../Metadata/README.md)も参照してください。`compatibility-v5.json` のコアバージョンは 88 バイトまで、Manager バージョンは 64 バイトまでです。旧 `compatibility.json` はコアの版が 64 バイト以下の記録のみ収録し、元の記録は変更しません。`patches-v2.json` と旧 `patches.json`／`patches/catalog.json` を並行して生成します。`index.json` に SHA-256、サイズ、ソースコミットを記録します（ファイルごとに 8 MiB、合計 64 MiB、最大 4096 件）。
 
 ```sh
 cargo xtask metadata schema

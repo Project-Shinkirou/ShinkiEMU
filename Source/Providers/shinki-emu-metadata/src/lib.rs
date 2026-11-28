@@ -36,8 +36,15 @@ pub fn metadata_json_schemas() -> std::collections::BTreeMap<String, serde_json:
             compatibility_json_schema(),
         ),
         (
-            "cores.v2.schema.json".into(),
+            "cores.v3.schema.json".into(),
             serde_json::to_value(schemars::schema_for!(CoreCatalog)).expect("schema"),
+        ),
+        (
+            "cores.v2.schema.json".into(),
+            serde_json::from_str(include_str!(
+                "../../../../Metadata/schema/cores.v2.schema.json"
+            ))
+            .expect("legacy schema"),
         ),
         (
             "cores.v1.schema.json".into(),
@@ -79,8 +86,9 @@ pub use compatibility::{
     parse_compatibility_database,
 };
 pub use cores::{
-    CORE_CATALOG_SCHEMA_VERSION, CORE_RELEASE_URL_PREFIX, CoreCatalog, CoreCatalogEntry,
-    LEGACY_CORE_CATALOG_SCHEMA_VERSION, MAX_CORE_PACKAGE_BYTES, parse_core_catalog,
+    CORE_CATALOG_SCHEMA_VERSION, CORE_CATALOG_V2_SCHEMA_VERSION, CoreCatalog, CoreCatalogEntry,
+    LEGACY_CORE_CATALOG_SCHEMA_VERSION, LEGACY_CORE_RELEASE_URL_PREFIX, MAX_CORE_PACKAGE_BYTES,
+    parse_core_catalog,
 };
 pub use cover::{CoverFetcher, CoverPolicy};
 pub use index::{

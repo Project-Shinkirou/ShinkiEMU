@@ -57,7 +57,7 @@ Core release automation opens a data-only PR adding `Metadata/engines/cores/<plu
 
 ### Snapshot Schemas & Backwards Compatibility
 
-- **Cores**: Publishes `cores-v2.json` (`shinki.emu.cores.v2`, with third-party `identity`) alongside legacy `cores.json` (v1).
+- **Cores**: New Managers prefer `cores-v3.json` when the snapshot includes releases from designated core repositories. The same snapshot keeps `cores-v2.json` (including third-party `identity`) and `cores.json` (v1) monorepo-only for older Managers. See the [catalog rollout rules](../../Metadata/README.md).
 - **Compatibility**: `compatibility-v5.json` permits 88-byte core versions and keeps the Manager version limit at 64. Legacy `compatibility.json` (v4) contains only reports whose core version fits 64 bytes; the source entries are retained unchanged.
 - **Patches**: Publishes `patches-v2.json` (`shinki.emu.patches.v2`) from `Metadata/patches/entries/` while retaining `Metadata/legacy` outputs (`patches.json`, `patches/catalog.json`) for older Managers.
 - **Deterministic bounds**: `index.json` records SHA-256, size, and source commit for every file (≤ 8 MiB per file, ≤ 64 MiB total, ≤ 4096 files).
@@ -75,4 +75,4 @@ cargo xtask metadata intake --kind patch --event event.json --out .work/patch-ca
 
 Schemas are exported to `Metadata/schema/` directly from Rust DTOs; never hand-maintain a parallel schema.
 
-Both `validate` and `build` support `--root`. Use a new output directory for `build` or `intake`. Indexed v2 core entries retain typed identities alongside legacy entries; see [external version rules](release-runbook.md#package-and-release).
+Both `validate` and `build` support `--root`. Use a new output directory for `build` or `intake`. Indexed v2 and v3 core entries retain typed identities alongside legacy entries; see [external version rules](release-runbook.md#package-and-release).

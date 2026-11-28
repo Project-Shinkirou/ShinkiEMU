@@ -6,16 +6,18 @@ use serde::{Deserialize, Serialize};
 use crate::MetadataError;
 use crate::fields::{MAX_ENTRIES, is_bounded_text, is_core_id, is_sha256_hex};
 
-pub const CORE_CATALOG_SCHEMA_VERSION: &str = "shinki.emu.cores.v2";
+pub const CORE_CATALOG_SCHEMA_VERSION: &str = "shinki.emu.cores.v3";
+pub const CORE_CATALOG_V2_SCHEMA_VERSION: &str = "shinki.emu.cores.v2";
 pub const LEGACY_CORE_CATALOG_SCHEMA_VERSION: &str = "shinki.emu.cores.v1";
-pub const CORE_RELEASE_URL_PREFIX: &str =
+pub const LEGACY_CORE_RELEASE_URL_PREFIX: &str =
     "https://github.com/Project-Shinkirou/ShinkiEMU/releases/download/";
 pub const MAX_CORE_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
+const CORE_REPOSITORY_URL_PREFIX: &str = "https://github.com/Project-Shinkirou/";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CoreCatalog {
-    #[schemars(regex(pattern = r"^shinki\.emu\.cores\.v[12]$"))]
+    #[schemars(regex(pattern = r"^shinki\.emu\.cores\.v3$"))]
     pub schema: String,
     pub entries: Vec<CoreCatalogEntry>,
 }
@@ -36,7 +38,7 @@ pub struct CoreCatalogEntry {
     #[schemars(regex(pattern = r"^[a-z0-9_]{1,32}-[a-z0-9_]{1,32}$"))]
     pub platform: String,
     #[schemars(regex(
-        pattern = r"^https://github\.com/Project-Shinkirou/ShinkiEMU/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+$"
+        pattern = r"^https://github\.com/Project-Shinkirou/[A-Za-z0-9._-]{1,100}/releases/download/(?!\.{1,2}/)[A-Za-z0-9._+-]{1,128}/(?!\.{1,2}$)[A-Za-z0-9._+-]{1,256}$"
     ))]
     pub url: String,
     #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
@@ -75,12 +77,7 @@ impl CoreCatalogEntry {
         if !is_platform_triple(&self.platform) {
             return Err(MetadataError::SchemaMismatch("core.platform"));
         }
-        if !is_release_tag(&self.release_tag) {
-            return Err(MetadataError::SchemaMismatch("core.release_tag"));
-        }
-        if !is_release_asset_url(&self.url, &self.release_tag) {
-            return Err(MetadataError::SchemaMismatch("core.url"));
-        }
+        self.validate_release_url()?;
         if !is_sha256_hex(&self.sha256) {
             return Err(MetadataError::SchemaMismatch("core.sha256"));
         }
@@ -91,6 +88,46 @@ impl CoreCatalogEntry {
             return Err(MetadataError::ResponseBounds("core.license"));
         }
         Ok(())
+    }
+
+    /// Check the original URL before an HTTP client can normalize its path.
+    pub fn validate_release_url(&self) -> Result<(), MetadataError> {
+        if !is_release_tag(&self.release_tag) {
+            return Err(MetadataError::SchemaMismatch("core.release_tag"));
+        }
+        let path = self
+            .url
+            .strip_prefix(LEGACY_CORE_RELEASE_URL_PREFIX)
+            .or_else(|| self.designated_release_path());
+        if path
+            .and_then(|path| path.split_once('/'))
+            .is_some_and(|(tag, asset)| {
+                tag == self.release_tag
+                    && (1..=256).contains(&asset.len())
+                    && asset != "."
+                    && asset != ".."
+                    && asset.bytes().all(is_asset_byte)
+            })
+        {
+            Ok(())
+        } else {
+            Err(MetadataError::SchemaMismatch("core.url"))
+        }
+    }
+
+    fn designated_release_path(&self) -> Option<&str> {
+        let (repo, path) = self
+            .url
+            .strip_prefix(CORE_REPOSITORY_URL_PREFIX)?
+            .split_once('/')?;
+        if designated_release_repo(&self.plugin_id) != Some(repo)
+            || self.identity.as_ref().is_some_and(|identity| {
+                identity.adapter.repo.strip_prefix(CORE_REPOSITORY_URL_PREFIX) != Some(repo)
+            })
+        {
+            return None;
+        }
+        path.strip_prefix("releases/download/")
     }
 
     pub fn display_version(&self) -> String {
@@ -135,9 +172,12 @@ impl CoreCatalogEntry {
 
 impl CoreCatalog {
     pub fn validate(&self) -> Result<(), MetadataError> {
-        if self.schema != CORE_CATALOG_SCHEMA_VERSION
-            && self.schema != LEGACY_CORE_CATALOG_SCHEMA_VERSION
-        {
+        if !matches!(
+            self.schema.as_str(),
+            CORE_CATALOG_SCHEMA_VERSION
+                | CORE_CATALOG_V2_SCHEMA_VERSION
+                | LEGACY_CORE_CATALOG_SCHEMA_VERSION
+        ) {
             return Err(MetadataError::SchemaMismatch("cores.schema"));
         }
         if self.entries.len() > MAX_ENTRIES {
@@ -147,6 +187,11 @@ impl CoreCatalog {
         let mut sequences = std::collections::BTreeMap::new();
         for entry in &self.entries {
             entry.validate()?;
+            if self.schema != CORE_CATALOG_SCHEMA_VERSION
+                && !entry.url.starts_with(LEGACY_CORE_RELEASE_URL_PREFIX)
+            {
+                return Err(MetadataError::SchemaMismatch("core.url"));
+            }
             if self.schema == LEGACY_CORE_CATALOG_SCHEMA_VERSION && entry.identity.is_some() {
                 return Err(MetadataError::SchemaMismatch("cores.legacy_identity"));
             }
@@ -215,18 +260,17 @@ fn is_asset_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'+')
 }
 
-fn is_release_asset_url(value: &str, release_tag: &str) -> bool {
-    value
-        .strip_prefix(CORE_RELEASE_URL_PREFIX)
-        .and_then(|rest| rest.split_once('/'))
-        .is_some_and(|(tag, asset)| {
-            tag == release_tag
-                && !asset.is_empty()
-                && asset.len() <= 256
-                && asset.bytes().all(is_asset_byte)
-                && asset != "."
-                && asset != ".."
-        })
+// Catalog provenance does not authorize a new repository for an existing plugin ID.
+fn designated_release_repo(plugin_id: &str) -> Option<&str> {
+    Some(match plugin_id {
+        "shinki.emu.adv32" => "shinki-emu-adv32",
+        "shinki.emu.cmvs" => "shinki-emu-cmvs",
+        "shinki.emu.lucifen" => "shinki-emu-lucifen",
+        "shinki.emu.musica" => "shinki-emu-musica",
+        "art3m1s-core" | "cmvs-rs" | "ethornell-rs" | "impacto" | "kirikiroid2-web" | "krkr2"
+        | "ReMinori" | "renpy" | "rfvp" | "sena-rs" | "siglus_rs" => plugin_id,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -242,7 +286,7 @@ mod tests {
             abi: "shinki.emu.native.c.v3".into(),
             platform: "windows-x86_64".into(),
             url: format!(
-                "{CORE_RELEASE_URL_PREFIX}emu-v{version}/shinki-emu-core-shinki_emu_musica-{version}-windows-x86_64.zip"
+                "{LEGACY_CORE_RELEASE_URL_PREFIX}emu-v{version}/shinki-emu-core-shinki_emu_musica-{version}-windows-x86_64.zip"
             ),
             sha256: "b".repeat(64),
             size: 1024,
@@ -307,6 +351,91 @@ mod tests {
     }
 
     #[test]
+    fn parsed_catalog_binds_separate_release_urls_to_their_designated_cores() {
+        for (id, repo) in [
+            ("shinki.emu.adv32", "shinki-emu-adv32"),
+            ("shinki.emu.cmvs", "shinki-emu-cmvs"),
+            ("shinki.emu.lucifen", "shinki-emu-lucifen"),
+            ("shinki.emu.musica", "shinki-emu-musica"),
+            ("art3m1s-core", "art3m1s-core"),
+            ("cmvs-rs", "cmvs-rs"),
+            ("ethornell-rs", "ethornell-rs"),
+            ("impacto", "impacto"),
+            ("kirikiroid2-web", "kirikiroid2-web"),
+            ("krkr2", "krkr2"),
+            ("ReMinori", "ReMinori"),
+            ("renpy", "renpy"),
+            ("rfvp", "rfvp"),
+            ("sena-rs", "sena-rs"),
+            ("siglus_rs", "siglus_rs"),
+        ] {
+            let mut legacy = entry("0.2.0");
+            legacy.plugin_id = id.into();
+            let mut separate = legacy.clone();
+            separate.version = "0.3.0".into();
+            separate.release_tag = "core-v0.3.0".into();
+            separate.url = format!(
+                "https://github.com/Project-Shinkirou/{repo}/releases/download/core-v0.3.0/core.zip"
+            );
+            let mixed = catalog(vec![legacy, separate.clone()]);
+            let parsed = parse_core_catalog(&serde_json::to_vec(&mixed).unwrap()).unwrap();
+            assert_eq!(
+                parsed.latest(id, "windows-x86_64", "shinki.emu.native.c.v3"),
+                Some(&separate)
+            );
+            for schema in [LEGACY_CORE_CATALOG_SCHEMA_VERSION, CORE_CATALOG_V2_SCHEMA_VERSION] {
+                assert_core_url_error(&CoreCatalog {
+                    schema: schema.into(),
+                    entries: vec![separate.clone()],
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn parsed_catalog_rejects_spoofed_or_malformed_asset_urls() {
+        let mut candidate = entry("0.2.0");
+        let base = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download";
+        let tail = "emu-v0.2.0/core.zip";
+        for url in [
+            format!("{base}/emu-v0.2.0/../core.zip"),
+            format!("{base}/emu-v0.2.0/%2e%2e"),
+            format!("{base}/emu-v0.2.0/.."),
+            format!("{base}/emu-v0.2.0/nested/core.zip"),
+            format!("{base}/emu-v0.2.0/"),
+            format!("{base}/emu-v0.2.0//core.zip"),
+            format!("{base}/emu-v0.2.0/{}", "a".repeat(257)),
+            format!("{base}/{tail}?x=1"),
+            format!("{base}/{tail}#x"),
+            format!("{base}/{tail}\n"),
+            format!("{base}/{tail}\\extra"),
+            format!("{}/{tail}", base.replace("shinki-emu-musica", "shinki-emu-cmvs")),
+            format!("{}/{tail}", base.replace("shinki-emu-musica", "unknown")),
+            format!("{}/{tail}", base.replace("Project-Shinkirou", "another-org")),
+            format!("{}/{tail}", base.replace("https://", "http://")),
+            format!("{}/{tail}", base.replace("github.com", "github.com.evil.example")),
+            format!("{}/{tail}", base.replace("github.com", "other@github.com")),
+            format!("{}/{tail}", base.replace("github.com", "github.com:443")),
+        ] {
+            candidate.url = url;
+            assert_core_url_error(&catalog(vec![candidate.clone()]));
+        }
+        candidate.plugin_id = "unknown".into();
+        candidate.url = format!("{base}/{tail}");
+        assert_core_url_error(&catalog(vec![candidate]));
+    }
+
+    fn assert_core_url_error(catalog: &CoreCatalog) {
+        assert!(
+            matches!(
+                parse_core_catalog(&serde_json::to_vec(catalog).unwrap()),
+                Err(MetadataError::SchemaMismatch("core.url"))
+            ),
+            "{catalog:?}"
+        );
+    }
+
+    #[test]
     fn parsed_catalog_rejects_unsafe_core_ids() {
         let mut core = entry("0.2.0");
         core.plugin_id = "example.".into();
@@ -317,16 +446,21 @@ mod tests {
     }
 
     #[test]
-    fn rejects_foreign_urls_duplicates_and_bad_versions() {
-        let mut foreign = entry("0.2.0");
-        foreign.url = "https://example.com/core.zip".into();
-        assert!(catalog(vec![foreign]).validate().is_err());
+    fn rejects_unsafe_legacy_urls_duplicates_and_bad_versions() {
+        for url in [
+            "https://example.com/core.zip",
+            "https://github.com/Project-Shinkirou/ShinkiEMU/releases/download/emu-v0.2.0/../x.zip",
+        ] {
+            let mut invalid = entry("0.2.0");
+            invalid.url = url.into();
+            assert_core_url_error(&catalog(vec![invalid]));
+        }
         let mut mismatched_tag = entry("0.2.0");
         mismatched_tag.release_tag = "emu-v0.3.0".into();
-        assert!(catalog(vec![mismatched_tag]).validate().is_err());
-        let mut traversal = entry("0.2.0");
-        traversal.url = format!("{CORE_RELEASE_URL_PREFIX}emu-v0.2.0/../x.zip");
-        assert!(catalog(vec![traversal]).validate().is_err());
+        assert!(matches!(
+            catalog(vec![mismatched_tag]).validate(),
+            Err(MetadataError::SchemaMismatch("core.url"))
+        ));
         assert!(matches!(
             catalog(vec![entry("0.2.0"), entry("0.2.0")]).validate(),
             Err(MetadataError::Duplicate(_))
@@ -363,9 +497,37 @@ mod tests {
         result.plugin_id = "engine".into();
         result.version = identity.version();
         result.release_tag = format!("core-engine-{}", result.version);
-        result.url = format!("{CORE_RELEASE_URL_PREFIX}{}/engine.zip", result.release_tag);
+        result.url = format!("{LEGACY_CORE_RELEASE_URL_PREFIX}{}/engine.zip", result.release_tag);
         result.identity = Some(identity);
         result
+    }
+
+    #[test]
+    fn parsed_catalog_requires_the_registered_adapter_for_typed_releases() {
+        let mut release = external(crate::UpstreamRefKind::Branch, "main", 1, 'b');
+        release.plugin_id = "ReMinori".into();
+        let set_origin = |release: &mut CoreCatalogEntry, adapter: &str, asset_repo: &str| {
+            let identity = release.identity.as_mut().unwrap();
+            identity.adapter.repo = format!("https://github.com/Project-Shinkirou/{adapter}");
+            release.version = identity.version();
+            release.release_tag = format!("core-reminori-{}", release.version);
+            release.url = format!(
+                "https://github.com/Project-Shinkirou/{asset_repo}/releases/download/{}/core.zip",
+                release.release_tag
+            );
+        };
+        set_origin(&mut release, "ReMinori", "ReMinori");
+        parse_core_catalog(&serde_json::to_vec(&catalog(vec![release.clone()])).unwrap()).unwrap();
+        for (adapter, asset_repo) in [
+            ("ReMinori", "reminori"),
+            ("ReMinori", "rfvp"),
+            ("rfvp", "ReMinori"),
+            ("rfvp", "rfvp"),
+            ("unknown", "unknown"),
+        ] {
+            set_origin(&mut release, adapter, asset_repo);
+            assert_core_url_error(&catalog(vec![release.clone()]));
+        }
     }
 
     #[test]
@@ -457,7 +619,7 @@ mod tests {
             wrong_upstream.version = wrong_upstream.identity.as_ref().unwrap().version();
             wrong_upstream.release_tag = format!("core-engine-{}", wrong_upstream.version);
             wrong_upstream.url = format!(
-                "{CORE_RELEASE_URL_PREFIX}{}/engine.zip",
+                "{LEGACY_CORE_RELEASE_URL_PREFIX}{}/engine.zip",
                 wrong_upstream.release_tag
             );
             assert!(wrong_upstream.validate().is_err(), "{repository}");

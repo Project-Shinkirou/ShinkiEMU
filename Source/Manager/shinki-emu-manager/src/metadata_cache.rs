@@ -9,9 +9,10 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use shinki_emu_metadata::{
-    CompatibilityDatabase, CoreCatalog, MAX_METADATA_FILE_BYTES, METADATA_INDEX_FILE,
-    MetadataIndex, PresetDatabase, parse_compatibility_database, parse_core_catalog,
-    parse_metadata_index, parse_preset_database,
+    CORE_CATALOG_SCHEMA_VERSION, CORE_CATALOG_V2_SCHEMA_VERSION, CompatibilityDatabase, CoreCatalog,
+    LEGACY_CORE_CATALOG_SCHEMA_VERSION, MAX_METADATA_FILE_BYTES, METADATA_INDEX_FILE, MetadataIndex,
+    PresetDatabase, parse_compatibility_database, parse_core_catalog, parse_metadata_index,
+    parse_preset_database,
 };
 
 pub(crate) const METADATA_DIRECTORY: &str = "metadata";
@@ -22,6 +23,7 @@ const COMPATIBILITY_V5_FILE: &str = "compatibility-v5.json";
 const PRESETS_FILE: &str = "presets.json";
 const CORES_FILE: &str = "cores.json";
 const CORES_V2_FILE: &str = "cores-v2.json";
+const CORES_V3_FILE: &str = "cores-v3.json";
 const PATCHES_FILE: &str = "patches-v2.json";
 const PATCH_DIRECTORY: &str = "patches";
 
@@ -61,6 +63,7 @@ impl MetadataCatalog {
                     | PRESETS_FILE
                     | CORES_FILE
                     | CORES_V2_FILE
+                    | CORES_V3_FILE
                     | PATCHES_FILE
             ) {
                 contents.insert(file.path.as_str(), bytes);
@@ -80,12 +83,17 @@ impl MetadataCatalog {
             .map_err(|error| error.to_string())?;
         let presets =
             parse_preset_database(required(PRESETS_FILE)?).map_err(|error| error.to_string())?;
-        let core_file = if contents.contains_key(CORES_V2_FILE) {
-            CORES_V2_FILE
+        let (core_file, core_schema) = if contents.contains_key(CORES_V3_FILE) {
+            (CORES_V3_FILE, CORE_CATALOG_SCHEMA_VERSION)
+        } else if contents.contains_key(CORES_V2_FILE) {
+            (CORES_V2_FILE, CORE_CATALOG_V2_SCHEMA_VERSION)
         } else {
-            CORES_FILE
+            (CORES_FILE, LEGACY_CORE_CATALOG_SCHEMA_VERSION)
         };
         let cores = parse_core_catalog(required(core_file)?).map_err(|error| error.to_string())?;
+        if cores.schema != core_schema {
+            return Err(format!("SHINKI_EMU_METADATA_CACHE_INVALID: {core_file}"));
+        }
         let patches = shinki_emu_metadata::parse_patch_catalog(required(PATCHES_FILE)?)
             .map_err(|error| error.to_string())?;
         for patch in &patches.entries {
