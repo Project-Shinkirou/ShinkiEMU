@@ -11,14 +11,12 @@ description: Cargo 打包、签名、发布条件和历史交付记录。
 
 ## 打包与发布
 
-`package` 会运行锁定依赖的 release 构建，将 Cargo 报告的库、资源和原生运行依赖放进新的输出目录。运行前先安装 `cargo-about`。核心包保留 ABI v3 的 `core.json` 和文件哈希。包内包含 `cargo-about` 生成的 Rust 许可声明、明确列出的核心与原生依赖声明，以及适用的 Manager 离线元数据。仍需遵守第三方许可和重链接义务。
+Manager 的 `package` 构建并打包宿主，不构建核心。各核心由所属仓库的 CI 构建，按目标生成独立包或已链接的签名宿主输入。独立包仍使用 ABI v3、`core.json` 和逐文件哈希；许可、对应源码和重链接要求不变。打包前先安装 `cargo-about`。
 
 ```sh
-cargo xtask package --target x86_64-pc-windows-msvc --core rfvp --out .work/rfvp-package
 cargo xtask package --target x86_64-pc-windows-msvc --manager --version 0.1.0-qa.1 --out .work/manager-package
 cargo xtask package --target aarch64-linux-android --manager --version 0.1.0-qa.1 --out .work/android-test
 cargo xtask package --target x86_64-unknown-linux-gnu --manager --version 0.1.0-qa.1 --out .work/linux-manager
-cargo xtask package --target aarch64-linux-android --core impacto --out .work/impacto-arm64
 ```
 
 测试构建使用不同的 SemVer，例如 `0.1.0-qa.1`。Gradle 首次同步成功后，可设置 `SHINKI_EMU_GRADLE_OFFLINE=1` 离线打包。
@@ -27,34 +25,31 @@ cargo xtask package --target aarch64-linux-android --core impacto --out .work/im
 
 调试版和正式版使用同一套安装规则：从官方目录下载核心，或导入兼容的本地核心 ZIP。本地 ZIP 不必收录到官方目录。安装后重启 Manager。
 
-KiriKiri 的 Java、AIDL 和 JAR 由宿主 Cargo 库生成，与原生核心使用同一 fork 提交。Manager 打 APK 时只生成一次宿主文件，不构建这两个原生核心。用 `package --core <id>` 单独生成核心 ZIP。
+两个 KiriKiri fork 分别生成 Java、AIDL、JAR 和许可文件。Manager 打包前从 `SHINKI_EMU_CORE_INPUTS` 读取输入，用 `SHINKI_EMU_CORE_INPUT_LOCK` 核对回执和文件哈希，再核对 `build/core-producers.toml` 中各自的 `host_commit`。
 APK 通过随包适配器转发生命周期事件。核心专用 JNI 留在适配器内，原生核心在启用时仍通过现有 `AndroidContextV1` 获取进程级上下文。
 
-切换 Impacto 时，先确认组织 fork 上可获取 `Cargo.lock` 固定的提交，再发布序号 4。用 `cargo xtask release --component impacto --target <triple>` 分别准备两个 Android ABI 的产物及对应源码包。确认官方目录已收录两份 ZIP 后，再发布取消静态 Impacto 的 Manager。保留旧的序号 3 发行资产。
+分仓切换先发布 Manager；确认 Manager 发布可访问，再由各核心仓库发布已验收的目标包。在目录中新增对应组织仓库的公开 URL、大小和 SHA-256。不要覆盖旧标签、资产或已有序号。
 
-制作正式 APK 时，`cargo xtask package` 核对正式签名证书、包名 `org.shinkirou.shinkiemu`、指定的 `versionName` 和 `versionCode`，以及 `minSdk` 28。`release.yml` 用 `github.run_number` 设置 `SHINKI_EMU_ANDROID_VERSION_CODE`，每次公开的 APK 的 `versionCode` 都必须高于上一版。保留现有工作流文件，不要重建、改名或用另一个文件替代，否则编号可能从 1 重新开始，已安装的用户无法升级。
+制作正式 APK 时，`cargo xtask package` 核对正式签名证书、包名 `org.shinkirou.shinkiemu`、指定的 `versionName` 和 `versionCode`，以及 `minSdk` 28。私有签名构建须用 `SHINKI_EMU_ANDROID_VERSION_CODE` 指定高于上一公开版本的值，否则已安装的用户无法升级。
 
-macOS 产出 `.app`。iOS 仍只提供测试包：模拟器 `.app` 用 ad hoc 签名，真机 `.ipa` 用 Apple Development 证书和匹配的开发描述文件。CI 和发布记录逐项核对八个签名框架以及产品提交。
-普通 CI 只构建真机目标并检查原生依赖，不读取签名密钥，也不生成可安装的 IPA。
+macOS 产出 `.app`。iOS 模拟器 `.app` 用 ad hoc 签名，真机测试 `.ipa` 用 Apple Development 证书和匹配的开发描述文件。Manager 签名时消费各核心仓库生成的已链接输入，并用产品提交分别核对宿主、各核心来源及文件哈希。普通 CI 不读取签名密钥，也不生成可安装的 IPA。
 
 打包时用 `SHINKI_EMU_MANAGER_FEATURES` 追加 Cargo feature，以逗号分隔。OHOS 的 ARM64 HAP 随包提供独立的 Musica 库，使用 OpenHarmony SDK 测试 PKI 签名；x86_64 HAP 仍仅用于本地 QA。
 
-打包或发布 Manager、自研核心时，用 `--version` 指定产品的 SemVer；外部核心省略此参数。
-
-外部核心的身份由原项目的 `upstream_identity`、`Cargo.lock` 解析出的适配仓库与提交、`adapter_branch` 和该核心的 `release_sequence` 决定。上游填写真实标签或分支，以及完整提交。外部核心版本为 `<tag|branch>-<ref slug>-<digest>`：取 ref 的前 16 个字节，ASCII 字母转小写，数字保留，其余换成连字符。摘要是上游仓库、ref 类型、ref 名、上游提交、适配仓库、适配分支、适配提交及十进制序号的 SHA-256，每个字段用 UTF-8 编码并在末尾加 LF。标签格式分别为 Manager 的 `manager-v<semver>`、自研核心的 `core-<slug>-v<semver>` 和外部核心的 `core-<slug>-<version>`。标签中的 slug 将核心 ID 转成小写，点和下划线换成连字符。调整外部核心的固定提交或再次发布时递增序号，目录按序号选择最新的带身份记录。
+Manager 和自研核心各自使用所属仓库的 SemVer。外部核心的版本由原项目的真实标签或分支、完整上游提交、适配仓库与提交、`adapter_branch` 和经审查的 `release_sequence` 计算；Manager 的 Cargo 依赖不参与计算。标签保持 `manager-v<semver>`、`core-<slug>-v<semver>` 和 `core-<slug>-<version>`。外部核心重新发行须使用未公开的经确认序号，目录按序号选最新版。
 
 ```sh
-cargo xtask release --component rfvp --dry-run
-cargo xtask release --component rfvp --target x86_64-pc-windows-msvc
+cargo xtask release --component manager --dry-run
+cargo xtask release --component manager --target x86_64-pc-windows-msvc
 ```
 
-`--dry-run` 不构建产品，只列出版本、标签、构建目标。`--target` 构建并将产物与 `release.json` 放在 `.work/release/<tag>/<target>/`。`--publish` 使用 `GH_TOKEN` 或 `GITHUB_TOKEN` 发布准备好的产物，发布核心时还会创建目录更新 PR。发布时核对产物哈希，目录记录公开文件的 SHA-256 和大小。只发 Windows/Android 时，规划、准备和公开都传同样的 `--scope windows-android`，默认范围为 `all`。
+`--dry-run` 只列出 Manager 版本、标签和目标；`--target` 将该目标的产物和 `release.json` 写入 `.work/release/<tag>/<target>/`。`--publish` 使用 `GH_TOKEN` 或 `GITHUB_TOKEN` 发布已审核的 Manager 文件，不发布核心，也不自动提交核心目录。只发 Windows/Android 时，三步均传 `--scope windows-android`。
 
 每份发布记录都要标明本次发布的产品提交。记录来自其他提交，或未记录提交时，需要重新打包。
 
 实玩和 QA 结果供维护者发版时参考，不阻断编译。按实际二进制核对许可、对应源码和重链接材料，包括 [Ren’Py 的分发要求](../licenses/renpy/README.md)。把可公开的材料放进 `.work/release/<tag>/redistribution.zip`。根目录的 `SOURCE.md` 按产物列明许可、精确源码来源和适用的替换或重链接步骤。不要打包未获分发许可的 SDK、游戏资源或密钥。发布工具校验[绑定到本次二进制的收据](../../xtask/README.md#redistribution-review)，上传材料后才公开。
 
-[发布工作流](../../.github/workflows/release.yml)只接受手动触发，负责准备所选组件；由维护者核对实际产物后，在本地执行 `cargo xtask release --publish`。只有同时选择 Manager 和自研核心时才共用 `version`。
+[发布工作流](../../.github/workflows/release.yml)只准备 Manager 桌面包。Android、iOS 和 OpenHarmony 由持有签名材料的构建机使用私有审查后的核心输入组装。维护者核对全部产物及对应源码后，在本地执行 `cargo xtask release --component manager --publish`。
 
 公有仓库的 Actions 产物不是私测渠道。只有已核对所选二进制的上传许可，才使用 `upload_packages=true`；否则在本地或私有仓库准备。
 
@@ -70,7 +65,7 @@ gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/releas
 
 所有受支持的目标都必须有可发布的包。调试签名的 Android APK 不能替代正式包。
 
-下载会为每份产物创建一个目录。将其中的 `<tag>/<target>/` 合并到 `.work/release/<tag>/`。配置好 DevEco、签名目录和 `cargo-about`，用同一份工作副本制作 HAP，核对全部产物并准备再分发材料，再执行发布。`VERSION` 设为该次运行的产品版本：
+下载会为每份产物创建一个目录。将 `<tag>/<target>/` 合并到 `.work/release/<tag>/`，再用同提交、同版本、同范围分别准备 Android、iOS 和 OHOS。核对全部产物并准备再分发材料后再发布。`VERSION` 设为该次运行的 Manager 版本：
 
 ```sh
 cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION"
