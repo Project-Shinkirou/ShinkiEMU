@@ -1,0 +1,45 @@
+# Reviewed producer source for identity display and signed host composition.
+# This file does not add any producer to the Manager Cargo graph.
+[rfvp]
+repo = "https://github.com/Project-Shinkirou/rfvp"
+commit = "9896f61c25227a36f8ee205b46b35b9d25d96420"
+
+[siglus_rs]
+repo = "https://github.com/Project-Shinkirou/siglus_rs"
+commit = "575075a678a17d4e21ac81c24adbef124ab2027e"
+
+[art3m1s-core]
+repo = "https://github.com/Project-Shinkirou/art3m1s-core"
+commit = "a761f0926ee3c7280d696c8c36763500cd319194"
+
+[sena-rs]
+repo = "https://github.com/Project-Shinkirou/sena-rs"
+commit = "c4c4114ae200139d477b7f3180440b3895dc04d9"
+
+[kirikiroid2-web]
+repo = "https://github.com/Project-Shinkirou/kirikiroid2-web"
+commit = "8e0a42a5a247b18c38f886e677545277139764ed"
+
+[ethornell-rs]
+repo = "https://github.com/Project-Shinkirou/ethornell-rs"
+commit = "ee0898860ada086abaca1cac82a05430bb601ab7"
+
+[ReMinori]
+repo = "https://github.com/Project-Shinkirou/ReMinori"
+commit = "f0508bd37c8e74dfb38880d33348c0b133facd11"
+
+[impacto]
+repo = "https://github.com/Project-Shinkirou/impacto"
+commit = "81e4b1f3e6baa1547284e6a75ea9e45c6aa637f7"
+
+[renpy]
+repo = "https://github.com/Project-Shinkirou/renpy"
+commit = "0072512dc0181fa737784f309fbf228b605617dd"
+
+[cmvs-rs]
+repo = "https://github.com/Project-Shinkirou/cmvs-rs"
+commit = "ac721405102574f3298ab5e64c8b20928dcc81d5"
+
+[krkr2]
+repo = "https://github.com/Project-Shinkirou/krkr2"
+commit = "c7edf3e4e4211bfefc9aef6a44798952a1f16ca0"

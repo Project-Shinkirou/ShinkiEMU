@@ -227,11 +227,11 @@ fn write_bundled_core_metadata(target: &str) {
         toml::from_str(&std::fs::read_to_string(inventory).expect("core inventory"))
             .expect("valid core inventory");
     let lock = (ios_frameworks || ohos_target.is_some()).then(|| {
-        let lock = root.join("Cargo.lock");
+        let lock = root.join("build/core-producers.toml");
         println!("cargo:rerun-if-changed={}", lock.display());
         println!("cargo:rerun-if-changed=../../../build/core_adapters.rs");
-        toml::from_str::<toml::Value>(&std::fs::read_to_string(lock).expect("workspace lockfile"))
-            .expect("valid workspace lockfile")
+        toml::from_str::<toml::Value>(&std::fs::read_to_string(lock).expect("core producers"))
+            .expect("valid core producers")
     });
     let mut identities = serde_json::Map::new();
     let mut frameworks = Vec::new();
@@ -271,10 +271,10 @@ fn write_bundled_core_metadata(target: &str) {
         {
             let adapter = lock
                 .as_ref()
-                .and_then(|lock| core_adapters::locked_adapter(lock, id));
+                .and_then(|lock| core_adapters::declared_adapter(lock, id));
             assert!(
                 !hap || adapter.is_some(),
-                "{id}: an external OHOS HAP core requires a Git adapter in Cargo.lock"
+                "{id}: an external OHOS HAP core requires a declared producer"
             );
             if let Some(adapter) = adapter {
                 identities.insert(id.to_owned(), serde_json::json!({

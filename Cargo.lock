@@ -16752,8 +16752,6 @@ dependencies = [
  "sha2 0.11.1",
  "shinki-emu-build",
  "shinki-emu-metadata",
- "shinki-kirikiroid2-web-android-host",
- "shinki-krkr2-android-host",
  "tar",
  "tempfile",
  "toml 1.1.8+spec-1.1.0",

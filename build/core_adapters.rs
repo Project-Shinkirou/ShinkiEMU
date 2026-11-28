@@ -10,30 +10,19 @@ pub struct LockedAdapter<'a> {
     pub commit: &'a str,
 }
 
-/// Read the resolved commit (the fragment), not the requested Git selector.
-/// A local Cargo patch has no Git source to publish.
-pub fn locked_adapter<'a>(lock: &'a toml::Value, id: &str) -> Option<LockedAdapter<'a>> {
-    let id = adapter_id(id);
-    let mut entries = lock.get("package")?.as_array()?.iter().filter(|package| {
-        package
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .and_then(|name| name.strip_prefix("shinki-emu-"))
-            == Some(id)
-    });
-    let source = entries
-        .next()?
-        .get("source")?
-        .as_str()?
-        .strip_prefix("git+")?;
+/// Reviewed producer identity. Cargo resolution does not control the host roster.
+pub fn declared_adapter<'a>(producers: &'a toml::Value, id: &str) -> Option<LockedAdapter<'a>> {
+    let producer = producers.get(id)?;
+    let repo = producer.get("repo")?.as_str()?;
+    let commit = producer.get("commit")?.as_str()?;
     assert!(
-        entries.next().is_none(),
-        "multiple locked adapter packages for {id}"
+        repo.strip_prefix("https://github.com/Project-Shinkirou/")
+            .is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))),
+        "invalid producer repository for {id}"
     );
-    let (url, commit) = source.rsplit_once('#')?;
-    let repo = url.split('?').next()?;
-    Some(LockedAdapter {
-        repo: repo.trim_end_matches(".git"),
-        commit,
-    })
+    assert!(
+        commit.len() == 40 && commit.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        "invalid producer commit for {id}"
+    );
+    Some(LockedAdapter { repo, commit })
 }

@@ -4,6 +4,7 @@
 use crate::{
     binary,
     build::BuildArtifact,
+    core_inputs::{CoreInput, Inputs},
     cores::{Core, Inventory},
     dependencies,
     package::{self, atomic_directory, copy_entries, sha256},
@@ -14,11 +15,7 @@ use object::{
     read::elf::{Dyn, ProgramHeader},
 };
 use sha2::{Digest, Sha256};
-use shinki_emu_build::{
-    BuildAsset,
-    ohos::{MANAGER_LIBRARY as MANAGER, Target},
-};
-use shinki_emu_metadata::CoreIdentity;
+use shinki_emu_build::ohos::{MANAGER_LIBRARY as MANAGER, Target};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -33,10 +30,6 @@ const BUNDLED: &str = "resources/rawfile/bundled/";
 const BUNDLE_RECEIPT: &str = "ohos.json";
 const CORE_SCHEMA: &str = "shinki.emu.core_package.v1";
 
-fn core_version(identity: Option<&CoreIdentity>, product_version: &str) -> String {
-    identity.map_or_else(|| product_version.to_owned(), CoreIdentity::version)
-}
-
 pub(crate) fn cores<'a>(
     inv: &'a Inventory,
     triple: &str,
@@ -45,37 +38,6 @@ pub(crate) fn cores<'a>(
     inv.cores
         .iter()
         .filter_map(move |core| Some((core, core.ohos_hap.as_ref()?.library_for(target?)?)))
-}
-
-struct CoreBuild<'a> {
-    core: &'a Core,
-    library: &'a str,
-    identity: Option<CoreIdentity>,
-    artifact: BuildArtifact,
-}
-
-impl CoreBuild<'_> {
-    fn validate(&self, triple: &str, version: &str, commit: &str) -> Result<()> {
-        let artifact = &self.artifact;
-        let product = if self.identity.is_some() {
-            (None, None)
-        } else {
-            (Some(version), Some(commit))
-        };
-        if artifact.component != self.core.id
-            || artifact.target != triple
-            || (
-                artifact.product_version.as_deref(),
-                artifact.source_commit.as_deref(),
-            ) != product
-        {
-            bail!(
-                "wrong OHOS core artifact for {}/{triple}/{version}",
-                self.core.id
-            );
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,11 +54,18 @@ struct NativeMember {
     sha256: String,
 }
 
+#[derive(Debug)]
+struct StagedCore {
+    manifest: package::CorePackage,
+    commit: String,
+    dependencies: BTreeSet<String>,
+}
+
 #[derive(Debug, Default)]
 struct StagedHap {
     native: BTreeMap<String, NativeMember>,
     raw: BTreeMap<String, String>,
-    cores: BTreeMap<String, package::CorePackage>,
+    cores: BTreeMap<String, StagedCore>,
 }
 
 fn native_basename(name: &str) -> Result<()> {
@@ -106,8 +75,27 @@ fn native_basename(name: &str) -> Result<()> {
     package::portable(name)
 }
 
+fn is_native_file(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .split('.')
+        .skip(1)
+        .any(|part| part.eq_ignore_ascii_case("so"))
+}
+
 impl StagedHap {
     fn add_native(&mut self, name: &str, path: &Path, role: NativeRole) -> Result<()> {
+        self.add_native_file(name, path, role, None)
+    }
+
+    fn add_native_file(
+        &mut self,
+        name: &str,
+        path: &Path,
+        role: NativeRole,
+        sha256_from_input: Option<&str>,
+    ) -> Result<()> {
         native_basename(name)?;
         if let Some((existing, member)) = self
             .native
@@ -117,12 +105,18 @@ impl StagedHap {
             if name != existing
                 || role != NativeRole::Dependency
                 || member.role != role
-                || (member.path != path && member.sha256 != sha256(path)?)
+                || match sha256_from_input {
+                    Some(hash) => member.sha256 != hash,
+                    None => member.path != path && member.sha256 != sha256(path)?,
+                }
             {
                 bail!("conflicting OHOS HAP native library {name} ({existing})");
             }
         } else {
-            let sha256 = sha256(path)?;
+            let sha256 = match sha256_from_input {
+                Some(hash) => hash.to_owned(),
+                None => sha256(path)?,
+            };
             if role != NativeRole::Dependency
                 && self
                     .native
@@ -161,11 +155,12 @@ impl StagedHap {
         let bundled_cores: Vec<_> = self
             .cores
             .values()
-            .map(|core| {
+            .map(|staged| {
+                let core = &staged.manifest;
                 let mut record = serde_json::json!({
                     "plugin_id": core.plugin_id,
                     "version": core.version,
-                    "source_commit": commit,
+                    "source_commit": staged.commit,
                     "abi": core.abi,
                     "library": format!("libs/{abi}/{}", core.library),
                     "sha256": self.native[&core.library].sha256,
@@ -288,7 +283,7 @@ fn hap_name(target: Target, version: &str) -> String {
     )
 }
 
-/// Build and test-sign the HAP from the Manager's Cargo output.
+/// Build and test-sign the HAP from the Manager output and reviewed core inputs.
 pub(crate) fn package(
     inv: &Inventory,
     target: Target,
@@ -297,7 +292,6 @@ pub(crate) fn package(
     out: &Path,
 ) -> Result<PathBuf> {
     let triple = target.rust_target();
-    let roster: Vec<_> = cores(inv, triple).collect();
     let commit = result
         .source_commit
         .as_deref()
@@ -308,24 +302,12 @@ pub(crate) fn package(
     {
         bail!("expected OHOS Manager artifact for {triple}/{version}");
     }
-    let mut builds = Vec::with_capacity(roster.len());
-    for (core, library) in roster {
-        let identity = core.ohos_identity(&inv.root)?;
-        let artifact = crate::build::execute_ohos_hap(inv, triple, &core.id, version)?;
-        let build = CoreBuild {
-            core,
-            library,
-            identity,
-            artifact,
-        };
-        build.validate(triple, version, commit)?;
-        builds.push(build);
-    }
+    let inputs = load_core_inputs(inv, triple)?;
     let tools = tools()?;
     let signing = signing_material(&tools)?;
     let project = inv.root.join("Platforms/OHOS");
     atomic_directory(out, |stage| {
-        let (contents, mut record) = stage_inputs(inv, target, result, &builds, &tools, &project)?;
+        let (contents, mut record) = stage_inputs(inv, target, result, inputs, &tools, &project)?;
         let unsigned = build_hap(&tools, target, &project, version)?;
         let name = hap_name(target, version);
         let hap = stage.join(&name);
@@ -343,6 +325,13 @@ pub(crate) fn package(
     Ok(out.to_owned())
 }
 
+fn load_core_inputs<'a>(inv: &'a Inventory, triple: &str) -> Result<Vec<(&'a str, CoreInput)>> {
+    let inputs = Inputs::from_environment()?;
+    cores(inv, triple)
+        .map(|(core, basename)| Ok((basename, inputs.core(inv, core, triple)?)))
+        .collect()
+}
+
 pub(crate) fn verify_receipt_roster(
     inv: &Inventory,
     triple: &str,
@@ -351,8 +340,27 @@ pub(crate) fn verify_receipt_roster(
     receipt: &serde_json::Value,
 ) -> Result<()> {
     let target = Target::from_rust_target(triple).context("OHOS receipt target")?;
+    let inputs = load_core_inputs(inv, triple)?;
+    verify_receipt(
+        target,
+        version,
+        commit,
+        receipt,
+        inputs
+            .iter()
+            .map(|(basename, input)| (*basename, &input.manifest, input.commit.as_str())),
+    )
+}
+
+fn verify_receipt<'a>(
+    target: Target,
+    version: &str,
+    commit: &str,
+    receipt: &serde_json::Value,
+    expected: impl Iterator<Item = (&'a str, &'a package::CorePackage, &'a str)>,
+) -> Result<()> {
     let abi = target.abi();
-    if receipt["target"] != triple
+    if receipt["target"] != target.rust_target()
         || receipt["version"] != version
         || receipt["source_commit"] != commit
         || receipt["local_qa"] != target.local_qa()
@@ -383,8 +391,8 @@ pub(crate) fn verify_receipt_roster(
             bail!("invalid OHOS native library digest in receipt: {path}");
         }
     }
-    let expected: BTreeMap<_, _> = cores(inv, triple)
-        .map(|(core, library)| (core.id.as_str(), (core, library)))
+    let expected: BTreeMap<_, _> = expected
+        .map(|(basename, core, commit)| (core.plugin_id.as_str(), (basename, core, commit)))
         .collect();
     if records.len() != expected.len() {
         bail!("wrong core roster size in OHOS receipt");
@@ -394,20 +402,41 @@ pub(crate) fn verify_receipt_roster(
         let id = record["plugin_id"]
             .as_str()
             .context("OHOS receipt plugin ID")?;
-        let (core, basename) = expected
+        let &(basename, core, source_commit) = expected
             .get(id)
             .context("unexpected core in OHOS receipt")?;
-        let identity = core.ohos_identity(&inv.root)?;
+        let library = core
+            .files
+            .iter()
+            .find(|file| file.path == core.library)
+            .context("missing OHOS core library record")?;
         let path = format!("{prefix}{basename}");
         if !seen.insert(id)
-            || record["version"] != core_version(identity.as_ref(), version)
-            || record["identity"] != serde_json::to_value(&identity)?
-            || record["source_commit"] != commit
+            || record["version"] != core.version
+            || record["identity"] != serde_json::to_value(&core.identity)?
+            || record["source_commit"] != source_commit
             || record["abi"] != shinki_emu_build::ABI
+            || record["sha256"] != library.sha256
             || record["library"] != path
             || libraries.get(&path) != Some(&record["sha256"])
         {
             bail!("wrong OHOS receipt for core {id}");
+        }
+        for dependency in core
+            .files
+            .iter()
+            .filter(|file| file.path != core.library && is_native_file(&file.path))
+        {
+            native_basename(&dependency.path)?;
+            let path = format!("{prefix}{}", dependency.path);
+            if libraries.get(&path).and_then(serde_json::Value::as_str)
+                != Some(dependency.sha256.as_str())
+            {
+                bail!(
+                    "wrong OHOS receipt dependency for core {id}: {}",
+                    dependency.path
+                );
+            }
         }
     }
     Ok(())
@@ -419,7 +448,7 @@ fn stage_inputs(
     inv: &Inventory,
     target: Target,
     result: &BuildArtifact,
-    builds: &[CoreBuild<'_>],
+    inputs: Vec<(&str, CoreInput)>,
     tools: &Tools,
     project: &Path,
 ) -> Result<(StagedHap, serde_json::Value)> {
@@ -434,22 +463,6 @@ fn stage_inputs(
     }
     let mut contents = StagedHap::default();
     contents.add_native(MANAGER, &result.library, NativeRole::Manager)?;
-    for build in builds {
-        contents.add_native(build.library, &build.artifact.library, NativeRole::Core)?;
-    }
-    contents.add_closure(inv, target, result)?;
-    for build in builds {
-        contents.add_closure(inv, target, &build.artifact)?;
-    }
-    let libs = libs.join(target.abi());
-    fs::create_dir_all(&libs)?;
-    let native: Vec<_> = contents
-        .native
-        .iter()
-        .map(|(name, member)| (member.path.clone(), name.clone()))
-        .collect();
-    copy_entries(&native, &libs)?;
-
     let temp = crate::temporary::directory()?;
     let mut entries = vec![(
         inv.root.join("THIRD_PARTY_NOTICES.md"),
@@ -463,17 +476,19 @@ fn stage_inputs(
     );
     entries.extend(package::metadata_entries(inv, temp.path())?);
     entries.extend(package::licenses(inv, result, temp.path())?);
-    for build in builds {
-        let digest = &contents.native[build.library].sha256;
-        let manifest = stage_core_manifest(inv, build, digest, temp.path(), &mut entries)?;
-        if contents
-            .cores
-            .insert(manifest.plugin_id.clone(), manifest)
-            .is_some()
-        {
-            bail!("duplicate OHOS HAP core {}", build.core.id);
-        }
+    for (basename, input) in inputs {
+        stage_core_input(&mut contents, basename, input, temp.path(), &mut entries)?;
     }
+    contents.add_closure(inv, target, result)?;
+    let libs = libs.join(target.abi());
+    fs::create_dir_all(&libs)?;
+    let native: Vec<_> = contents
+        .native
+        .iter()
+        .map(|(name, member)| (member.path.clone(), name.clone()))
+        .collect();
+    copy_entries(&native, &libs)?;
+
     let version = result
         .product_version
         .as_deref()
@@ -483,14 +498,15 @@ fn stage_inputs(
         .as_deref()
         .context("OHOS Manager source commit")?;
     let receipt = contents.receipt(target, version, commit);
-    verify_receipt_roster(inv, target.rust_target(), version, commit, &receipt)?;
     let receipt_path = temp.path().join(BUNDLE_RECEIPT);
     fs::write(&receipt_path, serde_json::to_vec_pretty(&receipt)?)?;
     entries.push((receipt_path, BUNDLE_RECEIPT.into()));
     fs::create_dir_all(&bundled)?;
     copy_entries(&entries, &bundled)?;
     for (source, name) in entries {
-        contents.raw.insert(name, sha256(&source)?);
+        if let std::collections::btree_map::Entry::Vacant(entry) = contents.raw.entry(name) {
+            entry.insert(sha256(&source)?);
+        }
     }
     // Read by ManagerBridge.ets `extractBundled`.
     let manifest = bundled.join("bundled.manifest");
@@ -508,137 +524,75 @@ fn stage_inputs(
     Ok((contents, receipt))
 }
 
-fn stage_core_manifest(
-    inv: &Inventory,
-    bundle: &CoreBuild<'_>,
-    library_sha256: &str,
+/// Project a verified producer package into the HAP's native and rawfile trees.
+/// Keep the producer digests as the expected hashes for signed archive verification.
+fn stage_core_input(
+    contents: &mut StagedHap,
+    basename: &str,
+    input: CoreInput,
     scratch: &Path,
     entries: &mut Vec<(PathBuf, String)>,
-) -> Result<package::CorePackage> {
-    let core = bundle.core;
-    let artifact = &bundle.artifact;
-    let library = bundle.library;
-    let id = &core.id;
-    let build = artifact
-        .core_build
-        .as_ref()
-        .context("OHOS bundled core build manifest")?;
-    build.validate()?;
-    if build.plugin_id != *id
-        || build.target != artifact.target
-        || !matches!(
-            build.artifact_kind.as_str(),
-            "rust-cdylib" | "native-shared"
-        )
-        || build
-            .native_library
-            .as_ref()
-            .is_some_and(|path| path != &artifact.library)
-    {
-        bail!(
-            "wrong OHOS bundled core build manifest for {id}/{}",
-            artifact.target
-        );
-    }
-    let scratch = scratch.join(id);
-    fs::create_dir(&scratch)?;
-    let mut files = vec![package::FileRecord {
-        path: library.into(),
-        sha256: library_sha256.into(),
-    }];
-    let mut data = package::licenses(inv, artifact, &scratch)?;
-    core_assets(inv, core, build, &mut data)?;
-    for (source, relative) in data {
-        if Path::new(&relative)
-            .extension()
-            .is_some_and(|extension| extension == "so")
-        {
-            bail!("native code may not be staged in the HAP's rawfile data");
-        }
-        files.push(package::FileRecord {
-            path: relative.clone(),
-            sha256: sha256(&source)?,
-        });
-        entries.push((source, format!("cores/{id}/{relative}")));
-    }
-    let version = match &bundle.identity {
-        Some(identity) => identity.version(),
-        None => {
-            let commit = artifact
-                .source_commit
-                .as_deref()
-                .context("OHOS first-party core source commit")?;
-            let product_source = package::write_product_source_commit(&scratch, commit)?;
-            entries.push((
-                scratch.join(&product_source.path),
-                format!("cores/{id}/{}", product_source.path),
-            ));
-            files.push(product_source);
-            artifact
-                .product_version
-                .clone()
-                .context("OHOS first-party core product version")?
-        }
-    };
-    shinki_emu_metadata::validate_core_version(&version, bundle.identity.as_ref())?;
-    files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
-    let declaration = package::CorePackage {
-        schema: CORE_SCHEMA.into(),
-        plugin_id: id.clone(),
-        library: library.into(),
-        version,
-        identity: bundle.identity.clone(),
-        recognition: core.recognition.clone(),
-        abi: shinki_emu_build::ABI.into(),
-        files,
-    };
-    let path = scratch.join("core.json");
-    fs::write(&path, serde_json::to_vec_pretty(&declaration)?)?;
-    entries.push((path, format!("cores/{id}/core.json")));
-    Ok(declaration)
-}
-
-fn core_assets(
-    inv: &Inventory,
-    core: &Core,
-    build: &shinki_emu_build::CoreBuildManifest,
-    data: &mut Vec<(PathBuf, String)>,
 ) -> Result<()> {
-    for asset in build.licenses.iter().chain(&build.resources) {
-        data.extend(package::asset_entries(asset)?);
-    }
-    let licenses = core.license_files(&inv.root, &build.target)?;
-    if build.licenses.is_empty() && licenses.is_empty() {
-        bail!("OHOS bundled core {} must have license inputs", core.id);
-    }
-    let mut seen: BTreeSet<_> = data
-        .iter()
-        .map(|(source, _)| dunce::canonicalize(source))
-        .collect::<io::Result<_>>()?;
-    let mut add_inventory_asset = |asset| -> Result<()> {
-        for (source, dest) in package::asset_entries(&asset)? {
-            if seen.insert(dunce::canonicalize(&source)?) {
-                data.push((source, dest));
-            }
+    let CoreInput {
+        mut manifest,
+        commit,
+        library,
+        files,
+    } = input;
+    let id = &manifest.plugin_id;
+    native_basename(&manifest.library)?;
+    let source_name = std::mem::replace(&mut manifest.library, basename.to_owned());
+    let mut files: BTreeMap<_, _> = files
+        .into_iter()
+        .map(|(source, name)| (name, source))
+        .collect();
+    let mut dependencies = BTreeSet::new();
+    let mut has_library = false;
+    for file in &mut manifest.files {
+        if file.path == source_name {
+            contents.add_native_file(basename, &library, NativeRole::Core, Some(&file.sha256))?;
+            file.path = basename.to_owned();
+            has_library = true;
+            continue;
         }
-        Ok(())
-    };
-    for (source, path) in licenses {
-        add_inventory_asset(BuildAsset {
-            source,
-            dest: format!("licenses/inventory/{path}"),
-        })?;
+        let source = files
+            .remove(&file.path)
+            .with_context(|| format!("missing OHOS core input file: {id}/{}", file.path))?;
+        if is_native_file(&file.path) {
+            // Only portable .so basenames can be loaded from the HAP linker namespace.
+            contents.add_native_file(
+                &file.path,
+                &source,
+                NativeRole::Dependency,
+                Some(&file.sha256),
+            )?;
+            dependencies.insert(file.path.clone());
+        } else {
+            let raw = format!("cores/{id}/{}", file.path);
+            contents.raw.insert(raw.clone(), file.sha256.clone());
+            entries.push((source, raw));
+        }
     }
-    for path in &core.resources {
-        let filename = Path::new(path)
-            .file_name()
-            .context("OHOS core resource filename")?
-            .to_string_lossy();
-        add_inventory_asset(BuildAsset {
-            source: inv.root.join(path),
-            dest: format!("Resources/{filename}"),
-        })?;
+    if !has_library {
+        bail!("missing OHOS core input library record for {id}");
     }
+    manifest
+        .files
+        .retain(|file| !dependencies.contains(&file.path));
+    manifest.files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    let directory = scratch.join(id);
+    fs::create_dir(&directory)?;
+    let path = directory.join("core.json");
+    fs::write(&path, serde_json::to_vec_pretty(&manifest)?)?;
+    entries.push((path, format!("cores/{id}/core.json")));
+    contents.cores.insert(
+        id.clone(),
+        StagedCore {
+            manifest,
+            commit,
+            dependencies,
+        },
+    );
     Ok(())
 }
 
@@ -1006,8 +960,8 @@ fn verify_archive(
         bail!("wrong target, product provenance or roster in signed HAP receipt");
     }
     let mut libraries = BTreeSet::new();
-    let commit_sha256 = hex::encode(Sha256::digest(commit));
-    for (id, expected) in &contents.cores {
+    for (id, staged) in &contents.cores {
+        let expected = &staged.manifest;
         let prefix = format!("cores/{id}/");
         let path = format!("{prefix}core.json");
         let core: package::CorePackage =
@@ -1018,6 +972,8 @@ fn verify_archive(
             || core.library != expected.library
             || core.version != expected.version
             || core.identity != expected.identity
+            || core.recognition != expected.recognition
+            || core.files.len() != expected.files.len()
             || core.abi != shinki_emu_build::ABI
             || !libraries.insert(expected.library.as_str())
             || contents
@@ -1047,12 +1003,13 @@ fn verify_archive(
         let product_source = contents.raw.get(&format!("{prefix}source-commit.txt"));
         let has_product_record = paths.contains("source-commit.txt");
         let valid_source = if core.identity.is_none() {
-            has_product_record && product_source == Some(&commit_sha256)
+            has_product_record
+                && product_source == Some(&hex::encode(Sha256::digest(staged.commit.as_bytes())))
         } else {
             !has_product_record && product_source.is_none()
         };
         if !valid_source {
-            bail!("wrong product source commit payload for signed HAP core {id}");
+            bail!("wrong source commit payload for signed HAP core {id}");
         }
     }
     if contents
@@ -1111,14 +1068,23 @@ fn verify_native_closure(
         }
         Ok(())
     }
-    let mut done = BTreeSet::new();
     let mut visiting = BTreeSet::new();
-    for (name, member) in &contents.native {
-        if member.role != NativeRole::Dependency {
-            visit(name, target, contents, needed, &mut visiting, &mut done)?;
+    let mut used = BTreeSet::new();
+    visit(MANAGER, target, contents, needed, &mut visiting, &mut used)?;
+    used.remove(MANAGER);
+    for core in contents.cores.values() {
+        let name = core.manifest.library.as_str();
+        let mut closure = BTreeSet::new();
+        visit(name, target, contents, needed, &mut visiting, &mut closure)?;
+        closure.remove(name);
+        if closure.len() != core.dependencies.len()
+            || closure.iter().any(|name| !core.dependencies.contains(*name))
+        {
+            bail!("{name} does not match its OHOS core input dependency closure");
         }
+        used.extend(closure);
     }
-    if done.len() != contents.native.len() {
+    if used.len() + contents.cores.len() + 1 != contents.native.len() {
         bail!("OHOS HAP contains an unused native dependency");
     }
     Ok(())
@@ -1290,6 +1256,7 @@ fn verify_native(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shinki_emu_metadata::{AdapterIdentity, CoreIdentity, UpstreamIdentity, UpstreamRefKind};
     use std::io::{Cursor, Write};
     use zip::write::SimpleFileOptions;
 
@@ -1298,6 +1265,9 @@ mod tests {
     const DEP: &str = "libshinki_emu_fixture_dep.so";
     const VERSION: &str = "1.0.0";
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+    const CORE_VERSION: &str = "2.1.0";
+    const CORE_COMMIT: &str = "0123456789012345678901234567890123456789";
+    const FORK_COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
 
     // The verifier inspects ELF headers and the dynamic symbol table. Build
     // only those fields so the fixture runs on hosts without an OHOS SDK.
@@ -1361,6 +1331,64 @@ mod tests {
 
     type Members = Vec<(String, Vec<u8>)>;
 
+    fn fixture_core(
+        directory: &Path,
+        scratch: &Path,
+        (id, name): (&str, &str),
+        deps: &[&str],
+        identity: Option<&CoreIdentity>,
+    ) -> Result<CoreInput> {
+        let root = scratch.join("inputs").join(id);
+        let library = directory.join(name);
+        let (version, commit) = match identity {
+            Some(identity) => (identity.version(), identity.adapter.commit.clone()),
+            None => (CORE_VERSION.into(), CORE_COMMIT.into()),
+        };
+        let mut files: Vec<_> = deps
+            .iter()
+            .map(|&dep| (directory.join(dep), dep.to_owned()))
+            .collect();
+        for (name, data) in [
+            ("licenses/LICENSE", b"synthetic fixture license".as_slice()),
+            ("Resources/fonts/OFL.txt", b"synthetic resource".as_slice()),
+        ] {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(&path, data)?;
+            files.push((path, name.into()));
+        }
+        if identity.is_none() {
+            let path = root.join("source-commit.txt");
+            fs::write(&path, &commit)?;
+            files.push((path, "source-commit.txt".into()));
+        }
+        let mut records = vec![package::FileRecord {
+            path: name.into(),
+            sha256: sha256(&library)?,
+        }];
+        for (source, name) in &files {
+            records.push(package::FileRecord {
+                path: name.clone(),
+                sha256: sha256(source)?,
+            });
+        }
+        Ok(CoreInput {
+            manifest: package::CorePackage {
+                schema: CORE_SCHEMA.into(),
+                plugin_id: id.into(),
+                library: name.into(),
+                version,
+                identity: identity.cloned(),
+                recognition: Default::default(),
+                abi: shinki_emu_build::ABI.into(),
+                files: records,
+            },
+            commit,
+            library,
+            files,
+        })
+    }
+
     fn fixture(
         target: Target,
         directory: &Path,
@@ -1368,68 +1396,39 @@ mod tests {
         deps: &[&str],
         external: Option<(&str, &CoreIdentity)>,
     ) -> Result<(StagedHap, Members)> {
+        let scratch = crate::temporary::directory()?;
         let mut contents = StagedHap::default();
+        contents.add_native(MANAGER, &directory.join(MANAGER), NativeRole::Manager)?;
+        let mut entries = Vec::new();
+        for &(id, name) in roster {
+            let identity = external
+                .filter(|(external_id, _)| *external_id == id)
+                .map(|(_, identity)| identity);
+            let input = fixture_core(directory, scratch.path(), (id, name), deps, identity)?;
+            stage_core_input(&mut contents, name, input, scratch.path(), &mut entries)?;
+        }
         let mut members = Vec::new();
-        for (basename, role) in [(MANAGER, NativeRole::Manager)]
-            .into_iter()
-            .chain(roster.iter().map(|&(_, name)| (name, NativeRole::Core)))
-            .chain(deps.iter().map(|&name| (name, NativeRole::Dependency)))
-        {
-            let path = directory.join(basename);
-            contents.add_native(basename, &path, role)?;
-            members.push((format!("libs/{}/{basename}", target.abi()), fs::read(path)?));
+        for (basename, member) in &contents.native {
+            members.push((
+                format!("libs/{}/{basename}", target.abi()),
+                fs::read(&member.path)?,
+            ));
         }
         let module = serde_json::json!({
             "app": {"bundleName": BUNDLE_NAME, "versionName": VERSION, "versionCode": 1},
             "module": {"name": "entry", "type": "entry", "packageName": "entry"},
         });
         members.push(("module.json".into(), serde_json::to_vec(&module)?));
-        let mut raw = BTreeMap::from([("metadata/index.json".to_owned(), b"{}".to_vec())]);
-        for &(id, name) in roster {
-            let license = b"synthetic fixture license";
-            let identity = external
-                .filter(|(external_id, _)| *external_id == id)
-                .map(|(_, identity)| identity);
-            let mut manifest = package::CorePackage {
-                schema: CORE_SCHEMA.into(),
-                plugin_id: id.into(),
-                library: name.into(),
-                version: core_version(identity, VERSION),
-                identity: identity.cloned(),
-                recognition: Default::default(),
-                abi: shinki_emu_build::ABI.into(),
-                files: vec![
-                    package::FileRecord {
-                        path: name.into(),
-                        sha256: contents.native[name].sha256.clone(),
-                    },
-                    package::FileRecord {
-                        path: "licenses/LICENSE".into(),
-                        sha256: digest(license),
-                    },
-                ],
-            };
-            if identity.is_none() {
-                manifest.files.push(package::FileRecord {
-                    path: "source-commit.txt".into(),
-                    sha256: digest(COMMIT.as_bytes()),
-                });
-                raw.insert(
-                    format!("cores/{id}/source-commit.txt"),
-                    COMMIT.as_bytes().to_vec(),
-                );
-            }
-            raw.insert(
-                format!("cores/{id}/core.json"),
-                serde_json::to_vec(&manifest)?,
-            );
-            raw.insert(format!("cores/{id}/licenses/LICENSE"), license.to_vec());
-            contents.cores.insert(id.into(), manifest);
+        let mut raw = BTreeMap::from([
+            ("metadata/index.json".to_owned(), b"{}".to_vec()),
+            (
+                BUNDLE_RECEIPT.into(),
+                serde_json::to_vec(&contents.receipt(target, VERSION, COMMIT))?,
+            ),
+        ]);
+        for (source, name) in entries {
+            raw.insert(name, fs::read(source)?);
         }
-        raw.insert(
-            BUNDLE_RECEIPT.into(),
-            serde_json::to_vec(&contents.receipt(target, VERSION, COMMIT))?,
-        );
         let extraction_list = raw
             .keys()
             .map(String::as_str)
@@ -1438,7 +1437,10 @@ mod tests {
             + "\n";
         raw.insert("bundled.manifest".to_owned(), extraction_list.into_bytes());
         for (name, data) in raw {
-            contents.raw.insert(name.clone(), digest(&data));
+            contents
+                .raw
+                .entry(name.clone())
+                .or_insert_with(|| digest(&data));
             members.push((format!("{BUNDLED}{name}"), data));
         }
         Ok((contents, members))
@@ -1597,7 +1599,7 @@ mod tests {
             assert!(verify_native(target, &alpha, MANAGER, NativeRole::Manager).is_err());
             assert!(verify_native(target, &alpha, DEP, NativeRole::Dependency).is_err());
             let core = staged.cores.get_mut(TWO.0).unwrap();
-            core.abi = "shinki.emu.native.c.v2".into();
+            core.manifest.abi = "shinki.emu.native.c.v2".into();
             assert!(verify(target, archive(target, &members, None)?, &staged).is_err());
         }
         Ok(())
@@ -1615,28 +1617,29 @@ mod tests {
     }
 
     #[test]
-    fn ohos_receipt_and_hap_bind_external_adapter_to_product() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut inv = Inventory::load(root)?;
+    fn ohos_receipt_and_hap_bind_provenance_to_each_artifact() -> Result<()> {
         let target = Target::Arm64;
-        let triple = target.rust_target();
         let external = ("rfvp", "libshinki_emu_rfvp.so");
-        let fork = inv
-            .cores
-            .iter_mut()
-            .find(|core| core.id == external.0)
-            .unwrap();
-        fork.ohos_hap = Some(toml::from_str(&format!("library = {:?}", external.1))?);
-        let locked = fork.ohos_identity(root)?.unwrap();
+        let locked = CoreIdentity {
+            upstream: UpstreamIdentity {
+                repo: "https://github.com/fixture/rfvp".into(),
+                ref_kind: UpstreamRefKind::Tag,
+                ref_name: "v1.2".into(),
+                commit: "2".repeat(40),
+            },
+            adapter: AdapterIdentity {
+                repo: "https://github.com/Project-Shinkirou/rfvp".into(),
+                branch: "shinki-emu".into(),
+                commit: FORK_COMMIT.into(),
+            },
+            release_sequence: 1,
+        };
+        locked.validate()?;
         let mut swapped = locked.clone();
-        swapped.adapter = inv.core("siglus_rs")?.ohos_identity(root)?.unwrap().adapter;
+        swapped.adapter.repo = "https://github.com/Project-Shinkirou/other".into();
         swapped.validate()?;
-        inv.cores
-            .retain(|core| core.id == external.0 || core.id == "shinki.emu.musica");
 
-        let roster: Vec<_> = cores(&inv, triple)
-            .map(|(core, basename)| (core.id.as_str(), basename))
-            .collect();
+        let roster = [ONE, external];
         let directory = crate::temporary::directory()?;
         fs::write(directory.path().join(MANAGER), elf(target, false))?;
         for (index, &(_, name)) in roster.iter().enumerate() {
@@ -1663,15 +1666,30 @@ mod tests {
         verify(&staged, &members)?;
 
         let good_receipt = staged.receipt(target, VERSION, COMMIT);
+        let verify_roster = |staged: &StagedHap, receipt: &serde_json::Value| {
+            verify_receipt(
+                target,
+                VERSION,
+                COMMIT,
+                receipt,
+                staged.cores.values().map(|core| {
+                    (
+                        core.manifest.library.as_str(),
+                        &core.manifest,
+                        core.commit.as_str(),
+                    )
+                }),
+            )
+        };
+        verify_roster(&staged, &good_receipt)?;
         let mut receipt = good_receipt.clone();
-        verify_receipt_roster(&inv, triple, VERSION, COMMIT, &receipt)?;
         let records = receipt["bundled_cores"].as_array().unwrap();
         let first_party = records
             .iter()
-            .find(|record| record["plugin_id"] == "shinki.emu.musica")
+            .find(|record| record["plugin_id"] == ONE.0)
             .unwrap();
-        assert_eq!(first_party["version"], VERSION);
-        assert_eq!(first_party["source_commit"], COMMIT);
+        assert_eq!(first_party["version"], CORE_VERSION);
+        assert_eq!(first_party["source_commit"], CORE_COMMIT);
         assert!(first_party["identity"].is_null());
         let index = records
             .iter()
@@ -1679,13 +1697,13 @@ mod tests {
             .unwrap();
         let external_record = &mut receipt["bundled_cores"][index];
         assert_eq!(external_record["version"], locked.version());
-        assert_eq!(external_record["source_commit"], COMMIT);
+        assert_eq!(external_record["source_commit"], FORK_COMMIT);
         assert_eq!(external_record["identity"], serde_json::to_value(&locked)?);
 
-        // Even a valid foreign identity and its matching version cannot reuse this product SHA.
+        // A valid foreign identity and its version cannot replace a reviewed input.
         external_record["identity"] = serde_json::to_value(&swapped)?;
         external_record["version"] = swapped.version().into();
-        let error = verify_receipt_roster(&inv, triple, VERSION, COMMIT, &receipt).unwrap_err();
+        let error = verify_roster(&staged, &receipt).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -1700,13 +1718,32 @@ mod tests {
         let error = verify(&staged, &members).unwrap_err();
         assert!(error.to_string().contains("signed HAP receipt"));
 
+        for wrong in [COMMIT, CORE_COMMIT] {
+            let mut receipt = good_receipt.clone();
+            receipt["bundled_cores"][index]["source_commit"] = wrong.into();
+            assert!(verify_roster(&staged, &receipt).is_err());
+            replace_raw(
+                &mut staged,
+                &mut members,
+                BUNDLE_RECEIPT,
+                serde_json::to_vec(&receipt)?,
+            );
+            let error = verify(&staged, &members).unwrap_err();
+            assert!(error.to_string().contains("signed HAP receipt"));
+        }
+        let mut receipt = good_receipt.clone();
+        let native = format!("libs/{}/{}", target.abi(), external.1);
+        receipt["bundled_cores"][index]["sha256"] = "a".repeat(64).into();
+        receipt["native_libraries"][&native] = "a".repeat(64).into();
+        assert!(verify_roster(&staged, &receipt).is_err());
+
         for (field, wrong) in [
             ("source_commit", "a".repeat(40)),
             ("target", Target::X64.rust_target().into()),
         ] {
             let mut receipt = good_receipt.clone();
             receipt[field] = wrong.into();
-            assert!(verify_receipt_roster(&inv, triple, VERSION, COMMIT, &receipt).is_err());
+            assert!(verify_roster(&staged, &receipt).is_err());
             replace_raw(
                 &mut staged,
                 &mut members,
@@ -1740,44 +1777,103 @@ mod tests {
                 .to_string()
                 .contains("wrong identity, provenance or ABI")
         );
+
+        let (mut staged, mut members) = fixture(
+            target,
+            directory.path(),
+            &roster,
+            &[],
+            Some((external.0, &locked)),
+        )?;
+        let source_path = format!("cores/{}/source-commit.txt", ONE.0);
+        let manifest_path = format!("cores/{}/core.json", ONE.0);
+        let member = format!("{BUNDLED}{manifest_path}");
+        let bytes = &members.iter().find(|(name, _)| *name == member).unwrap().1;
+        let mut manifest: package::CorePackage = serde_json::from_slice(bytes)?;
+        manifest
+            .files
+            .iter_mut()
+            .find(|file| file.path == "source-commit.txt")
+            .unwrap()
+            .sha256 = digest(COMMIT.as_bytes());
+        replace_raw(
+            &mut staged,
+            &mut members,
+            &source_path,
+            COMMIT.as_bytes().to_vec(),
+        );
+        replace_raw(
+            &mut staged,
+            &mut members,
+            &manifest_path,
+            serde_json::to_vec(&manifest)?,
+        );
+        let error = verify(&staged, &members).unwrap_err();
+        assert!(error.to_string().contains("wrong source commit payload"));
         Ok(())
     }
 
     #[test]
-    fn ohos_inventory_payload_keeps_manifest_paths_and_adds_missing_files() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let inv = Inventory::load(root)?;
-        let mut core = inv.core("shinki.emu.musica")?.clone();
-        core.resources = vec![
-            "Assets/Fonts/OFL-NotoSansJP.txt".into(),
-            "THIRD_PARTY_NOTICES.md".into(),
-        ];
-        let manifest = shinki_emu_build::CoreBuildManifest {
-            plugin_id: core.id.clone(),
-            target: Target::Arm64.rust_target().into(),
-            artifact_kind: "rust-cdylib".into(),
-            native_library: None,
-            resources: vec![BuildAsset {
-                source: root.join(&core.resources[0]),
-                dest: "Resources/font/OFL-NotoSansJP.txt".into(),
-            }],
-            licenses: vec![BuildAsset {
-                source: root.join("LICENSE-MIT"),
-                dest: "licenses/core/LICENSE-MIT".into(),
-            }],
-        };
-        let mut data = Vec::new();
-        core_assets(&inv, &core, &manifest, &mut data)?;
-        let paths: BTreeSet<_> = data.iter().map(|(_, dest)| dest.as_str()).collect();
+    fn ohos_core_input_separates_native_closure_from_resources() -> Result<()> {
+        let target = Target::X64;
+        let directory = crate::temporary::directory()?;
+        for (name, payload) in [
+            (MANAGER, b"manager".as_slice()),
+            (ONE.1, b"core".as_slice()),
+            (DEP, b"dependency".as_slice()),
+        ] {
+            fs::write(directory.path().join(name), payload)?;
+        }
+        let mut staged = StagedHap::default();
+        staged.add_native(MANAGER, &directory.path().join(MANAGER), NativeRole::Manager)?;
+        let mut entries = Vec::new();
+        let basename = "libshinki_emu_core_alpha.so";
+        let input = fixture_core(directory.path(), directory.path(), ONE, &[DEP], None)?;
+        stage_core_input(&mut staged, basename, input, directory.path(), &mut entries)?;
+        assert_eq!(staged.native[basename].path, directory.path().join(ONE.1));
+        assert_eq!(staged.native[DEP].role, NativeRole::Dependency);
+        let prefix = format!("cores/{}/", ONE.0);
+        let paths: BTreeSet<_> = entries
+            .iter()
+            .map(|(_, path)| path.strip_prefix(&prefix).unwrap())
+            .collect();
         assert_eq!(
             paths,
             BTreeSet::from([
-                "Resources/THIRD_PARTY_NOTICES.md",
-                "Resources/font/OFL-NotoSansJP.txt",
-                "licenses/core/LICENSE-MIT",
-                "licenses/inventory/LICENSE-APACHE",
-            ]),
+                "Resources/fonts/OFL.txt",
+                "core.json",
+                "licenses/LICENSE",
+                "source-commit.txt",
+            ])
         );
+        let sidecar: package::CorePackage =
+            serde_json::from_slice(&fs::read(directory.path().join(ONE.0).join("core.json"))?)?;
+        assert_eq!(sidecar.library, basename);
+        assert_eq!(sidecar.version, CORE_VERSION);
+        assert_eq!(
+            sidecar
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                basename,
+                "Resources/fonts/OFL.txt",
+                "licenses/LICENSE",
+                "source-commit.txt",
+            ])
+        );
+
+        // The Manager has the same dependency, but each producer must supply its own closure.
+        let needed = BTreeMap::from([
+            (MANAGER, BTreeSet::from([DEP.to_owned()])),
+            (basename, BTreeSet::from([DEP.to_owned()])),
+            (DEP, BTreeSet::new()),
+        ]);
+        verify_native_closure(target, &staged, &needed)?;
+        staged.cores.get_mut(ONE.0).unwrap().dependencies.clear();
+        let error = verify_native_closure(target, &staged, &needed).unwrap_err();
+        assert!(error.to_string().contains("core input dependency closure"));
         Ok(())
     }
 
@@ -1824,7 +1920,7 @@ mod tests {
                     let id = if name == ONE.1 { ONE.0 } else { TWO.0 };
                     command
                         .arg(format!("-DFIXTURE_ID=\"{id}\""))
-                        .arg(format!("-DFIXTURE_VERSION=\"{VERSION}\""));
+                        .arg(format!("-DFIXTURE_VERSION=\"{CORE_VERSION}\""));
                 }
                 if name != DEP {
                     command.arg(directory.join(DEP));

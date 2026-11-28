@@ -4,6 +4,7 @@ mod binary;
 mod build;
 mod ci;
 mod cli;
+mod core_inputs;
 mod cores;
 mod dependencies;
 mod icon;

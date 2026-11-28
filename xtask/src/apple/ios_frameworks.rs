@@ -1,13 +1,13 @@
 use crate::{
     binary,
     build::{self, BuildArtifact},
+    core_inputs::{CoreInput, Inputs},
     cores::{Core, Inventory},
     package::{self, CorePackage, FileRecord},
 };
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectKind, macho, read::macho::MachHeader};
 use serde::{Deserialize, Serialize};
-use shinki_emu_build::BuildAsset;
 use shinki_emu_metadata::CoreIdentity;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -24,7 +24,9 @@ pub(crate) const TARGETS: [&str; 3] = [
 ];
 const APP_ID: &str = "org.shinkirou.shinkiemu";
 pub(crate) const MANIFEST: &str = "ios.json";
-const SCHEMA: &str = "shinki.emu.ios_package.v1";
+const SCHEMA: &str = "shinki.emu.ios_package.v2";
+const CORE_SCHEMA: &str = "shinki.emu.core_package.v1";
+const SOURCE_COMMIT: &str = "source-commit.txt";
 
 pub(crate) fn target_supported(target: &str) -> bool {
     TARGETS.contains(&target)
@@ -53,7 +55,7 @@ pub(crate) fn require_native_host() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn install_name(id: &str) -> String {
+fn install_name(id: &str) -> String {
     format!("@rpath/{id}.framework/{id}")
 }
 
@@ -322,6 +324,7 @@ fn validate_image(path: &Path, target: &str, framework_id: Option<&str>) -> Resu
 #[serde(deny_unknown_fields)]
 struct Framework {
     version: String,
+    source_commit: String,
     identity: Option<CoreIdentity>,
     sha256: String,
 }
@@ -345,8 +348,98 @@ fn distribution(target: &str) -> &'static str {
     }
 }
 
-fn core_version(identity: Option<&CoreIdentity>, version: &str) -> String {
-    identity.map_or_else(|| version.to_owned(), CoreIdentity::version)
+fn lower_hex(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn framework_plist(
+    id: &str,
+    target: &str,
+    version: &str,
+    identity: Option<&CoreIdentity>,
+    source_commit: &str,
+) -> Result<String> {
+    let platform = if device(target) {
+        "iPhoneOS"
+    } else {
+        "iPhoneSimulator"
+    };
+    // External identities are not SemVer. Their release sequence supplies the
+    // numeric Apple version; the exact version is recorded for both core kinds.
+    let short_version = if let Some(identity) = identity {
+        format!("{}.0.0", identity.release_sequence)
+    } else {
+        let parsed = semver::Version::parse(version)?;
+        format!("{}.{}.{}", parsed.major, parsed.minor, parsed.patch)
+    };
+    let bundle_id = id.replace('_', "-");
+    Ok(format!(
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>",
+            "<key>CFBundleExecutable</key><string>{}</string><key>CFBundleName</key><string>{}</string>",
+            "<key>CFBundleIdentifier</key><string>{}.core.{}</string><key>CFBundlePackageType</key><string>FMWK</string>",
+            "<key>CFBundleShortVersionString</key><string>{}</string><key>CFBundleVersion</key><string>1</string>",
+            "<key>ShinkiEMUCoreVersion</key><string>{}</string><key>ShinkiEMUCoreSourceCommit</key><string>{}</string>",
+            "<key>CFBundleSupportedPlatforms</key><array><string>{}</string></array>",
+            "<key>MinimumOSVersion</key><string>16.0</string></dict></plist>"
+        ),
+        id, id, APP_ID, bundle_id, short_version, version, source_commit, platform
+    ))
+}
+
+fn library_record(manifest: &CorePackage) -> Result<&FileRecord> {
+    manifest
+        .files
+        .iter()
+        .find(|file| file.path == manifest.library)
+        .context("missing Framework executable record")
+}
+
+fn verify_archived_core<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    base: &str,
+    id: &str,
+    record: &Framework,
+) -> Result<()> {
+    let sidecar = zip.by_name(&format!("{base}/core.json"))?;
+    ensure!(
+        sidecar.is_file() && !sidecar.is_symlink() && sidecar.size() <= 1024 * 1024,
+        "invalid archived iOS core sidecar for {id}"
+    );
+    let sidecar: CorePackage = serde_json::from_reader(sidecar)?;
+    let first_party = record.identity.is_none();
+    let file_count = if first_party { 2 } else { 1 };
+    ensure!(
+        sidecar.schema == CORE_SCHEMA
+            && sidecar.abi == shinki_emu_build::ABI
+            && sidecar.plugin_id == id
+            && sidecar.library == id
+            && sidecar.version == record.version
+            && sidecar.identity == record.identity
+            && sidecar.files.len() == file_count
+            && library_record(&sidecar)?.sha256 == record.sha256,
+        "archived iOS core sidecar differs from the manifest: {id}"
+    );
+    if first_party {
+        let source = sidecar
+            .files
+            .iter()
+            .find(|file| file.path == SOURCE_COMMIT)
+            .context("missing iOS core source record")?;
+        let commit = zip.by_name(&format!("{base}/{SOURCE_COMMIT}"))?;
+        ensure!(
+            commit.is_file()
+                && !commit.is_symlink()
+                && commit.size() == 40
+                && source.sha256 == package::sha256_reader(record.source_commit.as_bytes())?
+                && package::sha256_reader(commit)? == source.sha256,
+            "archived iOS core source marker differs from the manifest: {id}"
+        );
+    }
+    Ok(())
 }
 
 impl Manifest {
@@ -387,15 +480,19 @@ impl Manifest {
         );
         for (id, entry) in &self.frameworks {
             let identity = inv.core(id)?.identity(&inv.root)?;
+            shinki_emu_metadata::validate_core_version(&entry.version, identity.as_ref())
+                .with_context(|| format!("invalid iOS Framework version for {id}"))?;
+            let source_matches = if let Some(identity) = &identity {
+                entry.source_commit == identity.adapter.commit
+            } else {
+                entry.version != "0.0.0-local"
+            };
             ensure!(
                 entry.identity == identity
-                    && entry.version == core_version(identity.as_ref(), version)
-                    && entry.sha256.len() == 64
-                    && entry
-                        .sha256
-                        .bytes()
-                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-                "invalid iOS Framework identity or hash for {id}"
+                    && source_matches
+                    && lower_hex(&entry.source_commit, 40)
+                    && lower_hex(&entry.sha256, 64),
+                "invalid iOS Framework identity, source commit or hash for {id}"
             );
         }
         Ok(())
@@ -469,9 +566,27 @@ impl Manifest {
         );
         for (id, record) in &self.frameworks {
             let framework = format!("{app}/Frameworks/{id}.framework");
-            exists(zip, &format!("{framework}/Info.plist"))?;
+            let plist = framework_plist(
+                id,
+                &self.target,
+                &record.version,
+                record.identity.as_ref(),
+                &record.source_commit,
+            )?;
+            let matches = {
+                let archived = zip.by_name(&format!("{framework}/Info.plist"))?;
+                archived.is_file()
+                    && !archived.is_symlink()
+                    && archived.size() == plist.len() as u64
+                    && package::sha256_reader(archived)?
+                        == package::sha256_reader(plist.as_bytes())?
+            };
+            ensure!(
+                matches,
+                "archived iOS Framework plist differs from the manifest: {id}"
+            );
             exists(zip, &format!("{framework}/_CodeSignature/CodeResources"))?;
-            exists(zip, &format!("{app}/cores/{id}/core.json"))?;
+            verify_archived_core(zip, &format!("{app}/cores/{id}"), id, record)?;
             let image = zip
                 .by_name(&format!("{framework}/{id}"))
                 .with_context(|| format!("missing iOS Framework executable {id}"))?;
@@ -507,17 +622,20 @@ pub(crate) fn read_manifest(
 
 pub(crate) fn build_device_closure(inv: &Inventory, version: &str) -> Result<Manifest> {
     let target = TARGETS[0];
+    let inputs = Inputs::from_environment()?;
     let manager = build::package_artifact(inv, target, "manager", version)?;
     validate_image(&manager.library, target, None)
         .context("validating the iOS Manager executable")?;
     let commit = manager.source_commit.context("iOS Manager source commit")?;
     let mut frameworks = BTreeMap::new();
     for core in inv.cores.iter().filter(|core| core.ios_framework) {
-        let (artifact, identity) = build_framework(inv, core, target, version)?;
+        let input = load_framework(&inputs, inv, core, target)?;
+        let sha256 = library_record(&input.manifest)?.sha256.clone();
         let entry = Framework {
-            version: core_version(identity.as_ref(), version),
-            identity,
-            sha256: package::sha256(&artifact.library)?,
+            version: input.manifest.version,
+            source_commit: input.commit,
+            identity: input.manifest.identity,
+            sha256,
         };
         frameworks.insert(core.id.clone(), entry);
     }
@@ -533,32 +651,11 @@ pub(crate) fn build_device_closure(inv: &Inventory, version: &str) -> Result<Man
     Ok(manifest)
 }
 
-fn build_framework(
-    inv: &Inventory,
-    core: &Core,
-    target: &str,
-    version: &str,
-) -> Result<(BuildArtifact, Option<CoreIdentity>)> {
-    let result = (|| {
-        let artifact = build::execute_ios_framework(inv, target, &core.id, version)?;
-        validate_image(&artifact.library, target, Some(&core.id))?;
-        let manifest = artifact
-            .core_build
-            .as_ref()
-            .context("producer must report core-build.json")?;
-        manifest.validate()?;
-        ensure!(
-            manifest.target == target,
-            "producer reported the wrong target"
-        );
-        let identity = core.identity(&inv.root)?;
-        ensure!(
-            identity.is_some() == core.attribution.is_some(),
-            "missing pinned adapter identity"
-        );
-        Ok((artifact, identity))
-    })();
-    result.with_context(|| format!("building iOS Framework {}/{target}", core.id))
+fn load_framework(inputs: &Inputs, inv: &Inventory, core: &Core, target: &str) -> Result<CoreInput> {
+    let input = inputs.core(inv, core, target)?;
+    validate_image(&input.library, target, Some(&core.id))
+        .with_context(|| format!("validating iOS Framework {}/{target}", core.id))?;
+    Ok(input)
 }
 
 pub(crate) fn stage(
@@ -568,6 +665,7 @@ pub(crate) fn stage(
     signing: &Signing,
     version: &str,
 ) -> Result<()> {
+    let inputs = Inputs::from_environment()?;
     let target = &manager.target;
     let commit = manager
         .source_commit
@@ -579,8 +677,9 @@ pub(crate) fn stage(
     fs::create_dir(&frameworks)?;
     let mut records = BTreeMap::new();
     for core in inv.cores.iter().filter(|core| core.ios_framework) {
-        let record = stage_framework(inv, core, manager, stage, signing, version)
-            .with_context(|| format!("iOS Framework {}/{target}", core.id))?;
+        let input = load_framework(&inputs, inv, core, target)?;
+        let record = stage_framework(core, target, stage, signing, input)
+            .with_context(|| format!("staging iOS Framework {}/{target}", core.id))?;
         records.insert(core.id.clone(), record);
     }
     if let Some(profile) = &signing.profile {
@@ -600,91 +699,34 @@ pub(crate) fn stage(
 }
 
 fn stage_framework(
-    inv: &Inventory,
     core: &Core,
-    manager: &BuildArtifact,
+    target: &str,
     stage: &Path,
     signing: &Signing,
-    version: &str,
+    input: CoreInput,
 ) -> Result<Framework> {
     let id = &core.id;
-    let target = &manager.target;
-    let (build, identity) = build_framework(inv, core, target, version)?;
-    let manifest = build
-        .core_build
-        .as_ref()
-        .context("producer must report core-build.json")?;
+    let CoreInput {
+        manifest: mut sidecar,
+        commit,
+        library,
+        files,
+    } = input;
 
     let framework = stage.join("Frameworks").join(format!("{id}.framework"));
     fs::create_dir(&framework)?;
     let executable = framework.join(id);
-    fs::copy(&build.library, &executable)?;
-
-    let mut resources = Vec::new();
-    for path in &core.resources {
-        resources.extend(package::asset_entries(&BuildAsset {
-            source: inv.root.join(path),
-            dest: format!(
-                "Resources/{}",
-                Path::new(path)
-                    .file_name()
-                    .context("core resource filename")?
-                    .to_string_lossy()
-            ),
-        })?);
-    }
-    for asset in manifest.resources.iter().chain(
-        build
-            .native_inputs
-            .iter()
-            .flat_map(|input| &input.package_files),
-    ) {
-        resources.extend(package::asset_entries(asset)?);
-    }
-    let subdir = core
-        .ios_resource_subdir
-        .as_ref()
-        .map(|dir| framework.join(dir));
-    package::copy_entries(&resources, subdir.as_deref().unwrap_or(&framework))?;
-
-    let temp = tempfile::tempdir_in(stage)?;
-    let mut notices = package::licenses(inv, &build, temp.path())?;
-    let mut seen = BTreeSet::new();
-    for asset in &manifest.licenses {
-        seen.insert(fs::canonicalize(&asset.source)?);
-        notices.extend(package::asset_entries(asset)?);
-    }
-    for (source, path) in core.license_files(&inv.root, target)? {
-        if seen.insert(fs::canonicalize(&source)?) {
-            notices.extend(package::asset_entries(&BuildAsset {
-                source,
-                dest: format!("licenses/inventory/{path}"),
-            })?);
-        }
-    }
-    package::copy_entries(&notices, &stage.join("licenses/frameworks").join(id))?;
-
-    let platform = if device(target) {
-        "iPhoneOS"
-    } else {
-        "iPhoneSimulator"
-    };
-    let parsed = semver::Version::parse(version)?;
-    let short_version = format!("{}.{}.{}", parsed.major, parsed.minor, parsed.patch);
-    let bundle_id = id.replace('_', "-");
+    fs::copy(library, &executable)?;
+    copy_framework_payload(core, stage, files)?;
     fs::write(
         framework.join("Info.plist"),
-        format!(
-            concat!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>",
-                "<key>CFBundleExecutable</key><string>{}</string><key>CFBundleName</key><string>{}</string>",
-                "<key>CFBundleIdentifier</key><string>{}.core.{}</string><key>CFBundlePackageType</key><string>FMWK</string>",
-                "<key>CFBundleShortVersionString</key><string>{}</string><key>CFBundleVersion</key><string>1</string>",
-                "<key>CFBundleSupportedPlatforms</key><array><string>{}</string></array>",
-                "<key>MinimumOSVersion</key><string>16.0</string></dict></plist>"
-            ),
-            id, id, APP_ID, bundle_id, short_version, platform
-        ),
+        framework_plist(
+            id,
+            target,
+            &sidecar.version,
+            sidecar.identity.as_ref(),
+            &commit,
+        )?,
     )?;
     signing.sign(&framework, false)?;
 
@@ -692,38 +734,56 @@ fn stage_framework(
     let dir = stage.join("cores").join(id);
     fs::create_dir_all(&dir)?;
     let sha256 = package::sha256(&executable)?;
-    let mut files = vec![FileRecord {
-        path: id.clone(),
-        sha256: sha256.clone(),
-    }];
-    if identity.is_none() {
-        let commit = build
-            .source_commit
-            .as_deref()
-            .context("Framework product source commit")?;
-        ensure!(
-            Some(commit) == manager.source_commit.as_deref(),
-            "Framework and Manager source commits differ"
-        );
-        files.push(package::write_product_source_commit(&dir, commit)?);
-    }
-    let version = core_version(identity.as_ref(), version);
-    let sidecar = CorePackage {
-        schema: "shinki.emu.core_package.v1".into(),
-        plugin_id: id.clone(),
-        library: id.clone(),
-        version: version.clone(),
-        identity: identity.clone(),
-        recognition: core.recognition.clone(),
-        abi: shinki_emu_build::ABI.into(),
-        files,
-    };
+    // Keep the producer metadata and source record, rebasing only the executable
+    // to its Framework name and hashing it after codesign.
+    sidecar
+        .files
+        .retain(|file| file.path == sidecar.library || file.path == SOURCE_COMMIT);
+    let image = sidecar
+        .files
+        .iter_mut()
+        .find(|file| file.path == sidecar.library)
+        .context("missing Framework executable record")?;
+    image.path.clone_from(id);
+    image.sha256.clone_from(&sha256);
+    sidecar.library.clone_from(id);
     fs::write(dir.join("core.json"), serde_json::to_vec_pretty(&sidecar)?)?;
     Ok(Framework {
-        version,
-        identity,
+        version: sidecar.version,
+        source_commit: commit,
+        identity: sidecar.identity,
         sha256,
     })
+}
+
+fn copy_framework_payload(core: &Core, stage: &Path, mut files: Vec<(PathBuf, String)>) -> Result<()> {
+    let id = &core.id;
+    let notices = format!("licenses/frameworks/{id}");
+    let sidecar = format!("cores/{id}");
+    let mut resources = format!("Frameworks/{id}.framework");
+    let subdir = core.ios_resource_subdir.as_deref();
+    if let Some(subdir) = subdir {
+        resources.push('/');
+        resources.push_str(subdir);
+    }
+    for (_, path) in &mut files {
+        let root = if path == SOURCE_COMMIT {
+            &sidecar
+        } else if path.starts_with("licenses/") {
+            &notices
+        } else {
+            let top = subdir.unwrap_or(path).split('/').next().unwrap();
+            ensure!(
+                ![id.as_str(), "Info.plist", "_CodeSignature"]
+                    .iter()
+                    .any(|name| top.eq_ignore_ascii_case(name)),
+                "iOS Framework resource collides with bundle metadata: {path}"
+            );
+            &resources
+        };
+        *path = format!("{root}/{path}");
+    }
+    package::copy_entries(&files, stage)
 }
 
 #[cfg(test)]
@@ -744,12 +804,18 @@ pub(crate) mod tests {
                 .map(|core| {
                     let id = core.id.as_str();
                     let identity = core.identity(&inv.root).unwrap();
-                    let version = core_version(identity.as_ref(), version);
+                    let version = identity
+                        .as_ref()
+                        .map_or_else(|| "1.2.3-beta.4".into(), CoreIdentity::version);
+                    let source_commit = identity
+                        .as_ref()
+                        .map_or_else(|| "c".repeat(40), |identity| identity.adapter.commit.clone());
                     let sha256 = package::sha256_reader(id.as_bytes()).unwrap();
                     (
                         id.into(),
                         Framework {
                             version,
+                            source_commit,
                             identity,
                             sha256,
                         },
@@ -807,15 +873,44 @@ pub(crate) mod tests {
         if device(&manifest.target) {
             put(&app.join("embedded.mobileprovision"), b"device provision");
         }
-        for id in manifest.frameworks.keys() {
+        for (id, record) in &manifest.frameworks {
             let dir = app.join("Frameworks").join(format!("{id}.framework"));
-            put(&dir.join("Info.plist"), b"plist");
+            put(
+                &dir.join("Info.plist"),
+                framework_plist(
+                    id,
+                    &manifest.target,
+                    &record.version,
+                    record.identity.as_ref(),
+                    &record.source_commit,
+                )
+                .unwrap()
+                .as_bytes(),
+            );
             put(&dir.join("_CodeSignature/CodeResources"), b"framework seal");
             put(&dir.join(id), id.as_bytes());
-            put(
-                &app.join("cores").join(id).join("core.json"),
-                b"core manifest",
-            );
+            let dir = app.join("cores").join(id);
+            let mut files = vec![FileRecord {
+                path: id.clone(),
+                sha256: record.sha256.clone(),
+            }];
+            if record.identity.is_none() {
+                fs::create_dir_all(&dir).unwrap();
+                files.push(
+                    package::write_product_source_commit(&dir, &record.source_commit).unwrap(),
+                );
+            }
+            let sidecar = CorePackage {
+                schema: CORE_SCHEMA.into(),
+                plugin_id: id.clone(),
+                library: id.clone(),
+                version: record.version.clone(),
+                identity: record.identity.clone(),
+                recognition: Default::default(),
+                abi: shinki_emu_build::ABI.into(),
+                files,
+            };
+            put(&dir.join("core.json"), &serde_json::to_vec(&sidecar).unwrap());
         }
     }
 
@@ -868,6 +963,20 @@ pub(crate) mod tests {
         manifest
             .verify_release_archive(&archive("complete.zip"))
             .unwrap();
+        let id = manifest
+            .frameworks
+            .iter()
+            .find(|(_, record)| record.identity.is_none())
+            .unwrap()
+            .0;
+        let source = app.join("cores").join(id).join(SOURCE_COMMIT);
+        put(&source, "d".repeat(40).as_bytes());
+        assert!(
+            manifest
+                .verify_release_archive(&archive("wrong-source.zip"))
+                .is_err()
+        );
+        put(&source, manifest.frameworks[id].source_commit.as_bytes());
         let image = app.join("Frameworks/krkr2.framework/krkr2");
         put(&image, b"wrong framework");
         assert!(
@@ -880,6 +989,37 @@ pub(crate) mod tests {
             manifest
                 .verify_release_archive(&archive("missing.zip"))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn framework_payload_keeps_producer_resource_and_notice_paths() {
+        let inv = inventory();
+        let core = inv.core("krkr2").unwrap();
+        let temp = crate::temporary::directory().unwrap();
+        let root = temp.path();
+        let resource = root.join("resource");
+        let notice = root.join("notice");
+        put(&resource, b"game data");
+        put(&notice, b"exact producer notice");
+        let stage = root.join("app");
+        copy_framework_payload(
+            core,
+            &stage,
+            vec![
+                (resource, "Resources/data/core.bin".into()),
+                (notice, "licenses/native/NOTICE".into()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(stage.join("Frameworks/krkr2.framework/cores/krkr2/Resources/data/core.bin"))
+                .unwrap(),
+            b"game data"
+        );
+        assert_eq!(
+            fs::read(stage.join("licenses/frameworks/krkr2/licenses/native/NOTICE")).unwrap(),
+            b"exact producer notice"
         );
     }
 }

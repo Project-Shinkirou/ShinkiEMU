@@ -115,37 +115,7 @@ pub(crate) fn package_artifact(
     component: &str,
     version: &str,
 ) -> Result<BuildArtifact> {
-    execute_configured(inv, target, component, None, version)
-}
-
-pub(crate) fn execute_ios_framework(
-    inv: &Inventory,
-    target: &str,
-    component: &str,
-    version: &str,
-) -> Result<BuildArtifact> {
-    execute_configured(
-        inv,
-        target,
-        component,
-        Some(BundledInput::IosFramework),
-        version,
-    )
-}
-
-pub(crate) fn execute_ohos_hap(
-    inv: &Inventory,
-    target: &str,
-    component: &str,
-    version: &str,
-) -> Result<BuildArtifact> {
-    execute_configured(inv, target, component, Some(BundledInput::OhosHap), version)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BundledInput {
-    IosFramework,
-    OhosHap,
+    execute_configured(inv, target, component, version)
 }
 
 fn cargo_command(inv: &Inventory, target: &str) -> Result<Command> {
@@ -200,24 +170,9 @@ fn execute_configured(
     inv: &Inventory,
     target: &str,
     component: &str,
-    bundled_input: Option<BundledInput>,
     version: &str,
 ) -> Result<BuildArtifact> {
-    let ios_framework_input = bundled_input == Some(BundledInput::IosFramework);
-    let ohos_hap_input = bundled_input == Some(BundledInput::OhosHap);
-    if ios_framework_input {
-        if !crate::apple::ios_frameworks::target_supported(target)
-            || !inv.core(component)?.ios_framework
-        {
-            bail!("no bundled iOS Framework recipe for {component}/{target}");
-        }
-    } else if ohos_hap_input {
-        if !crate::ohos::cores(inv, target).any(|(core, _)| core.id == component) {
-            bail!("no bundled OHOS HAP recipe for {component}/{target}");
-        }
-    } else {
-        inv.require_buildable(component, target)?;
-    }
+    inv.require_buildable(component, target)?;
     let core = if component == "manager" {
         None
     } else {
@@ -232,27 +187,15 @@ fn execute_configured(
     } else {
         Vec::new()
     };
-    let ios_framework_manager =
-        component == "manager" && crate::apple::ios_frameworks::target_supported(target);
-    if ios_framework_input || ios_framework_manager {
+    if component == "manager" && crate::apple::ios_frameworks::target_supported(target) {
         crate::apple::ios_frameworks::require_native_host()?;
     }
-    let target_dir = if ios_framework_input || ios_framework_manager {
-        // Each core links independently but can reuse the Manager's Cargo cache.
-        target_directory(inv, target, "manager")?
-    } else {
-        target_directory(inv, target, component)?
-    };
+    let target_dir = target_directory(inv, target, component)?;
     let product_version = product_owned.then(|| version.to_owned());
     // First-party cores expose the source commit in their runtime identity.
     let product_source = product_owned.then(|| source_commit(inv)).transpose()?;
     let mut cmd = cargo_command(inv, target)?;
-    let action = if ios_framework_input {
-        "rustc"
-    } else {
-        "build"
-    };
-    cmd.args([action, "--locked", "--release", "-p", &package])
+    cmd.args(["build", "--locked", "--release", "-p", &package])
         .args(["--target", target, "--target-dir"])
         .arg(&target_dir)
         .arg("--message-format=json");
@@ -272,16 +215,6 @@ fn execute_configured(
     if let Some(commit) = &product_source {
         cmd.env("SHINKI_EMU_PRODUCT_SOURCE_COMMIT", commit);
     }
-    if ios_framework_input {
-        let install_name = crate::apple::ios_frameworks::install_name(component);
-        cmd.args([
-            "--crate-type",
-            "cdylib",
-            "--",
-            "-C",
-            &format!("link-arg=-Wl,-install_name,{install_name}"),
-        ]);
-    }
 
     let metadata = cargo_metadata(inv, target)?;
     let packages = metadata["packages"].as_array().context("Cargo packages")?;
@@ -295,14 +228,6 @@ fn execute_configured(
     let adapter_package_id = core
         .map(|core| package_id(&core.adapter_package()))
         .transpose()?;
-    // The Manager may use a core's format readers, but not its dynamic entry package.
-    let ohos_entries = if component == "manager" {
-        crate::ohos::cores(inv, target)
-            .map(|(core, _)| package_id(&core.entry_package()))
-            .collect::<Result<std::collections::BTreeSet<_>>>()?
-    } else {
-        std::collections::BTreeSet::new()
-    };
     let package_id = package_id(&package)?;
 
     let mut child = cmd
@@ -329,17 +254,6 @@ fn execute_configured(
                 continue;
             }
         };
-        if value["package_id"]
-            .as_str()
-            .is_some_and(|id| ohos_entries.contains(id))
-            && (value["reason"] == "compiler-artifact"
-                || value["reason"] == "build-script-executed")
-        {
-            parse_error = Some(anyhow::anyhow!(
-                "OHOS Manager must build without bundled core entry package: {}",
-                value["package_id"]
-            ));
-        }
         if value["reason"] == "compiler-message"
             && let Some(s) = value["message"]["rendered"].as_str()
         {
@@ -390,10 +304,9 @@ fn execute_configured(
                 if let Some(s) = value["executable"].as_str() {
                     libraries.push(PathBuf::from(s));
                 }
-            } else if ios_framework_input
-                || value["target"]["crate_types"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|v| v == "cdylib"))
+            } else if value["target"]["crate_types"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| v == "cdylib"))
             {
                 for f in value["filenames"]
                     .as_array()
@@ -416,12 +329,11 @@ fn execute_configured(
         return Err(e);
     }
     if !status.success() {
-        bail!("Cargo {action} failed for {component}/{target}: {status}");
+        bail!("Cargo build failed for {component}/{target}: {status}");
     }
     let library = select_library(
         &package,
         target,
-        ios_framework_input,
         core_build.as_ref(),
         libraries,
     )?;
@@ -440,7 +352,6 @@ fn execute_configured(
 fn select_library(
     package: &str,
     target: &str,
-    ios_framework: bool,
     manifest: Option<&CoreBuildManifest>,
     mut cargo_libraries: Vec<PathBuf>,
 ) -> Result<PathBuf> {
@@ -452,19 +363,12 @@ fn select_library(
             );
         }
         manifest.validate()?;
-        if !ios_framework {
-            match manifest.artifact_kind.as_str() {
-                "native-shared" => {
-                    return manifest
-                        .native_library
-                        .clone()
-                        .context("missing native shared library");
-                }
-                "native-static" => {
-                    bail!("{package} reported a static library for a standalone core")
-                }
-                _ => {}
+        match manifest.artifact_kind.as_str() {
+            "native-shared" => {
+                return manifest.native_library.clone().context("missing native shared library");
             }
+            "native-static" => bail!("{package} reported a static library for a standalone core"),
+            _ => {}
         }
     }
     cargo_libraries.sort();
@@ -533,23 +437,21 @@ mod version_tests {
             licenses: vec![],
         };
         let target = manifest.target.clone();
-        let select = |manifest: &CoreBuildManifest, framework| {
+        let select = |manifest: &CoreBuildManifest| {
             select_library(
                 "wrapper",
                 &target,
-                framework,
                 Some(manifest),
                 vec![wrapper.clone()],
             )
         };
-        assert_eq!(select(&manifest, false).unwrap(), native);
-        assert_eq!(select(&manifest, true).unwrap(), wrapper);
+        assert_eq!(select(&manifest).unwrap(), native);
         manifest.artifact_kind = "rust-cdylib".into();
-        assert!(select(&manifest, false).is_err());
+        assert!(select(&manifest).is_err());
         manifest.native_library = None;
-        assert_eq!(select(&manifest, false).unwrap(), wrapper);
+        assert_eq!(select(&manifest).unwrap(), wrapper);
         manifest.target = "aarch64-unknown-linux-gnu".into();
-        assert!(select(&manifest, false).is_err());
+        assert!(select(&manifest).is_err());
     }
 
     #[test]

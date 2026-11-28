@@ -67,9 +67,9 @@ impl Core {
         if self.attribution.is_none() {
             return Ok(None);
         }
-        let lock = toml::from_str(&std::fs::read_to_string(root.join("Cargo.lock"))?)?;
+        let lock = toml::from_str(&std::fs::read_to_string(root.join("build/core-producers.toml"))?)?;
         Ok(
-            core_adapters::locked_adapter(&lock, &self.id).map(|adapter| LockedAdapter {
+            core_adapters::declared_adapter(&lock, &self.id).map(|adapter| LockedAdapter {
                 repo: adapter.repo.to_owned(),
                 commit: adapter.commit.to_owned(),
             }),
@@ -94,22 +94,6 @@ impl Core {
         }))
     }
 
-    pub(crate) fn ohos_identity(
-        &self,
-        root: &Path,
-    ) -> Result<Option<shinki_emu_metadata::CoreIdentity>> {
-        let identity = self.identity(root)?;
-        if self.attribution.is_some() && identity.is_none() {
-            bail!(
-                "{}: an external OHOS HAP core requires a Git adapter in Cargo.lock",
-                self.id
-            );
-        }
-        if let Some(identity) = &identity {
-            identity.validate()?;
-        }
-        Ok(identity)
-    }
 
     pub fn adapter_manifest(&self, root: &Path, target: &str) -> Result<PathBuf> {
         let package = self.adapter_package();
@@ -492,20 +476,21 @@ mod tests {
     }
 
     #[test]
-    fn published_identity_uses_the_resolved_adapter_commit() {
+    fn published_identity_uses_the_declared_producer_without_cargo() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let inventory = Inventory::load(root).unwrap();
         let core = inventory.core("rfvp").unwrap();
         let temp = crate::temporary::directory().unwrap();
-        let lock = temp.path().join("Cargo.lock");
+        let lock = temp.path().join("build/core-producers.toml");
+        std::fs::create_dir(lock.parent().unwrap()).unwrap();
         let commit = "f".repeat(40);
         std::fs::write(
             &lock,
             format!(
                 r#"
-            [[package]]
-            name = "shinki-emu-rfvp"
-            source = "git+https://github.com/Project-Shinkirou/rfvp?rev=requested#{commit}"
+            [rfvp]
+            repo = "https://github.com/Project-Shinkirou/rfvp"
+            commit = "{commit}"
         "#
             ),
         )
@@ -521,7 +506,7 @@ mod tests {
             core.attribution.as_ref().unwrap().adapter_branch
         );
 
-        std::fs::write(lock, "[[package]]\nname = \"shinki-emu-rfvp\"\n").unwrap();
+        std::fs::write(lock, "").unwrap();
         assert!(core.identity(temp.path()).unwrap().is_none());
     }
 

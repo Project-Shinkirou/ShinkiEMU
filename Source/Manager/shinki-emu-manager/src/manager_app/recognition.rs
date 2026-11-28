@@ -353,25 +353,34 @@ pub(super) fn validate_pending_package(cores: &Path, stem: &str, directory: &Pat
 }
 
 #[cfg(target_env = "ohos")]
-fn ohos_product_receipt_matches() -> bool {
+#[derive(serde::Deserialize)]
+struct OhosCoreReceipt {
+    plugin_id: String,
+    version: String,
+    source_commit: String,
+    library: String,
+    sha256: String,
+}
+
+#[cfg(target_env = "ohos")]
+fn ohos_core_receipts() -> Option<Vec<OhosCoreReceipt>> {
     #[derive(serde::Deserialize)]
     struct Product {
         version: String,
         target: String,
         source_commit: String,
+        bundled_cores: Vec<OhosCoreReceipt>,
     }
 
-    let Some(receipt) = shinki_emu_manager::platform::bundled_resource_dir()
-        .and_then(|directory| fs::File::open(directory.join("ohos.json")).ok())
-        .and_then(|file| serde_json::from_reader::<_, Product>(std::io::BufReader::new(file)).ok())
-    else {
-        return false;
-    };
+    let directory = shinki_emu_manager::platform::bundled_resource_dir()?;
+    let file = fs::File::open(directory.join("ohos.json")).ok()?;
+    let receipt: Product = serde_json::from_reader(std::io::BufReader::new(file)).ok()?;
     const COMMIT: &str = env!("SHINKI_EMU_COMPILED_SOURCE_COMMIT");
-    !COMMIT.is_empty()
+    (!COMMIT.is_empty()
         && receipt.source_commit == COMMIT
         && receipt.version == shinki_emu_manager::version()
-        && receipt.target == env!("SHINKI_EMU_BUILD_TARGET")
+        && receipt.target == env!("SHINKI_EMU_BUILD_TARGET"))
+        .then_some(receipt.bundled_cores)
 }
 
 /// Read package identities only. Bare libraries cannot establish an identity.
@@ -412,9 +421,7 @@ pub(super) fn installed(directories: &[PathBuf]) -> Result<BTreeMap<String, Inst
         let package = core_package::read_bundled_package(&directory, id).ok_or_else(invalid)?;
         match cores::bundled_core_identity(id) {
             Some(identity) if package.manifest.identity.as_ref() == Some(identity) => {}
-            None if package.manifest.identity.is_none()
-                && package.manifest.version == shinki_emu_manager::version()
-                && package.source_commit.as_deref() == Some(env!("SHINKI_EMU_COMPILED_SOURCE_COMMIT")) => {}
+            None if package.manifest.identity.is_none() && package.source_commit.is_some() => {}
             _ => return Err(invalid()),
         }
         found.insert(id.to_owned(), InstalledCore {
@@ -422,10 +429,10 @@ pub(super) fn installed(directories: &[PathBuf]) -> Result<BTreeMap<String, Inst
         });
     }
     #[cfg(target_env = "ohos")]
-    if !ohos_product_receipt_matches() {
+    let Some(receipts) = ohos_core_receipts() else {
         tracing::warn!(event = "shinki.emu.ohos.bundle_receipt_mismatch");
         return Ok(found);
-    }
+    };
     #[cfg(target_env = "ohos")]
     for &(id, basename) in shinki_emu_manager::platform::ohos::bundled::configured_cores() {
         use shinki_emu_manager::platform::ohos::bundled;
@@ -433,11 +440,17 @@ pub(super) fn installed(directories: &[PathBuf]) -> Result<BTreeMap<String, Inst
             .and_then(|directory| core_package::read_package(&directory).ok())
             .filter(|package| package.manifest.plugin_id == id
                 && package.manifest.library == basename
-                && package.manifest.files.iter().any(|file| file.path == basename)
                 && package.manifest.identity.as_ref() == cores::bundled_core_identity(id)
-                && (package.manifest.identity.is_some()
-                    || (package.manifest.version == shinki_emu_manager::version()
-                        && package.source_commit.as_deref() == Some(env!("SHINKI_EMU_COMPILED_SOURCE_COMMIT")))));
+                && receipts.iter().any(|receipt| {
+                    let source_commit = package.manifest.identity.as_ref()
+                        .map(|identity| identity.adapter.commit.as_str())
+                        .or(package.source_commit.as_deref());
+                    receipt.plugin_id == id
+                        && receipt.version == package.manifest.version
+                        && receipt.library.rsplit_once('/').is_some_and(|(_, member)| member == basename)
+                        && Some(receipt.source_commit.as_str()) == source_commit
+                        && package.manifest.files.iter().any(|file| file.path == basename && file.sha256 == receipt.sha256)
+                }));
         let (Some(package), Some(library)) = (package, bundled::library(id)) else {
             tracing::warn!(event = "shinki.emu.ohos.bundle_core_unavailable", plugin_id = id);
             continue;
