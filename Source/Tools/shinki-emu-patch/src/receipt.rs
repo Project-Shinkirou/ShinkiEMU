@@ -182,6 +182,13 @@ pub fn read_output_profile(
         let state = match game.open_dir_nofollow(crate::GAME_STATE_DIR) {
             Ok(state) => state,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(PatchError::with_source(
+                    PatchErrorKind::Io,
+                    "cannot open game state",
+                    error,
+                ));
+            }
             Err(error) => {
                 return Err(PatchError::with_source(
                     PatchErrorKind::Path,
@@ -213,6 +220,9 @@ pub fn read_output_profile(
     let metadata = serde_json::from_reader::<_, ImportMetadata>(reader);
     check_cancelled(cancelled)?;
     let metadata = metadata.map_err(|cause| {
+        if cause.is_io() {
+            return PatchError::with_source(PatchErrorKind::Io, "cannot read output receipt", cause);
+        }
         let detail = io::Error::new(
             io::ErrorKind::InvalidData,
             format!("JSON line {}, column {}", cause.line(), cause.column()),

@@ -696,18 +696,23 @@ fn manager_requires_an_installed_cmvs_package_for_activation() {
 
 #[cfg(windows)]
 #[test]
-fn transient_scan_io_failure_can_be_retried_in_the_same_owner_without_mutating_the_library() {
+fn scan_skips_a_locked_game_and_keeps_existing_library_data() {
     use std::os::windows::fs::OpenOptionsExt;
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("title");
+    let library = root.path().join("games");
+    let path = library.join("title");
+    let sibling = library.join("readable");
     write_game(&path);
     let mut app = open(&root.path().join("manager"));
     let id = import(&mut app, &path);
     let saved = app.game(&id).unwrap();
+    write_game(&sibling);
     let locked = fs::OpenOptions::new().read(true).share_mode(0).open(path.join("boot.hcb")).unwrap();
-    app.add_game_directory(&path).unwrap();
+    app.add_game_directory(&library).unwrap();
     settle(&mut app);
-    assert!(matches!(app.startup_state, background::StartupState::Failed(_)));
+    assert!(matches!(app.startup_state, background::StartupState::Ready));
+    assert!(app.diagnostic.is_empty());
+    assert_eq!(app.library.list_games().unwrap().len(), 2);
     assert_eq!(app.game(&id).unwrap(), saved);
     assert!(app.registry.is_ready());
     drop(locked);
@@ -715,6 +720,31 @@ fn transient_scan_io_failure_can_be_retried_in_the_same_owner_without_mutating_t
     settle(&mut app);
     assert!(matches!(app.startup_state, background::StartupState::Ready));
     assert_eq!(app.game(&id).unwrap(), saved);
-    assert_eq!(app.library.list_games().unwrap().len(), 1);
+    assert_eq!(app.library.list_games().unwrap().len(), 2);
     assert_eq!(app.registry.descriptors().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn scan_skips_an_unreadable_patch_receipt_and_imports_other_games() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let library = root.path().join("games");
+    let locked_game = library.join("locked");
+    let readable = library.join("readable");
+    write_game(&locked_game);
+    write_game(&readable);
+    let receipt = locked_game.join("shinki-patch-result.json");
+    fs::write(&receipt, b"{}").unwrap();
+    let _locked = fs::OpenOptions::new().read(true).share_mode(0).open(receipt).unwrap();
+    let mut app = open(&root.path().join("manager"));
+    app.set_host_wake(std::sync::Arc::new(|| {}));
+    settle(&mut app);
+    app.add_game_directory(&library).unwrap();
+    settle(&mut app);
+    assert!(matches!(app.startup_state, background::StartupState::Ready), "{}", app.startup_status());
+    assert!(app.diagnostic.is_empty());
+    let games = app.library.list_games().unwrap();
+    assert_eq!(games.len(), 1);
+    assert_eq!(fs::canonicalize(&games[0].location).unwrap(), fs::canonicalize(readable).unwrap());
 }

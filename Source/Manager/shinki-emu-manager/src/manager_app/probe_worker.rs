@@ -128,6 +128,22 @@ impl ScanReport {
         self.skipped_io != 0
     }
 
+    /// An unreadable receipt does not prove that this is an unpatched game.
+    fn patch_profile(
+        &mut self,
+        path: &Path,
+        shutdown: &std::sync::atomic::AtomicBool,
+    ) -> Result<Option<Result<shinki_emu_patch::OutputProfile, String>>, ()> {
+        match shinki_emu_patch::read_output_profile(path, shutdown) {
+            Ok(profile) => Ok(profile.map(Ok)),
+            Err(error) if error.kind() == shinki_emu_patch::PatchErrorKind::Io => {
+                self.skipped_io += 1;
+                Err(())
+            }
+            Err(error) => Ok(Some(Err(error.to_string()))),
+        }
+    }
+
     fn record_traversal_limit(&mut self, scope: &str) {
         tracing::info!(event = "shinki.emu.manager.library_scan_traversal_limited", scope);
         self.traversal_limited = true;
@@ -285,11 +301,10 @@ pub(super) fn scan(
             // An import interrupted after saving its root is discovered on the
             // next startup. Validate the receipt before registering a game.
             let patch_profile = if examined && (request.kind == ScanKind::Import || (matched && !known.contains_key(&path))) {
-                match shinki_emu_patch::read_output_profile(&path, shutdown) {
-                    Ok(Some(profile)) => Some(Ok(profile)),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(error.to_string())),
-                }
+                let Ok(profile) = report.patch_profile(&path, shutdown) else {
+                    continue;
+                };
+                profile
             } else {
                 None
             };
@@ -483,8 +498,12 @@ fn scan_saf(
                 let game_ids = game_known.map(|game| vec![game.game_id.clone()]).unwrap_or_default();
                 let patch_profile = if matched && (request.kind == ScanKind::Import || game_known.is_none()) {
                     match local_path.as_deref() {
-                        Some(path) => shinki_emu_patch::read_output_profile(path, shutdown)
-                            .transpose().map(|profile| profile.map_err(|error| error.to_string())),
+                        Some(path) => {
+                            let Ok(profile) = report.patch_profile(path, shutdown) else {
+                                continue;
+                            };
+                            profile
+                        }
                         None => None,
                     }
                 } else {
