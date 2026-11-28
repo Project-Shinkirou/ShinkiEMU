@@ -53,7 +53,7 @@ fn stage_inputs(
             bail!("Android host {id} has no dynamic admission policy");
         }
         let origin = core
-            .adapter_source(&inv.root)?
+            .android_host_source(&inv.root)?
             .context("missing Android host source pin")?;
         let (receipt, host): (_, Host) = supply.receipt(&format!("android-host/{id}/host.json"))?;
         ensure!(
@@ -136,16 +136,6 @@ fn activity_registry(classes: &[&str]) -> String {
     source
 }
 
-pub(super) fn is_runtime_asset(name: &str) -> bool {
-    name.split_once('/').is_some_and(|(root, tail)| {
-        root.eq_ignore_ascii_case("Resources")
-            && tail
-                .split('/')
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case("android-host"))
-    })
-}
-
 fn files(root: &Path) -> Result<Vec<(PathBuf, String)>> {
     let mut inputs = Vec::new();
     let java = tree(&root.join("java"))?;
@@ -186,7 +176,7 @@ mod tests {
         let assets = scratch.path().join("artifacts");
         let mut receipts = std::collections::BTreeMap::new();
         for &(id, class) in HOSTS {
-            let origin = inv.core(id).unwrap().adapter_source(root).unwrap().unwrap();
+            let origin = inv.core(id).unwrap().android_host_source(root).unwrap().unwrap();
             let host = assets.join("android-host").join(id);
             let java = format!("java/{}.java", class.replace('.', "/"));
             let files = [

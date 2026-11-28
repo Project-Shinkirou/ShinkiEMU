@@ -1,8 +1,4 @@
-//! Package naming and adapter identities shared by build-time consumers.
-
-pub fn adapter_id(id: &str) -> &str {
-    id.strip_prefix("shinki.emu.").unwrap_or(id)
-}
+//! Reviewed core producer identities shared by build-time consumers.
 
 #[derive(Clone, Copy)]
 pub struct LockedAdapter<'a> {

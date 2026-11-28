@@ -4,8 +4,8 @@ use crate::{
     PatchError, PatchErrorKind, PatchProgress, buffer, error::check_cancelled,
     paths::AuthorizedRoot,
 };
-use shinki_emu_musica::{MusicaResourcePaths, MusicaTranslationTable, ScriptEncoding};
 use shinki_emu_musica_keys::{MAX_KEY_BYTES, MusicaTextureVariant, parse_key_file};
+use shinki_emu_musica_patch_tools::{self as musica, MusicaResourcePaths, MusicaTranslationTable, ScriptEncoding};
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -26,8 +26,8 @@ pub(crate) fn validate_title_frontend(
     check_cancelled(cancelled)?;
     crate::paths::relative(profile, false)?;
     let archive =
-        shinki_emu_musica::mount_musica(archive_root, Path::new(profile)).map_err(native_error)?;
-    shinki_emu_musica::validate_musica_title_frontend(
+        musica::mount_musica(archive_root, Path::new(profile)).map_err(native_error)?;
+    musica::validate_musica_title_frontend(
         root, &archive, frontend, encoding, width, height,
     )
     .map_err(|error| {
@@ -69,7 +69,7 @@ pub(crate) fn gallery_source_resources(
         ));
     }
     let archive =
-        shinki_emu_musica::mount_musica(source, Path::new(profile)).map_err(native_error)?;
+        musica::mount_musica(source, Path::new(profile)).map_err(native_error)?;
     let mut matches = Vec::with_capacity(probes.len());
     for probe in probes {
         check_cancelled(cancelled)?;
@@ -146,7 +146,7 @@ pub(crate) fn embed(
     crate::paths::relative(destination, false)?;
     let table = MusicaTranslationTable::from_json(translations).map_err(native_error)?;
     let (archive, _) =
-        shinki_emu_musica::mount_musica_with_resources(root, Path::new(profile), resources)
+        musica::mount_musica_with_resources(root, Path::new(profile), resources)
             .map_err(native_error)?;
     let scripts: Vec<_> = archive
         .manifest()
@@ -180,12 +180,12 @@ pub(crate) fn embed(
             ));
         }
         let source =
-            shinki_emu_musica::read_expanded_script(&archive, &entry.uri).map_err(|_| {
+            musica::read_expanded_script(&archive, &entry.uri).map_err(|_| {
                 PatchError::new(PatchErrorKind::Codec, "native script cannot be decoded")
             })?;
         buffer::bounded(source.len())?;
         let (bytes, hits) =
-            shinki_emu_musica::embed_sc_localization(&source, &table, ScriptEncoding::Gbk)
+            musica::embed_sc_localization(&source, &table, ScriptEncoding::Gbk)
                 .map_err(native_error)?;
         buffer::bounded(bytes.len())?;
         let path = format!("{destination}/{name}");
@@ -252,7 +252,7 @@ pub(crate) fn generate_texture_variants(
         ));
     }
     let (archive, _) =
-        shinki_emu_musica::mount_musica_with_resources(root, Path::new(profile_path), resources)
+        musica::mount_musica_with_resources(root, Path::new(profile_path), resources)
             .map_err(native_error)?;
     for (uri, spec) in &specs {
         check_cancelled(cancelled)?;
@@ -357,7 +357,7 @@ fn mono_pixels(
     Ok(())
 }
 
-fn native_error(error: shinki_emu_musica::CoreError) -> PatchError {
+fn native_error(error: musica::CoreError) -> PatchError {
     PatchError::with_source(
         PatchErrorKind::Codec,
         "native Musica conversion failed",

@@ -1,5 +1,7 @@
 #[path = "support/musica.rs"]
 mod native;
+#[path = "support/musica_display.rs"]
+mod display;
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
     fs,
@@ -122,35 +124,13 @@ end }
 
 fn speakers(output: &Path) -> Vec<String> {
     let bytes = fs::read(output.join("scripts/test.sc")).unwrap();
-    let script = shinki_emu_musica::parse_sc_with_encoding(
-        &bytes,
-        &shinki_emu_musica::ScOpcodeCatalog::observed_musica(),
-        shinki_emu_musica::ScriptEncoding::Gbk,
-    )
-    .unwrap();
-    let mut vm = shinki_emu_musica::MusicaVm::new(
-        "musica:/scr/test.sc".into(),
-        roukaku_core::Hash256::from_sha256(&bytes),
-        script,
-        0,
-    )
-    .unwrap();
-    let mut speakers = Vec::new();
-    for _ in 0..4 {
-        let Some(shinki_emu_musica::MusicaVmEvent::Message {
-            speaker,
-            text,
-            wait: shinki_emu_musica::MusicaWaitState::Input { token_id },
-            ..
-        }) = vm.step(vm.state().fixed_tick + 1).unwrap()
-        else {
-            panic!("native message expected")
-        };
-        assert_eq!(text, "Original");
-        speakers.push(speaker.unwrap());
-        vm.resolve_wait(&token_id).unwrap();
-    }
-    speakers
+    display::display_messages(&bytes)
+        .into_iter()
+        .map(|(speaker, text)| {
+            assert_eq!(text, "Original");
+            speaker
+        })
+        .collect()
 }
 
 #[test]

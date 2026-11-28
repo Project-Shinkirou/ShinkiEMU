@@ -16,6 +16,7 @@ pub struct Cli {
 #[group(required = true, multiple = false)]
 pub struct Selection {
     #[arg(long)]
+    /// Direct a core package request to its owner repository.
     pub core: Option<String>,
     #[arg(long)]
     pub manager: bool,
@@ -47,7 +48,7 @@ pub enum Command {
         #[arg(long, requires = "json", conflicts_with = "since")]
         scope: Option<crate::release::Scope>,
     },
-    /// Build and stage a package. Install the cargo-about host tool first.
+    /// Build and stage a Manager package. Install the cargo-about host tool first.
     Package {
         #[arg(long)]
         target: String,
@@ -58,8 +59,9 @@ pub enum Command {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Prepare one target's release files, or publish every prepared target.
+    /// Prepare one Manager release target, or publish every prepared target.
     Release {
+        /// Use `manager`. Core releases belong to their owner repositories.
         #[arg(long)]
         component: String,
         #[arg(long, required_unless_present_any = ["publish", "dry_run"], conflicts_with_all = ["publish", "dry_run"])]
@@ -79,7 +81,7 @@ pub enum Command {
         #[command(subcommand)]
         cmd: crate::metadata::MetadataCommand,
     },
-    /// Build and package one CI matrix row.
+    /// Build and package one Manager CI matrix row.
     Ci {
         #[arg(long)]
         target: String,

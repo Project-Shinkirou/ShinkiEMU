@@ -7,7 +7,6 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use shinki_emu_build::BuildAsset;
 use std::{
     collections::BTreeSet,
     fs,
@@ -315,8 +314,10 @@ pub struct CorePackage {
     pub files: Vec<FileRecord>,
 }
 
+#[cfg(test)]
 const PRODUCT_SOURCE_COMMIT: &str = "source-commit.txt";
 
+#[cfg(test)]
 pub(crate) fn write_product_source_commit(dir: &Path, commit: &str) -> Result<FileRecord> {
     use std::io::Write;
 
@@ -333,23 +334,7 @@ pub(crate) fn write_product_source_commit(dir: &Path, commit: &str) -> Result<Fi
         sha256: hex::encode(Sha256::digest(commit)),
     })
 }
-pub(crate) fn asset_entries(asset: &BuildAsset) -> Result<Vec<(PathBuf, String)>> {
-    portable(&asset.dest)?;
-    plain(&asset.source)?;
-    if asset.source.is_dir() {
-        let entries = tree(&asset.source)?;
-        if entries.is_empty() {
-            bail!("empty resource directory");
-        }
-        Ok(entries
-            .into_iter()
-            .map(|(s, n)| (s, format!("{}/{n}", asset.dest)))
-            .collect())
-    } else {
-        Ok(vec![(asset.source.clone(), asset.dest.clone())])
-    }
-}
-fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
+pub(super) fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
     let mut destination = PathBuf::new();
     for component in std::path::absolute(out)?.components() {
         match component {
@@ -377,220 +362,6 @@ fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
         bail!("output overlaps package input {}", source.display());
     }
     Ok(())
-}
-pub fn stage_core(
-    result: &BuildArtifact,
-    version: &str,
-    identity: Option<&shinki_emu_metadata::CoreIdentity>,
-    recognition: &shinki_emu_metadata::CoreRecognition,
-    out: &Path,
-    search: &[PathBuf],
-) -> Result<PathBuf> {
-    shinki_emu_metadata::validate_core_version(version, identity)?;
-    let m = result
-        .core_build
-        .as_ref()
-        .context("missing core-build manifest")?;
-    m.validate()?;
-    let android = result.target.ends_with("-linux-android");
-    if m.licenses.is_empty() {
-        bail!("core package requires license files");
-    }
-    let library = result
-        .library
-        .file_name()
-        .and_then(|s| s.to_str())
-        .context("core filename")?;
-    if !(library.starts_with("shinki_emu_") || library.starts_with("libshinki_emu_")) {
-        bail!("core library needs the shinki_emu_ prefix");
-    }
-    if android && !library.ends_with(".so") {
-        bail!("Android core library needs the .so extension");
-    }
-    let stem = Path::new(library)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .context("core stem")?;
-    portable(stem)?;
-    let mut entries = vec![(result.library.clone(), library.into())];
-    for asset in m.resources.iter().chain(&m.licenses) {
-        entries.extend(asset_entries(asset)?);
-    }
-    if android
-        && entries
-            .iter()
-            .any(|(_, path)| android_host::is_runtime_asset(path))
-    {
-        bail!("Android core packages cannot contain APK-only host compile inputs");
-    }
-    let is_runtime = |path: &Path| {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        name.ends_with(".dll")
-            || name.ends_with(".so")
-            || name.ends_with(".dylib")
-            || name.ends_with(".pyd")
-            || name.contains(".so.")
-    };
-    if android
-        && entries.iter().any(|(_, relative)| {
-            Path::new(relative)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| binary::system(name, &result.target))
-        })
-    {
-        bail!("Android core package includes a device system library");
-    }
-    let mut roots: Vec<PathBuf> = entries
-        .iter()
-        .filter(|(path, relative)| is_runtime(if android { Path::new(relative) } else { path }))
-        .map(|(path, _)| path.clone())
-        .collect();
-    let mut runtimes = std::collections::BTreeMap::<String, (PathBuf, String)>::new();
-    let mut add_runtime = |path: PathBuf, name: String| -> Result<()> {
-        if result.target.contains("apple") && entries.iter().any(|(source, _)| source == &path) {
-            return Ok(());
-        }
-        let key = name.to_ascii_lowercase();
-        if key == library.to_ascii_lowercase() {
-            if sha256(&path)? != sha256(&result.library)? {
-                bail!("runtime conflicts with the core library");
-            }
-            return Ok(());
-        }
-        if key.starts_with("shinki_emu_")
-            || key.starts_with("libshinki_emu_")
-            || ["core.json", "licenses", "resources"].contains(&key.as_str())
-        {
-            bail!("runtime dependency collides with core layout");
-        }
-        if let Some((existing, existing_name)) = runtimes.get(&key) {
-            if (android && existing_name != &name)
-                || (existing != &path && sha256(existing)? != sha256(&path)?)
-            {
-                bail!("conflicting runtime dependency {name}");
-            }
-        } else {
-            runtimes.insert(key, (path, name));
-        }
-        Ok(())
-    };
-    if m.artifact_kind == "native-shared" {
-        // CMake's recorded install directory also holds modules loaded by name,
-        // such as ANGLE; these do not necessarily appear in static imports.
-        let directory = result
-            .library
-            .parent()
-            .context("native install directory")?;
-        for item in fs::read_dir(directory)? {
-            let path = item?.path();
-            if result.target == "x86_64-unknown-linux-gnu"
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| {
-                        let soname = name
-                            .find(".so.")
-                            .and_then(|offset| {
-                                name[offset + 4..]
-                                    .find('.')
-                                    .map(|end| &name[..offset + 4 + end])
-                            })
-                            .unwrap_or(name);
-                        binary::system(soname, &result.target)
-                    })
-            {
-                continue;
-            }
-            if path.is_file() && is_runtime(&path) && path != result.library {
-                let name = path
-                    .file_name()
-                    .context("runtime filename")?
-                    .to_str()
-                    .context("runtime filename is not UTF-8")?
-                    .to_owned();
-                if android && binary::system(&name, &result.target) {
-                    bail!("Android native install includes device system library {name}");
-                }
-                let source = binary::runtime_source(&path, directory, &result.target)?;
-                add_runtime(source.clone(), name)?;
-                roots.push(source);
-            }
-        }
-    }
-    let mut search = search.to_vec();
-    search.extend(
-        roots
-            .iter()
-            .filter_map(|path| path.parent().map(Path::to_owned)),
-    );
-    search.sort();
-    search.dedup();
-    for root in roots {
-        for (source, name) in binary::closure(&root, &search, &result.target)? {
-            add_runtime(source, name)?;
-        }
-    }
-    entries.extend(runtimes.into_values());
-    reject_overlap(&result.library, out)?;
-    for asset in m.resources.iter().chain(&m.licenses) {
-        reject_overlap(&asset.source, out)?;
-    }
-    atomic_directory(out, |stage| {
-        let dir = stage.join(stem);
-        fs::create_dir(&dir)?;
-        copy_entries(&entries, &dir)?;
-        if crate::apple::supported(&result.target) {
-            for (_, relative) in &entries {
-                if is_runtime(Path::new(relative)) {
-                    crate::apple::sign_binary(&dir.join(relative))?;
-                }
-            }
-        }
-        let mut files = tree(&dir)?
-            .into_iter()
-            .map(|(s, n)| {
-                Ok(FileRecord {
-                    path: n,
-                    sha256: sha256(&s)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        ensure!(
-            !files.iter().any(|file| file
-                .path
-                .split('/')
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case(PRODUCT_SOURCE_COMMIT))),
-            "core inputs collide with {PRODUCT_SOURCE_COMMIT}"
-        );
-        if let Some(commit) = result.source_commit.as_deref() {
-            ensure!(
-                identity.is_none() && version != "0.0.0-local",
-                "invalid product core release"
-            );
-            files.push(write_product_source_commit(&dir, commit)?);
-        }
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        let manifest = CorePackage {
-            schema: "shinki.emu.core_package.v1".into(),
-            plugin_id: m.plugin_id.clone(),
-            library: library.into(),
-            version: version.into(),
-            identity: identity.cloned(),
-            recognition: recognition.clone(),
-            abi: shinki_emu_build::ABI.into(),
-            files,
-        };
-        fs::write(dir.join("core.json"), serde_json::to_vec_pretty(&manifest)?)?;
-        verify_core(&dir)?;
-        Ok(())
-    })?;
-    Ok(out.join(stem))
 }
 pub fn verify_core(dir: &Path) -> Result<CorePackage> {
     let m: CorePackage = serde_json::from_slice(&fs::read(dir.join("core.json"))?)?;
@@ -635,20 +406,6 @@ pub(crate) fn search_dirs(inv: &Inventory, result: &BuildArtifact) -> Result<Vec
             .context("library parent")?
             .to_owned(),
     ];
-    for input in &result.native_inputs {
-        for path in &input.runtime {
-            let dir = path.parent().context("native runtime parent")?;
-            if !dirs.iter().any(|seen| seen == dir) {
-                dirs.push(dir.to_owned());
-            }
-        }
-    }
-    if let Some(native) = &result.core_build
-        && let Some(p) = &native.native_library
-    {
-        dirs.push(p.parent().context("native library parent")?.to_owned());
-        dirs.push(p.parent().context("native library parent")?.join("lib"));
-    }
     // MSVC runtime redistributables are explicit SDK redistributable inputs, never System32.
     if result.target.contains("windows")
         && let Some(redist) = std::env::var_os("VCToolsRedistDir")
@@ -676,31 +433,6 @@ pub(crate) fn search_dirs(inv: &Inventory, result: &BuildArtifact) -> Result<Vec
         } else {
             "linux-x86_64"
         };
-        if result.native_inputs.iter().any(|input| input.ndk_openmp) {
-            let clang = ndk
-                .join("toolchains/llvm/prebuilt")
-                .join(host)
-                .join("bin")
-                .join(if cfg!(windows) { "clang.exe" } else { "clang" });
-            let runtime = dependencies::capture(
-                std::process::Command::new(clang)
-                    .arg(format!("--target={}{}", result.target, binary::ANDROID_API))
-                    .arg("--print-file-name=libomp.so"),
-            )?;
-            let runtime = PathBuf::from(String::from_utf8(runtime)?.trim());
-            let runtime = dunce::canonicalize(&runtime)
-                .context("NDK Clang did not resolve its OpenMP runtime")?;
-            if !runtime.starts_with(dunce::canonicalize(&ndk)?) {
-                bail!("OpenMP runtime is outside the selected NDK");
-            }
-            dirs.push(
-                runtime
-                    .parent()
-                    .filter(|path| !path.as_os_str().is_empty())
-                    .context("NDK Clang did not resolve its OpenMP runtime")?
-                    .to_owned(),
-            );
-        }
         let ndk_lib = ndk
             .join("toolchains/llvm/prebuilt")
             .join(host)
@@ -717,67 +449,53 @@ pub(crate) fn licenses(
     result: &BuildArtifact,
     scratch: &Path,
 ) -> Result<Vec<(PathBuf, String)>> {
-    let mut entries = result
-        .native_inputs
+    // cargo-about 0.9.3 drops matching LicenseRef clarifications from its report.
+    const SLINT_LICENSE: &str = "LicenseRef-Slint-Royalty-free-2.0.md";
+    let metadata = build::cargo_metadata(inv, &result.target)?;
+    let mut slint = metadata["packages"]
+        .as_array()
+        .context("Cargo packages")?
         .iter()
-        .flat_map(|input| input.licenses.iter())
-        .map(|asset| (asset.source.clone(), asset.dest.clone()))
-        .collect::<Vec<_>>();
-    if result.target.contains("android") && result.component != "manager" {
-        let ndk = dependencies::ndk_root(inv)?;
-        for notice in ["NOTICE", "NOTICE.toolchain"] {
-            entries.push((ndk.join(notice), format!("licenses/android-ndk/{notice}")));
-        }
-    }
-    if result.component == "manager" {
-        // cargo-about 0.9.3 drops matching LicenseRef clarifications from its report.
-        const SLINT_LICENSE: &str = "LicenseRef-Slint-Royalty-free-2.0.md";
-        let metadata = build::cargo_metadata(inv, &result.target)?;
-        let mut slint = metadata["packages"]
-            .as_array()
-            .context("Cargo packages")?
-            .iter()
-            .filter(|package| package["name"] == "slint");
-        let manifest = slint
-            .next()
-            .and_then(|package| package["manifest_path"].as_str())
-            .context("Slint manifest missing from Cargo metadata")?;
-        ensure!(
-            slint.next().is_none(),
-            "ambiguous Slint package in Cargo metadata"
-        );
-        let slint_root = Path::new(manifest)
-            .parent()
-            .context("Slint crate directory")?;
-        entries.extend([
-            (
-                slint_root.join("LICENSES").join(SLINT_LICENSE),
-                format!("licenses/slint/{SLINT_LICENSE}"),
-            ),
-            (
-                inv.root
-                    .join("Source/Manager/shinki-emu-manager-ui-slint/material-1.1.0/LICENSE.md"),
-                "licenses/slint-material/LICENSE.md".into(),
-            ),
-            (
-                inv.root
-                    .join("Source/Manager/shinki-emu-manager-ui-slint/ui/icons/LICENSE"),
-                "licenses/material-symbols/LICENSE".into(),
-            ),
-            (
-                inv.root.join("Assets/Fonts/OFL-NotoSansJP.txt"),
-                "licenses/fonts/OFL-NotoSansJP.txt".into(),
-            ),
-            (
-                inv.root.join("Assets/Fonts/OFL-NotoSansSC.txt"),
-                "licenses/fonts/OFL-NotoSansSC.txt".into(),
-            ),
-            (
-                inv.root.join("Assets/Effects/Anime4KOriginal/LICENSE"),
-                "licenses/anime4k-original/LICENSE".into(),
-            ),
-        ]);
-    }
+        .filter(|package| package["name"] == "slint");
+    let manifest = slint
+        .next()
+        .and_then(|package| package["manifest_path"].as_str())
+        .context("Slint manifest missing from Cargo metadata")?;
+    ensure!(
+        slint.next().is_none(),
+        "ambiguous Slint package in Cargo metadata"
+    );
+    let slint_root = Path::new(manifest)
+        .parent()
+        .context("Slint crate directory")?;
+    let mut entries = vec![
+        (
+            slint_root.join("LICENSES").join(SLINT_LICENSE),
+            format!("licenses/slint/{SLINT_LICENSE}"),
+        ),
+        (
+            inv.root
+                .join("Source/Manager/shinki-emu-manager-ui-slint/material-1.1.0/LICENSE.md"),
+            "licenses/slint-material/LICENSE.md".into(),
+        ),
+        (
+            inv.root
+                .join("Source/Manager/shinki-emu-manager-ui-slint/ui/icons/LICENSE"),
+            "licenses/material-symbols/LICENSE".into(),
+        ),
+        (
+            inv.root.join("Assets/Fonts/OFL-NotoSansJP.txt"),
+            "licenses/fonts/OFL-NotoSansJP.txt".into(),
+        ),
+        (
+            inv.root.join("Assets/Fonts/OFL-NotoSansSC.txt"),
+            "licenses/fonts/OFL-NotoSansSC.txt".into(),
+        ),
+        (
+            inv.root.join("Assets/Effects/Anime4KOriginal/LICENSE"),
+            "licenses/anime4k-original/LICENSE".into(),
+        ),
+    ];
     entries.extend(crate::rust_licenses::entries(inv, result, scratch)?);
     Ok(entries)
 }
@@ -831,180 +549,112 @@ pub fn package(
     version: &str,
     out: &Path,
 ) -> Result<PathBuf> {
-    inv.require_buildable(component, target)?;
     let resolved = crate::release::resolve_version(inv, component, version)?;
+    inv.require_buildable("manager", target)?;
     let version = resolved.as_str();
-    if component == "manager" && target.contains("android") {
+    if target.contains("android") {
         return package_android(inv, target, version, out);
     }
-    let ios_signing = (component == "manager"
-        && crate::apple::ios_frameworks::target_supported(target))
-    .then(|| crate::apple::ios_frameworks::Signing::for_target(target))
-    .transpose()?;
+    let ios_signing = crate::apple::ios_frameworks::target_supported(target)
+        .then(|| crate::apple::ios_frameworks::Signing::for_target(target))
+        .transpose()?;
     let result = build::package_artifact(inv, target, component, version)?;
     reject_overlap(&result.library, out)?;
-    if component == "manager" {
-        if let Some(target) = shinki_emu_build::ohos::Target::from_rust_target(target) {
-            return crate::ohos::package(inv, target, &result, version, out);
+    if let Some(target) = shinki_emu_build::ohos::Target::from_rust_target(target) {
+        return crate::ohos::package(inv, target, &result, version, out);
+    }
+    atomic_directory(out, |stage| {
+        let temp = tempfile::tempdir_in(stage)?;
+        let name = result
+            .library
+            .file_name()
+            .context("Manager filename")?
+            .to_string_lossy()
+            .into_owned();
+        let mut entries = vec![
+            (result.library.clone(), name),
+            (
+                inv.root.join("THIRD_PARTY_NOTICES.md"),
+                "THIRD_PARTY_NOTICES.md".into(),
+            ),
+        ];
+        if ios_signing.is_none() {
+            entries.extend(binary::closure(
+                &result.library,
+                &search_dirs(inv, &result)?,
+                target,
+            )?);
         }
-        atomic_directory(out, |stage| {
-            let temp = tempfile::tempdir_in(stage)?;
-            let name = result
-                .library
-                .file_name()
-                .context("Manager filename")?
-                .to_string_lossy()
-                .into_owned();
-            let mut entries = vec![
-                (result.library.clone(), name),
-                (
-                    inv.root.join("THIRD_PARTY_NOTICES.md"),
-                    "THIRD_PARTY_NOTICES.md".into(),
-                ),
-            ];
-            if ios_signing.is_none() {
-                entries.extend(binary::closure(
-                    &result.library,
-                    &search_dirs(inv, &result)?,
-                    target,
-                )?);
+        entries.extend(licenses(inv, &result, temp.path())?);
+        entries.extend(metadata_entries(inv, temp.path())?);
+        copy_entries(&entries, stage)?;
+        drop(temp);
+        fs::create_dir_all(stage.join("cores"))?;
+        let instructions = if ios_signing.is_some() {
+            "ShinkiEMU iOS test app. The signed cores are included in the app bundle."
+        } else {
+            "Run shinki-emu-manager. Install cores from the Manager catalog."
+        };
+        fs::write(
+            stage.join("README.md"),
+            format!("# ShinkiEMU {version}\n\n{instructions}\n"),
+        )?;
+        if let Some(signing) = &ios_signing {
+            crate::apple::ios_frameworks::stage(inv, &result, stage, signing, version)?;
+        }
+        if target == "x86_64-unknown-linux-gnu" {
+            let icon = crate::icon::Icon::new()?;
+            for (size, dir) in [
+                (16, "16x16"),
+                (32, "32x32"),
+                (48, "48x48"),
+                (64, "64x64"),
+                (128, "128x128"),
+                (256, "256x256"),
+            ] {
+                icon.png(
+                    size,
+                    true,
+                    &stage.join(format!("share/icons/hicolor/{dir}/apps/shinkiemu.png")),
+                )?;
             }
-            entries.extend(
-                result
-                    .native_inputs
-                    .iter()
-                    .flat_map(|input| input.package_files.iter())
-                    .map(|asset| (asset.source.clone(), asset.dest.clone())),
-            );
-            entries.extend(licenses(inv, &result, temp.path())?);
-            entries.extend(metadata_entries(inv, temp.path())?);
-            copy_entries(&entries, stage)?;
-            drop(temp);
-            fs::create_dir_all(stage.join("cores"))?;
-            let instructions = if ios_signing.is_some() {
-                "ShinkiEMU iOS test app. The signed cores are included in the app bundle."
-            } else {
-                "Run shinki-emu-manager. Install separately released cores from Project-Shinkirou/ShinkiEMU."
-            };
+            fs::create_dir_all(stage.join("share/applications"))?;
             fs::write(
-                stage.join("README.md"),
-                format!("# ShinkiEMU {version}\n\n{instructions}\n"),
+                stage.join("share/applications/shinkiemu.desktop"),
+                "[Desktop Entry]\nType=Application\nName=ShinkiEMU\nComment=Visual novel emulator manager\nExec=shinki-emu-manager\nIcon=shinkiemu\nTerminal=false\nCategories=Game;Emulator;\n",
             )?;
-            if let Some(signing) = &ios_signing {
-                crate::apple::ios_frameworks::stage(inv, &result, stage, signing, version)?;
+        }
+        if crate::apple::supported(target) {
+            let app = crate::apple::bundle(
+                stage,
+                target,
+                "shinki-emu-manager",
+                "ShinkiEMU",
+                "org.shinkirou.shinkiemu",
+                version,
+                ios_signing.as_ref(),
+            )?;
+            if ios_signing.is_some() {
+                let manifest = crate::apple::ios_frameworks::MANIFEST;
+                fs::copy(app.join(manifest), stage.join(manifest))?;
             }
-            if target == "x86_64-unknown-linux-gnu" {
-                let icon = crate::icon::Icon::new()?;
-                for (size, dir) in [
-                    (16, "16x16"),
-                    (32, "32x32"),
-                    (48, "48x48"),
-                    (64, "64x64"),
-                    (128, "128x128"),
-                    (256, "256x256"),
-                ] {
-                    icon.png(
-                        size,
-                        true,
-                        &stage.join(format!("share/icons/hicolor/{dir}/apps/shinkiemu.png")),
-                    )?;
-                }
-                fs::create_dir_all(stage.join("share/applications"))?;
-                fs::write(
-                    stage.join("share/applications/shinkiemu.desktop"),
-                    "[Desktop Entry]\nType=Application\nName=ShinkiEMU\nComment=Visual novel emulator manager\nExec=shinki-emu-manager\nIcon=shinkiemu\nTerminal=false\nCategories=Game;Emulator;\n",
+            if target == "aarch64-apple-ios" {
+                let payload_stage = tempfile::tempdir_in(stage)?;
+                let payload = payload_stage.path().join("Payload");
+                fs::create_dir(&payload)?;
+                fs::rename(
+                    &app,
+                    payload.join(app.file_name().context("iOS app filename")?),
                 )?;
+                let ipa = stage.join(crate::apple::ios_frameworks::device_filename(
+                    target, version,
+                ));
+                zip_entries(&tree(payload_stage.path())?, &ipa)?;
             }
-            if crate::apple::supported(target) {
-                let app = crate::apple::bundle(
-                    stage,
-                    target,
-                    "shinki-emu-manager",
-                    "ShinkiEMU",
-                    "org.shinkirou.shinkiemu",
-                    version,
-                    ios_signing.as_ref(),
-                )?;
-                if ios_signing.is_some() {
-                    let manifest = crate::apple::ios_frameworks::MANIFEST;
-                    fs::copy(app.join(manifest), stage.join(manifest))?;
-                }
-                if target == "aarch64-apple-ios" {
-                    let payload_stage = tempfile::tempdir_in(stage)?;
-                    let payload = payload_stage.path().join("Payload");
-                    fs::create_dir(&payload)?;
-                    fs::rename(
-                        &app,
-                        payload.join(app.file_name().context("iOS app filename")?),
-                    )?;
-                    let ipa = stage.join(crate::apple::ios_frameworks::device_filename(
-                        target, version,
-                    ));
-                    zip_entries(&tree(payload_stage.path())?, &ipa)?;
-                }
-            }
-            Ok(())
-        })?;
-        Ok(out.to_owned())
-    } else {
-        let temporary = inv.root.join(".work/tmp");
-        fs::create_dir_all(&temporary)?;
-        let scratch = tempfile::tempdir_in(&temporary)?;
-        stage_built_core(inv, result, version, out, scratch.path())
-    }
-}
-
-fn stage_built_core(
-    inv: &Inventory,
-    mut result: BuildArtifact,
-    version: &str,
-    out: &Path,
-    scratch: &Path,
-) -> Result<PathBuf> {
-    let c = inv.core(&result.component)?;
-    let m = result
-        .core_build
-        .as_mut()
-        .context("missing core-build.json")?;
-    for (source, path) in c.license_files(&inv.root, &result.target)? {
-        m.licenses.push(BuildAsset {
-            source,
-            dest: path.find("licenses/").map_or_else(
-                || format!("licenses/{}/{}", c.id, path.replace('/', "_")),
-                |offset| path[offset..].to_owned(),
-            ),
-        });
-    }
-    // Manifest-owned license assets take precedence over inventory duplicates.
-    let mut seen = BTreeSet::new();
-    m.licenses.retain(|a| {
-        seen.insert(dunce::canonicalize(&a.source).unwrap_or_else(|_| a.source.clone()))
-    });
-    for path in &c.resources {
-        m.resources.push(BuildAsset {
-            source: inv.root.join(path),
-            dest: format!(
-                "Resources/{}",
-                Path::new(path).file_name().unwrap().to_string_lossy()
-            ),
-        });
-    }
-    let additional_licenses = licenses(inv, &result, scratch)?;
-    let m = result.core_build.as_mut().unwrap();
-    m.licenses.extend(
-        additional_licenses
-            .into_iter()
-            .map(|(source, dest)| BuildAsset { source, dest }),
-    );
-    let identity = c.identity(&inv.root)?;
-    stage_core(
-        &result,
-        version,
-        identity.as_ref(),
-        &c.recognition,
-        out,
-        &search_dirs(inv, &result)?,
-    )
+        }
+        Ok(())
+    })?;
+    Ok(out.to_owned())
 }
 
 const ANDROID_TARGETS: [(&str, &str); 2] = [
@@ -1021,30 +671,19 @@ const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 86;
 fn android_asset_entries(
     inv: &Inventory,
     result: &BuildArtifact,
-    shared_scratch: Option<&Path>,
+    scratch: &Path,
 ) -> Result<Vec<(PathBuf, String)>> {
-    let mut assets = if let Some(scratch) = shared_scratch {
-        // This includes native notices for this ABI and one cargo-about
-        // report that already covers both Android targets.
-        let mut assets = licenses(inv, result, scratch)?;
-        assets.extend(metadata_entries(inv, scratch)?);
-        assets.push((
-            inv.root.join("THIRD_PARTY_NOTICES.md"),
-            "THIRD_PARTY_NOTICES.md".into(),
-        ));
-        let ndk = dependencies::ndk_root(inv)?;
-        for notice in ["NOTICE", "NOTICE.toolchain"] {
-            assets.push((ndk.join(notice), format!("licenses/android-ndk/{notice}")));
-        }
-        assets
-    } else {
-        result
-            .native_inputs
-            .iter()
-            .flat_map(|input| &input.licenses)
-            .map(|asset| (asset.source.clone(), asset.dest.clone()))
-            .collect()
-    };
+    // One cargo-about report covers both Android ABIs.
+    let mut assets = licenses(inv, result, scratch)?;
+    assets.extend(metadata_entries(inv, scratch)?);
+    assets.push((
+        inv.root.join("THIRD_PARTY_NOTICES.md"),
+        "THIRD_PARTY_NOTICES.md".into(),
+    ));
+    let ndk = dependencies::ndk_root(inv)?;
+    for notice in ["NOTICE", "NOTICE.toolchain"] {
+        assets.push((ndk.join(notice), format!("licenses/android-ndk/{notice}")));
+    }
     for (_, name) in &mut assets {
         name.insert_str(0, "assets/");
     }
@@ -1055,7 +694,6 @@ fn android_inputs(
     inv: &Inventory,
     result: &BuildArtifact,
     abi: &str,
-    shared_scratch: Option<&Path>,
     entries: &mut Vec<(PathBuf, String)>,
 ) -> Result<()> {
     entries.push((
@@ -1067,7 +705,6 @@ fn android_inputs(
     {
         entries.push((source, format!("jniLibs/{abi}/{name}")));
     }
-    entries.extend(android_asset_entries(inv, result, shared_scratch)?);
     Ok(())
 }
 
@@ -1313,14 +950,14 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
         let result = build::package_artifact(inv, target, "manager", version)?;
         reject_overlap(&result.library, out)?;
         let scratch = crate::temporary::directory()?;
-        let mut entries = Vec::new();
+        let mut entries = android_asset_entries(inv, &result, scratch.path())?;
         for (target, abi) in ANDROID_TARGETS {
             if target == result.target {
-                android_inputs(inv, &result, abi, Some(scratch.path()), &mut entries)?;
+                android_inputs(inv, &result, abi, &mut entries)?;
             } else {
                 let built = build::package_artifact(inv, target, "manager", version)?;
                 reject_overlap(&built.library, out)?;
-                android_inputs(inv, &built, abi, None, &mut entries)?;
+                android_inputs(inv, &built, abi, &mut entries)?;
             }
         }
         // The Java host sources are shared by both Android ABIs.
@@ -1479,7 +1116,6 @@ fn verify_android_badging(badging: &str, version: &str, version_code: u32) -> Re
 #[cfg(test)]
 mod android_tests {
     use super::*;
-    use shinki_emu_build::NativeInputs;
 
     #[test]
     fn android_badging_accepts_both_build_tools_minimum_sdk_fields() {
@@ -1506,49 +1142,26 @@ mod android_tests {
     }
 
     #[test]
-    fn android_stages_native_notices_from_both_abis_and_deduplicates_shared_notices() {
+    fn android_stages_distinct_assets_and_deduplicates_identical_shared_notices() {
         let root = crate::temporary::directory().unwrap();
-        let inv = Inventory {
-            root: root.path().into(),
-            cores: vec![],
-            targets: vec![],
-        };
-        let common = "licenses/native/NOTICE";
+        let common = "licenses/android-host/NOTICE";
         let mut expected = vec![(common.to_owned(), "common notice")];
         let mut entries = Vec::new();
-        for (target, abi) in ANDROID_TARGETS {
-            let inputs = root.path().join(abi);
+        for id in ["kirikiroid2-web", "krkr2"] {
+            let inputs = root.path().join(id);
             fs::create_dir(&inputs).unwrap();
             let write = |name: &str, text: &str| {
                 let source = inputs.join(name);
                 fs::write(&source, text).unwrap();
                 source
             };
-            let notice = format!("licenses/native/{abi}/NOTICE");
-            let artifact = BuildArtifact {
-                component: "manager".into(),
-                target: target.into(),
-                product_version: None,
-                library: inputs.join("libshinki_emu_manager.so"),
-                core_build: None,
-                native_inputs: vec![NativeInputs {
-                    licenses: vec![
-                        BuildAsset {
-                            source: write("native-notice", abi),
-                            dest: notice.clone(),
-                        },
-                        BuildAsset {
-                            source: write("common-notice", "common notice"),
-                            dest: common.into(),
-                        },
-                    ],
-                    ..Default::default()
-                }],
-                source_commit: None,
-                features: vec![],
-            };
-            entries.extend(android_asset_entries(&inv, &artifact, None).unwrap());
-            expected.push((notice, abi));
+            let notice = format!("licenses/{id}/android-java/NOTICE");
+            entries.push((write("notice", id), format!("assets/{notice}")));
+            entries.push((
+                write("common-notice", "common notice"),
+                format!("assets/{common}"),
+            ));
+            expected.push((notice, id));
         }
 
         let stage = root.path().join("stage");

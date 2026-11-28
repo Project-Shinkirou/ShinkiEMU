@@ -13,11 +13,11 @@ crate-type = ["rlib", "cdylib"]
 dynamic-plugin-export = []
 
 [dependencies]
-shinki-emu-abi = { path = "../../FamilyApi/shinki-emu-abi" }
-shinki-emu-sdk = { path = "../../SDK/shinki-emu-sdk", default-features = false, features = ["runtime"] }
+shinki-emu-abi.workspace = true
+shinki-emu-sdk = { workspace = true, features = ["runtime"] }
 
 [build-dependencies]
-shinki-emu-build = { path = "../../Tools/shinki-emu-build" }
+shinki-emu-build.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

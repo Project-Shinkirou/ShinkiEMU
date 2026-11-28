@@ -12,12 +12,7 @@ pub(crate) fn entries(
     artifact: &BuildArtifact,
     scratch: &Path,
 ) -> Result<Vec<(PathBuf, String)>> {
-    let manifest = if artifact.component == "manager" {
-        inv.root
-            .join("Source/Manager/shinki-emu-manager/Cargo.toml")
-    } else {
-        inv.core(&artifact.component)?.entry_manifest(&inv.root)
-    };
+    let manifest = inv.root.join("Source/Manager/shinki-emu-manager/Cargo.toml");
     let report = std::path::absolute(scratch)?.join("rust-licenses.html");
     let mut command = Command::new("cargo-about");
     command
@@ -29,7 +24,7 @@ pub(crate) fn entries(
         .arg("--output-file")
         .arg(&report)
         .args(["--target", &artifact.target]);
-    if artifact.component == "manager" && artifact.target.ends_with("-linux-android") {
+    if artifact.target.ends_with("-linux-android") {
         let other = if artifact.target.starts_with("aarch64-") {
             "x86_64-linux-android"
         } else {

@@ -28,8 +28,8 @@ no-core-download = []
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 shinki-emu-headless = { path = "../../Programs/shinki-emu-headless" }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
-shinki-emu-abi = { path = "../../FamilyApi/shinki-emu-abi" }
-shinki-emu-sdk = { path = "../../SDK/shinki-emu-sdk", default-features = false, features = ["gpu-render"] }
+shinki-emu-abi.workspace = true
+shinki-emu-sdk = { workspace = true, features = ["gpu-render"] }
 shinki-emu-patch = { path = "../../Tools/shinki-emu-patch" }
 mlua.workspace = true
 shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
@@ -137,7 +137,7 @@ libc.workspace = true
 rustls-platform-verifier = "=0.7.1"
 
 [build-dependencies]
-shinki-emu-build = { path = "../../Tools/shinki-emu-build" }
+shinki-emu-build.workspace = true
 toml = "1.1.8"
 serde_json.workspace = true
 semver.workspace = true

@@ -1,9 +1,8 @@
 use crate::{
-    cores::{Inventory, Target, slug},
+    cores::{Inventory, Target},
     dependencies, package,
 };
 use anyhow::{Context, Result, bail};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -31,39 +30,30 @@ impl Scope {
         self == Self::All || matches!(platform, "windows" | "android")
     }
 
-    fn release_row(self, target: &Target, component: &str) -> bool {
+    fn release_row(self, target: &Target) -> bool {
         !target.is_local_qa()
             && self.includes(&target.platform)
-            && (component != "manager" || target.triple != ANDROID_SECONDARY)
+            && target.triple != ANDROID_SECONDARY
     }
 
-    fn local_manager(self, inv: &Inventory, component: &str) -> bool {
-        component == "manager"
-            && inv.targets.iter().any(|target| {
-                self.includes(&target.platform)
-                    && target.manager_local_build
-                    && target.manager_supported
-            })
+    fn local_manager(self, inv: &Inventory) -> bool {
+        inv.targets.iter().any(|target| {
+            self.includes(&target.platform)
+                && target.manager_local_build
+                && target.manager_supported
+        })
     }
 }
 
-fn release_targets<'a>(
-    inv: &'a Inventory,
-    component: &str,
-    scope: Scope,
-) -> Result<Vec<&'a Target>> {
+fn release_targets(inv: &Inventory, scope: Scope) -> Result<Vec<&Target>> {
     let mut targets = Vec::new();
     for target in &inv.targets {
-        if scope.release_row(target, component) && inv.blocked(component, &target.triple)?.is_none()
-        {
+        if scope.release_row(target) && inv.blocked("manager", &target.triple)?.is_none() {
             targets.push(target);
         }
     }
     if targets.is_empty() {
-        bail!(
-            "{component} has no release targets in scope {}",
-            scope.name()
-        );
+        bail!("manager has no release targets in scope {}", scope.name());
     }
     Ok(targets)
 }
@@ -108,7 +98,7 @@ impl GitHub {
             .json()?)
     }
     /// Upload into the draft, replacing a same-name asset an interrupted run left.
-    fn upload(&self, release: &Value, path: &Path) -> Result<Value> {
+    fn upload(&self, release: &Value, path: &Path) -> Result<()> {
         let name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -151,7 +141,7 @@ impl GitHub {
         if asset["size"].as_u64() != Some(size) {
             bail!("GitHub stored {name} with a different size than the local file");
         }
-        Ok(asset)
+        Ok(())
     }
     /// The commit an existing tag names, peeling annotated tags.
     fn tag_commit(&self, tag: &str) -> Result<Option<String>> {
@@ -189,93 +179,6 @@ impl GitHub {
         }
         Ok(found)
     }
-    /// Create the release's catalog branch from `main`, or reuse it when it
-    /// only touches this core's catalog directory.
-    fn catalog_branch(&self, plugin_id: &str, tag: &str) -> Result<String> {
-        let main = self
-            .get_optional(&format!("{API}/git/ref/heads/main"))?
-            .context("main ref missing")?;
-        let main_sha = main["object"]["sha"].as_str().context("main SHA")?;
-        let branch = format!("metadata/release-{tag}");
-        if self
-            .get_optional(&format!("{API}/git/ref/heads/{branch}"))?
-            .is_none()
-        {
-            self.post(
-                "git/refs",
-                &json!({"ref":format!("refs/heads/{branch}"),"sha":main_sha}),
-            )?;
-        } else {
-            let compare = self
-                .get_optional(&format!("{API}/compare/main...{branch}"))?
-                .context("catalog branch comparison")?;
-            let prefix = format!("Metadata/engines/cores/{plugin_id}/");
-            if compare["files"]
-                .as_array()
-                .context("catalog branch changes")?
-                .iter()
-                .any(|file| {
-                    !file["filename"]
-                        .as_str()
-                        .is_some_and(|name| name.starts_with(&prefix))
-                })
-            {
-                bail!("catalog branch contains unrelated changes; refusing to modify it");
-            }
-        }
-        Ok(branch)
-    }
-    fn catalog_put(&self, branch: &str, path: &str, entry: &Value, tag: &str) -> Result<()> {
-        let mut content_url = reqwest::Url::parse(&format!("{API}/contents/{path}"))?;
-        content_url.query_pairs_mut().append_pair("ref", branch);
-        let existing = self.get_optional(content_url.as_str())?;
-        let mut bytes = serde_json::to_vec_pretty(entry)?;
-        bytes.push(b'\n');
-        let encoded = STANDARD.encode(&bytes);
-        let unchanged = existing
-            .as_ref()
-            .and_then(|old| old["content"].as_str())
-            .is_some_and(|s| s.replace(['\n', '\r'], "") == encoded);
-        if !unchanged {
-            let mut update = json!({"message":format!("metadata: catalog {tag}"),"content":encoded,"branch":branch});
-            if let Some(old) = existing {
-                update["sha"] = old["sha"].clone();
-            }
-            self.request(reqwest::Method::PUT, &format!("{API}/contents/{path}"))
-                .json(&update)
-                .send()?
-                .error_for_status()?;
-        }
-        Ok(())
-    }
-    /// Open the catalog PR after every platform entry is on the branch, so a
-    /// refused PR never leaves platforms out of the catalog.
-    fn catalog_open_pr(&self, branch: &str, tag: &str) -> Result<()> {
-        let mut prs_url = reqwest::Url::parse(&format!("{API}/pulls"))?;
-        prs_url
-            .query_pairs_mut()
-            .append_pair("state", "open")
-            .append_pair("head", &format!("Project-Shinkirou:{branch}"));
-        let prs = self.get_optional(prs_url.as_str())?.context("PR list")?;
-        if prs.as_array().context("PRs")?.is_empty() {
-            self.post("pulls",&json!({"title":format!("Catalog {tag}"),"head":branch,"base":"main","body":"Catalog generated from the published Release records. Review license, platform, hash and size before merging."}))
-                .with_context(|| format!("GitHub refused the catalog PR (Actions may create pull requests only when the organization allows it); every catalog entry is on branch {branch}: open its PR against main manually"))?;
-        }
-        Ok(())
-    }
-}
-
-/// Catalog URLs use the final tag; draft upload responses carry `untagged-*` URLs.
-fn published_asset_url(tag: &str, name: &str) -> Result<String> {
-    package::portable(name)?;
-    let mut url =
-        reqwest::Url::parse("https://github.com/Project-Shinkirou/ShinkiEMU/releases/download/")?;
-    url.path_segments_mut()
-        .map_err(|_| anyhow::anyhow!("release URL cannot hold path segments"))?
-        .pop_if_empty()
-        .push(tag)
-        .push(name);
-    Ok(url.into())
 }
 
 /// The draft this run may reuse, or `None` to create one. GitHub publishes a
@@ -305,152 +208,124 @@ fn release_target(
     }
 }
 
-/// Release version, tag and published catalog identity.
-struct Identity {
+/// Manager release identity and location of its prepared assets.
+struct Identity<'a> {
     tag: String,
     commit: String,
-    core_source: Value,
     root: PathBuf,
-    version: String,
-    identity: Option<shinki_emu_metadata::CoreIdentity>,
+    version: &'a str,
+    prerelease: bool,
+}
+
+pub(crate) fn require_manager(inv: &Inventory, component: &str) -> Result<()> {
+    if component == "manager" {
+        return Ok(());
+    }
+    let core = inv.core(component)?;
+    let repo = if core.attribution.is_some() {
+        core.adapter_source(&inv.root)?
+            .with_context(|| format!("no owner repository is configured for core {component}"))?
+            .repo
+    } else {
+        format!(
+            "https://github.com/Project-Shinkirou/{}",
+            core.id.replace('.', "-")
+        )
+    };
+    bail!("core {component} is built and released by {repo}; use that repository");
 }
 
 pub fn resolve_version(inv: &Inventory, component: &str, supplied: &str) -> Result<String> {
-    if component != "manager" && inv.core(component)?.attribution.is_some() {
-        let identity = inv
-            .core(component)?
-            .identity(&inv.root)?
-            .context("release requires a locked adapter Git revision")?;
-        let version = identity.version();
-        if !supplied.is_empty() && supplied != version {
-            bail!(
-                "external core version is derived from upstream and adapter pins; omit --version or use {version}"
-            );
-        }
-        return Ok(version);
-    }
-    semver::Version::parse(supplied)
-        .context("Manager and self-owned cores require an explicit product --version (SemVer)")?;
+    require_manager(inv, component)?;
+    manager_version(supplied)?;
     Ok(supplied.to_owned())
 }
 
-pub fn dry_run(inv: &Inventory, component: &str, version: &str, scope: Scope) -> Result<()> {
-    let targets = release_targets(inv, component, scope)?;
-    let id = identity(inv, component, version)?;
+fn manager_version(supplied: &str) -> Result<semver::Version> {
+    semver::Version::parse(supplied)
+        .context("Manager requires an explicit product --version (SemVer)")
+}
+
+pub(crate) fn dry_run(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
+    let targets = release_targets(inv, scope)?;
+    let id = identity(inv, version)?;
     println!(
         "{}",
         serde_json::to_string(&json!({
-            "component":component, "version":id.version, "release_tag":id.tag,
-            "source_commit":id.commit, "core_source":id.core_source, "identity":id.identity,
-            "release_scope":scope.name(), "local_manager":scope.local_manager(inv, component),
+            "component":"manager", "version":id.version, "release_tag":id.tag,
+            "source_commit":id.commit, "core_source":null, "identity":null,
+            "release_scope":scope.name(), "local_manager":scope.local_manager(inv),
             "targets":targets.iter().map(|target| target.triple.as_str()).collect::<Vec<_>>(),
         }))?
     );
     Ok(())
 }
 
-fn identity(inv: &Inventory, component: &str, version: &str) -> Result<Identity> {
-    let version = resolve_version(inv, component, version)?;
-    let external = if component == "manager" {
-        None
-    } else {
-        inv.core(component)?.identity(&inv.root)?
-    };
-    let (tag, core_source) = if component == "manager" {
-        (format!("manager-v{version}"), Value::Null)
-    } else {
-        let core = inv.core(component)?;
-        (
-            if external.is_some() {
-                format!("core-{}-{version}", slug(component))
-            } else {
-                format!("core-{}-v{version}", slug(component))
-            },
-            serde_json::to_value(&core.attribution)?,
-        )
-    };
+fn identity<'a>(inv: &Inventory, version: &'a str) -> Result<Identity<'a>> {
+    let prerelease = !manager_version(version)?.pre.is_empty();
+    let tag = format!("manager-v{version}");
     package::portable(&tag)?;
     let commit = crate::build::source_commit(inv)?;
     Ok(Identity {
         root: inv.root.join(".work/release").join(&tag),
         tag,
         commit,
-        core_source,
         version,
-        identity: external,
+        prerelease,
     })
 }
 
 /// Package one target and record the asset for publication.
-pub fn prepare(
-    inv: &Inventory,
-    target: &str,
-    component: &str,
-    version: &str,
-    scope: Scope,
-) -> Result<()> {
+pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope) -> Result<()> {
     let spec = inv.target(target)?;
-    if !scope.release_row(spec, component) {
+    if !scope.release_row(spec) {
         bail!(
-            "{component}/{target} is not a release row in scope {}",
+            "manager/{target} is not a release row in scope {}",
             scope.name()
         );
     }
-    let id = identity(inv, component, version)?;
-    let version = id.version.as_str();
-    if let Some(reason) = inv.blocked(component, target)? {
-        println!("{component}/{target}: blocked: {reason}; artifact=null");
+    let id = identity(inv, version)?;
+    if let Some(reason) = inv.blocked("manager", target)? {
+        println!("manager/{target}: blocked: {reason}; artifact=null");
         return Ok(());
     }
     let root = id.root.join(target);
     let record_path = root.join("release.json");
-    let platform = if component == "manager" && target.contains("android") {
+    let platform = if target.contains("android") {
         "android-universal".to_owned()
     } else if spec.platform == "ios" {
         format!("ios-{}-{}-test", spec.architecture, spec.variant)
-    } else if component == "manager" && spec.platform == "ohos" {
+    } else if spec.platform == "ohos" {
         format!("ohos-{}-debug-test-signed", spec.architecture)
     } else {
         format!("{}-{}", spec.platform, spec.architecture)
     };
-    let kind = if component == "manager" {
-        "manager"
+    let extension = if target.ends_with("ohos") {
+        "hap"
+    } else if target.contains("android") {
+        "apk"
     } else {
-        "core"
+        "zip"
     };
-    let extension =
-        if component == "manager" && (target.contains("android") || target.ends_with("ohos")) {
-            if target.ends_with("ohos") {
-                "hap"
-            } else {
-                "apk"
-            }
-        } else {
-            "zip"
-        };
-    let filename = format!(
-        "shinki-emu-{kind}-{}-{version}-{platform}.{extension}",
-        slug(component)
-    );
+    let filename = format!("shinki-emu-manager-manager-{version}-{platform}.{extension}");
     package::atomic_directory(&root, |work| {
         let staged = work.join("package");
-        let package_dir = package::package(inv, target, component, version, &staged)?;
-        let ios = (component == "manager"
-            && crate::apple::ios_frameworks::target_supported(target))
-        .then(|| {
-            crate::apple::ios_frameworks::read_manifest(
-                inv,
-                &package_dir,
-                target,
-                version,
-                &id.commit,
-            )
-        })
-        .transpose()?;
+        let package_dir = package::package(inv, target, "manager", version, &staged)?;
+        let ios = crate::apple::ios_frameworks::target_supported(target)
+            .then(|| {
+                crate::apple::ios_frameworks::read_manifest(
+                    inv,
+                    &package_dir,
+                    target,
+                    version,
+                    &id.commit,
+                )
+            })
+            .transpose()?;
         let archive = work.join(&filename);
         let mut ohos = None;
         let mut android_signing = None;
-        if component == "manager" && (target.contains("android") || target.ends_with("ohos")) {
+        if extension != "zip" {
             let (metadata, key) = if target.ends_with("ohos") {
                 ("ohos.json", "hap")
             } else {
@@ -473,7 +348,7 @@ pub fn prepare(
         fs::remove_dir_all(&staged)?;
         let sha256 = package::sha256(&archive)?;
         let mut record = json!({
-            "component": component, "version": version, "target": target, "platform": platform,
+            "component": "manager", "version": version, "target": target, "platform": platform,
             "source_commit": id.commit,
             "release_scope": scope.name(),
             "archive": {"name": filename, "sha256": sha256, "size": fs::metadata(&archive)?.len()},
@@ -596,29 +471,27 @@ struct PreparedRelease {
 
 fn collect_records(
     inv: &Inventory,
-    id: &Identity,
-    component: &str,
+    id: &Identity<'_>,
     scope: Scope,
 ) -> Result<PreparedRelease> {
-    let require_all = scope == Scope::WindowsAndroid || scope.local_manager(inv, component);
+    let require_all = scope == Scope::WindowsAndroid || scope.local_manager(inv);
     let mut records = Vec::new();
     let mut blocked = Vec::new();
     for t in &inv.targets {
-        if !scope.release_row(t, component) {
+        if !scope.release_row(t) {
             continue;
         }
-        if let Some(reason) = inv.blocked(component, &t.triple)? {
+        if let Some(reason) = inv.blocked("manager", &t.triple)? {
             blocked.push(format!("- {}: {reason} (artifact=null)", t.triple));
             continue;
         }
-        let ios =
-            component == "manager" && crate::apple::ios_frameworks::target_supported(&t.triple);
+        let ios = crate::apple::ios_frameworks::target_supported(&t.triple);
         let directory = id.root.join(&t.triple);
         let path = directory.join("release.json");
         if !path.is_file() {
             if require_all || ios {
                 bail!(
-                    "{component} release requires a prepared package for {} in scope {}",
+                    "manager release requires a prepared package for {} in scope {}",
                     t.triple,
                     scope.name()
                 );
@@ -630,7 +503,7 @@ fn collect_records(
             continue;
         }
         let record: Value = serde_json::from_slice(&fs::read(&path)?)?;
-        if record["component"] != component
+        if record["component"] != "manager"
             || record["version"] != id.version
             || record["target"] != t.triple
             || record["release_scope"] != scope.name()
@@ -649,17 +522,11 @@ fn collect_records(
             let manifest: crate::apple::ios_frameworks::Manifest =
                 serde_json::from_value(record["ios"].clone())
                     .context("iOS release requires the exact-head Framework manifest")?;
-            manifest.validate(inv, &t.triple, &id.version, &id.commit)?;
+            manifest.validate(inv, &t.triple, id.version, &id.commit)?;
             manifest.verify_release_archive(&archive)?;
         }
-        if component == "manager"
-            && t.platform == "android"
-            && record["android_signing"] != "release"
-        {
-            bail!(
-                "{component}/{} requires a release-signed Android APK",
-                t.triple
-            );
+        if t.platform == "android" && record["android_signing"] != "release" {
+            bail!("manager/{} requires a release-signed Android APK", t.triple);
         }
         records.push((directory, record));
     }
@@ -669,18 +536,12 @@ fn collect_records(
     Ok(PreparedRelease { records, blocked })
 }
 
-/// Publish every prepared target of `component` as one GitHub Release, then
-/// propose the core catalog entries.
-pub fn publish(inv: &Inventory, component: &str, version: &str, scope: Scope) -> Result<()> {
-    let id = identity(inv, component, version)?;
-    let version = id.version.as_str();
-    let label = id.identity.as_ref().map_or_else(
-        || version.to_owned(),
-        shinki_emu_metadata::CoreIdentity::display_version,
-    );
-    let local_manager = scope.local_manager(inv, component);
+/// Publish the prepared Manager packages as one GitHub Release.
+pub(crate) fn publish(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
+    let id = identity(inv, version)?;
+    let local_manager = scope.local_manager(inv);
     let tag = id.tag.as_str();
-    let PreparedRelease { records, blocked } = collect_records(inv, &id, component, scope)?;
+    let PreparedRelease { records, blocked } = collect_records(inv, &id, scope)?;
     let redistribution = redistribution_assets(&id.root, &id.commit, &records)?;
     let artifacts = records
         .iter()
@@ -696,8 +557,9 @@ pub fn publish(inv: &Inventory, component: &str, version: &str, scope: Scope) ->
         .collect::<Vec<_>>()
         .join("\n");
     let gh = GitHub::new()?;
+    let name = format!("manager {version}");
     let notes = format!(
-        "{component} {label}\n\nArtifacts:\n{artifacts}\n\nBlocked platforms:\n{}",
+        "{name}\n\nArtifacts:\n{artifacts}\n\nBlocked platforms:\n{}",
         blocked.join("\n")
     );
     let mut notes = if local_manager {
@@ -706,18 +568,12 @@ pub fn publish(inv: &Inventory, component: &str, version: &str, scope: Scope) ->
         notes
     };
     notes.push_str("\nRedistribution materials: `redistribution.zip` (start with `SOURCE.md`).\n");
-    if component == "manager"
-        && records
-            .iter()
-            .any(|(_, record)| record["platform"] == "android-universal")
+    if records
+        .iter()
+        .any(|(_, record)| record["platform"] == "android-universal")
     {
         notes.push_str(
             "\nAndroid requires Android 9 (API 28) or later. Install separately released cores from the official catalog.\n\nAndroid 需要 Android 9（API 28）或更新版本，核心从官方目录单独安装。\n\nAndroid 9（API 28）以降が必要です。コアは公式カタログから別途インストールしてください。\n",
-        );
-    }
-    if id.identity.is_some() {
-        notes.push_str(
-            "\nCompatibility: these upstream-identity packages require ShinkiEMU Manager 0.1.0-beta.6 or later. Earlier Managers use the legacy packages and catalogs.\n\n兼容性：这些上游身份核心包需要 ShinkiEMU Manager 0.1.0-beta.6 或以上版本。旧版 Manager 继续使用旧核心包和目录。\n\n互換性：この upstream 識別子付きコアパッケージには ShinkiEMU Manager 0.1.0-beta.6 以降が必要です。それ以前の Manager では従来のパッケージとカタログを使用してください。\n",
         );
     }
     let existing = release_target(
@@ -743,17 +599,18 @@ pub fn publish(inv: &Inventory, component: &str, version: &str, scope: Scope) ->
         }
         None => gh.post(
             "releases",
-            &json!({"tag_name":tag,"target_commitish":id.commit,"name":format!("{component} {label}"),"body":notes,"draft":true,"prerelease":id.identity.as_ref().map_or_else(|| semver::Version::parse(version).map(|v| !v.pre.is_empty()).unwrap_or(false), |i| i.upstream.ref_kind == shinki_emu_metadata::UpstreamRefKind::Branch)}),
+            &json!({
+                "tag_name":tag, "target_commitish":id.commit, "name":name, "body":notes,
+                "draft":true, "prerelease":id.prerelease,
+            }),
         )?,
     };
     let release_id = release["id"].as_u64().context("release id")?;
-    let mut assets = Vec::new();
     for (directory, record) in &records {
-        let asset = gh.upload(
+        gh.upload(
             &release,
-            &directory.join(record["archive"]["name"].as_str().context("core archive")?),
+            &directory.join(asset_name(&record["archive"])?),
         )?;
-        assets.push((record, asset));
     }
     for asset in redistribution {
         gh.upload(&release, &asset)?;
@@ -765,31 +622,6 @@ pub fn publish(inv: &Inventory, component: &str, version: &str, scope: Scope) ->
     .json(&json!({"draft":false,"body":notes}))
     .send()?
     .error_for_status()?;
-    if component != "manager" {
-        let c = inv.core(component)?;
-        let branch = gh.catalog_branch(component, tag)?;
-        for (record, asset) in assets {
-            let url = published_asset_url(tag, asset["name"].as_str().context("asset name")?)?;
-            let hash = record["archive"]["sha256"]
-                .as_str()
-                .context("archive hash")?;
-            let size = record["archive"]["size"].as_u64().context("archive size")?;
-            let platform = record["platform"].as_str().context("release platform")?;
-            let mut entry = json!({"plugin_id":component,"display_name":c.display_name,"family_name":c.family_name,"version":version,"abi":"shinki.emu.native.c.v3","platform":platform,"url":url,"sha256":hash,"size":size,"license":c.license,"release_tag":tag});
-            if let Some(identity) = &id.identity {
-                entry["identity"] = serde_json::to_value(identity)?;
-            }
-            let dto: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_value(entry.clone())?;
-            dto.validate()?;
-            gh.catalog_put(
-                &branch,
-                &format!("Metadata/engines/cores/{component}/{platform}/{version}.json"),
-                &entry,
-                tag,
-            )?;
-        }
-        gh.catalog_open_pr(&branch, tag)?;
-    }
     Ok(())
 }
 
@@ -798,13 +630,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_urls_use_final_tags_and_escape_asset_path_segments() {
-        let url = published_asset_url("core-example-v0.1.0-beta.2", "core-example.zip").unwrap();
-        assert_eq!(
-            url,
-            "https://github.com/Project-Shinkirou/ShinkiEMU/releases/download/core-example-v0.1.0-beta.2/core-example.zip"
-        );
-        assert!(published_asset_url("tag", "../asset.zip").is_err());
+    fn release_version_rejects_core_builds_with_the_owner_repository() {
+        let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
+        for (core, owner) in [
+            ("siglus_rs", "https://github.com/Project-Shinkirou/siglus_rs"),
+            (
+                "shinki.emu.musica",
+                "https://github.com/Project-Shinkirou/shinki-emu-musica",
+            ),
+        ] {
+            let error = resolve_version(&inv, core, "1.0.0").unwrap_err();
+            assert!(error.to_string().contains(owner), "{error}");
+        }
     }
 
     #[test]
@@ -835,11 +672,11 @@ mod tests {
     }
 
     #[test]
-    fn scoped_release_keeps_standalone_android_rows_and_all_keeps_local_manager() {
+    fn scoped_manager_release_uses_one_android_row_and_all_keeps_local_ohos() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let inv = Inventory::load(root).unwrap();
-        let targets = |component, scope| {
-            release_targets(&inv, component, scope)
+        let targets = |scope| {
+            release_targets(&inv, scope)
                 .unwrap()
                 .into_iter()
                 .map(|target| target.triple.as_str())
@@ -847,43 +684,33 @@ mod tests {
         };
         let scope = Scope::WindowsAndroid;
         let primary = "aarch64-linux-android";
-        assert_eq!(
-            targets("manager", scope),
-            ["x86_64-pc-windows-msvc", primary]
-        );
-        assert_eq!(
-            targets("siglus_rs", scope),
-            ["x86_64-pc-windows-msvc", primary, ANDROID_SECONDARY]
-        );
-        assert!(!scope.local_manager(&inv, "manager"));
-        assert!(Scope::default().local_manager(&inv, "manager"));
-        assert!(targets("manager", Scope::default()).contains(&"aarch64-unknown-linux-ohos"));
+        assert_eq!(targets(scope), ["x86_64-pc-windows-msvc", primary]);
+        assert!(!scope.local_manager(&inv));
+        assert!(Scope::default().local_manager(&inv));
+        assert!(targets(Scope::default()).contains(&"aarch64-unknown-linux-ohos"));
     }
 
     #[test]
     fn private_ohos_qa_is_excluded_from_release() {
         let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
         let qa = shinki_emu_build::ohos::Target::X64.rust_target();
-        let cores = crate::ohos::cores(&inv, qa).map(|(core, _)| core.id.as_str());
-        for component in std::iter::once("manager").chain(cores) {
-            assert!(
-                release_targets(&inv, component, Scope::All)
-                    .unwrap()
-                    .iter()
-                    .all(|target| target.triple != qa)
-            );
-            let error = prepare(&inv, qa, component, "1.0.0", Scope::All).unwrap_err();
-            assert!(error.to_string().contains("not a release row"), "{error}");
-        }
+        assert!(
+            release_targets(&inv, Scope::All)
+                .unwrap()
+                .iter()
+                .all(|target| target.triple != qa)
+        );
+        let error = prepare(&inv, qa, "1.0.0", Scope::All).unwrap_err();
+        assert!(error.to_string().contains("not a release row"), "{error}");
     }
 
     #[test]
     fn all_platform_manager_requires_same_commit_and_publishable_packages() {
         let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
         let out = tempfile::tempdir().unwrap();
-        let mut id = identity(&inv, "manager", "1.0.0").unwrap();
+        let mut id = identity(&inv, "1.0.0").unwrap();
         id.root = out.path().to_owned();
-        let targets = release_targets(&inv, "manager", Scope::All).unwrap();
+        let targets = release_targets(&inv, Scope::All).unwrap();
         let android = id.root.join("aarch64-linux-android/release.json");
         for target in &targets {
             let dir = id.root.join(&target.triple);
@@ -894,7 +721,7 @@ mod tests {
                     crate::apple::ios_frameworks::tests::release_archive_fixture(
                         &inv,
                         &target.triple,
-                        &id.version,
+                        id.version,
                         &id.commit,
                         &archive,
                     ),
@@ -928,14 +755,14 @@ mod tests {
         let qa_dir = id.root.join(qa);
         fs::create_dir(&qa_dir).unwrap();
         fs::write(qa_dir.join("release.json"), b"untrusted local QA record").unwrap();
-        let prepared = collect_records(&inv, &id, "manager", Scope::All).unwrap();
+        let prepared = collect_records(&inv, &id, Scope::All).unwrap();
         assert_eq!(prepared.records.len(), target_count);
         assert!(prepared.blocked.iter().all(|row| !row.contains(qa)));
         let mut record: Value = serde_json::from_slice(&fs::read(&android).unwrap()).unwrap();
         let different_digit = if id.commit.starts_with('0') { "1" } else { "0" };
         record["source_commit"] = json!(different_digit.repeat(40));
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let Err(error) = collect_records(&inv, &id, "manager", Scope::All) else {
+        let Err(error) = collect_records(&inv, &id, Scope::All) else {
             panic!("all-platform publication accepted a record from another commit");
         };
         assert!(
@@ -948,7 +775,7 @@ mod tests {
         record["source_commit"] = json!(id.commit);
         record["android_signing"] = json!("debug");
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let Err(error) = collect_records(&inv, &id, "manager", Scope::All) else {
+        let Err(error) = collect_records(&inv, &id, Scope::All) else {
             panic!("all-platform publication accepted a debug Android record");
         };
         assert!(

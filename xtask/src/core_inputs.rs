@@ -41,6 +41,16 @@ pub(crate) struct CoreInput {
 }
 
 impl Inputs {
+    pub(crate) fn configured() -> Result<bool> {
+        let artifacts = env::var_os("SHINKI_EMU_CORE_INPUTS").is_some();
+        let lock = env::var_os("SHINKI_EMU_CORE_INPUT_LOCK").is_some();
+        ensure!(
+            artifacts == lock,
+            "set both SHINKI_EMU_CORE_INPUTS and SHINKI_EMU_CORE_INPUT_LOCK"
+        );
+        Ok(artifacts)
+    }
+
     pub(crate) fn from_environment() -> Result<Self> {
         let root = env::var_os("SHINKI_EMU_CORE_INPUTS")
             .context("set SHINKI_EMU_CORE_INPUTS to the staged core artifacts")?;

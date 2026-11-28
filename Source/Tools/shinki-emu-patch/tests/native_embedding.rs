@@ -1,5 +1,8 @@
 #[path = "support/musica.rs"]
 mod native;
+#[path = "support/musica_display.rs"]
+mod display;
+use shinki_emu_musica_patch_tools as musica;
 use shinki_emu_patch::{PatchMode, PatchRequest, apply};
 use std::{
     fs,
@@ -68,41 +71,24 @@ fn native_reader_embeds_literal_text_and_choices_without_runtime_tables() {
     )
     .unwrap();
     let bytes = fs::read(result.output.join("scripts/test.sc")).unwrap();
-    let script = shinki_emu_musica::parse_sc_with_encoding(
+    assert_eq!(display::display_messages(&bytes), [("姓名".into(), "译文\\a\\v".into())]);
+    let script = musica::parse_sc_with_encoding(
         &bytes,
-        &shinki_emu_musica::ScOpcodeCatalog::observed_musica(),
-        shinki_emu_musica::ScriptEncoding::Gbk,
+        &musica::ScOpcodeCatalog::observed_musica(),
+        musica::ScriptEncoding::Gbk,
     )
     .unwrap();
-    let mut vm = shinki_emu_musica::MusicaVm::new(
-        "musica:/scr/test.sc".into(),
-        roukaku_core::Hash256::from_sha256(&bytes),
-        script,
-        0,
-    )
-    .unwrap();
-    let Some(shinki_emu_musica::MusicaVmEvent::Message {
-        text,
-        speaker,
-        wait: shinki_emu_musica::MusicaWaitState::Input { token_id },
-        ..
-    }) = vm.step(1).unwrap()
-    else {
-        panic!("message expected")
-    };
-    assert_eq!(text, "译文\\a\\v");
-    assert_eq!(speaker.as_deref(), Some("姓名"));
-    vm.resolve_wait(&token_id).unwrap();
-    assert!(matches!(
-        vm.step(2).unwrap(),
-        Some(shinki_emu_musica::MusicaVmEvent::Choice)
-    ));
-    assert_eq!(
-        vm.choice_display().unwrap().unwrap().0,
-        ["选项: 一", "Second"]
-    );
-    vm.focus_choice(0).unwrap();
-    vm.commit_choice().unwrap();
+    let choice = script.lines.iter().find_map(|line| match &line.kind {
+        musica::ScLineKind::Command { command } if command.opcode == "select" => Some(command),
+        _ => None,
+    }).expect("choice expected");
+    let mut choices = choice.raw_operands.split(|byte| *byte == b' ');
+    let mut first = choices.next().unwrap().splitn(2, |byte| *byte == b':');
+    let (label, target) = (first.next().unwrap(), first.next().unwrap());
+    assert_eq!(display::decode_display(label), "选项: 一");
+    assert_eq!(target, b"done");
+    assert_eq!(choices.next(), Some(b"Second:done".as_slice()));
+    assert_eq!(choices.next(), None);
     assert_eq!(
         fs::read(root.path().join("source/scr.paz")).unwrap(),
         native::archive("scr", "test.sc", original)
@@ -222,19 +208,16 @@ fn real_yorino_names_embed_without_changing_chinese_bodies() {
         |_| {},
     )
     .unwrap();
-    let catalog = shinki_emu_musica::ScOpcodeCatalog::observed_musica();
+    let catalog = musica::ScOpcodeCatalog::observed_musica();
     let mut expected_hits = 0;
     let mut matched_names = std::collections::BTreeSet::new();
     for (name, original) in &scripts {
         let bytes = fs::read(result.output.join("scripts").join(name)).unwrap();
         let parse = |bytes: &[u8]| {
-            shinki_emu_musica::parse_sc_with_encoding(
+            musica::parse_sc_with_encoding(
                 bytes,
                 &catalog,
-                shinki_emu_musica::ScriptEncoding::detect(
-                    bytes,
-                    shinki_emu_musica::ScriptEncoding::Gbk,
-                ),
+                musica::ScriptEncoding::detect(bytes, musica::ScriptEncoding::Gbk),
             )
             .unwrap()
         };
@@ -243,10 +226,10 @@ fn real_yorino_names_embed_without_changing_chinese_bodies() {
         assert_eq!(old.lines.len(), new.lines.len());
         for (old, new) in old.lines.iter().zip(&new.lines) {
             let (
-                shinki_emu_musica::ScLineKind::Command {
+                musica::ScLineKind::Command {
                     command: old_command,
                 },
-                shinki_emu_musica::ScLineKind::Command {
+                musica::ScLineKind::Command {
                     command: new_command,
                 },
             ) = (&old.kind, &new.kind)
@@ -272,7 +255,7 @@ fn real_yorino_names_embed_without_changing_chinese_bodies() {
             let body = before.next();
             assert_eq!(body, after.next(), "Chinese message body changed in {name}");
             if let Some(speaker) = speaker.filter(|speaker| !speaker.is_empty() && body.is_some()) {
-                let hash = shinki_emu_musica::musica_display_cstr_hash(speaker);
+                let hash = musica::musica_display_cstr_hash(speaker);
                 if let Some(target) = targets.get(&hash) {
                     use std::fmt::Write;
                     let mut expected = String::new();

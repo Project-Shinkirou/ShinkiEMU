@@ -1,6 +1,9 @@
 [alias]
 xtask = "run --locked --package xtask --"
 
+[env]
+SHINKI_EMU_WORK_ROOT = { value = ".work", relative = true }
+
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN"]
 

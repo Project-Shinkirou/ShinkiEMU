@@ -1894,7 +1894,7 @@ mod tests {
             .join(if cfg!(windows) { "clang.exe" } else { "clang" });
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let source = root.join("tests/fixtures/ohos_hap.c");
-        let includes = root.join("../Source/FamilyApi/shinki-emu-abi/include");
+        let includes = shinki_emu_build::corekit_root().join("Source/FamilyApi/shinki-emu-abi/include");
         for target in Target::ALL {
             let directory = scratch.path().join(target.abi());
             fs::create_dir(&directory)?;

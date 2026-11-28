@@ -2,10 +2,8 @@ use crate::{cores::Inventory, dependencies};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use shinki_emu_build::ohos::Target as OhosTarget;
-use shinki_emu_build::{CoreBuildManifest, NativeInputs};
 use std::{
     collections::BTreeMap,
-    fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -16,8 +14,6 @@ pub struct BuildArtifact {
     pub target: String,
     pub product_version: Option<String>,
     pub library: PathBuf,
-    pub core_build: Option<CoreBuildManifest>,
-    pub native_inputs: Vec<NativeInputs>,
     pub source_commit: Option<String>,
     pub features: Vec<String>,
 }
@@ -37,11 +33,11 @@ fn select_product_version<'a>(
     Ok(version)
 }
 
-fn target_directory(inv: &Inventory, target: &str, component: &str) -> Result<PathBuf> {
+fn target_directory(inv: &Inventory, target: &str) -> Result<PathBuf> {
     let standard = dunce::simplified(&inv.root)
         .join(".work/target")
         .join(target)
-        .join(component);
+        .join("manager");
     if let Some(directory) = std::env::var_os("CARGO_TARGET_DIR") {
         return Ok(PathBuf::from(directory));
     }
@@ -52,7 +48,7 @@ fn target_directory(inv: &Inventory, target: &str, component: &str) -> Result<Pa
     }
     let repository = dunce::canonicalize(&inv.root)?;
     let identity = hex::encode(Sha256::digest(format!(
-        "{}:{target}:{component}",
+        "{}:{target}:manager",
         repository.display()
     )));
     let short_root = if let Some(root) = explicit {
@@ -109,15 +105,6 @@ pub(crate) fn default_product_version() -> Result<String> {
     .to_owned())
 }
 
-pub(crate) fn package_artifact(
-    inv: &Inventory,
-    target: &str,
-    component: &str,
-    version: &str,
-) -> Result<BuildArtifact> {
-    execute_configured(inv, target, component, version)
-}
-
 fn cargo_command(inv: &Inventory, target: &str) -> Result<Command> {
     let mut cmd = if crate::apple::supported(target) {
         crate::apple::command(&inv.root, target)?
@@ -129,8 +116,8 @@ fn cargo_command(inv: &Inventory, target: &str) -> Result<Command> {
         dependencies::apply_ohos_environment(inv, target, &mut cmd)?;
     }
     if target.ends_with("android") {
-        // cargo-ndk filters Cargo's build-script JSON. Import its toolchain
-        // environment so packaging can read every producer's OUT_DIR.
+        // Import the cargo-ndk toolchain environment while retaining Cargo's
+        // compiler-artifact JSON.
         let api = crate::binary::ANDROID_API.to_string();
         let ndk = std::path::absolute(dependencies::ndk_root(inv)?)?;
         let mut environment = Command::new("cargo");
@@ -166,42 +153,28 @@ fn cargo_command(inv: &Inventory, target: &str) -> Result<Command> {
     Ok(cmd)
 }
 
-fn execute_configured(
+pub(crate) fn package_artifact(
     inv: &Inventory,
     target: &str,
     component: &str,
     version: &str,
 ) -> Result<BuildArtifact> {
-    inv.require_buildable(component, target)?;
-    let core = if component == "manager" {
-        None
-    } else {
-        Some(inv.core(component)?)
-    };
-    let product_owned = core.is_none_or(|core| core.attribution.is_none());
-    let package = core
-        .map(|core| core.entry_package())
-        .unwrap_or_else(|| "shinki-emu-manager".to_owned());
-    let features = if component == "manager" {
-        requested_manager_features()?
-    } else {
-        Vec::new()
-    };
-    if component == "manager" && crate::apple::ios_frameworks::target_supported(target) {
+    crate::release::require_manager(inv, component)?;
+    inv.require_buildable("manager", target)?;
+    let features = requested_manager_features()?;
+    if crate::apple::ios_frameworks::target_supported(target) {
         crate::apple::ios_frameworks::require_native_host()?;
     }
-    let target_dir = target_directory(inv, target, component)?;
-    let product_version = product_owned.then(|| version.to_owned());
-    // First-party cores expose the source commit in their runtime identity.
-    let product_source = product_owned.then(|| source_commit(inv)).transpose()?;
+    let target_dir = target_directory(inv, target)?;
+    let commit = source_commit(inv)?;
     let mut cmd = cargo_command(inv, target)?;
-    cmd.args(["build", "--locked", "--release", "-p", &package])
+    cmd.args(["build", "--locked", "--release", "-p", "shinki-emu-manager"])
         .args(["--target", target, "--target-dir"])
         .arg(&target_dir)
         .arg("--message-format=json");
     // Android and OHOS load the Manager as a cdylib from their app shells.
     let library_host = target.contains("android") || OhosTarget::from_rust_target(target).is_some();
-    if core.is_some() || library_host {
+    if library_host {
         cmd.arg("--lib");
     } else {
         cmd.args(["--bin", "shinki-emu-manager"]);
@@ -209,26 +182,17 @@ fn execute_configured(
     if !features.is_empty() {
         cmd.arg("--features").arg(features.join(","));
     }
-    if let Some(version) = &product_version {
-        cmd.env("SHINKI_EMU_PRODUCT_VERSION", version);
-    }
-    if let Some(commit) = &product_source {
-        cmd.env("SHINKI_EMU_PRODUCT_SOURCE_COMMIT", commit);
-    }
+    cmd.env("SHINKI_EMU_PRODUCT_VERSION", version)
+        .env("SHINKI_EMU_PRODUCT_SOURCE_COMMIT", &commit);
 
     let metadata = cargo_metadata(inv, target)?;
-    let packages = metadata["packages"].as_array().context("Cargo packages")?;
-    let package_id = |name: &str| {
-        packages
-            .iter()
-            .find(|entry| entry["name"] == name)
-            .and_then(|entry| entry["id"].as_str())
-            .with_context(|| format!("package {name} absent from Cargo metadata for {target}"))
-    };
-    let adapter_package_id = core
-        .map(|core| package_id(&core.adapter_package()))
-        .transpose()?;
-    let package_id = package_id(&package)?;
+    let package_id = metadata["packages"]
+        .as_array()
+        .context("Cargo packages")?
+        .iter()
+        .find(|entry| entry["name"] == "shinki-emu-manager")
+        .and_then(|entry| entry["id"].as_str())
+        .with_context(|| format!("Manager package absent from Cargo metadata for {target}"))?;
 
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -236,8 +200,6 @@ fn execute_configured(
         .spawn()?;
     let output = child.stdout.take().context("Cargo stdout")?;
     let mut libraries = Vec::new();
-    let mut core_build = None;
-    let mut native_inputs = Vec::new();
     let mut parse_error = None;
     for line in BufReader::new(output).lines() {
         let line = match line {
@@ -259,48 +221,11 @@ fn execute_configured(
         {
             eprint!("{s}");
         }
-        if value["reason"] == "build-script-executed"
-            && let Some(dir) = value["out_dir"].as_str()
-        {
-            let path = Path::new(dir).join(NativeInputs::FILE);
-            if path.is_file() {
-                match fs::read(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|bytes| Ok(serde_json::from_slice::<NativeInputs>(&bytes)?))
-                {
-                    Ok(inputs) => native_inputs.push(inputs),
-                    Err(error) => parse_error = Some(error.context(path.display().to_string())),
-                }
-            }
-        }
-        if let Some(core) = core
-            && value["reason"] == "build-script-executed"
-            && (value["package_id"] == package_id
-                || adapter_package_id.is_some_and(|id| value["package_id"] == id))
-            && let Some(dir) = value["out_dir"].as_str()
-        {
-            let path = Path::new(dir).join("core-build.json");
-            if path.is_file() {
-                match fs::read(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|bytes| {
-                        serde_json::from_slice::<CoreBuildManifest>(&bytes)
-                            .map_err(anyhow::Error::from)
-                    }) {
-                    Ok(manifest) => {
-                        if core_build.is_none() && manifest.plugin_id == core.id {
-                            core_build = Some(manifest);
-                        }
-                    }
-                    Err(error) => parse_error = Some(error),
-                }
-            }
-        }
         if value["package_id"] != package_id {
             continue;
         }
         if value["reason"] == "compiler-artifact" {
-            if core.is_none() && !library_host {
+            if !library_host {
                 if let Some(s) = value["executable"].as_str() {
                     libraries.push(PathBuf::from(s));
                 }
@@ -329,53 +254,25 @@ fn execute_configured(
         return Err(e);
     }
     if !status.success() {
-        bail!("Cargo build failed for {component}/{target}: {status}");
+        bail!("Cargo build failed for manager/{target}: {status}");
     }
-    let library = select_library(
-        &package,
-        target,
-        core_build.as_ref(),
-        libraries,
-    )?;
+    let library = select_library(libraries)?;
     Ok(BuildArtifact {
-        component: component.into(),
+        component: "manager".into(),
         target: target.into(),
         library,
-        core_build,
-        native_inputs,
-        product_version,
-        source_commit: product_source,
+        product_version: Some(version.into()),
+        source_commit: Some(commit),
         features,
     })
 }
 
-fn select_library(
-    package: &str,
-    target: &str,
-    manifest: Option<&CoreBuildManifest>,
-    mut cargo_libraries: Vec<PathBuf>,
-) -> Result<PathBuf> {
-    if let Some(manifest) = manifest {
-        if manifest.target != target {
-            bail!(
-                "{package} reported an artifact for {} rather than {target}",
-                manifest.target
-            );
-        }
-        manifest.validate()?;
-        match manifest.artifact_kind.as_str() {
-            "native-shared" => {
-                return manifest.native_library.clone().context("missing native shared library");
-            }
-            "native-static" => bail!("{package} reported a static library for a standalone core"),
-            _ => {}
-        }
-    }
+fn select_library(mut cargo_libraries: Vec<PathBuf>) -> Result<PathBuf> {
     cargo_libraries.sort();
     cargo_libraries.dedup();
     if cargo_libraries.len() != 1 {
         bail!(
-            "Cargo did not report exactly one dynamic library/executable for {package}: {cargo_libraries:?}"
+            "Cargo did not report exactly one dynamic library/executable for Manager: {cargo_libraries:?}"
         );
     }
     Ok(cargo_libraries.remove(0))
@@ -423,35 +320,15 @@ mod version_tests {
     use super::*;
 
     #[test]
-    fn artifact_selection_honors_native_report_without_a_core_id_list() {
-        let dir = tempfile::tempdir().unwrap();
-        let native = dir.path().join("native.so");
-        let wrapper = dir.path().join("wrapper.so");
-        fs::write(&native, b"native").unwrap();
-        let mut manifest = CoreBuildManifest {
-            plugin_id: "independent-core".into(),
-            target: "x86_64-unknown-linux-gnu".into(),
-            artifact_kind: "native-shared".into(),
-            native_library: Some(native.clone()),
-            resources: vec![],
-            licenses: vec![],
-        };
-        let target = manifest.target.clone();
-        let select = |manifest: &CoreBuildManifest| {
-            select_library(
-                "wrapper",
-                &target,
-                Some(manifest),
-                vec![wrapper.clone()],
-            )
-        };
-        assert_eq!(select(&manifest).unwrap(), native);
-        manifest.artifact_kind = "rust-cdylib".into();
-        assert!(select(&manifest).is_err());
-        manifest.native_library = None;
-        assert_eq!(select(&manifest).unwrap(), wrapper);
-        manifest.target = "aarch64-unknown-linux-gnu".into();
-        assert!(select(&manifest).is_err());
+    fn manager_artifact_selection_rejects_missing_and_ambiguous_outputs() {
+        let first = PathBuf::from("shinki-emu-manager");
+        let second = PathBuf::from("another-manager");
+        assert!(select_library(vec![]).is_err());
+        assert!(select_library(vec![first.clone(), second]).is_err());
+        assert_eq!(
+            select_library(vec![first.clone(), first.clone()]).unwrap(),
+            first
+        );
     }
 
     #[test]

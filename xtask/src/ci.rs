@@ -15,6 +15,7 @@ struct Report<'a> {
     ios: Option<crate::apple::ios_frameworks::Manifest>,
 }
 pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Result<()> {
+    crate::release::require_manager(inv, component)?;
     let mut blocked = inv.blocked(component, target)?.map(str::to_owned);
     if target.contains("ohos")
         && std::env::var_os("OHOS_SDK_NATIVE").is_none()
@@ -35,17 +36,22 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
         Ok(())
     } else {
         (|| -> Result<()> {
-            let core = if component == "manager" {
-                None
-            } else {
-                Some(inv.core(component)?)
-            };
-            let version = if core.is_none_or(|core| core.attribution.is_none()) {
-                build::default_product_version()?
-            } else {
-                crate::release::resolve_version(inv, component, "")?
-            };
-            if component == "manager" && ios_frameworks::device(target) {
+            let version = build::default_product_version()?;
+            let mobile = ios_frameworks::target_supported(target)
+                || target.ends_with("linux-android")
+                || target.ends_with("linux-ohos");
+            if mobile && !crate::core_inputs::Inputs::configured()? {
+                build::package_artifact(inv, target, component, &version)?;
+                if target == "aarch64-linux-android" {
+                    build::package_artifact(inv, "x86_64-linux-android", component, &version)?;
+                }
+                report.status = "built";
+                report.reason = Some(
+                    "Manager compiled; assembly requires reviewed core-repository artifacts".into(),
+                );
+                return Ok(());
+            }
+            if ios_frameworks::device(target) {
                 report.ios = Some(ios_frameworks::build_device_closure(inv, &version)?);
                 report.status = "built";
                 report.reason = Some(
@@ -55,9 +61,8 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
             }
             let out = inv.root.join(".work/ci").join(target).join(component);
             let staged = package::package(inv, target, component, &version, &out)?;
-            let ios = ios_frameworks::target_supported(target) && component == "manager";
-            if ios {
-                report.ios = Some(crate::apple::ios_frameworks::read_manifest(
+            if ios_frameworks::target_supported(target) {
+                report.ios = Some(ios_frameworks::read_manifest(
                     inv,
                     &staged,
                     target,
@@ -66,7 +71,7 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
                 )?);
             }
             report.status = "built";
-            if component == "manager" && (target.ends_with("android") || target.ends_with("ohos")) {
+            if target.ends_with("android") || target.ends_with("ohos") {
                 let (file, key) = if target.ends_with("android") {
                     ("android.json", "apk")
                 } else {
@@ -139,23 +144,23 @@ mod tests {
     use std::io::Read;
 
     #[test]
-    fn dotted_core_ids_keep_independent_archive_contents() {
+    fn manager_target_archives_keep_independent_contents() {
         let temp = crate::temporary::directory().unwrap();
         let mut artifacts = Vec::new();
-        for (core, contents) in [
-            ("shinki.emu.musica", b"musica".as_slice()),
-            ("shinki.emu.cmvs", b"cmvs".as_slice()),
+        for (target, contents) in [
+            ("x86_64-pc-windows-msvc", b"windows manager".as_slice()),
+            ("x86_64-unknown-linux-gnu", b"linux manager".as_slice()),
         ] {
-            let staged = temp.path().join(core);
-            fs::create_dir(&staged).unwrap();
-            fs::write(staged.join("core.bin"), contents).unwrap();
+            let staged = temp.path().join(target).join("manager");
+            fs::create_dir_all(&staged).unwrap();
+            fs::write(staged.join("shinki-emu-manager"), contents).unwrap();
             artifacts.push((archive_package(&staged, &staged).unwrap(), contents));
         }
         for (artifact, expected) in artifacts {
             let mut archive = zip::ZipArchive::new(fs::File::open(artifact).unwrap()).unwrap();
             let mut actual = Vec::new();
             archive
-                .by_name("core.bin")
+                .by_name("shinki-emu-manager")
                 .unwrap()
                 .read_to_end(&mut actual)
                 .unwrap();

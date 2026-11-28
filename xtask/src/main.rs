@@ -80,13 +80,14 @@ fn run() -> Result<()> {
             publish: _,
             dry_run,
         } => {
+            release::require_manager(&inv, &component)?;
             let scope = scope.unwrap_or_default();
             if dry_run {
-                release::dry_run(&inv, &component, &version, scope)?;
+                release::dry_run(&inv, &version, scope)?;
             } else if let Some(target) = target {
-                release::prepare(&inv, &target, &component, &version, scope)?;
+                release::prepare(&inv, &target, &version, scope)?;
             } else {
-                release::publish(&inv, &component, &version, scope)?;
+                release::publish(&inv, &version, scope)?;
             }
         }
         cli::Command::Metadata { cmd } => metadata::run(cmd)?,

@@ -1,5 +1,7 @@
 #[path = "support/musica.rs"]
 mod native;
+#[path = "support/musica_display.rs"]
+mod display;
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
@@ -302,46 +304,10 @@ fn ordered_acr_rows_embed_into_native_sc_and_backgrounds_preserve_alpha() {
     assert_eq!(config["font_path"], "font.ttf");
     assert!(!result.output.join("yorino-translations.json").exists());
     let bytes = fs::read(result.output.join("scripts/test.sc")).unwrap();
-    let script = shinki_emu_musica::parse_sc_with_encoding(
-        &bytes,
-        &shinki_emu_musica::ScOpcodeCatalog::observed_musica(),
-        shinki_emu_musica::ScriptEncoding::Gbk,
-    )
-    .unwrap();
-    let mut vm = shinki_emu_musica::MusicaVm::new(
-        "musica:/scr/test.sc".into(),
-        roukaku_core::Hash256::from_sha256(&bytes),
-        script,
-        0,
-    )
-    .unwrap();
-    let Some(shinki_emu_musica::MusicaVmEvent::Message {
-        text,
-        speaker,
-        wait: shinki_emu_musica::MusicaWaitState::Input { token_id },
-        ..
-    }) = vm.step(1).unwrap()
-    else {
-        panic!("message expected")
-    };
-    assert_eq!(text, "中");
-    assert_eq!(speaker.as_deref(), Some("中文"));
-    vm.resolve_wait(&token_id).unwrap();
-    let Some(shinki_emu_musica::MusicaVmEvent::Message {
-        text,
-        speaker,
-        wait,
-        ..
-    }) = vm.step(2).unwrap()
-    else {
-        panic!("message expected")
-    };
-    assert_eq!(text, "literal");
-    assert_eq!(speaker.as_deref(), Some("first-name"));
-    assert!(matches!(
-        wait,
-        shinki_emu_musica::MusicaWaitState::Input { .. }
-    ));
+    assert_eq!(
+        display::display_messages(&bytes),
+        [("中文".into(), "中".into()), ("first-name".into(), "literal".into())]
+    );
     let coverage: serde_json::Value =
         serde_json::from_slice(&fs::read(result.output.join("yorino-coverage.json")).unwrap())
             .unwrap();

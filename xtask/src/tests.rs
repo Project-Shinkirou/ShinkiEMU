@@ -1,5 +1,5 @@
-use crate::{binary, build::BuildArtifact, cores::Inventory, package::*};
-use shinki_emu_build::{BuildAsset, CoreBuildManifest, NativeInputs};
+use crate::{binary, build, ci, cores::Inventory, package::*};
+use shinki_emu_metadata::{CoreIdentity, CoreRecognition};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -98,30 +98,46 @@ fn fixture() -> &'static Fixture {
     });
     &F
 }
-fn result(temp: &Path) -> BuildArtifact {
-    let f = fixture();
-    let license = temp.join("LICENSE");
-    fs::write(&license, "Public synthetic test fixture, CC0-1.0\n").unwrap();
-    BuildArtifact {
-        component: "fixture".into(),
-        target: f.target.clone(),
-        product_version: None,
-        library: f.library.clone(),
-        core_build: Some(CoreBuildManifest {
-            plugin_id: "fixture".into(),
-            target: f.target.clone(),
-            artifact_kind: "rust-cdylib".into(),
-            native_library: None,
-            resources: vec![],
-            licenses: vec![BuildAsset {
-                source: license,
-                dest: "licenses/fixture/LICENSE".into(),
-            }],
-        }),
-        native_inputs: vec![],
-        source_commit: Some("a".repeat(40)),
-        features: vec![],
+const PRODUCER_LICENSE: &str = "licenses/fixture/LICENSE";
+const PRODUCER_COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn producer_core(
+    parent: &Path,
+    plugin_id: &str,
+    version: &str,
+    identity: Option<CoreIdentity>,
+    recognition: CoreRecognition,
+) -> PathBuf {
+    let library = "libshinki_emu_fixture.so";
+    let dir = parent.join("libshinki_emu_fixture");
+    fs::create_dir_all(dir.join("licenses/fixture")).unwrap();
+    let mut files = vec![];
+    for (path, contents) in [
+        (library, b"Public synthetic test library".as_slice()),
+        (PRODUCER_LICENSE, b"Public synthetic test fixture, CC0-1.0\n".as_slice()),
+    ] {
+        let file = dir.join(path);
+        fs::write(&file, contents).unwrap();
+        files.push(FileRecord {
+            path: path.into(),
+            sha256: sha256(&file).unwrap(),
+        });
     }
+    if identity.is_none() {
+        files.push(write_product_source_commit(&dir, PRODUCER_COMMIT).unwrap());
+    }
+    let manifest = CorePackage {
+        schema: "shinki.emu.core_package.v1".into(),
+        plugin_id: plugin_id.into(),
+        library: library.into(),
+        version: version.into(),
+        identity,
+        recognition,
+        abi: shinki_emu_build::ABI.into(),
+        files,
+    };
+    fs::write(dir.join("core.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    dir
 }
 
 #[test]
@@ -290,7 +306,7 @@ fn unsafe_zip_paths_cannot_escape_or_publish_partial_output() {
     assert!(!temp.path().join("outside").exists());
 }
 #[test]
-fn staged_disk_set_hashes_and_deterministic_archive_match() {
+fn producer_package_verifies_exact_hashes_and_archives_deterministically() {
     // Wire shape used by the shipped Manager beta.8, including strict file records.
     #[allow(dead_code)]
     #[derive(serde::Deserialize)]
@@ -312,17 +328,8 @@ fn staged_disk_set_hashes_and_deterministic_archive_match() {
     }
 
     let t = crate::temporary::directory().unwrap();
-    let r = result(t.path());
-    let f = fixture();
-    let dir = stage_core(
-        &r,
-        "1.0.0",
-        None,
-        &Default::default(),
-        &t.path().join("out"),
-        &[f._dir.path().to_owned()],
-    )
-    .unwrap();
+    let dir = producer_core(t.path(), "fixture", "1.0.0", None, Default::default());
+    verify_core(&dir).unwrap();
     let m: Beta8Manifest =
         serde_json::from_slice(&fs::read(dir.join("core.json")).unwrap()).unwrap();
     let commit = m
@@ -332,7 +339,7 @@ fn staged_disk_set_hashes_and_deterministic_archive_match() {
         .unwrap();
     assert_eq!(
         fs::read(dir.join(&commit.path)).unwrap(),
-        r.source_commit.unwrap().as_bytes()
+        PRODUCER_COMMIT.as_bytes()
     );
     let actual = tree(&dir).unwrap();
     assert_eq!(actual.len(), m.files.len() + 1);
@@ -378,33 +385,9 @@ fn desktop_archive_preserves_executables_without_executable_notices() {
     );
 }
 #[test]
-fn unlisted_duplicate_and_missing_licenses_fail_without_output() {
+fn producer_package_rejects_unlisted_duplicate_and_missing_license_records() {
     let t = crate::temporary::directory().unwrap();
-    let f = fixture();
-    let mut r = result(t.path());
-    r.core_build.as_mut().unwrap().licenses.clear();
-    assert!(
-        stage_core(
-            &r,
-            "1.0.0",
-            None,
-            &Default::default(),
-            &t.path().join("no-license"),
-            &[f._dir.path().to_owned()]
-        )
-        .is_err()
-    );
-    assert!(!t.path().join("no-license").exists());
-    let r = result(t.path());
-    let dir = stage_core(
-        &r,
-        "1.0.0",
-        None,
-        &Default::default(),
-        &t.path().join("out"),
-        &[f._dir.path().to_owned()],
-    )
-    .unwrap();
+    let dir = producer_core(t.path(), "fixture", "1.0.0", None, Default::default());
     let mut m = verify_core(&dir).unwrap();
     fs::write(dir.join("unlisted"), "hidden").unwrap();
     assert!(verify_core(&dir).is_err());
@@ -414,6 +397,11 @@ fn unlisted_duplicate_and_missing_licenses_fail_without_output() {
         path: first.path.to_ascii_uppercase(),
         sha256: first.sha256.clone(),
     });
+    fs::write(dir.join("core.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    assert!(verify_core(&dir).is_err());
+    m.files.pop();
+    m.files.retain(|file| file.path != PRODUCER_LICENSE);
+    fs::remove_file(dir.join(PRODUCER_LICENSE)).unwrap();
     fs::write(dir.join("core.json"), serde_json::to_vec(&m).unwrap()).unwrap();
     assert!(verify_core(&dir).is_err());
 }
@@ -488,6 +476,32 @@ fn matrix_covers_each_core_and_target_without_accepting_unknown_keys() {
 }
 
 #[test]
+fn manager_entrypoints_reject_cores_before_target_validation() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let inv = Inventory::load(root).unwrap();
+    let temp = crate::temporary::directory().unwrap();
+    let out = temp.path().join("package");
+    let report = temp.path().join("report.json");
+    let target = "unknown";
+    let core = "shinki.emu.musica";
+    let errors = [
+        build::package_artifact(&inv, target, core, "1.0.0")
+            .err()
+            .expect("standalone core build must be rejected"),
+        package(&inv, target, core, "1.0.0", &out).unwrap_err(),
+        ci::run(&inv, target, core, &report).unwrap_err(),
+    ];
+    for error in errors {
+        assert!(
+            error.to_string().contains("https://github.com/Project-Shinkirou/shinki-emu-musica"),
+            "{error:#}"
+        );
+    }
+    assert!(!out.exists());
+    assert!(!report.exists());
+}
+
+#[test]
 fn macho_identity_is_not_a_runtime_dependency() {
     let temp = crate::temporary::directory().unwrap();
     let name = b"@rpath/libexample.dylib\0";
@@ -525,105 +539,22 @@ fn macho_identity_is_not_a_runtime_dependency() {
 }
 
 #[test]
-fn native_packages_include_dynamically_loaded_modules() {
-    let temp = crate::temporary::directory().unwrap();
-    let fixture = fixture();
-    let native = temp.path().join("native");
-    let redistributables = temp.path().join("redistributables");
-    let resources = temp.path().join("resources");
-    fs::create_dir(&native).unwrap();
-    fs::create_dir(&redistributables).unwrap();
-    fs::create_dir(&resources).unwrap();
-    let library = native.join(fixture.library.file_name().unwrap());
-    fs::copy(&fixture.library, &library).unwrap();
-    let shared_dep = redistributables.join(fixture.dependency.file_name().unwrap());
-    fs::copy(&fixture.dependency, &shared_dep).unwrap();
-    let optional = fixture
-        .dependency
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .replace("_dep", "_optional");
-    fs::copy(&fixture.dependency, native.join(&optional)).unwrap();
-    let extension = if cfg!(windows) {
-        "extension.pyd"
-    } else {
-        "extension.so"
-    };
-    fs::copy(&fixture.dependency, resources.join(extension)).unwrap();
-    let mut result = result(temp.path());
-    result.library = library.clone();
-    result.native_inputs.push(NativeInputs {
-        runtime: vec![shared_dep.clone()],
-        ..Default::default()
-    });
-    let manifest = result.core_build.as_mut().unwrap();
-    manifest.artifact_kind = "native-shared".into();
-    manifest.native_library = Some(library);
-    manifest.resources.push(BuildAsset {
-        source: resources.clone(),
-        dest: "Resources".into(),
-    });
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let inv = Inventory::load(root).unwrap();
-    let output = temp.path().join("complete");
-    let core = stage_core(
-        &result,
-        "1.0.0",
-        None,
-        &Default::default(),
-        &output,
-        &search_dirs(&inv, &result).unwrap(),
-    )
-    .unwrap();
-    let manifest = verify_core(&core).unwrap();
-    assert!(
-        manifest
-            .files
-            .iter()
-            .any(|file| { Path::new(&file.path).as_os_str() == shared_dep.file_name().unwrap() })
-    );
-    assert!(manifest.files.iter().any(|file| file.path == optional));
-    assert!(
-        manifest
-            .files
-            .iter()
-            .any(|file| file.path == format!("Resources/{extension}"))
-    );
-}
-
-#[test]
-fn output_nested_in_resource_inputs_is_rejected_without_modifying_sources() {
+fn package_outputs_cannot_overlap_inputs_or_modify_them() {
     let temp = crate::temporary::directory().unwrap();
     let resources = temp.path().join("resources");
     fs::create_dir(&resources).unwrap();
     let source = resources.join("public.txt");
     fs::write(&source, b"original public resource").unwrap();
-    let mut result = result(temp.path());
-    result
-        .core_build
-        .as_mut()
-        .unwrap()
-        .resources
-        .push(BuildAsset {
-            source: resources.clone(),
-            dest: "Resources".into(),
-        });
+    let manager = temp.path().join("shinki-emu-manager");
+    fs::write(&manager, b"original Manager binary").unwrap();
     let output = resources.join("nested").join("output");
-    let fixture = fixture();
-    assert!(
-        stage_core(
-            &result,
-            "1.0.0",
-            None,
-            &Default::default(),
-            &output,
-            &[fixture._dir.path().to_owned()]
-        )
-        .is_err()
-    );
+    assert!(reject_overlap(&resources, &output).is_err());
+    assert!(reject_overlap(&manager, &manager).is_err());
+    assert!(reject_overlap(&manager, temp.path()).is_err());
+    reject_overlap(&manager, &temp.path().join("package")).unwrap();
     assert!(!resources.join("nested").exists());
     assert_eq!(fs::read(&source).unwrap(), b"original public resource");
+    assert_eq!(fs::read(&manager).unwrap(), b"original Manager binary");
 }
 
 #[test]
@@ -637,46 +568,22 @@ fn external_core_archive_preserves_identity_and_recognition() {
         .unwrap()
         .unwrap();
     let temp = crate::temporary::directory().unwrap();
-    let fixture = fixture();
-    let mut receipt = result(temp.path());
-    receipt.source_commit = None;
-    let original_library_hash = sha256(&receipt.library).unwrap();
-    let output = temp
-        .path()
-        .join(".work/release")
-        .join(format!("core-rfvp-{}", identity.version()))
-        .join("x86_64-pc-windows-msvc/package");
-    let mut recipe: toml::Value = toml::from_str(include_str!("../../build/cores.toml")).unwrap();
+    let version = identity.version();
     let declaration: toml::Value =
         toml::from_str(r#"recognition = [{ path = "Data/Test.id", offset = 2, magic = "beef" }]"#)
             .unwrap();
-    recipe["cores"][0]
-        .as_table_mut()
-        .unwrap()
-        .insert("recognition".into(), declaration["recognition"].clone());
-    let recipe: crate::cores::Core = recipe["cores"][0].clone().try_into().unwrap();
-    let staged = stage_core(
-        &receipt,
-        &identity.version(),
-        Some(&identity),
-        &recipe.recognition,
-        &output,
-        &[fixture._dir.path().to_owned()],
-    )
-    .unwrap();
+    let staged = producer_core(
+        temp.path(),
+        "rfvp",
+        &version,
+        Some(identity.clone()),
+        declaration["recognition"].clone().try_into().unwrap(),
+    );
     let packaged = verify_core(&staged).unwrap();
-    // Apple packaging rewrites the install ID and signs the staged copy.
     let packaged_library_hash = sha256(&staged.join(&packaged.library)).unwrap();
-    if !receipt.target.contains("apple") {
-        assert_eq!(packaged_library_hash, original_library_hash);
-    }
-    assert_eq!(sha256(&receipt.library).unwrap(), original_library_hash);
     assert_eq!(packaged.identity.as_ref(), Some(&identity));
     assert_eq!(packaged.version, identity.version());
-    let archive = output.parent().unwrap().join(format!(
-        "shinki-emu-core-rfvp-{}-windows-x86_64.zip",
-        identity.version()
-    ));
+    let archive = temp.path().join("core.zip");
     zip_entries(&tree(&staged).unwrap(), &archive).unwrap();
     let archive_hash = sha256(&archive).unwrap();
     assert!(zip_entries(&tree(&staged).unwrap(), &archive).is_err());
@@ -686,7 +593,7 @@ fn external_core_archive_preserves_identity_and_recognition() {
         .join("extracted")
         .join(staged.file_name().unwrap());
     extract_zip(&archive, &extracted).unwrap();
-    let extracted_manifest = verify_core(&extracted).unwrap();
+    let mut extracted_manifest = verify_core(&extracted).unwrap();
     assert_eq!(extracted_manifest.identity.as_ref(), Some(&identity));
     assert_eq!(
         extracted_manifest.recognition.rules()[0].path(),
@@ -701,17 +608,13 @@ fn external_core_archive_preserves_identity_and_recognition() {
         sha256(&extracted.join(&extracted_manifest.library)).unwrap(),
         packaged_library_hash
     );
-    assert!(
-        stage_core(
-            &receipt,
-            "0.1.0-beta.5",
-            Some(&identity),
-            &recipe.recognition,
-            &temp.path().join("false-version"),
-            &[]
-        )
-        .is_err()
-    );
+    extracted_manifest.version = "0.1.0-beta.5".into();
+    fs::write(
+        extracted.join("core.json"),
+        serde_json::to_vec(&extracted_manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(verify_core(&extracted).is_err());
 }
 
 // Public synthetic loader metadata, generated directly from the ELF64 format.

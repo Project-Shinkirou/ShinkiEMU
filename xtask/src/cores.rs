@@ -22,15 +22,6 @@ pub struct Core {
     pub id: String,
     pub family_id: String,
     pub display_name: String,
-    pub family_name: String,
-    pub license: String,
-    pub resources: Vec<String>,
-    #[serde(default)]
-    licenses: Vec<String>,
-    #[serde(default)]
-    adapter_licenses: Vec<String>,
-    #[serde(default)]
-    pub recognition: shinki_emu_metadata::CoreRecognition,
     pub supported_targets: Vec<String>,
     /// The shared catalog parser validates this policy at inventory load.
     pub(crate) android_dynamic: Option<toml::Table>,
@@ -51,29 +42,40 @@ pub struct Attribution {
 }
 
 impl Core {
-    pub fn entry_package(&self) -> String {
-        format!("shinki-emu-core-{}", self.id.replace('.', "-"))
-    }
-
-    pub fn entry_manifest(&self, root: &Path) -> PathBuf {
-        root.join("Source/Cores").join(&self.id).join("Cargo.toml")
-    }
-
-    pub fn adapter_package(&self) -> String {
-        format!("shinki-emu-{}", core_adapters::adapter_id(&self.id))
-    }
-
     pub fn adapter_source(&self, root: &Path) -> Result<Option<LockedAdapter>> {
+        self.producer_source(root, "commit")
+    }
+
+    pub fn android_host_source(&self, root: &Path) -> Result<Option<LockedAdapter>> {
+        self.producer_source(root, "host_commit")
+    }
+
+    fn producer_source(&self, root: &Path, field: &str) -> Result<Option<LockedAdapter>> {
         if self.attribution.is_none() {
             return Ok(None);
         }
-        let lock = toml::from_str(&std::fs::read_to_string(root.join("build/core-producers.toml"))?)?;
-        Ok(
-            core_adapters::declared_adapter(&lock, &self.id).map(|adapter| LockedAdapter {
-                repo: adapter.repo.to_owned(),
-                commit: adapter.commit.to_owned(),
-            }),
-        )
+        let lock: toml::Value =
+            toml::from_str(&std::fs::read_to_string(root.join("build/core-producers.toml"))?)?;
+        let Some(adapter) = core_adapters::declared_adapter(&lock, &self.id) else {
+            return Ok(None);
+        };
+        let commit = if field == "commit" {
+            adapter.commit
+        } else {
+            let commit = lock
+                .get(&self.id)
+                .and_then(|producer| producer.get(field))
+                .and_then(toml::Value::as_str)
+                .with_context(|| format!("missing {field} for {}", self.id))?;
+            if commit.len() != 40 || !commit.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                bail!("invalid {field} for {}", self.id);
+            }
+            commit
+        };
+        Ok(Some(LockedAdapter {
+            repo: adapter.repo.to_owned(),
+            commit: commit.to_owned(),
+        }))
     }
 
     pub fn identity(&self, root: &Path) -> Result<Option<shinki_emu_metadata::CoreIdentity>> {
@@ -92,59 +94,6 @@ impl Core {
             },
             release_sequence: attribution.release_sequence,
         }))
-    }
-
-
-    pub fn adapter_manifest(&self, root: &Path, target: &str) -> Result<PathBuf> {
-        let package = self.adapter_package();
-        let metadata: serde_json::Value = serde_json::from_slice(&crate::dependencies::capture(
-            std::process::Command::new("cargo").current_dir(root).args([
-                "metadata",
-                "--locked",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                target,
-            ]),
-        )?)?;
-        metadata["packages"]
-            .as_array()
-            .context("Cargo metadata packages")?
-            .iter()
-            .find(|value| value["name"] == package)
-            .and_then(|value| value["manifest_path"].as_str())
-            .map(PathBuf::from)
-            .with_context(|| format!("Cargo package {package} missing for {target}"))
-    }
-
-    pub fn source_directory(&self, root: &Path, target: &str) -> Result<PathBuf> {
-        if self.attribution.is_none() {
-            return Ok(root.to_owned());
-        }
-        let manifest = self.adapter_manifest(root, target)?;
-        let output = crate::dependencies::capture(
-            std::process::Command::new("git")
-                .current_dir(manifest.parent().context("adapter manifest directory")?)
-                .args(["rev-parse", "--show-toplevel"]),
-        )?;
-        Ok(PathBuf::from(String::from_utf8(output)?.trim()))
-    }
-
-    pub fn license_files(&self, root: &Path, target: &str) -> Result<Vec<(PathBuf, &str)>> {
-        let mut files: Vec<_> = self
-            .licenses
-            .iter()
-            .map(|path| (root.join(path), path.as_str()))
-            .collect();
-        if !self.adapter_licenses.is_empty() {
-            let directory = self.source_directory(root, target)?;
-            files.extend(
-                self.adapter_licenses
-                    .iter()
-                    .map(|path| (directory.join(path), path.as_str())),
-            );
-        }
-        Ok(files)
     }
 }
 
@@ -420,28 +369,33 @@ impl Inventory {
         }
         Ok(rows)
     }
-    /// GitHub job matrix: supported combinations with hosted runners only.
-    /// Local-only packages join at the exact-head publication handoff. With
-    /// `ci`, Android Manager rows after the first are dropped because either
-    /// row builds the same universal APK.
+    /// Hosted Manager builds only. Core rows are support data, not jobs.
+    /// Local-only builds join at the exact-head publication handoff. With
+    /// `ci`, either Android row builds the same universal APK.
     pub fn job_matrix(&self, ci: bool, affected: Option<&Affected>) -> Result<Matrix> {
-        let mut android_manager = false;
-        let include = self
-            .rows()?
-            .into_iter()
-            .filter(|row| {
-                if row.blocked.is_some()
-                    || row.runner == "local-only"
-                    || affected.is_some_and(|a| !a.row(&row.component, &row.target))
-                {
-                    return false;
-                }
-                if ci && row.component == "manager" && row.platform == "android" {
-                    return !std::mem::replace(&mut android_manager, true);
-                }
-                true
-            })
-            .collect();
+        let mut include = Vec::new();
+        if affected.is_some_and(|affected| !affected.manager()) {
+            return Ok(Matrix { include });
+        }
+        let mut android = false;
+        for target in &self.targets {
+            if target.runner == "local-only" || self.blocked("manager", &target.triple)?.is_some() {
+                continue;
+            }
+            if ci && target.platform == "android" && std::mem::replace(&mut android, true) {
+                continue;
+            }
+            include.push(MatrixRow {
+                target: target.triple.clone(),
+                component: "manager".into(),
+                runner: target.runner.clone(),
+                platform: target.platform.clone(),
+                architecture: target.architecture.clone(),
+                variant: target.variant.clone(),
+                external: false,
+                blocked: None,
+            });
+        }
         Ok(Matrix { include })
     }
 }
@@ -484,6 +438,7 @@ mod tests {
         let lock = temp.path().join("build/core-producers.toml");
         std::fs::create_dir(lock.parent().unwrap()).unwrap();
         let commit = "f".repeat(40);
+        let host = "a".repeat(40);
         std::fs::write(
             &lock,
             format!(
@@ -491,12 +446,14 @@ mod tests {
             [rfvp]
             repo = "https://github.com/Project-Shinkirou/rfvp"
             commit = "{commit}"
+            host_commit = "{host}"
         "#
             ),
         )
         .unwrap();
         let identity = core.identity(temp.path()).unwrap().unwrap();
         assert_eq!(identity.adapter.commit, commit);
+        assert_eq!(core.android_host_source(temp.path()).unwrap().unwrap().commit, host);
         assert_eq!(
             identity.adapter.repo,
             "https://github.com/Project-Shinkirou/rfvp"
@@ -680,6 +637,9 @@ mod tests {
     fn ci_matrix_builds_the_universal_android_manager_once() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let inventory = Inventory::load(root).unwrap();
+        for ci in [false, true] {
+            assert!(inventory.job_matrix(ci, None).unwrap().include.iter().all(|row| row.component == "manager"));
+        }
         let android_managers = |ci| {
             inventory
                 .job_matrix(ci, None)

@@ -179,7 +179,7 @@ fn convert_game_copy(id: &str) {
             let layout = frontend["gallery_layout"].as_str().unwrap();
             assert!(result.output.join(layout).is_file());
             assert!(!result.output.join("perseus.exe").exists());
-            let archive = shinki_emu_musica::mount_musica(
+            let archive = shinki_emu_musica_patch_tools::mount_musica(
                 &result.output,
                 Path::new(&configuration["profile_file"]),
             )
@@ -187,7 +187,7 @@ fn convert_game_copy(id: &str) {
             for title in titles {
                 for art in ["background", "hover"] {
                     let stat = archive.stat(title[art].as_str().unwrap()).unwrap();
-                    assert_eq!(stat.kind, shinki_emu_musica::ArchiveNodeKind::File);
+                    assert_eq!(stat.kind, shinki_emu_musica_patch_tools::ArchiveNodeKind::File);
                 }
             }
         }

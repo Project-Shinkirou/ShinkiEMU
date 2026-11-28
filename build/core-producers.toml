@@ -19,6 +19,7 @@ commit = "c4c4114ae200139d477b7f3180440b3895dc04d9"
 [kirikiroid2-web]
 repo = "https://github.com/Project-Shinkirou/kirikiroid2-web"
 commit = "8e0a42a5a247b18c38f886e677545277139764ed"
+host_commit = "f5f70f1942928605cbaaf720bf36a2f88837cf58"
 
 [ethornell-rs]
 repo = "https://github.com/Project-Shinkirou/ethornell-rs"
@@ -43,3 +44,4 @@ commit = "ac721405102574f3298ab5e64c8b20928dcc81d5"
 [krkr2]
 repo = "https://github.com/Project-Shinkirou/krkr2"
 commit = "c7edf3e4e4211bfefc9aef6a44798952a1f16ca0"
+host_commit = "ac4c4bbcf116297d839445313b6fe74622596de7"

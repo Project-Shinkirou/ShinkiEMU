@@ -32,7 +32,7 @@ jobs:
         run: |
           matrix=$(cargo xtask matrix --json --ci --since "$BASE")
           # Native Apple/Android builds stay in the full push/dispatch CI and releases.
-          matrix=$(jq -c '.include |= map(select(.platform == "windows" or .platform == "linux"))' <<< "$matrix")
+          matrix=$(jq -c '.include |= map(select(.component == "manager" and (.platform == "windows" or .platform == "linux")))' <<< "$matrix")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "has-components=$(jq -r '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
   tools:

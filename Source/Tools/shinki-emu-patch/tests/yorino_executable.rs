@@ -79,10 +79,10 @@ fn real_yorino_executable_is_unchanged_and_constants_are_native_resources() {
             literal(43)
         )
     );
-    let parsed = shinki_emu_musica::parse_sc_with_encoding(
+    let parsed = shinki_emu_musica_patch_tools::parse_sc_with_encoding(
         resource.as_bytes(),
-        &shinki_emu_musica::ScOpcodeCatalog::observed_musica(),
-        shinki_emu_musica::ScriptEncoding::Gbk,
+        &shinki_emu_musica_patch_tools::ScOpcodeCatalog::observed_musica(),
+        shinki_emu_musica_patch_tools::ScriptEncoding::Gbk,
     )
     .unwrap();
     assert_eq!(parsed.lines.len(), 2);
