@@ -11,11 +11,19 @@ pub(crate) const MAX_NATIVE_BYTES: usize = 64 * 1024 * 1024;
 
 pub(crate) struct BoundedWriter {
     bytes: Vec<u8>,
+    limit: usize,
 }
 
 impl BoundedWriter {
     pub(crate) fn new() -> Self {
-        Self { bytes: Vec::new() }
+        Self::with_limit(MAX_NATIVE_BYTES)
+    }
+
+    pub(crate) fn with_limit(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+        }
     }
     pub(crate) fn finish(self) -> Vec<u8> {
         self.bytes
@@ -28,17 +36,17 @@ impl std::io::Write for BoundedWriter {
             .bytes
             .len()
             .checked_add(bytes.len())
-            .filter(|length| *length <= MAX_NATIVE_BYTES)
+            .filter(|length| *length <= self.limit)
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::FileTooLarge,
-                    "native block exceeds 64MiB",
+                    "native block exceeds its byte limit",
                 )
             })?;
         if length > self.bytes.capacity() {
             let capacity = length
                 .max(self.bytes.capacity().saturating_mul(2))
-                .min(MAX_NATIVE_BYTES);
+                .min(self.limit);
             self.bytes
                 .try_reserve_exact(capacity - self.bytes.len())
                 .map_err(|cause| std::io::Error::new(std::io::ErrorKind::OutOfMemory, cause))?;

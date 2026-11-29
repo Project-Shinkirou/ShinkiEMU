@@ -438,6 +438,38 @@ impl LoadedFamilyPlugin {
             .validate(path)
     }
 
+    pub(super) fn patch_transform(&self) -> Result<Option<abi::PatchTransformV1>, FamilyLoadError> {
+        if self.inner.closed {
+            return Err(FamilyLoadError::Provider);
+        }
+        let mut extension = std::ptr::null();
+        let status = unsafe {
+            self.inner.api.extension.unwrap()(
+                abi::Bytes::new(abi::PATCH_TRANSFORM_EXTENSION),
+                abi::PATCH_TRANSFORM_VERSION,
+                &mut extension,
+            )
+        };
+        if status == abi::UNSUPPORTED && extension.is_null() {
+            return Ok(None);
+        }
+        let table = extension.cast::<abi::PatchTransformV1>();
+        if status != abi::OK || table.is_null() || !table.is_aligned() {
+            return Err(FamilyLoadError::AbiLayout);
+        }
+        let header = unsafe { *table.cast::<abi::Header>() };
+        if header.version != abi::PatchTransformV1::HEADER.version
+            || header.size < abi::PatchTransformV1::HEADER.size
+        {
+            return Err(FamilyLoadError::AbiLayout);
+        }
+        let table = unsafe { *table };
+        if table.transform.is_none() {
+            return Err(FamilyLoadError::AbiLayout);
+        }
+        Ok(Some(table))
+    }
+
     pub fn session_menu(&self) -> &[SessionMenuEntry] {
         &self.menu
     }

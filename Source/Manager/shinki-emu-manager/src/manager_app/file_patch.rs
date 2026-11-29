@@ -4,6 +4,7 @@ use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{PatchStateViewModel, RecipeViewModel};
 use shinki_emu_patch::{
     OutputProfile, PatchError, PatchErrorKind, PatchMode, PatchProgress, PatchRequest, PatchResult,
+    PatchTransform,
 };
 use std::sync::{
     Arc, Mutex,
@@ -51,6 +52,7 @@ enum PatchOperation {
         PatchRequest,
         Vec<shinki_emu_metadata::PatchRelease>,
         Option<Vec<shinki_emu_metadata::PatchDownload>>,
+        Option<String>,
     ),
     Restore(PathBuf),
 }
@@ -77,6 +79,7 @@ impl PatchJob {
         source_game_id: String,
         operation: PatchOperation,
         wake: HostWake,
+        owner: &owner::FamilyOwner,
     ) -> Result<Self, String> {
         let restoring = matches!(&operation, PatchOperation::Restore(_));
         let in_place = restoring
@@ -88,7 +91,8 @@ impl PatchJob {
                         ..
                     },
                     _,
-                    _
+                    _,
+                    _,
                 )
             );
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -97,6 +101,11 @@ impl PatchJob {
         let signal = cancelled.clone();
         let slot = progress.clone();
         let progress_wake = wake.clone();
+        let dispatch = if matches!(&operation, PatchOperation::Apply(_, _, _, Some(_))) {
+            Some(owner.patch_dispatch()?)
+        } else {
+            None
+        };
         let thread = std::thread::Builder::new()
             .name("shinki-file-patch".into())
             .spawn(move || {
@@ -137,13 +146,24 @@ impl PatchJob {
                         }
                     };
                     match operation {
-                        PatchOperation::Apply(request, releases, downloads) => {
-                            shinki_emu_patch::apply_bound(
+                        PatchOperation::Apply(request, releases, downloads, plugin_id) => {
+                            let mut transform = plugin_id.zip(dispatch).map(|(plugin_id, dispatch)| {
+                                let plugin_id: Arc<str> = plugin_id.into();
+                                let native_signal = signal.clone();
+                                move |operation: &str,
+                                      input: &[u8],
+                                      params: std::borrow::Cow<'static, [u8]>,
+                                      _: &AtomicBool| {
+                                    dispatch.transform(&plugin_id, operation, input, params, &native_signal)
+                                }
+                            });
+                            shinki_emu_patch::apply_with_transform(
                                 request,
                                 &releases,
                                 downloads.as_deref(),
                                 signal,
                                 progress,
+                                transform.as_mut().map(|run| run as &mut PatchTransform<'_>),
                             )
                             .map(PatchCompletion::Applied)
                         }
@@ -481,6 +501,7 @@ impl ShinkiEmuManagerController {
             game.game_id,
             PatchOperation::Restore(game_path.clone()),
             wake,
+            &self.registry,
         )?);
         self.patch_sequence = id;
         self.patch_state.in_place = true;
@@ -652,11 +673,15 @@ impl ShinkiEmuManagerController {
             .host_wake
             .clone()
             .ok_or("SHINKI_EMU_HOST_WAKE_REQUIRED")?;
+        let plugin_id = self.candidates.get(&game.game_id)
+            .filter(|candidate| self.plugin_available(&candidate.plugin_id))
+            .map(|candidate| candidate.plugin_id.clone());
         let job = PatchJob::start(
             id,
             game.game_id,
-            PatchOperation::Apply(request, releases, downloads),
+            PatchOperation::Apply(request, releases, downloads, plugin_id),
             wake,
+            &self.registry,
         )?;
         self.patch_sequence = id;
         self.patch_job = Some(job);

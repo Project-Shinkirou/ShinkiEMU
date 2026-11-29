@@ -1,195 +1,158 @@
 use super::*;
-use blowfish::{
-    Blowfish,
-    cipher::{BlockCipherEncrypt, KeyInit},
-};
-use std::io::Write;
 
-fn encrypt(bytes: &mut [u8]) {
-    let cipher: Blowfish = Blowfish::new_from_slice(&[0x12; 8]).unwrap();
-    for block in bytes.as_chunks_mut::<8>().0 {
-        block[..4].reverse();
-        block[4..].reverse();
-        cipher.encrypt_block((&mut *block).into());
-        block[..4].reverse();
-        block[4..].reverse();
-    }
+const PROFILE: &[u8] = b"# Private profile\nschema = \"shinki.emu.musica.keys.v2\"\n";
+
+fn detect(root: &Path) -> Vec<EngineDetection> {
+    detect_game_directory(root, &NativeCancellation::new(1)).unwrap()
 }
-fn fixture(root: &Path, version: u8, packed: bool, script: &[u8]) {
-    let mut payload = if packed {
-        let mut encoder =
-            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        encoder.write_all(script).unwrap();
-        encoder.finish().unwrap()
-    } else {
-        script.to_vec()
-    };
-    let stored = payload.len();
-    payload.resize(payload.len().div_ceil(8) * 8, 0);
-    encrypt(&mut payload);
-    let mut index = 1u32.to_le_bytes().to_vec();
-    index.extend(b"entry.sc\0");
-    let offset_field = index.len();
-    index.extend(0u64.to_le_bytes());
-    for value in [
-        script.len() as u32,
-        stored as u32,
-        payload.len() as u32,
-        u32::from(packed),
+
+fn assert_candidate(root: &Path) {
+    let found = detect(root);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].family_id, "musica");
+    assert!(found[0].is_candidate());
+}
+
+#[test]
+fn standard_musica_layout_is_only_a_candidate_without_native_validation() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("Original");
+    fs::create_dir(&root).unwrap();
+
+    // These files deliberately contain no usable archive or key data. Their
+    // placement suggests Musica, but offline recognition cannot certify them.
+    fs::write(root.join("KEY.TOML"), PROFILE).unwrap();
+    fs::write(root.join("SCR.PAZ"), b"opaque script resource").unwrap();
+    assert!(detect(&root).is_empty());
+    fs::write(root.join("SYS.PAZ"), b"opaque system resource").unwrap();
+    assert_candidate(&root);
+
+    let renamed = parent.path().join("Localized title");
+    fs::rename(&root, &renamed).unwrap();
+    assert_candidate(&renamed);
+    // The parent is not a candidate just because a child has a game layout.
+    assert!(detect(parent.path()).is_empty());
+}
+
+#[test]
+fn missing_empty_and_unrelated_musica_signals_do_not_match() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let profile = dir.join("key.toml");
+    let script = dir.join("scr.paz");
+    let system = dir.join("sys.paz");
+    fs::write(&script, b"script resource").unwrap();
+    fs::write(&system, b"system resource").unwrap();
+    assert!(detect(dir).is_empty());
+    for bytes in [
+        b"schema = \"other.profile\"\n".as_slice(),
+        b"# schema = \"shinki.emu.musica.keys.v2\"\n",
+        b"[other]\nschema = \"shinki.emu.musica.keys.v2\"\n",
+        b"message = '''\nschema = \"shinki.emu.musica.keys.v2\"\n'''\n",
     ] {
-        index.extend(value.to_le_bytes());
+        fs::write(&profile, bytes).unwrap();
+        assert!(detect(dir).is_empty());
     }
-    index.resize(index.len().div_ceil(8) * 8, 0);
-    let header_length = if version == 0 { 4 } else { 36 };
-    let offset = (header_length + index.len()) as u64;
-    index[offset_field..offset_field + 8].copy_from_slice(&offset.to_le_bytes());
-    encrypt(&mut index);
-    let mut header = vec![0; header_length];
-    let xor = if version == 0 { 0 } else { 0x5a };
-    let index_size = index.len() as u32 ^ u32::from_le_bytes([xor; 4]);
-    header[header_length - 4..].copy_from_slice(&index_size.to_le_bytes());
-    for byte in index.iter_mut().chain(payload.iter_mut()) {
-        *byte ^= xor;
-    }
-    header.extend(index);
-    header.extend(payload);
-    fs::write(root.join("scr.paz"), header).unwrap();
-    fs::write(root.join("key.toml"), format!(
-        "schema = \"shinki.emu.musica.keys.v2\"\npaz_version = {version}\nindex_size_xor = {}\nrc4_skip_crc = false\n[archive_keys.scr]\nindex_key_hex = \"1212121212121212\"\ndata_key_hex = \"1212121212121212\"\ntype_passwords = {{}}\n",
-        u32::from_le_bytes([xor; 4])
-    )).unwrap();
+    fs::write(&profile, PROFILE).unwrap();
+    fs::write(&script, []).unwrap();
+    assert!(detect(dir).is_empty());
+    fs::write(&script, b"script resource").unwrap();
+    fs::write(&system, []).unwrap();
+    assert!(detect(dir).is_empty());
+    fs::write(&system, b"system resource").unwrap();
+    fs::create_dir(dir.join("localized")).unwrap();
+    fs::rename(script, dir.join("localized/unconfigured.bundle")).unwrap();
+    assert!(detect(dir).is_empty());
 }
-fn detect(root: &Path) -> DetectionResult<Vec<EngineDetection>> {
-    detect_game_directory(root, &NativeCancellation::new(1))
-}
+
 #[test]
-fn recognizes_all_paz_generations_from_decrypted_index_and_script() {
-    for version in 0..=2 {
-        for packed in [false, true] {
-            let root = tempfile::tempdir().unwrap();
-            fixture(
-                root.path(),
-                version,
-                packed,
-                b".message 1   Public fixture\r\n.end\r\n",
-            );
-            let found = detect(root.path()).unwrap();
-            assert_eq!(found.len(), 1);
-            assert_eq!(found[0].family_id, "musica");
-            assert_eq!(found[0].format, "musica.paz");
+fn musica_reads_only_a_bounded_profile_prefix() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let profile = dir.join("key.toml");
+    fs::write(dir.join("scr.paz"), b"script resource").unwrap();
+    fs::write(dir.join("sys.paz"), b"system resource").unwrap();
+    let mut bytes = vec![b'#'; 8192];
+    bytes.extend_from_slice(b"\n");
+    bytes.extend_from_slice(PROFILE);
+    fs::write(&profile, bytes).unwrap();
+    assert!(detect(dir).is_empty());
+
+    fs::write(&profile, PROFILE).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(profile)
+        .unwrap()
+        .set_len(MAX_FILE_READ_BYTES + 1)
+        .unwrap();
+    assert_candidate(dir);
+}
+
+#[test]
+fn musica_layout_rejects_multipart_gaps_and_empty_volumes() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("key.toml"), PROFILE).unwrap();
+    fs::write(dir.join("scr.paz"), b"ab").unwrap();
+    fs::write(dir.join("sys.paz"), b"system resource").unwrap();
+    fs::write(dir.join("scr.pazA"), b"remaining resource").unwrap();
+    assert_candidate(dir);
+    fs::write(dir.join("scr.pazA"), []).unwrap();
+    assert!(detect(dir).is_empty());
+    fs::write(dir.join("scr.pazA"), b"remaining resource").unwrap();
+    fs::rename(dir.join("scr.pazA"), dir.join("scr.pazC")).unwrap();
+    assert!(detect(dir).is_empty());
+}
+
+#[test]
+fn musica_receipt_resolves_confined_case_insensitive_profile_and_resource_aliases() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("renamed-game");
+    fs::create_dir_all(root.join("Private")).unwrap();
+    fs::create_dir(root.join("Archives")).unwrap();
+    fs::create_dir(root.join("Translated")).unwrap();
+    fs::write(root.join("Private/keys.toml"), PROFILE).unwrap();
+    fs::write(root.join("Archives/translated.bundle"), b"script resource").unwrap();
+    fs::write(root.join("Archives/system.bundle"), b"system resource").unwrap();
+    fs::write(parent.path().join("keys.toml"), PROFILE).unwrap();
+    let mut receipt = serde_json::json!({
+        "schema": "shinki.emu.file_patch.v1",
+        "profile": {
+            "plugin_id": "shinki.emu.musica",
+            "configuration": {
+                "profile_file": "PRIVATE/keys.toml",
+                "scr_archive": "ARCHIVES/translated.bundle",
+                "sys_archive": "ARCHIVES/system.bundle"
+            }
         }
-    }
-}
-#[test]
-fn profile_wrong_keys_non_scripts_and_truncated_indexes_do_not_match() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(root.path(), 2, false, b"ordinary unrelated plaintext\n");
-    assert!(detect(root.path()).unwrap().is_empty());
-    fixture(root.path(), 2, false, b".end\r\n");
-    let profile = fs::read_to_string(root.path().join("key.toml")).unwrap();
-    fs::write(
-        root.path().join("key.toml"),
-        profile.replace("1212121212121212", "3434343434343434"),
-    )
-    .unwrap();
-    assert!(detect(root.path()).unwrap().is_empty());
-    fixture(root.path(), 2, false, b".end\r\n");
-    let path = root.path().join("scr.paz");
-    let bytes = fs::read(&path).unwrap();
-    for cut in 0..bytes.len() {
-        fs::write(&path, &bytes[..cut]).unwrap();
-        assert!(detect(root.path()).unwrap().is_empty());
-    }
-    fs::remove_file(root.path().join("key.toml")).unwrap();
-    fs::write(path, bytes).unwrap();
-    assert!(detect(root.path()).unwrap().is_empty());
-}
-
-#[test]
-fn renamed_and_nested_archives_are_identified_by_decryption_not_basename() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(root.path(), 2, false, b".end\r\n");
-    fs::rename(
-        root.path().join("scr.paz"),
-        root.path().join("unrelated-extension.bin"),
-    )
-    .unwrap();
-    assert_eq!(detect(root.path()).unwrap()[0].family_id, "musica");
-    fs::create_dir_all(root.path().join("localized/bundles")).unwrap();
-    fs::rename(
-        root.path().join("unrelated-extension.bin"),
-        root.path().join("localized/bundles/archive.custom"),
-    )
-    .unwrap();
-    assert_eq!(detect(root.path()).unwrap()[0].family_id, "musica");
-}
-
-#[test]
-fn multipart_header_index_and_script_can_cross_volume_boundaries() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(root.path(), 2, false, b".message 1   Public\r\n.end\r\n");
-    let base = root.path().join("scr.paz");
-    let bytes = fs::read(&base).unwrap();
-    for cut in [2, 20, 40, bytes.len() - 4] {
-        fs::write(&base, &bytes[..cut]).unwrap();
-        fs::write(root.path().join("scr.pazA"), &bytes[cut..]).unwrap();
-        assert_eq!(
-            detect(root.path()).unwrap()[0].family_id,
-            "musica",
-            "split at {cut}"
-        );
-    }
-    fs::rename(root.path().join("scr.pazA"), root.path().join("scr.pazC")).unwrap();
-    assert!(detect(root.path()).unwrap().is_empty());
-}
-
-#[test]
-fn receipt_configuration_resolves_private_profile_archive_alias_and_loose_script() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(root.path(), 1, false, b"ordinary non-script bytes\r\n");
-    fs::create_dir_all(root.path().join("private")).unwrap();
-    fs::create_dir_all(root.path().join("archives")).unwrap();
-    fs::create_dir_all(root.path().join("translated")).unwrap();
-    fs::rename(
-        root.path().join("key.toml"),
-        root.path().join("private/keys.toml"),
-    )
-    .unwrap();
-    fs::rename(
-        root.path().join("scr.paz"),
-        root.path().join("archives/translated.bundle"),
-    )
-    .unwrap();
-    fs::write(root.path().join("translated/entry.sc"), b".end\r\n").unwrap();
-    let receipt = serde_json::json!({
-        "schema": "shinki.emu.file_patch.v1",
-        "profile": {"configuration": {
-            "profile_file": "PRIVATE/keys.toml",
-            "scr_archive": "ARCHIVES/translated.bundle",
-            "script_directory": "TRANSLATED"
-        }}
     });
-    fs::write(
-        root.path().join("shinki-patch-result.json"),
-        serde_json::to_vec(&receipt).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(detect(root.path()).unwrap()[0].family_id, "musica");
-    fs::create_dir(root.path().join(".shinki")).unwrap();
-    fs::rename(
-        root.path().join("shinki-patch-result.json"),
-        root.path().join(".shinki/patch-result.json"),
-    )
-    .unwrap();
-    assert_eq!(detect(root.path()).unwrap()[0].family_id, "musica");
-    let bad = serde_json::json!({
-        "schema": "shinki.emu.file_patch.v1",
-        "profile": {"configuration": {"profile_file": "../keys.toml", "scr_archive": "../archive.paz"}}
-    });
-    fs::write(
-        root.path().join(".shinki/patch-result.json"),
-        serde_json::to_vec(&bad).unwrap(),
-    )
-    .unwrap();
-    assert!(detect(root.path()).unwrap().is_empty());
+    let main = root.join("shinki-patch-result.json");
+    let write = |path: &Path, receipt: &serde_json::Value| {
+        fs::write(path, serde_json::to_vec(receipt).unwrap()).unwrap();
+    };
+    assert!(detect(&root).is_empty());
+    write(&main, &receipt);
+    assert_candidate(&root);
+
+    fs::create_dir(root.join(".shinki")).unwrap();
+    let alternate = root.join(".shinki/patch-result.json");
+    fs::rename(&main, &alternate).unwrap();
+    assert_candidate(&root);
+    receipt["profile"]["plugin_id"] = "shinki.emu.lucifen".into();
+    write(&main, &receipt);
+    assert!(detect(&root).is_empty());
+    fs::remove_file(&main).unwrap();
+
+    receipt["profile"]["plugin_id"] = "shinki.emu.musica".into();
+    let config = &mut receipt["profile"]["configuration"];
+    config["sys_archive"] = "".into();
+    config["script_directory"] = "TRANSLATED".into();
+    write(&alternate, &receipt);
+    assert!(detect(&root).is_empty());
+    fs::write(root.join("Translated/entry.SC"), b"loose script").unwrap();
+    assert_candidate(&root);
+
+    receipt["profile"]["configuration"]["profile_file"] = "../keys.toml".into();
+    write(&alternate, &receipt);
+    assert!(detect(&root).is_empty());
 }

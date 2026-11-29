@@ -181,7 +181,7 @@ Manager enables `store-steam`, `store-dlsite` and `store-dmm` by default. For St
 
 ## Add or update a core pin
 
-1. Build and test the ABI v3 adapter in its owning repository. Use the [CoreKit producer contract](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci) to stage a standalone package or linked mobile input for the selected target. The [fork migration inventory](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/tools/core-ci/forks.toml) records the baseline fork URLs and producer packages.
+1. Build and test the ABI v3 adapter in its owning repository. Each owner maintains its target matrix, build options and exact provenance. Use the [CoreKit producer contract](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci) to stage a standalone package or linked mobile input for the selected target.
 2. Update [`build/cores.toml`](../../build/cores.toml) for target and admission policy. Update [`build/core-producers.toml`](../../build/core-producers.toml) for reviewed external source identities: the owning organization URL, exact adapter commit and separate Android `host_commit` where applicable. These entries do not add Cargo dependencies.
 3. Review the actual package or linked input and its provenance. Before publication, make the exact producer source publicly reachable as required and follow the [release runbook](release-runbook.md#package-and-release) to publish and update the catalog.
 

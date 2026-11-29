@@ -31,7 +31,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(request: PatchRequest, cancelled: Arc<AtomicBool>) -> Result<Self, PatchError> {
+    fn start(
+        request: PatchRequest,
+        core: Option<String>,
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<Self, PatchError> {
         let releases = if request.script.with_extension("patch.json").exists() {
             shinki_emu_patch::read_release_bindings(&request.script)?
         } else {
@@ -44,6 +48,7 @@ impl Worker {
         let signal = cancelled.clone();
         let thread = thread::Builder::new()
             .name(THREAD_NAME.into())
+            .stack_size(crate::FAMILY_OWNER_STACK_BYTES)
             .spawn(move || {
                 let report = move |value| {
                     *progress
@@ -53,7 +58,9 @@ impl Worker {
                     // the caller already knows to inspect that slot.
                     let _ = wake_tx.try_send(());
                 };
-                let result = if releases.is_empty() {
+                let result = if let Some(plugin_id) = core {
+                    crate::manager_app::apply_cli_patch(request, &releases, &plugin_id, signal, report)
+                } else if releases.is_empty() {
                     shinki_emu_patch::apply(request, signal, report)
                 } else {
                     shinki_emu_patch::apply_bound(request, &releases, None, signal, report)
@@ -105,10 +112,11 @@ impl Drop for Worker {
 
 pub(super) fn apply(
     request: PatchRequest,
+    core: Option<String>,
     cancelled: Arc<AtomicBool>,
     mut progress: impl FnMut(PatchProgress),
 ) -> Completion {
-    let mut worker = Worker::start(request, cancelled)?;
+    let mut worker = Worker::start(request, core, cancelled)?;
     let mut wake = worker.wake.clone();
     let result = loop {
         select! {

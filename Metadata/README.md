@@ -17,39 +17,33 @@ Each separate release URL must name the exact Project-Shinkirou repository regis
 
 Every catalog patch is an offline embedding recipe with nonempty concrete `releases` and a `downloads` declaration array. Each release uses the existing VNDB `release_id`/`vn_id`, localized title, actual edition label, optional actual game version and a nonempty `{path,size,sha256}` source fingerprint group. Manager identifies exactly one matching release before creating writable transaction state in either output mode. Local `.luau` scripts or ZIP packages use the same executor, are labelled unreviewed, and may run without a release manifest; those scripts validate their own inputs. Optional local release bindings use `<script-stem>.patch.json`.
 
-The [Lucifen LPK repacking recipe](../Tools/Research/lucifen-oretsuba-cn.luau) is a local script outside the exported snapshot. Select it as a local patch with a matching original installation and authorized translation files; the repository supplies only the recipe.
-
-Every recipe supports a new independent directory (default) and optional in-place overwrite through the existing `.shinki/backup` transaction. Manager and its CLI (`patch apply --in-place`, `patch restore`) retain backup/restore support; failure restores changed game files. New-directory output does not copy saves. ZIP packages require root `patch.luau` and safe relative modules/resources; `.luau` modules use `ctx.load`, and ZIP resources are read-only through `ctx.open("package", path)`. `ctx.musica_embed(profile, translations, resource_paths, destination)` materializes native SC with Musica's existing native readers; no runtime translation table is installed. Core semantic requirements use the existing output-profile `required_capabilities` gate.
+Every recipe supports a new directory (default) and in-place overwrite through the existing `.shinki/backup` transaction. A failure leaves game files unchanged. New-directory output does not copy saves. ZIP packages require root `patch.luau`; modules use `ctx.load`, and resources are read-only through `ctx.open("package", path)`. Core semantic requirements still use the output-profile `required_capabilities` gate.
 
 On Windows, patch output and transaction directories inherit their parent directories' permissions. Run patches in trusted directories; staging does not isolate files from other writers who have access.
 
-Patches modify resources, not executable code. An output EXE must be a byte-identical copy of the same source file; in-place transactions retain omitted original EXEs. Yorino constants use existing SC syntax in `scripts/shinki-names.sc` (`.pragma shinki_name_unknown` and `.pragma shinki_history_name_unknown` with scalar literals), while the core generates history brackets and masks. It requires native capabilities 768; older cores are refused. `ctx.musica_profile(buffer)` reads private keys.v2 with the native reader, accepts the old `astra.emu.musica.keys.v2` identifier and normalizes it only in memory; user-selected source key files are never rewritten.
+Patches modify resources, not executable code. An output EXE must be byte-identical to the same source file; in-place transactions retain omitted original EXEs.
 
-Yorino recipe version 3 launches the original `test.sc` entry directly. This edition has no Manager frontend definition, so its earlier `title` receipt cannot build a title menu. Reapply the current recipe to the original and authorized patch in a new directory instead of editing a prior receipt.
+### Native transforms
 
-The optional local Yorino [Recall](../Tools/Research/musica-yorino-recall.luau) and [CG](../Tools/Research/musica-yorino-cg.luau) recipes prepare separate overlays for the recognized original Japanese install and its private `key.toml`. Each is a fixed-title Memories shortcut to the selected gallery, not the complete native title or Memories hub. They leave the catalogued translation's direct entry unchanged. Use a Manager/core build that supports authored previews and, for CG, composite variants. From the repository root:
+Use `ctx.transform(operation, input, args)` for a single native-format conversion. It returns a Luau buffer. The operation is a nonempty ASCII token (at most 64 bytes), the input and result are each limited to 64 MiB, and `args` is a Luau table serialized to a JSON object (at most 1 MiB; omitted means `{}`). Use `ctx.open` and output handles for file access; the transform receives only operation, bytes, and JSON, with no game paths or session. Manager uses the core selected for the source game. CLI callers select the installed core with `patch apply --core <plugin-id>`; a recipe cannot select a different core or supply a native library path. Missing cores and unsupported operations abort the transaction with distinct errors.
 
-```powershell
-New-Item -ItemType Directory gallery-recipe/common -Force | Out-Null
-Copy-Item Tools/Research/musica-yorino-recall.luau, Tools/Research/musica-yorino-cg.luau, Tools/Research/musica-yorino-gallery-common.luau gallery-recipe/
-Copy-Item Metadata/patches/common/pe.luau, Metadata/patches/common/binary.luau, Metadata/patches/common/musica_gallery_table.luau gallery-recipe/common/
-# Choose "recall" or "cg"; use a separate game copy for each overlay.
-$gallery = "cg"
-shinki-emu-manager patch apply --script "gallery-recipe/musica-yorino-$gallery.luau" --source ORIGINAL_GAME_COPY --output gallery-overlay
-Copy-Item "gallery-overlay/$gallery-layout.json", gallery-overlay/shinki-patch-result.json -Destination ORIGINAL_GAME_COPY
+For example, Musica's `localize-script-v1` consumes one already-expanded SC script and an ordered v2 translation table. This is the `apply` function body for a local recipe, not a PAZ extraction pipeline:
+
+```lua
+local script = ctx.open("source", "expanded.sc")
+local table_file = ctx.open("patch", "translations.json")
+local translations = ctx.json.decode(buffer.tostring(table_file:read(0, table_file:size())))
+local localized = ctx.transform("localize-script-v1", script:read(0, script:size()), {
+    encoding = "gbk",
+    translation_table = translations,
+})
+local output = ctx.create("localized.sc")
+output:write(0, localized)
+output:close()
+return {plugin_id = "shinki.emu.musica", configuration = {}}
 ```
 
-Import the resulting game copy in Manager. Use a fresh copy with no existing receipt; do not overwrite a catalogued conversion. The recipes validate against the unchanged archives and reject `--in-place` and unsupported executables. Recall checks named SC labels. CG reads the ordered variants, 21-slot layout and navigation coordinates from the recognized PE, checks thumbnail and variant membership in the original archives, and reads size-dependent art geometry from PNG headers. The CG viewer opens the stock image at its origin, without reconstructing the original drag-panning or page-slide animation. To remove an overlay, delete only its two generated files from the copy.
-
-The Perseus conversion keeps title launch and supplies `configuration.frontend`. It requires the matching unmodified `perseus.exe` in the original game directory. The recipe reads the executable's CG grouping, Flash routes, music order and gallery geometry as data, then validates the generated layout against the copied archives using the core's gallery loader. It neither runs nor copies the executable. A different executable is rejected. The generated gallery uses resource availability rather than the viewed-CG history.
-
-The gallery extractor recognizes one SHA-256/size and a table of relative offsets for that PE32 build. It checks the instruction forms at those offsets; it does not discover layouts across executable revisions. CG groups and variants, Flash slots, page counts, track order, and hit rectangles come from the file. Title variants, archive plate naming and placement conventions, and the roles of decoded controls remain recipe data.
-
-The shared Musica CG reader preserves the order of the null-terminated PE32 pointer tables and splits groups at `*`. The same format is confirmed in Yorino, Eden English and ef first; Eden and ef first select between multiple tables and use different page sizes. Table selection, filtering, and composition are not inferred from filenames. Only Perseus currently uses the shared decoder in its catalog recipe.
-
-The generated gallery requires `CAP_AUTHORED_GALLERY_CLIP` (1024). Manager checks the actual selected core descriptor before preparing settings or launching. Older receipts without this layout retain their existing requirements.
-
-Eden and ef name extraction uses each executable pair's display-name pointer, matching actual SC operands. Its second pointer is a Japanese reference name, not the offline SC identity. The same offline table also recognizes the pinned patch's GBK target bytes, because these Chinese archives already contain localized names. Both identities are resolved during conversion; output scripts use native scalar literals without a runtime table.
+The active v2 catalog no longer advertises `musica-eden-cn`, `musica-ef-first-cn`, `musica-perseus-cn`, or `musica-yorino-cn`. They used removed host bindings for archive mounting, profile normalization, or frontend validation; those multi-file operations do not fit the single-buffer ABI. The experimental Lucifen repack and Yorino Recall/CG local scripts used the same retired interface and are also removed. Published snapshots and the frozen v1 catalog are unchanged.
 
 Sakura Moyu recipe version 2 writes native GBK HCB and sets `font_path="font/HanaMinA.ttf"` with required capabilities 192. Use that shipped patch face for dialogue, names and ruby: its cmap covers all 3,801 non-whitespace characters in the pinned patch's translations, while AaGuiqi, Ryumin and Yu Mincho have gaps. Their subtitle fonts remain available for the original ASS styles. A version-1 conversion receipt containing `translation_table` and no `font_path` is still an external-table output; reapply the current recipe to the original game and authorized patch in a new directory. Changing encoding or installing a newer core alone does not convert that output. Fonts and translated game data are never redistributed in this repository.
 

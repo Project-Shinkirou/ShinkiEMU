@@ -94,6 +94,8 @@ python -B /path/to/CoreKit/tools/core-ci/publish_core.py \
   --artifact /path/to/windows --artifact /path/to/linux
 ```
 
+fork の場合は、配布物の作成時に使った Git 管理下の帰属情報ファイルを `--attribution` でも指定します。自製コアの識別情報は `.shinki/core.toml` に記録します。
+
 スナップショットとカタログのコマンドは [Metadata](metadata.md)、ネイティブパッケージの形式は[コア ABI](core-abi.md)を参照してください。
 
 ## リリース履歴

@@ -1,6 +1,6 @@
 use super::formats::{ScanResult, range, require, u32le};
 use super::*;
-use shinki_emu_musica_format::ScriptEncoding;
+use encoding_rs::SHIFT_JIS;
 
 pub(super) enum SelectedRoot {
     Default,
@@ -24,7 +24,7 @@ impl SelectedRoot {
         let text = std::str::from_utf8(&bytes)
             .ok()
             .map(std::borrow::Cow::Borrowed)
-            .or_else(|| ScriptEncoding::ShiftJis.decode(&bytes));
+            .or_else(|| SHIFT_JIS.decode_without_bom_handling_and_without_replacement(&bytes));
         let Some(text) = text else {
             return Ok(Self::Unavailable);
         };

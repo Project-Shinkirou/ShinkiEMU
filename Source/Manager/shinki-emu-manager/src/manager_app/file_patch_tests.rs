@@ -58,6 +58,7 @@ fn controller_with_capabilities(
             fixture.marker = Some("match");
             fixture.config = true;
             fixture.capabilities = capabilities;
+            fixture.patch_transform = true;
             test_native::install(0, fixture)
         })
         .unwrap();
@@ -136,6 +137,39 @@ fn release_manifest(path: &Path) {
         "edition":"download","game_version":null,
         "fingerprints":[{"path":"match","size":13,"sha256":crate::metadata_cache::sha256_hex(b"public marker")}]
     }])).unwrap()).unwrap();
+}
+
+#[test]
+fn selected_installed_core_transforms_staged_bytes_on_its_owner_thread() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, source, _) = controller(root.path());
+    let script = root.path().join("transform.luau");
+    let output = root.path().join("converted");
+    for (operation, expected) in [("unknown-v1", false), ("xor-byte-v1", true)] {
+        recipe(
+            &script,
+            &format!(
+                r#"
+                local file = ctx.create("transformed.bin")
+                file:write(0, ctx.transform("{operation}", buffer.fromstring("A"), {{mask="5"}}))
+                file:close()
+                "#,
+            ),
+            "{}",
+        );
+        app.set_patch_script(&script).unwrap();
+        app.set_patch_directory("output", &output).unwrap();
+        app.start_patch().unwrap();
+        settle(&mut app, |app| !app.patch_busy() && !app.startup_busy());
+        if expected {
+            assert!(app.patch_state.error.is_empty(), "{}", app.patch_state.error);
+            assert_eq!(fs::read(output.join("transformed.bin")).unwrap(), b"D");
+        } else {
+            assert!(app.patch_state.error.contains(PatchErrorKind::TransformUnsupported.code()));
+            assert!(!output.exists());
+        }
+        assert!(!source.join("transformed.bin").exists());
+    }
 }
 
 #[test]

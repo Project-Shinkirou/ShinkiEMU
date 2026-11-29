@@ -60,7 +60,7 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 | `fvp` | HCB/BCH 系统描述偏移、入口、标题边界和 syscall 记录 | 无固定 magic；后缀只决定是否尝试结构解析，不能单独命中 |
 | `siglus` | Scene PCK/CHS 结构、可选 `pack_scn`，以及 UTF-8/CP932 Select.ini 的首条合法 append | 活动目录缺失或不安全时不回退到后续条目；密钥由启动检查 |
 | `artemis` | PF2/6/8 有界完整索引、`system.ini` 条目及资源范围 | 没有项目入口的 PF 归档不入库 |
-| `musica` | keys.v2、解密 PAZ0/1/2 索引和 SC；支持归档别名、配置的散装脚本、连续分卷 | 需要正确密钥和预算内完整资源；目录输入无法推断保存在目录外的私有 profile |
+| `musica` | 限量检查 keys.v2 标记、脚本和系统归档的目录结构及分卷连续性；补丁回执可声明安全的别名 | 仅列为候选。不读取密钥或解密归档，以已安装核心的原生 probe 为准 |
 | `softpal` | 直接 Sv20 或 PAC 有界索引中的 Sv20/入口；解析 archive.dat 初始 profile 路径，包括 data.pac/csv.pac 内的清单 | 遵循 native bootstrap 的 profile 0，不替换后续 profile，不用 EXE/appid 白名单；越界路径和非 PAC 封装保持未知 |
 | `krkr` | XP3 索引，或 Scripts.execStorage 字面启动引用及实际目标中的 KiriKiri builtin 调用，排除注释/字符串 | 动态计算 loose TJS、歧义源码、EXE 内 XP3 和自定义归档保持未知 |
 | `ethornell` | 候选目录直属文件中的 BURIKO ARC20 索引，或含 `ipl._bp` 的 PackFile 索引，以及资源范围 | 不解压引导脚本，不保证 VM 兼容 |
@@ -70,9 +70,11 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 | `mages` | MPK v2 有界完整索引和资源范围 | MPK 证明家族，不代表 Impacto 选定运行 profile 可用 |
 | `renpy` | RPA2/3、RPC2，或旧 zlib-RPYC 中完整 pickle opcode 流声明的序列化 renpy.ast 对象 | 只检查字节，不导入、构造或执行 pickle；通用 zlib/pickle、RPA1、纯源码保持未知 |
 
-规则来自固定提交的 adapter 和上游格式解析器，不按作品名匹配。Musica 的 PAZ 变换、索引解析和 SC 解析由识别与运行共用，位于不依赖 VM、ABI、GPU 或音频的 `shinki-emu-musica-format`。Manager 扫描、游戏库和核心列表使用 Detector、只含元数据的 `core_catalog` 和已校验的 `core.json`，不注册或查询原生核心。
+扫描只用限量读取的文件签名、结构和声明路径，不依赖引擎格式库，也不按作品名匹配。游戏库和核心列表使用扫描结果、只含元数据的 `core_catalog` 和已校验的 `core.json`，不会为此查询原生核心。仅有候选证据时不会自动绑定核心。
 
 用户显式准备高级配置、诊断或启动时，owner 才异步激活选定 plugin；诊断不打开游戏。启动使用选定核心的新鲜 probe，并保留 open 前的再次校验。已驻留核心及暂存更新仍遵守重启语义，不自动换用其他实现。未知 plugin 和裸库保留可见诊断，不靠自动 query 补全信息。
+
+文件补丁通过 `ctx.transform(operation, bytes, parameters)` 在原生所有者线程上调用已选核心的可选扩展 `shinki.emu.patch_transform` v1。核心只收到资源字节和 JSON，不接收游戏路径或可写文件句柄。补丁工作线程仍负责读写授权、暂存和回滚；旧的引擎专用 Lua 接口不受支持。
 
 高级配置失败原因关联当前游戏与所选 plugin，默认配置失败关联当前默认 plugin，不读取全局通知。关闭通知或查看另一部游戏不会丢失原条目的原因；重试、成功或更换实现时，再清除或切换对应原因。
 

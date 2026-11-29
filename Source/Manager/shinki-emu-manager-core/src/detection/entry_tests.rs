@@ -47,9 +47,8 @@ fn siglus_uses_first_valid_select_append_and_case_insensitive_components() {
     assert!(detect(root.path()).unwrap().is_empty());
     fs::create_dir_all(root.path().join("追加/章")).unwrap();
     fs::write(root.path().join("追加/章/Scene.pck"), scene()).unwrap();
-    let text = shinki_emu_musica_format::ScriptEncoding::ShiftJis
-        .encode("追加\\章\t表示名\r\n")
-        .unwrap();
+    let (text, _, unmappable) = encoding_rs::SHIFT_JIS.encode("追加\\章\t表示名\r\n");
+    assert!(!unmappable);
     fs::write(root.path().join("Select.ini"), text).unwrap();
     assert_eq!(detect(root.path()).unwrap()[0].family_id, "siglus");
 }

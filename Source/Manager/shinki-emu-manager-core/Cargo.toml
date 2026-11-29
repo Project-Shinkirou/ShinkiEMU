@@ -13,9 +13,7 @@ test-fixtures = []
 
 [dependencies]
 shinki-emu-abi.workspace = true
-shinki-emu-lucifen-formats.workspace = true
-shinki-emu-musica-format.workspace = true
-shinki-emu-musica-keys.workspace = true
+encoding_rs.workspace = true
 flate2.workspace = true
 libloading.workspace = true
 parking_lot = "0.13.0"
@@ -34,7 +32,6 @@ semver.workspace = true
 toml = "1.1.8"
 
 [dev-dependencies]
-blowfish.workspace = true
 semver.workspace = true
 toml = "1.1.8"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }

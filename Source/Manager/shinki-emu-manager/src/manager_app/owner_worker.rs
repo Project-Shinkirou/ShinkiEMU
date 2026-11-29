@@ -2,6 +2,9 @@ use super::owner::{BackgroundEvent, BackgroundSender, Command, Commands, Update,
 use super::*;
 use crossbeam_channel::RecvTimeoutError;
 use parking_lot::Mutex;
+use shinki_emu_patch::{PatchError, PatchErrorKind};
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+use shinki_emu_patch::{PatchProgress, PatchRequest, PatchResult};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -108,6 +111,27 @@ pub(super) fn run(
                 };
                 let _ = results.send(BackgroundEvent::Activated { plugin_id, result });
                 notify(&wake);
+            }
+            Ok(Command::PatchTransform(request)) => {
+                let result = if request.cancelled.load(Ordering::Acquire) {
+                    Err(PatchError::new(PatchErrorKind::Cancelled, "conversion cancelled"))
+                } else if active.is_some() {
+                    Err(PatchError::new(
+                        PatchErrorKind::InvalidRequest,
+                        "close the active game before applying a patch",
+                    ))
+                } else {
+                    patch_transform(
+                        &mut registry,
+                        &installed,
+                        &request.plugin_id,
+                        &request.operation,
+                        &request.input,
+                        &request.parameters,
+                        &request.cancelled,
+                    )
+                };
+                let _ = request.reply.send(result);
             }
             Ok(Command::ValidateConfigPath {
                 plugin_id,
@@ -322,6 +346,95 @@ pub(super) fn service_due(
     } else {
         Ok(false)
     }
+}
+
+/// Invoke the selected provider only on the thread that owns its registry.
+fn patch_transform(
+    registry: &mut FamilyProviderRegistry,
+    installed: &BTreeMap<String, recognition::InstalledCore>,
+    plugin_id: &str,
+    operation: &str,
+    input: &[u8],
+    parameters: &[u8],
+    cancelled: &AtomicBool,
+) -> Result<Vec<u8>, PatchError> {
+    activate(registry, installed, plugin_id).map_err(|diagnostic| {
+        let kind = match diagnostic.as_str() {
+            "SHINKI_EMU_CORE_MISSING" => PatchErrorKind::TransformCoreMissing,
+            "SHINKI_EMU_CORE_UNKNOWN_PLUGIN" | "SHINKI_EMU_CORE_UNSUPPORTED_TARGET" => {
+                PatchErrorKind::TransformUnsupported
+            }
+            _ => PatchErrorKind::TransformFailed,
+        };
+        PatchError::new(kind, format!("cannot activate selected core {plugin_id}: {diagnostic}"))
+    })?;
+    registry
+        .with_patch_transform(plugin_id, |extension| {
+            // SAFETY: the validated provider remains in this owner-thread
+            // registry for the whole call; no table or buffers escape it.
+            unsafe {
+                shinki_emu_patch::invoke_patch_transform(
+                    extension, operation, input, parameters, cancelled,
+                )
+            }
+        })
+        .map_err(|cause| {
+            PatchError::with_source(PatchErrorKind::TransformFailed, "invalid core patch transform", cause)
+        })?
+        .ok_or_else(|| {
+            PatchError::new(
+                PatchErrorKind::TransformUnsupported,
+                format!("selected core {plugin_id} has no compatible patch transform"),
+            )
+        })?
+}
+
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+pub(in crate) fn apply_cli_patch(
+    request: PatchRequest,
+    releases: &[shinki_emu_metadata::PatchRelease],
+    plugin_id: &str,
+    cancelled: Arc<AtomicBool>,
+    progress: impl Fn(PatchProgress) + Send + Sync,
+) -> Result<PatchResult, PatchError> {
+    let mut registry = FamilyProviderRegistry::new();
+    let mut installed = None;
+    let mut transform = |operation: &str,
+                         input: &[u8],
+                         parameters: std::borrow::Cow<'static, [u8]>,
+                         signal: &AtomicBool| {
+        if installed.is_none() {
+            let inventory = platform_data_dir()
+                .and_then(|path| recognition::directories(&path))
+                .and_then(|mut directories| {
+                    directories.retain(|path| {
+                        !fs::symlink_metadata(path)
+                            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    });
+                    recognition::installed(&directories)
+                });
+            installed = Some(inventory.map_err(|error| {
+                PatchError::new(PatchErrorKind::TransformCoreMissing, error)
+            })?);
+        }
+        patch_transform(
+            &mut registry,
+            installed.as_ref().expect("loaded core inventory"),
+            plugin_id,
+            operation,
+            input,
+            &parameters,
+            signal,
+        )
+    };
+    let result = shinki_emu_patch::apply_with_transform(
+        request, releases, None, cancelled, progress, Some(&mut transform),
+    );
+    if let Err(error) = registry.shutdown() {
+        // A cleanup diagnostic must not report a successfully published patch as failed.
+        tracing::error!(diagnostic_code = error.diagnostic_code(), "patch core shutdown failed");
+    }
+    result
 }
 
 fn activate(

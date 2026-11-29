@@ -153,6 +153,55 @@ impl Harness {
         }
     }
 }
+
+#[test]
+fn selected_core_without_patch_extension_reports_unsupported() {
+    let harness = Harness::new(None, false);
+    let dispatch = harness.owner.patch_dispatch().unwrap();
+    let error = dispatch.transform(
+        &Arc::from(harness.candidate.plugin_id.as_str()),
+        "sample-v1",
+        b"sample",
+        std::borrow::Cow::Borrowed(b"{}"),
+        &Arc::new(AtomicBool::new(false)),
+    ).unwrap_err();
+    assert_eq!(error.kind(), shinki_emu_patch::PatchErrorKind::TransformUnsupported);
+}
+
+#[test]
+fn patch_dispatch_cancel_or_owner_disconnect_releases_the_worker() {
+    use shinki_emu_patch::PatchErrorKind;
+
+    for cancel in [true, false] {
+        let (commands, receiver) = bounded(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let signal = cancelled.clone();
+        let (reply, result) = bounded(1);
+        let worker = std::thread::spawn(move || {
+            let error = PatchDispatch(commands).transform(
+                &Arc::from("owner-test"),
+                "sample-v1",
+                b"sample",
+                std::borrow::Cow::Borrowed(b"{}"),
+                &signal,
+            ).unwrap_err();
+            let _ = reply.send(error.kind());
+        });
+        let command = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        if cancel {
+            cancelled.store(true, Ordering::Release);
+            // Keep the native reply sender alive while the patch worker exits.
+            assert_eq!(result.recv_timeout(Duration::from_secs(5)).unwrap(), PatchErrorKind::Cancelled);
+            drop(command);
+        } else {
+            drop(command);
+            drop(receiver);
+            assert_eq!(result.recv_timeout(Duration::from_secs(5)).unwrap(), PatchErrorKind::TransformFailed);
+        }
+        worker.join().unwrap();
+    }
+}
+
 #[test]
 fn android_host_close_publishes_cancellation_before_waking_window_waiters() {
     for shutdown in [false, true] {

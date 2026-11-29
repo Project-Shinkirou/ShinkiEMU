@@ -15,12 +15,12 @@ description: Use when writing, reviewing, migrating or debugging a ShinkiEMU gam
 |---|---|
 | `Metadata/patches/entries/<id>.json` | v2 条目（schema `shinki.emu.patches.v2`）：标题、版本、核心、来源、许可、摘要、`recipe.script`（`<id>.luau`）、`releases`、`downloads` |
 | `Metadata/patches/<id>.luau` | 入口脚本 |
-| `Metadata/patches/common/*.luau` | 共享模块（`musica.luau`、`fvp.luau`、`renpy_rpa.luau`、`pe.luau` 等），用 `ctx.load("common/<name>.luau")` 引入 |
+| `Metadata/patches/common/*.luau` | 共享模块（如 `fvp.luau`、`renpy_rpa.luau`、`pe.luau`），用 `ctx.load("common/<name>.luau")` 引入 |
 | `Metadata/legacy/` | 冻结的 v1（`patches.json`、`patches/catalog.json` 和旧脚本），只给旧 Manager 用，不再改 |
 
 `cargo xtask metadata build --out <新目录>` 生成快照：新 Manager 读 `patches-v2.json`（顶层 `{schema, entries}`），每个配方旁边生成 `patches/<stem>.patch.json`（发行绑定）；旧 Manager 继续读 `patches.json`（v1），旧脚本放在 `patches/legacy/`。新 Manager 不会回退到 v1。
 
-现有配方（6 个，`downloads` 都是 `[]`）：`fvp-sakura-cn`（樱花萌放，离线转换为原生 GBK HCB 并统一字体）、`musica-eden-cn`、`musica-ef-first-cn`、`musica-perseus-cn`、`musica-yorino-cn`、`renpy-himanatsu`。新配方照着写。
+现有目录配方：`fvp-sakura-cn`、`renpy-himanatsu` 和 `siglus-rewrite-plus-cn`。依赖旧 Musica 宿主绑定的条目已从 v2 移除，冻结的 v1 和已发布快照不变。
 
 ## 2. 发行绑定
 
@@ -57,18 +57,28 @@ Manager 补丁页可以选本地文件，界面会标成未审核：
 
 ```lua
 return {
-    id = "musica-eden-cn",
-    version = 2,                -- 正整数
-    title = "eden 中文姓名资源",
+    id = "local-script-conversion",
+    version = 1,
+    title = "转换单个脚本",
     apply = function(ctx)
-        return ctx.load("common/musica.luau").apply_names(ctx, { ... })
+        local input = ctx.open("source", "expanded.sc")
+        local translations = ctx.open("patch", "translations.json")
+        local output = ctx.create("localized.sc")
+        local model = ctx.json.decode(buffer.tostring(translations:read(0, translations:size())))
+        local converted = ctx.transform("localize-script-v1", input:read(0, input:size()), {
+            encoding = "gbk",
+            translation_table = model,
+        })
+        output:write(0, converted)
+        output:close()
+        return {plugin_id = "shinki.emu.musica", configuration = {}}
     end,
 }
 ```
 
-`apply(ctx)` 返回输出 profile：`{ plugin_id = "<核心 id>", configuration = { <key> = "<string>" }, required_capabilities = <整数，可省略> }`。只允许这三个字段。`required_capabilities` 只能用这几个能力位的组合：`CAP_NATIVE_SCRIPT_IDENTITY`（64）、`CAP_CONFIGURED_FONT_PRIORITY`（128）、`CAP_NATIVE_EMBEDDED_TEXT`（256）、`CAP_NATIVE_NAME_RESOURCES`（512）。Manager 会检查目标核心是否声明了这些能力，旧核心不满足就拒绝。现有配方的取值：Musica 嵌入 256，Yorino 768（256|512），RFVP 原生 GBK/字体 192。
+`apply(ctx)` 返回输出 profile：`{ plugin_id = "<核心 id>", configuration = { <key> = "<string>" }, required_capabilities = <整数，可省略> }`。只允许这三个字段。`required_capabilities` 可组合 `CAP_NATIVE_SCRIPT_IDENTITY`（64）、`CAP_CONFIGURED_FONT_PRIORITY`（128）、`CAP_NATIVE_EMBEDDED_TEXT`（256）、`CAP_NATIVE_NAME_RESOURCES`（512）、`CAP_AUTHORED_GALLERY_CLIP`（1024）。Manager 会检查目标核心是否具备这些能力，例如 Sakura Moyu 的 GBK HCB 和字体配方要求 192（64|128）。
 
-**补丁只改资源，不改可执行代码。** 输出里的 EXE 必须和源目录同一路径的文件逐字节相同，不能新建替换用的 EXE；否则报 "resource patches must preserve executable bytes"。原位模式会保留没有写到的原 EXE。以前靠改 EXE 常量实现的功能，改成核心原生能力加资源文件：例如 Yorino 的姓名常量写进 `scripts/shinki-names.sc`（`.pragma shinki_name_unknown`、`.pragma shinki_history_name_unknown`），历史姓名括号由核心生成，所以要求能力 768。
+**补丁只改资源，不改可执行代码。** 输出里的 EXE 必须和源目录同一路径的文件逐字节相同，不能新建替换用的 EXE；否则报 "resource patches must preserve executable bytes"。原位模式保留没有写到的原 EXE。
 
 ### 沙箱
 
@@ -89,12 +99,12 @@ VM 只开 table、string、utf8、math、bit32、buffer、coroutine 这几个标
 | `ctx.check_cancelled()` | 长循环里主动检查取消 |
 | `ctx.check(label, passed, detail)` | 报告一项检查结果（Manager 进度里可见）；`passed` 为 false 时以 `UNSUPPORTED_INPUT` 中止。label 不超过 256 字节，detail 不超过 2048 字节 |
 | `ctx.fail(code, message)` | 中止并回滚。`code` 取 `INVALID_REQUEST`、`UNSUPPORTED_INPUT`、`OUTPUT_EXISTS`、`PATH`、`BOUNDS`、`MEMORY`、`CODEC`、`INTEGRITY`、`CANCELLED`、`SCRIPT`、`IO`、`PUBLISH` |
-| `ctx.musica_embed(profile, translations, resource_paths, destination)` | 用 Musica 原生 PAZ/SC 读取器把翻译写成原生 SC 操作数，不安装运行时翻译表 |
-| `ctx.musica_profile(buffer)` | 用原生读取器解析私有 Musica `key.toml`（keys.v2，也接受旧的 `astra.emu.musica.keys.v2` 标识，只在内存里规范化，不改写用户的源文件） |
-| `ctx.lucifen_repack(archive, bootstrap_member, archives)` | 校验原档大小和 SHA-256，从原始 SOB 读取挂载参数，把授权补丁的替换成员写入原生 LPK。未进入目录的本地配方放在 `Tools/Research/`，不写入 Metadata 快照 |
+| `ctx.transform(operation, input, args)` | 用 Manager 为源游戏选定的已安装核心转换一个 buffer，返回结果 buffer。CLI 用 `--core <plugin-id>` 选核心。配方不能传核心路径，只能传操作名、输入 buffer 和 JSON 参数 |
 | 编解码与数据模块 | `codecs`、`data`、`pickle` 安装的格式工具 |
 
 Luau 原生 `error(message)` 也会中止并回滚，归为 `SCRIPT`；Manager 保留错误文本并报告已回滚。要给出具体失败类别时用 `ctx.fail`。
+
+转换操作名使用 1–64 字节 ASCII，不含空白。输入和输出各限 64 MiB；参数表编码为 JSON 对象，限 1 MiB，省略时传 `{}`。核心未选或未安装报 `TRANSFORM_CORE_MISSING`；核心不提供扩展或不支持该操作报 `TRANSFORM_UNSUPPORTED`。配方负责文件读写，转换调用不接收文件路径或运行会话。上例要求支持 `localize-script-v1` 的 Musica、已展开的 SC 脚本和 v2 翻译表，不做 PAZ 解包或 SC include 展开。
 
 游戏目录本身只读：脚本读到的是暂存副本，所有写入都进事务暂存区，由宿主在成功后发布。脚本出错、`ctx.check` 失败、`ctx.fail` 或取消都会丢弃暂存区；原位模式下已改动的游戏文件会恢复。
 
@@ -111,7 +121,7 @@ Luau 原生 `error(message)` 也会中止并回滚，归为 `SCRIPT`；Manager �
 
 模式由 Manager 或 CLI 选择（`PatchMode`），配方本身不决定：
 
-- **新目录**（默认，`PatchMode::NewDirectory { output }`）：输出一个新的独立游戏目录，目标必须不存在，不复制存档。CLI：`shinki-emu-manager patch apply --script <file> --source <游戏目录> [--patch <补丁输入目录>] --output <新目录>`。
+- **新目录**（默认，`PatchMode::NewDirectory { output }`）：输出目录必须不存在，不复制存档。CLI：`shinki-emu-manager patch apply --script <file> --source <游戏目录> [--patch <补丁输入目录>] [--core <plugin-id>] --output <新目录>`。
 - **原位覆盖**（`PatchMode::InPlace`）：Manager 补丁页的原位模式，或 CLI `patch apply ... --in-place`（与 `--output` 互斥）。写入前把会被覆盖的原文件备份到 `<game>/.shinki/backup/backup-<UTC 纳秒 hex>-<pid hex>-<计数 hex>/`，目录里的 `manifest.json`（schema `shinki.emu.patch_backup.v1`）记录 `recipe_id` 和被替换的文件；目录名不按补丁 id 分层。回执写到 `<game>/.shinki/patch-result.json`。还原：Manager 里的还原按钮，或 `shinki-emu-manager patch restore --game <游戏目录>`，还原最近一次原位补丁。还原前会核对被补丁写入的文件 hash，用户在补丁后改过的文件不会被覆盖。
 
 Windows 的输出、暂存和备份目录继承父目录权限。请选择可信目录；暂存不会隔离原本就有权写入该目录的其他进程。
@@ -125,7 +135,7 @@ Android 选择输出时只初始化应用私有的 `files/exports` 父目录，�
 ## 5. 写一个新配方
 
 1. 确认目标发行的 VNDB rID/vID，从一份干净安装里取指纹文件的大小和 SHA256。同一补丁支持多个发行时，各写一项 `releases`，指纹必须能区分它们。
-2. 能复用 `common/` 模块就复用（Musica 用 `common/musica.luau`，FVP 用 `common/fvp.luau`，Ren'Py 用 `common/renpy_rpa.luau`）。脚本里再核对一遍关键输入的大小和 hash，不一致就用 `ctx.check` 或 `ctx.fail("UNSUPPORTED_INPUT", ...)` 中止。
+2. 能复用 `common/` 模块就复用，例如 `common/fvp.luau` 或 `common/renpy_rpa.luau`。脚本里再核对关键输入的大小和 hash，不一致就用 `ctx.check` 或 `ctx.fail("UNSUPPORTED_INPUT", ...)` 中止。
 3. 优先离线转换成核心原生能读的格式（例如 FVP 的原生 GBK HCB、Musica 的原生 SC 操作数），不要依赖运行时翻译表或注入钩子，也不要改 EXE。核心缺少需要的原生能力时，先给核心加能力位，再在 profile 的 `required_capabilities` 里声明。存档和既读记录要和原版隔离时，在 profile 的 `configuration` 里声明。
 4. 本地试跑：把脚本和 `<stem>.patch.json` 放在一起，用 `patch apply` 输出到新目录，再用 headless runner 打开输出目录确认出帧（见 `shinkiemu-maintenance` §13）。原游戏只读，试跑用副本。
 5. 提交 `Metadata/patches/entries/<id>.json` 和脚本，跑 `cargo xtask metadata validate`。

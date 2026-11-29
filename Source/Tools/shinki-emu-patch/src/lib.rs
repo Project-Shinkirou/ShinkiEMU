@@ -6,7 +6,6 @@ mod data;
 mod download;
 mod error;
 mod inplace;
-mod musica;
 mod package;
 mod paths;
 mod pickle;
@@ -15,12 +14,14 @@ mod receipt;
 mod release;
 mod storage;
 mod transaction;
+mod transform;
 mod vm;
 pub use catalog::list_recipes;
 pub use error::{PatchError, PatchErrorKind};
 pub use progress::{PatchActivity, PatchProgress, PatchVerification};
 pub use receipt::read_output_profile;
 pub use release::read_release_bindings;
+pub use transform::{PatchTransform, invoke_patch_transform};
 
 pub(crate) const STAGING_PREFIX: &str = ".shinki-patch-staging-";
 pub const GAME_STATE_DIR: &str = ".shinki";
@@ -103,7 +104,7 @@ pub fn apply(
 ) -> Result<PatchResult, PatchError> {
     error::check_cancelled(&cancelled)?;
     let transaction = transaction::Transaction::new(&request)?;
-    apply_transaction(request, transaction, cancelled, progress, None)
+    apply_transaction(request, transaction, cancelled, progress, None, None)
 }
 
 /// Optional host constraints share the same executor. Catalog callers provide
@@ -114,6 +115,19 @@ pub fn apply_bound(
     downloads: Option<&[shinki_emu_metadata::PatchDownload]>,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     progress: impl Fn(PatchProgress) + Send + Sync,
+) -> Result<PatchResult, PatchError> {
+    apply_with_transform(request, releases, downloads, cancelled, progress, None)
+}
+
+/// Apply the same transaction with a host-selected native transform handler.
+/// The handler runs synchronously on the thread executing the recipe.
+pub fn apply_with_transform(
+    request: PatchRequest,
+    releases: &[shinki_emu_metadata::PatchRelease],
+    downloads: Option<&[shinki_emu_metadata::PatchDownload]>,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    progress: impl Fn(PatchProgress) + Send + Sync,
+    transform: Option<&mut PatchTransform<'_>>,
 ) -> Result<PatchResult, PatchError> {
     if !releases.is_empty() {
         release::validate(releases)?;
@@ -132,7 +146,14 @@ pub fn apply_bound(
         }
         Ok(())
     })?;
-    apply_transaction(request, transaction, cancelled, progress, downloads)
+    apply_transaction(
+        request,
+        transaction,
+        cancelled,
+        progress,
+        downloads,
+        transform,
+    )
 }
 
 fn apply_transaction(
@@ -141,6 +162,7 @@ fn apply_transaction(
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     progress: impl Fn(PatchProgress) + Send + Sync,
     downloads: Option<&[shinki_emu_metadata::PatchDownload]>,
+    transform: Option<&mut PatchTransform<'_>>,
 ) -> Result<PatchResult, PatchError> {
     let mut prepared = package::prepare(&request.script)?;
     request.script = std::mem::take(&mut prepared.path);
@@ -157,6 +179,7 @@ fn apply_transaction(
         &progress,
         downloads,
         prepared.package_root(),
+        transform,
     )
     .map_err(PatchError::recovered)?;
     let root = paths::AuthorizedRoot::from_dir(transaction.open_staging()?);

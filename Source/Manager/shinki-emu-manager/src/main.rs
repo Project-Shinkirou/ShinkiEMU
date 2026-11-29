@@ -37,7 +37,7 @@ enum Command {
     Headless(shinki_emu_headless::Arguments),
     /// Render the Manager UI with synthetic data and no OS window.
     HeadlessUi(shinki_emu_headless::ui::Arguments),
-    /// Apply trusted offline file patches without starting the GUI or a core.
+    /// Apply trusted offline file patches without starting the GUI or a game session.
     Patch {
         #[command(subcommand)]
         command: patch_cli::Command,

@@ -1,5 +1,6 @@
 use super::formats::Rejected;
 use super::*;
+use encoding_rs::SHIFT_JIS;
 
 impl<T: DetectionTree> Scan<'_, T> {
     fn pac_entry(
@@ -102,7 +103,7 @@ impl<T: DetectionTree> Scan<'_, T> {
                 .ok()
                 .map(std::borrow::Cow::Borrowed)
                 .or_else(|| {
-                    shinki_emu_musica_format::ScriptEncoding::ShiftJis.decode(&bytes[..end])
+                    SHIFT_JIS.decode_without_bom_handling_and_without_replacement(&bytes[..end])
                 });
             let Some(text) = text else {
                 return Ok(());

@@ -17,9 +17,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-#[path = "lucifen.rs"]
-mod lucifen;
-
 #[derive(Serialize)]
 pub(crate) struct InputRecord {
     pub root: String,
@@ -248,6 +245,7 @@ pub(crate) fn execute(
     progress: &(impl Fn(PatchProgress) + Send + Sync),
     downloads: Option<&[shinki_emu_metadata::PatchDownload]>,
     package_root: Option<&std::path::Path>,
+    transform: Option<&mut crate::PatchTransform<'_>>,
 ) -> Result<Execution, PatchError> {
     check_cancelled(&cancelled)?;
     let script = std::fs::canonicalize(&request.script).map_err(|cause| {
@@ -329,144 +327,28 @@ pub(crate) fn execute(
             crate::codecs::install(&lua, &ctx, cancelled.clone())?;
             crate::data::install(&lua, &ctx, cancelled.clone())?;
             crate::pickle::install(&lua, &ctx, cancelled.clone())?;
-            let lucifen_files = files.clone();
+            let cancellation = cancelled.clone();
+            let mut transform = transform;
             ctx.set(
-                "lucifen_repack",
-                scope.create_function(
-                    move |lua, (bootstrap, member, specs): (String, String, Value)| {
-                        let specs = lua.from_value(specs)?;
-                        lucifen::repack(&lucifen_files, &bootstrap, &member, specs)
-                            .map_err(mlua::Error::external)
-                    },
-                )?,
-            )?;
-            let native_files = files.clone();
-            let staging = transaction.open_staging().map_err(mlua::Error::external)?;
-            let staging_path =
-                crate::transaction::final_dir_path(&staging).map_err(mlua::Error::external)?;
-            let variant_staging = staging_path.clone();
-            let gallery_staging = staging_path.clone();
-            let gallery_files = files.clone();
-            ctx.set(
-                "musica_validate_title_frontend",
-                scope.create_function(
-                    move |lua,
-                          (profile, frontend, encoding, width, height, archives): (
-                        String,
-                        String,
-                        Value,
-                        u32,
-                        u32,
-                        Option<String>,
-                    )| {
-                        gallery_files
-                            .close_outputs()
-                            .map_err(mlua::Error::external)?;
-                        let source = match archives.as_deref() {
-                            None => None,
-                            Some("source") => {
-                                let directory = transaction
-                                    .overlay_source_dir()
-                                    .map_err(mlua::Error::external)?;
-                                Some(
-                                    crate::transaction::final_dir_path(&directory)
-                                        .map_err(mlua::Error::external)?,
-                                )
-                            }
-                            Some(_) => {
-                                return Err(mlua::Error::external(PatchError::new(
-                                    PatchErrorKind::InvalidRequest,
-                                    "unknown Musica title validation archive root",
-                                )));
-                            }
+                "transform",
+                scope.create_function_mut(
+                    move |lua, (operation, input, args): (mlua::LuaString, Buffer, Value)| {
+                        check_cancelled(&cancellation)?;
+                        let operation = operation.as_bytes();
+                        crate::transform::validate_operation(&operation)?;
+                        let Some(transform) = transform.as_deref_mut() else {
+                            return Err(crate::transform::missing_core().into());
                         };
-                        crate::musica::validate_title_frontend(
-                            &gallery_staging,
-                            source.as_deref().unwrap_or(&gallery_staging),
-                            &profile,
-                            &frontend,
-                            lua.from_value(encoding)?,
-                            width,
-                            height,
-                            &gallery_files.cancelled,
-                        )
-                        .map_err(mlua::Error::external)
-                    },
-                )?,
-            )?;
-            let gallery_files = files.clone();
-            ctx.set(
-                "musica_gallery_source_resources",
-                scope.create_function(move |lua, (profile, probes): (String, Value)| {
-                    let directory = transaction
-                        .overlay_source_dir()
-                        .map_err(mlua::Error::external)?;
-                    let source = crate::transaction::final_dir_path(&directory)
-                        .map_err(mlua::Error::external)?;
-                    let matches = crate::musica::gallery_source_resources(
-                        &source,
-                        &profile,
-                        lua.from_value(probes)?,
-                        &gallery_files.cancelled,
-                    )
-                    .map_err(mlua::Error::external)?;
-                    lua.to_value(&matches)
-                })?,
-            )?;
-            ctx.set(
-                "musica_embed",
-                scope.create_function(
-                    move |lua,
-                          (profile, translations, resources, destination): (
-                        String,
-                        Value,
-                        Value,
-                        String,
-                    )| {
-                        native_files
-                            .close_outputs()
-                            .map_err(mlua::Error::external)?;
-                        let mut writer = buffer::BoundedWriter::new();
-                        serde_json::to_writer(&mut writer, &translations).map_err(|error| {
-                            mlua::Error::external(PatchError::with_source(
-                                PatchErrorKind::Bounds,
-                                "invalid or oversized native translations",
-                                error,
-                            ))
+                        let parameters = crate::transform::parameters(&args)?;
+                        let operation =
+                            std::str::from_utf8(&operation).expect("validated ASCII operation");
+                        let output = buffer::input(lua, input, |input| {
+                            buffer::bounded(input.len())?;
+                            let output = transform(operation, input, parameters, &cancellation)?;
+                            check_cancelled(&cancellation)?;
+                            Ok(output)
                         })?;
-                        let translations = writer.finish();
-                        let resources = lua.from_value(resources)?;
-                        crate::musica::embed(crate::musica::MusicaEmbedConfig {
-                            root: &staging_path,
-                            output: &native_files.output,
-                            profile: &profile,
-                            translations: &translations,
-                            resources: &resources,
-                            destination: &destination,
-                            cancelled: &native_files.cancelled,
-                            progress,
-                        })
-                        .map_err(mlua::Error::external)
-                    },
-                )?,
-            )?;
-            let variant_files = files.clone();
-            ctx.set(
-                "musica_texture_variants",
-                scope.create_function(
-                    move |lua, (profile, resources, variants): (String, Value, Value)| {
-                        variant_files
-                            .close_outputs()
-                            .map_err(mlua::Error::external)?;
-                        crate::musica::generate_texture_variants(
-                            &variant_staging,
-                            &variant_files.output,
-                            &profile,
-                            &lua.from_value(resources)?,
-                            lua.from_value(variants)?,
-                            &variant_files.cancelled,
-                        )
-                        .map_err(mlua::Error::external)
+                        buffer::output(lua, &output)
                     },
                 )?,
             )?;
@@ -692,25 +574,6 @@ fn validate_profile(profile: &OutputProfile) -> Result<(), PatchError> {
 
 fn context(lua: &Lua, files: Arc<Files>, scripts: Arc<Scripts>) -> mlua::Result<Table> {
     let ctx = lua.create_table()?;
-    ctx.set(
-        "musica_profile",
-        lua.create_function(|lua, bytes: Buffer| {
-            let profile = buffer::input(lua, bytes, |bytes| {
-                shinki_emu_musica_keys::parse_key_file(bytes).map_err(|error| {
-                    let kind = if error.code == "SHINKI_EMU_MUSICA_PRIVATE_ROLES" {
-                        PatchErrorKind::Integrity
-                    } else {
-                        PatchErrorKind::UnsupportedInput
-                    };
-                    PatchError::with_source(kind, "invalid private Musica key.toml", error)
-                })
-            })?;
-            lua.to_value_with(
-                &profile,
-                mlua::serde::SerializeOptions::new().serialize_none_to_null(false),
-            )
-        })?,
-    )?;
     let state = files.clone();
     ctx.set(
         "open",

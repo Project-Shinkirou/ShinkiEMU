@@ -21,22 +21,12 @@ fn copy_file(source: &Path, destination: &Path, relative: &Path) {
 fn copy_inputs(source: &Path, destination: &Path) {
     fs::create_dir_all(destination).unwrap();
     let fixed = [
-        "key.toml",
         "Sakura.hcb",
         "patch.dat",
         "patch.bin",
         "filter.dll",
         "cursor1.ani",
         "cursor2.ani",
-        "eden_en.exe",
-        "eden_cn.dll",
-        "ef_first_AA.exe",
-        "ef_first_cn_AA.dll",
-        "夏空的英仙座.exe",
-        "perseus_chs.mys",
-        "perseus.exe",
-        "yorino.exe",
-        "name.acr",
     ];
     for entry in fs::read_dir(source).unwrap() {
         let entry = entry.unwrap();
@@ -45,12 +35,7 @@ fn copy_inputs(source: &Path, destination: &Path) {
         }
         let name = entry.file_name().into_string().unwrap();
         let lower = name.to_ascii_lowercase();
-        let paz = lower.ends_with(".paz")
-            || lower.rsplit_once(".paz").is_some_and(|(_, part)| {
-                part.len() == 1 && part.as_bytes()[0].is_ascii_alphabetic()
-            });
         if fixed.contains(&name.as_str())
-            || paz
             || lower.ends_with(".bin")
             || [".ttf", ".otf", ".ttc"]
                 .iter()
@@ -81,15 +66,6 @@ fn copy_inputs(source: &Path, destination: &Path) {
     ] {
         if source.join(path).is_file() {
             copy_file(source, destination, Path::new(path));
-        }
-    }
-    if source.join("key.toml").is_file() {
-        let text = fs::read_to_string(source.join("key.toml")).unwrap();
-        let key: toml::Value = toml::from_str(text.trim_start_matches('\u{feff}')).unwrap();
-        if let Some(overrides) = key.get("texture_overrides").and_then(toml::Value::as_table) {
-            for value in overrides.values() {
-                copy_file(source, destination, Path::new(value.as_str().unwrap()));
-            }
         }
     }
 }
@@ -158,42 +134,6 @@ fn convert_game_copy(id: &str) {
                 .contains_key("translation_mode")
         );
         assert!(result.output.join("shinki-patch-result.json").is_file());
-        if id == "musica-yorino-cn" {
-            assert_eq!(
-                fs::read(game.join("yorino.exe")).unwrap(),
-                fs::read(result.output.join("yorino.exe")).unwrap()
-            );
-            assert!(result.output.join("scripts/shinki-names.sc").is_file());
-            assert_eq!(
-                result.profile.required_capabilities,
-                shinki_emu_abi::CAP_NATIVE_EMBEDDED_TEXT
-                    | shinki_emu_abi::CAP_NATIVE_NAME_RESOURCES
-            );
-        }
-        if id == "musica-perseus-cn" {
-            let configuration = &result.profile.configuration;
-            assert_eq!(configuration["launch_mode"], "title");
-            let frontend: serde_json::Value =
-                serde_json::from_str(&configuration["frontend"]).unwrap();
-            let titles = frontend["titles"].as_array().unwrap();
-            let layout = frontend["gallery_layout"].as_str().unwrap();
-            assert!(result.output.join(layout).is_file());
-            assert!(!result.output.join("perseus.exe").exists());
-            let archive = shinki_emu_musica_patch_tools::mount_musica(
-                &result.output,
-                Path::new(&configuration["profile_file"]),
-            )
-            .unwrap();
-            for title in titles {
-                for art in ["background", "hover"] {
-                    let stat = archive.stat(title[art].as_str().unwrap()).unwrap();
-                    assert_eq!(
-                        stat.kind,
-                        shinki_emu_musica_patch_tools::ArchiveNodeKind::File
-                    );
-                }
-            }
-        }
         assert!(!result.output.join("save").exists());
         assert!(!result.output.join("savedata").exists());
         println!(
@@ -215,8 +155,4 @@ macro_rules! private_copy_case {
     };
 }
 private_copy_case!(fvp_sakura_catalog_and_local, "fvp-sakura-cn");
-private_copy_case!(musica_eden_catalog_and_local, "musica-eden-cn");
-private_copy_case!(musica_ef_first_catalog_and_local, "musica-ef-first-cn");
-private_copy_case!(musica_perseus_catalog_and_local, "musica-perseus-cn");
-private_copy_case!(musica_yorino_catalog_and_local, "musica-yorino-cn");
 private_copy_case!(renpy_himanatsu_catalog_and_local, "renpy-himanatsu");

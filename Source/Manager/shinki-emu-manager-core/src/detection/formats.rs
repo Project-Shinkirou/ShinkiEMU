@@ -2,7 +2,6 @@
 //! File extensions only route magic-less/ambiguous inputs; never establish a match.
 use super::siglus::SelectedRoot;
 use super::*;
-use shinki_emu_lucifen_formats::{FORMAT_ID, SCRIPT_ARCHIVE, has_script_index};
 
 pub(super) enum Rejected {
     NoMatch,
@@ -40,6 +39,29 @@ fn nul_name(bytes: &[u8]) -> bool {
 fn extension(path: &Path, value: &str) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(value))
+}
+
+fn lucifen_script_index(head: &[u8], file_length: u64) -> bool {
+    if head.len() < 8 {
+        return false;
+    }
+    let encoded = u32le(head, 4);
+    // The two standard LPK1 header masks specialized to the SCRIPT basename.
+    // Reading and validating the encrypted index belongs to the selected core.
+    [0xa742_f274, 0xc54d_c345].into_iter().any(|mask| {
+        let code = encoded ^ mask;
+        let flags = code >> 24;
+        let size_field = code & 0x00ff_ffff;
+        let index_length = if flags & 1 == 0 {
+            size_field
+        } else {
+            (size_field << 11).saturating_sub(8)
+        };
+        flags & 2 != 0
+            && flags & !0x1f == 0
+            && (10..=32 * 1024 * 1024).contains(&index_length)
+            && 8 + index_length <= file_length
+    })
 }
 
 impl<T: DetectionTree> Scan<'_, T> {
@@ -134,10 +156,10 @@ impl<T: DetectionTree> Scan<'_, T> {
             require(path.parent() == Some(Path::new("")))?;
             require(
                 path.file_name()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_ARCHIVE)),
+                    .is_some_and(|name| name.eq_ignore_ascii_case("script.lpk")),
             )?;
-            require(has_script_index(head, source.length))?;
-            self.matched("lucifen", FORMAT_ID)?;
+            require(lucifen_script_index(head, source.length))?;
+            self.matched("lucifen", "lucifen.lpk1-sob")?;
             return Ok(());
         }
         if let Some(result) = siglus.recognize(self, path, source, head) {

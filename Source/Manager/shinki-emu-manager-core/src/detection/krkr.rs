@@ -1,5 +1,5 @@
 use super::*;
-use shinki_emu_musica_format::ScriptEncoding;
+use encoding_rs::SHIFT_JIS;
 
 enum Token<'a> {
     Word(&'a [u8]),
@@ -93,8 +93,8 @@ fn text(bytes: &[u8]) -> Option<String> {
         .ok()
         .map(str::to_owned)
         .or_else(|| {
-            ScriptEncoding::ShiftJis
-                .decode(bytes)
+            SHIFT_JIS
+                .decode_without_bom_handling_and_without_replacement(bytes)
                 .map(|s| s.into_owned())
         })
 }

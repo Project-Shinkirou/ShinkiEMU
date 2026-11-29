@@ -338,6 +338,20 @@ impl FamilyProviderRegistry {
             .map(LoadedFamilyPlugin::location)
     }
 
+    /// Use the selected provider's validated patch extension while the owner
+    /// keeps its native module alive. The callback must not retain the table.
+    pub fn with_patch_transform<T>(
+        &self,
+        plugin_id: &str,
+        run: impl FnOnce(shinki_emu_abi::PatchTransformV1) -> T,
+    ) -> Result<Option<T>, FamilyLoadError> {
+        let provider = self
+            .providers
+            .get(plugin_id)
+            .ok_or(FamilyLoadError::Provider)?;
+        Ok(provider.patch_transform()?.map(run))
+    }
+
     pub fn session_menu(&self, plugin_id: &str) -> &[SessionMenuEntry] {
         self.providers
             .get(plugin_id)

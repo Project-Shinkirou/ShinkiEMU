@@ -30,6 +30,7 @@ pub struct Fixture {
     pub path_field: bool,
     pub config_paths: Option<&'static abi::ConfigPathsV1>,
     pub pointer_cancel: bool,
+    pub patch_transform: bool,
     pub calls: Arc<Mutex<Vec<Call>>>,
     pub entered: Option<std::sync::mpsc::Sender<()>>,
     pub gate: Option<std::sync::mpsc::Receiver<()>>,
@@ -67,6 +68,7 @@ impl Fixture {
             path_field: false,
             config_paths: None,
             pointer_cancel: false,
+            patch_transform: false,
             calls: Arc::new(Mutex::new(Vec::new())),
             entered: None,
             gate: None,
@@ -634,6 +636,38 @@ static TEST_MENU_API: abi::SessionMenuApi = abi::SessionMenuApi {
     items: TEST_MENU.as_ptr(),
     count: 1,
 };
+
+unsafe extern "C" fn patch_transform<const N: usize>(
+    operation: abi::Bytes,
+    input: abi::Bytes,
+    params: abi::Bytes,
+    context: *mut std::ffi::c_void,
+    write: Option<abi::PatchWrite>,
+    _: *mut abi::Error,
+) -> abi::Status {
+    if unsafe { operation.as_slice(64) } != Ok(b"xor-byte-v1".as_slice()) {
+        return abi::UNSUPPORTED;
+    }
+    let (Ok([input]), Ok(b"{\"mask\":\"5\"}"), Some(write)) = (
+        unsafe { input.as_slice(1) },
+        unsafe { params.as_slice(32) },
+        write,
+    ) else {
+        return abi::INVALID_ARGUMENT;
+    };
+    // Fixture lookup is thread-local: a call off the native owner fails.
+    fixture::<N, _>(|value| record(&value.calls, "patch_transform", String::new()));
+    unsafe { write(context, abi::Bytes::new(&[*input ^ 5])) }
+}
+
+struct PatchTable<const N: usize>;
+impl<const N: usize> PatchTable<N> {
+    const API: abi::PatchTransformV1 = abi::PatchTransformV1 {
+        header: abi::PatchTransformV1::HEADER,
+        transform: Some(patch_transform::<N>),
+    };
+}
+
 unsafe extern "C" fn extension<const N: usize>(
     id: abi::Bytes,
     version: u32,
@@ -665,6 +699,13 @@ unsafe extern "C" fn extension<const N: usize>(
         && let Some(paths) = fixture::<N, _>(|value| value.config_paths)
     {
         unsafe { *out = (paths as *const abi::ConfigPathsV1).cast() };
+        return abi::OK;
+    }
+    if name == abi::PATCH_TRANSFORM_EXTENSION
+        && version == abi::PATCH_TRANSFORM_VERSION
+        && fixture::<N, _>(|value| value.patch_transform)
+    {
+        unsafe { *out = (&PatchTable::<N>::API as *const abi::PatchTransformV1).cast() };
         return abi::OK;
     }
     if version != abi::MODULE_OWNER_VERSION

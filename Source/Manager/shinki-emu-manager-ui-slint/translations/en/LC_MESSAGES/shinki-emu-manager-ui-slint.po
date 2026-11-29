@@ -2575,6 +2575,9 @@ msgstr "Install core"
 msgid "已识别引擎，缺少兼容核心"
 msgstr "The engine was recognized, but no compatible core is installed."
 
+msgid "请安装候选核心以确认引擎"
+msgstr "Install a suggested core to confirm the engine."
+
 msgid "这次只初始化所选核心。修复后可以重试。"
 msgstr "Only the selected core is initialized. Fix the problem, then retry."
 

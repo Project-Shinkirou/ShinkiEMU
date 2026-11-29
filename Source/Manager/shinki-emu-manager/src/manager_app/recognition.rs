@@ -494,6 +494,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn set_recognition(&mut self, game_id: &str, detections: Vec<EngineDetection>) -> Result<(), String> {
         self.library.set_app_state(&format!("recognition:{game_id}"), &detections).map_err(|error| error.to_string())?;
         if let [detection] = detections.as_slice()
+            && !detection.is_candidate()
             && self.library.game_settings(game_id).map_err(|error| error.to_string())?
                 .and_then(|settings| settings.emulator_id).is_none()
         {

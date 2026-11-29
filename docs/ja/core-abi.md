@@ -60,7 +60,7 @@ Select.ini の最初の有効な TAB 区切り append も解決し、範囲外�
 | `fvp` | HCB/BCH システム記述子、エントリーポイント、タイトル境界、syscall レコード | magic はなく、拡張子は構造解析の入口にのみ使用 |
 | `siglus` | Scene PCK/CHS 構造、任意の `pack_scn`、UTF-8/CP932 Select.ini の最初の有効 append | 活動ディレクトリが不明・危険な場合に後続項目へ切り替えない。鍵は起動時に検証 |
 | `artemis` | PF2/6/8 の有界な完全索引、`system.ini`、リソース範囲 | プロジェクト項目のない PF は採用しない |
-| `musica` | keys.v2、復号した PAZ0/1/2 索引と SC、別名アーカイブ、設定された loose script、連続ボリューム | 正しい鍵と上限内の完全リソースが必要。ディレクトリ外の秘密 profile は推測しない |
+| `musica` | keys.v2 の識別子、スクリプト・システムアーカイブと連続ボリュームの配置を確認。パッチ受領書に安全な別名を指定できる | 候補のみ。鍵やアーカイブは復号せず、インストール済みコアの probe で確認する |
 | `softpal` | 直接 Sv20 または PAC 索引内の Sv20 と入口。data.pac/csv.pac 内を含む archive.dat 初期 profile のパスも解決 | native bootstrap と同じ profile 0 を使用し、後続 profile に切り替えない。EXE/appid リスト、範囲外パス、非 PAC 形式は使用しない |
 | `krkr` | XP3 索引、または Scripts.execStorage の字面参照と実ファイル内の KiriKiri builtin 呼び出し。コメント・文字列を除外 | 動的 loose TJS、曖昧なソース、EXE 内 XP3、独自方式は未識別 |
 | `ethornell` | 候補ディレクトリ直下の BURIKO ARC20 索引、または `ipl._bp` を含む PackFile 索引とリソース範囲 | ブートスクリプトの展開や VM 互換性は検証しない |
@@ -70,9 +70,11 @@ Select.ini の最初の有効な TAB 区切り append も解決し、範囲外�
 | `mages` | MPK v2 の有界な完全索引とリソース範囲 | family 識別は Impacto の実行 profile 対応を保証しない |
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC の完全な pickle opcode 列が示す renpy.ast オブジェクト | バイトだけを調べ、pickle の import・構築・実行はしない。汎用 zlib/pickle、RPA1、ソースのみは未識別 |
 
-ルールは固定リビジョンの adapter と上流の解析実装に基づき、作品名では照合しません。Musica の PAZ 変換・索引解析と SC 解析は、識別と再生で共有する `shinki-emu-musica-format` にあり、VM、ABI、GPU、音声に依存しません。Manager のスキャン・ライブラリ・コア一覧は Detector、メタデータだけの `core_catalog`、検証済みの `core.json` を使い、ネイティブ provider を登録・query しません。
+検出器はサイズを制限したファイル署名、構造と宣言されたパスを使い、エンジン固有の形式ライブラリや作品名には依存しません。Manager のスキャン・ライブラリ・コア一覧は Detector、メタデータだけの `core_catalog`、検証済みの `core.json` を使い、ネイティブ provider を query しません。候補だけではコアを自動選択しません。
 
 高度な設定、診断、起動を明示的に要求した場合だけ、owner が選択した plugin を非同期に有効化します。診断ではゲームを開きません。起動は選択コアだけを新しく probe し、open 前の再検証も維持します。常駐コアの更新には従来どおり再起動が必要で、別実装への自動フォールバックはありません。未知の plugin や単独ライブラリは自動 query せず、診断対象として表示します。
+
+ファイルパッチの `ctx.transform(operation, bytes, parameters)` は、選んだインストール済みコアの任意拡張 `shinki.emu.patch_transform` v1 を owner スレッドで呼び出します。コアへ渡すのはリソースのバイト列と JSON だけで、ゲームパスや書き込みハンドルは渡しません。ファイル操作の許可、ステージング、ロールバックはパッチ側が管理します。
 
 高度な設定の失敗理由は現在のゲームと選択 plugin、既定設定の失敗は現在の既定 plugin に関連付けます。グローバル通知を閉じたり別のゲームを表示しても元の理由を保持し、再試行・成功・実装の変更時に対象の理由を消去または切り替えます。
 

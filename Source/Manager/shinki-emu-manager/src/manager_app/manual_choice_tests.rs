@@ -150,6 +150,28 @@ fn recognized_single_candidate_still_associates_automatically() {
 }
 
 #[test]
+fn offline_musica_candidate_stays_unbound_after_restoring() {
+    let root = tempfile::tempdir().unwrap();
+    let Manual { mut app, .. } = unrecognized(root.path(), false, None);
+    let detection = shinki_emu_manager_core::detection::EngineDetection {
+        family_id: "musica".into(),
+        format: "musica.layout".into(),
+        declared: Some(shinki_emu_manager_core::detection::DeclaredMatch {
+            rules_key: String::new(),
+            plugin_ids: vec![MUSICA.into()],
+        }),
+    };
+    app.set_recognition(GAME, vec![detection]).unwrap();
+    assert_eq!(choice_ids(&app), [MUSICA]);
+    assert_eq!(saved(&app), None);
+    assert!(app.game(GAME).unwrap().family_id.is_none());
+    app.restore_recognition().unwrap();
+    assert_eq!(choice_ids(&app), [MUSICA]);
+    assert_eq!(saved(&app), None);
+    assert!(!app.candidates.contains_key(GAME));
+}
+
+#[test]
 fn manual_core_is_saved_once_after_its_first_valid_frame() {
     let root = tempfile::tempdir().unwrap();
     let Manual { mut app, musica, rfvp } = unrecognized(root.path(), true, None);

@@ -63,7 +63,7 @@ The registered families from `build/cores.toml` use these checks:
 | `fvp` | HCB/BCH system-descriptor pointer, entry point, title boundary and syscall records | Magic-less; filename suffix routes structural parsing, never establishes a match |
 | `siglus` | Scene PCK/CHS headers/ranges, optional `pack_scn`, and the first valid Select.ini append (UTF-8/CP932) | Unsafe or missing active appends do not fall through to later entries; keys remain launch validation |
 | `artemis` | PF2/6/8 complete bounded index with a `system.ini` entry and resource ranges | No project-less PF admission |
-| `musica` | Valid keys.v2, decrypted PAZ0/1/2 index and SC structure; archive aliases, configured loose scripts, contiguous volumes | Correct keys and bounded complete resources are required; outside-root private profiles cannot be inferred from a directory-only request |
+| `musica` | Bounded check of a keys.v2 profile marker, script and system archive layout, and contiguous volume names; a patch receipt can declare safe aliases | Candidate only. No key or archive is decoded; an installed core's native probe is authoritative |
 | `softpal` | Sv20 header/entry point, directly or in a validated PAC index; initial archive.dat profile paths, including manifests inside data.pac/csv.pac | Profile zero only, matching native bootstrap; no later-profile substitution or executable/appid whitelist; outside-root paths and non-PAC wrappers remain unidentified |
 | `krkr` | XP3 index structure, or a literal Scripts.execStorage bootstrap whose actual target contains KiriKiri builtin calls outside comments/strings | Dynamic/computed loose TJS, ambiguous scripts, embedded-EXE XP3 and custom archives remain unidentified |
 | `ethornell` | In the candidate root: BURIKO ARC20 index, or PackFile index containing `ipl._bp`; resource ranges | Does not decompress bootstrap scripts or establish VM compatibility |
@@ -73,9 +73,11 @@ The registered families from `build/cores.toml` use these checks:
 | `mages` | MPK v2 complete bounded index and resource ranges | MPK alone identifies the family, not Impacto's selected runtime profile |
 | `renpy` | RPA2/3 header/index, RPC2 slots, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized renpy.ast object | Pickle is inspected as bytes, never imported/constructed/executed. Generic zlib/pickle, RPA1 and source-only layouts remain unidentified |
 
-The rules come from adapter and upstream format parsers, without game-name matches. Musica's PAZ transforms/index parser and SC parser live in CoreKit's pure `shinki-emu-musica-format` crate shared by recognition and playback; it has no VM, ABI, GPU or audio dependency. Scans and library/core lists use the detector, the data-only `core_catalog`, and validated `core.json` identities, without registering or querying native providers.
+The detector uses bounded file signatures, structural checks and declared paths, not engine format libraries or game titles. Scans and library/core lists use the detector, the data-only `core_catalog` and validated `core.json` identities without querying native providers. A tentative match does not automatically bind a core.
 
 The deferred owner activates one selected plugin for explicit advanced configuration, diagnosis, or launch. Activation completion is asynchronous; diagnosis does not open a game. Launch obtains a fresh selected probe and retains the existing open-time recheck. Resident packages and pending updates still require restart; there is no automatic alternate-core fallback. Unknown plugins/bare libraries remain visible without discovery queries.
+
+For file patches, `ctx.transform(operation, bytes, parameters)` invokes the selected installed core's optional `shinki.emu.patch_transform` v1 table on the native owner thread. The core receives resource bytes and JSON, not a game path or writable handle. The patch worker still owns file authorization, staging and rollback. Old engine-specific Lua bindings are not part of this interface.
 
 Advanced-configuration failures belong to the current game/plugin or selected defaults plugin, independently of global notifications. Dismissing a notice or viewing another game keeps the original error associated with its selection; retry, success, or choosing another implementation clears or changes that selection's reason.
 

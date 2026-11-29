@@ -4,6 +4,9 @@ use std::{error::Error, fmt};
 pub enum PatchErrorKind {
     InvalidRequest,
     UnsupportedInput,
+    TransformCoreMissing,
+    TransformUnsupported,
+    TransformFailed,
     ReleaseMismatch,
     OutputExists,
     Path,
@@ -23,6 +26,9 @@ impl PatchErrorKind {
         match self {
             Self::InvalidRequest => "SHINKI_EMU_PATCH_INVALID_REQUEST",
             Self::UnsupportedInput => "SHINKI_EMU_PATCH_UNSUPPORTED_INPUT",
+            Self::TransformCoreMissing => "SHINKI_EMU_PATCH_TRANSFORM_CORE_MISSING",
+            Self::TransformUnsupported => "SHINKI_EMU_PATCH_TRANSFORM_UNSUPPORTED",
+            Self::TransformFailed => "SHINKI_EMU_PATCH_TRANSFORM_FAILED",
             Self::ReleaseMismatch => "SHINKI_EMU_PATCH_RELEASE_MISMATCH",
             Self::OutputExists => "SHINKI_EMU_PATCH_OUTPUT_EXISTS",
             Self::Path => "SHINKI_EMU_PATCH_PATH",

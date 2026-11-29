@@ -424,7 +424,11 @@ impl ShinkiEmuManagerController {
             .game_settings(game_id)
             .map_err(|error| error.to_string())?
             .and_then(|settings| settings.emulator_id);
-        let ambiguous_family = detections.is_some_and(|detections| detections.len() > 1);
+        let ambiguous_family = detections.as_deref().is_some_and(|detections| match detections {
+            [] => false,
+            [detection] => detection.is_candidate(),
+            _ => true,
+        });
         let selected = match saved.as_deref() {
             Some(id) => choices.iter().find(|choice| choice.plugin_id == id),
             None if choices.len() == 1 && !ambiguous_family => choices.first(),

@@ -62,6 +62,8 @@ mod optical;
 use shinki_emu_manager::platform::{OPTICAL_MEDIA_UNAVAILABLE, OpticalVolume};
 mod owner;
 mod owner_worker;
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+pub(super) use owner_worker::apply_cli_patch;
 mod preferences;
 mod probe_cache;
 #[cfg(test)]

@@ -12,9 +12,6 @@ doctest = false
 roukaku-byte-source = { workspace = true }
 shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
 shinki-emu-abi.workspace = true
-shinki-emu-lucifen-formats.workspace = true
-shinki-emu-musica-patch-tools.workspace = true
-shinki-emu-musica-keys.workspace = true
 cap-std = "=4.0.3"
 cap-fs-ext = "=4.0.3"
 dunce.workspace = true
@@ -47,9 +44,7 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-
 [dev-dependencies]
-roukaku-core.workspace = true
 rcgen.workspace = true
 tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["net", "io-util"] }

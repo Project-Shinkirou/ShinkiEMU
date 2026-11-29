@@ -13,6 +13,76 @@ use std::thread::JoinHandle;
 
 const COMMAND_CAPACITY: usize = 8;
 
+pub(super) struct PatchTransformRequest {
+    pub plugin_id: Arc<str>,
+    pub operation: String,
+    pub input: Vec<u8>,
+    pub parameters: std::borrow::Cow<'static, [u8]>,
+    pub cancelled: Arc<AtomicBool>,
+    pub reply: Sender<Result<Vec<u8>, shinki_emu_patch::PatchError>>,
+}
+
+pub(super) struct PatchDispatch(Sender<Command>);
+
+impl PatchDispatch {
+    pub(super) fn transform(
+        &self,
+        plugin_id: &Arc<str>,
+        operation: &str,
+        input: &[u8],
+        parameters: std::borrow::Cow<'static, [u8]>,
+        cancelled: &Arc<AtomicBool>,
+    ) -> Result<Vec<u8>, shinki_emu_patch::PatchError> {
+        use shinki_emu_patch::{PatchError, PatchErrorKind};
+
+        let check_cancelled = || {
+            if cancelled.load(Ordering::Acquire) {
+                Err(PatchError::new(PatchErrorKind::Cancelled, "conversion cancelled"))
+            } else {
+                Ok(())
+            }
+        };
+        check_cancelled()?;
+        // The queued call may outlive the Lua borrow when cancellation wins.
+        let mut owned_input = Vec::new();
+        owned_input.try_reserve_exact(input.len()).map_err(|error| {
+            PatchError::with_source(PatchErrorKind::Memory, "cannot dispatch transform input", error)
+        })?;
+        owned_input.extend_from_slice(input);
+        check_cancelled()?;
+        let (reply, result) = bounded(1);
+        let request = PatchTransformRequest {
+            plugin_id: plugin_id.clone(),
+            operation: operation.to_owned(),
+            input: owned_input,
+            parameters,
+            cancelled: cancelled.clone(),
+            reply,
+        };
+        self.0.try_send(Command::PatchTransform(request)).map_err(|error| {
+            let message = if error.is_full() {
+                "native core owner queue is full"
+            } else {
+                "native core owner disconnected"
+            };
+            PatchError::new(PatchErrorKind::TransformFailed, message)
+        })?;
+        loop {
+            check_cancelled()?;
+            match result.recv_timeout(Duration::from_millis(25)) {
+                Ok(result) => return result,
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    return Err(PatchError::new(
+                        PatchErrorKind::TransformFailed,
+                        "native core owner disconnected during transform",
+                    ));
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 type RegistryJob = Box<dyn FnOnce(&mut FamilyProviderRegistry) -> (String, Result<CoreMetadata, String>) + Send>;
 #[derive(Clone)]
@@ -46,6 +116,7 @@ pub(super) enum Command {
     Registry(RegistryJob),
     Scan(super::probe_worker::ScanRequest),
     Activate(String),
+    PatchTransform(PatchTransformRequest),
     ValidateConfigPath {
         plugin_id: String,
         field_id: String,
@@ -295,6 +366,11 @@ impl FamilyOwner {
     pub(super) fn activate(&self, plugin_id: &str) -> Result<(), String> {
         self.ensure_idle()?;
         self.send(Command::Activate(plugin_id.into()))
+    }
+
+    pub(super) fn patch_dispatch(&self) -> Result<PatchDispatch, String> {
+        self.ensure_idle()?;
+        Ok(PatchDispatch(self.commands.clone()))
     }
 
     pub(super) fn configuration(&self, id: &str) -> Result<Vec<ConfigField>, String> {

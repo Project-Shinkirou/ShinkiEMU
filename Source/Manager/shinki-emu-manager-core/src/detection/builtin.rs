@@ -7,11 +7,15 @@ pub(super) fn recognize<T: DetectionTree>(
     root: &Path,
 ) -> DetectionResult<()> {
     let mut advdata = adv32::DataDirectory::default();
-    let directory = Directory::read(scan, root, Path::new(""), |name| advdata.observe(name))?;
+    let mut has_state_directory = false;
+    let directory = Directory::read(scan, root, Path::new(""), |name| {
+        has_state_directory |= name.eq_ignore_ascii_case(".shinki");
+        advdata.observe(name);
+    })?;
     let siglus = SelectedRoot::select(scan, root, &directory.files)?;
     directory.inspect_files(scan, root, &siglus)?;
 
-    scan.musica(root, &directory.files)?;
+    scan.musica(root, &directory.files, has_state_directory)?;
     scan.loose_krkr(root, &directory.files)?;
     scan.ons(root, &directory.files)?;
     scan.softpal_manifest(root, |scan, path| inspect_file(scan, root, path, &siglus))?;

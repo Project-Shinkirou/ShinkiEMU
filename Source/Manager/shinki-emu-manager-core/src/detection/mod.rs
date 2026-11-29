@@ -36,7 +36,7 @@ mod tests;
 
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 5;
+pub const CACHE_VERSION: u32 = 6;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
@@ -45,11 +45,20 @@ const MAX_FILE_READ_BYTES: u64 = 4 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineDetection {
     pub family_id: String,
-    /// Built-in resource-format identity; empty for a declaration-only match.
+    /// Built-in format identity or layout evidence; empty for a declaration-only match.
     pub format: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared: Option<DeclaredMatch>,
 }
+
+impl EngineDetection {
+    /// A layout suggests a core without establishing the resource format.
+    /// The caller may offer it as a choice, but must not automatically bind it.
+    pub fn is_candidate(&self) -> bool {
+        self.family_id == "musica" && self.format == musica::LAYOUT_EVIDENCE
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum DetectionError {
     #[error("cannot read game resources: {0}")]
@@ -129,9 +138,9 @@ impl DetectionTree for LocalTree {
 
 /// Inspect default layouts plus confined engine-declared resource paths.
 /// Links and special files are not read.
-/// Empty means no established family in this scope. Errors never return partial
-/// candidates and must not be treated/cached as no-match. Results are sorted by
-/// family, with at most one format per family. Runtime compatibility is separate.
+/// Empty means no format match or family candidate in this scope. Errors never
+/// return partial results and must not be treated or cached as no-match. Results
+/// are sorted by family, with at most one result per family. Runtime compatibility is separate.
 /// Cancellation is cooperative between filesystem calls; blocked OS I/O cannot
 /// be interrupted. Internal fixed limits bound enumeration, reads and allocation.
 pub fn detect_game_directory(

@@ -1012,29 +1012,6 @@ fn decode_image(bytes: &[u8], cancelled: &AtomicBool) -> Result<(u32, u32, Vec<u
             "only PNG and BMP images are supported",
         ));
     };
-    decode_image_with_format(bytes, format, cancelled)
-}
-
-pub(crate) fn decode_png(
-    bytes: &[u8],
-    cancelled: &AtomicBool,
-) -> Result<(u32, u32, Vec<u8>), PatchError> {
-    bounded(bytes.len())?;
-    check_cancelled(cancelled)?;
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(PatchError::new(
-            PatchErrorKind::Integrity,
-            "texture variant base must be a PNG",
-        ));
-    }
-    decode_image_with_format(bytes, ImageFormat::Png, cancelled)
-}
-
-fn decode_image_with_format(
-    bytes: &[u8],
-    format: ImageFormat,
-    cancelled: &AtomicBool,
-) -> Result<(u32, u32, Vec<u8>), PatchError> {
     let failure = |_| match check_cancelled(cancelled) {
         Err(error) => error,
         _ => PatchError::with_source(

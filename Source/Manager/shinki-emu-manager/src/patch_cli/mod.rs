@@ -32,6 +32,9 @@ pub(super) enum Command {
         /// Patch input directory (defaults to --source).
         #[arg(long, value_name = "DIR")]
         patch: Option<PathBuf>,
+        /// Plugin ID of an installed core for ctx.transform (never a library path).
+        #[arg(long, value_name = "PLUGIN-ID")]
+        core: Option<String>,
         #[arg(
             long,
             value_name = "NEW-DIR",
@@ -103,6 +106,7 @@ fn execute(command: Command) -> Result<(), PatchError> {
             script,
             source,
             patch,
+            core,
             output,
             in_place,
         } => {
@@ -127,7 +131,7 @@ fn execute(command: Command) -> Result<(), PatchError> {
                     }
                 },
             };
-            let result = worker::apply(request, cancelled, |progress| {
+            let result = worker::apply(request, core, cancelled, |progress| {
                 report_progress(progress, &mut io::stderr().lock());
             })?;
             // The worker has already been joined. A late Ctrl-C must not turn

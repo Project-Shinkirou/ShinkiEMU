@@ -1,12 +1,7 @@
-#[path = "support/musica.rs"]
-mod native;
-
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchMode, PatchRequest, apply};
 use std::{
-    collections::BTreeSet,
     fs,
-    path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -180,20 +175,8 @@ fn original(groups: &[Vec<String>]) -> Vec<u8> {
     image
 }
 
-fn write_paz(root: &Path, role: &str, entries: impl IntoIterator<Item = String>) {
-    let names: BTreeSet<_> = entries.into_iter().collect();
-    let bytes = native::archive_entries(
-        role,
-        &names
-            .iter()
-            .map(|n| (n.as_str(), b".end\r\n".as_slice()))
-            .collect::<Vec<_>>(),
-    );
-    fs::write(root.join(format!("{role}.paz")), bytes).unwrap();
-}
-
 #[test]
-fn gallery_recipe_extracts_native_order_and_core_rejects_missing_assets() {
+fn gallery_recipe_extracts_native_order_and_rejects_unrecognized_layouts() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");
     let common = root.path().join("common");
@@ -225,52 +208,6 @@ fn gallery_recipe_extracts_native_order_and_core_rejects_missing_assets() {
     let image = original(&groups);
     fs::write(source.join("original.exe"), &image).unwrap();
 
-    let profile = format!(
-        "schema='shinki.emu.musica.keys.v2'\npaz_version=0\nindex_size_xor=0\nrc4_skip_crc=true\n{}",
-        ["bg", "bgm", "scr", "sys"].map(native::key_role).concat()
-    );
-    fs::write(source.join("key.toml"), profile).unwrap();
-    let mut sys = vec![
-        "memories.png",
-        "memoriesOver.png",
-        "cgmode0.png",
-        "cgmode0box.png",
-        "cgmode0menu.png",
-        "cgpage001.png",
-        "cgpage002.png",
-        "musicPage1.png",
-        "musicPage2.png",
-        "musicPage3.png",
-        "musicPageOver.png",
-        "musicNote.png",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect::<Vec<_>>();
-    sys.extend(groups.iter().map(|g| format!("cgthumb\\{}", g[0])));
-    for i in 0..4 {
-        for suffix in [".png", "Over.png", "menu.png"] {
-            sys.push(format!("flash{i}{suffix}"));
-        }
-    }
-    write_paz(&source, "sys", sys);
-    let mut scr = vec!["movie.sc".to_owned(), "test.sc".to_owned()];
-    for (page, name) in ["alpha", "beta", "gamma", "delta"].into_iter().enumerate() {
-        let slots: &[u8] = if page == 0 {
-            &[4, 5, 6, 7, 8, 16]
-        } else {
-            &[4, 5, 6, 12]
-        };
-        scr.extend(slots.iter().map(|i| format!("fb_{name}_{i:02}.sc")));
-    }
-    write_paz(&source, "scr", scr);
-    fs::write(
-        source.join("bgm.paz"),
-        native::archive("bgm", "Score.ogg", b"public music"),
-    )
-    .unwrap();
-    write_paz(&source, "bg", groups.iter().flatten().cloned());
-
     let recipe = root.path().join("patch.luau");
     let run = |hash: &str, output: &str| {
         fs::write(&recipe, format!(r#"
@@ -294,15 +231,11 @@ fn gallery_recipe_extracts_native_order_and_core_rejects_missing_assets() {
                 local alternate = native.groups(ctx, pe, file, 0x1d00, 3, 2)
                 assert(alternate[1][1] == 'Alternate.png' and alternate[1][2] == 'Base.png(Overlay.png)')
                 assert(alternate[2][1] == 'Last.png')
-                for _, name in ipairs({{'key.toml','bg.paz','bgm.paz','scr.paz','sys.paz'}}) do
-                    ctx.copy('source',name,name)
-                end
                 local path, required = gallery.install(ctx, layout)
                 local frontend = ctx.json.encode({{gallery_layout=path, titles={{{{
                     background='musica:/sys/memories.png',
                     buttons={{{{rect={{10,20,80,40}},action='memories'}}}}
                 }}}}}})
-                ctx.musica_validate_title_frontend('key.toml', frontend, 'gbk', 1280, 720)
                 return {{plugin_id='shinki.emu.musica', required_capabilities=required, configuration={{
                     launch_mode='title', frontend=frontend}}}}
             end}}
@@ -373,20 +306,6 @@ fn gallery_recipe_extracts_native_order_and_core_rejects_missing_assets() {
     );
     assert!(!result.output.join("original.exe").exists());
 
-    write_paz(
-        &source,
-        "bg",
-        groups
-            .iter()
-            .flatten()
-            .filter(|name| name.as_str() != "Second.png")
-            .cloned(),
-    );
-    assert_eq!(
-        run(&hash, "missing").err().unwrap().kind(),
-        PatchErrorKind::Integrity
-    );
-    assert!(!root.path().join("missing").exists());
     assert_eq!(
         run(&"0".repeat(64), "wrong").err().unwrap().kind(),
         PatchErrorKind::UnsupportedInput

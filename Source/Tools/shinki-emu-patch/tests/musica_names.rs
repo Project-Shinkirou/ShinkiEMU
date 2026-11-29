@@ -1,7 +1,4 @@
-#[path = "support/musica_display.rs"]
-mod display;
-#[path = "support/musica.rs"]
-mod native;
+use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
     fs,
@@ -64,24 +61,6 @@ fn request(root: &Path, original: &[u8], patch: &[u8]) -> PatchRequest {
     fs::create_dir(&patch_root).unwrap();
     fs::write(source.join("original.exe"), original).unwrap();
     fs::write(patch_root.join("names.dll"), patch).unwrap();
-    let sc = b".message 1  speaker Original\n.message 2  raw\x81\x40 Original\n.message 3  \xb9\xab\xbf\xaa Original\n.message 4  \xc3\xfb\xd7\xd6 Original\n.end\n";
-    let mut profile = String::from(
-        "schema='shinki.emu.musica.keys.v2'\npaz_version=0\nindex_size_xor=0\nrc4_skip_crc=false\n",
-    );
-    for role in ["bg", "bgm", "scr", "st", "sys", "se", "voice", "mov"] {
-        let (name, payload) = if role == "scr" {
-            ("test.sc", sc.as_slice())
-        } else {
-            ("asset.bin", b"asset".as_slice())
-        };
-        fs::write(
-            source.join(format!("{role}.paz")),
-            native::archive(role, name, payload),
-        )
-        .unwrap();
-        profile.push_str(&native::key_role(role));
-    }
-    fs::write(source.join("key.toml"), profile).unwrap();
     let common = root.join("common");
     fs::create_dir(&common).unwrap();
     fs::write(
@@ -100,18 +79,22 @@ fn request(root: &Path, original: &[u8], patch: &[u8]) -> PatchRequest {
     )
     .unwrap();
     let script = root.join("names.luau");
-    fs::write(&script, r#"
+    fs::write(
+        &script,
+        r#"
 return { id="public-musica-names", version=1, title="Public PE names", apply=function(ctx)
     local executable = ctx.open("source", "original.exe")
     local patch = ctx.open("patch", "names.dll")
     local names = ctx.load("common/musica.luau").names(ctx, executable, patch,
         {table_rva=0x1000,targets={0x1100,0x1120}})
-    for _,role in {'bg','bgm','scr','st','sys','se','voice','mov'} do ctx.copy('source',role..'.paz',role..'.paz') end
-    ctx.copy('source','key.toml','key.toml')
-    ctx.musica_embed('key.toml',names,{},'scripts')
-    return {plugin_id='shinki.emu.musica',required_capabilities=256,configuration={profile_file='key.toml',script_encoding='gbk',script_directory='scripts'}}
+    local output = ctx.create('names.json')
+    output:write(0,buffer.fromstring(ctx.json.encode(names)))
+    output:close()
+    return {plugin_id='shinki.emu.musica',configuration={}}
 end }
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     PatchRequest {
         script,
         source,
@@ -122,40 +105,34 @@ end }
     }
 }
 
-fn speakers(output: &Path) -> Vec<String> {
-    let bytes = fs::read(output.join("scripts/test.sc")).unwrap();
-    display::display_messages(&bytes)
-        .into_iter()
-        .map(|(speaker, text)| {
-            assert_eq!(text, "Original");
-            speaker
-        })
-        .collect()
+fn names(output: &Path) -> Vec<serde_json::Value> {
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(output.join("names.json")).unwrap()).unwrap();
+    json["names"].as_array().unwrap().clone()
 }
 
 #[test]
-fn display_pointer_and_already_localized_gbk_speakers_embed_without_runtime_tables() {
+fn extraction_uses_display_pointer_and_includes_already_localized_gbk_names() {
     let root = tempfile::tempdir().unwrap();
     let (original, patch) = fixtures();
     let request = request(root.path(), &original, &patch);
     let source_path = request.source.join("original.exe");
     let patch_path = request.patch.join("names.dll");
-    let original_scripts = fs::read(request.source.join("scr.paz")).unwrap();
     let result = apply(request, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
-    assert_eq!(speakers(&result.output), ["公开", "名字", "公开", "名字"]);
-    assert!(!result.output.join("names.json").exists());
-    assert!(
-        !result
-            .profile
-            .configuration
-            .contains_key("translation_table")
-    );
+    let names = names(&result.output);
+    let identities: [(&[u8], &str); 4] = [
+        (b"speaker", "公开"),
+        (b"\xb9\xab\xbf\xaa", "公开"),
+        (b"raw\x81\x40", "名字"),
+        (b"\xc3\xfb\xd7\xd6", "名字"),
+    ];
+    assert_eq!(names.len(), identities.len());
+    for (name, (input, text)) in names.iter().zip(identities) {
+        assert_eq!(name["source_sha256"], hex::encode(Sha256::digest(input)));
+        assert_eq!(name["text"], text);
+    }
     assert_eq!(fs::read(source_path).unwrap(), original);
     assert_eq!(fs::read(patch_path).unwrap(), patch);
-    assert_eq!(
-        fs::read(root.path().join("source/scr.paz")).unwrap(),
-        original_scripts
-    );
 }
 
 #[test]
@@ -176,11 +153,14 @@ fn invalid_target_gbk_fails_without_publishing() {
 }
 
 #[test]
-fn duplicate_display_identity_preserves_first_native_translation() {
+fn duplicate_display_identity_preserves_extraction_order() {
     let root = tempfile::tempdir().unwrap();
     let (mut original, patch) = fixtures();
     put32(&mut original, 520, 0x401180);
     let request = request(root.path(), &original, &patch);
     let result = apply(request, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
-    assert_eq!(speakers(&result.output)[0], "公开");
+    let names = names(&result.output);
+    assert_eq!(names[0]["source_sha256"], names[2]["source_sha256"]);
+    assert_eq!(names[0]["text"], "公开");
+    assert_eq!(names[2]["text"], "名字");
 }

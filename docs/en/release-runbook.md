@@ -94,6 +94,8 @@ python -B "$COREKIT_DIR/tools/core-ci/publish_core.py" \
   --source . --review "$REVIEW" --artifact "$ARTIFACT_DIR"
 ```
 
+For a fork, also pass `--attribution` with the same tracked attribution file used to stage the artifacts. Product cores declare their identity in `.shinki/core.toml`.
+
 Repeat `--artifact` for each selected target and add `--publish` only after review. After publication, verify the public downloads and add the owning repository's asset URLs, byte sizes and SHA-256 digests to the core catalog without changing older entries.
 
 See [Metadata](metadata.md) for snapshot and catalog commands and [Core ABI](core-abi.md) for the native package format.

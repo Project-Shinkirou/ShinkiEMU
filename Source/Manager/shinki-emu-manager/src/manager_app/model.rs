@@ -683,9 +683,18 @@ impl ShinkiEmuManagerController {
             if !error.is_empty() { return error.into(); }
         }
         if self.launch_candidate_for_game(game).is_some() { return String::new(); }
-        if game.family_id.is_some() && !self.manual_games.contains(&game.game_id)
-            && self.probe_choices.get(&game.game_id).is_none_or(|choices| choices.iter().all(|choice| !self.plugin_available(&choice.plugin_id))) {
-            return tr!("已识别引擎，缺少兼容核心").into();
+        if !self.manual_games.contains(&game.game_id) {
+            let choices = self.probe_choices.get(&game.game_id);
+            if game.family_id.is_some()
+                && choices.is_none_or(|choices| choices.iter().all(|choice| !self.plugin_available(&choice.plugin_id)))
+            {
+                return tr!("已识别引擎，缺少兼容核心").into();
+            }
+            if choices.is_some_and(|choices| {
+                !choices.is_empty() && choices.iter().all(|choice| !self.plugin_available(&choice.plugin_id))
+            }) {
+                return tr!("请安装候选核心以确认引擎").into();
+            }
         }
         match self.startup_state {
             background::StartupState::Waiting | background::StartupState::Loading => {
