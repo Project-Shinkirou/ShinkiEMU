@@ -2,19 +2,19 @@
 # This file does not add any producer to the Manager Cargo graph.
 [rfvp]
 repo = "https://github.com/Project-Shinkirou/rfvp"
-commit = "9896f61c25227a36f8ee205b46b35b9d25d96420"
+commit = "1397b5179737c5e0865d6c464adcafb292f4f3d8"
 
 [siglus_rs]
 repo = "https://github.com/Project-Shinkirou/siglus_rs"
-commit = "575075a678a17d4e21ac81c24adbef124ab2027e"
+commit = "ee321092e0e6d84759266957f7e20ac75cc59a76"
 
 [art3m1s-core]
 repo = "https://github.com/Project-Shinkirou/art3m1s-core"
-commit = "a761f0926ee3c7280d696c8c36763500cd319194"
+commit = "4adde6f1980de7a042c2379d02ea694ca343c579"
 
 [sena-rs]
 repo = "https://github.com/Project-Shinkirou/sena-rs"
-commit = "c4c4114ae200139d477b7f3180440b3895dc04d9"
+commit = "14fe06270708a2db77d80af063312f10b8e5523c"
 
 [kirikiroid2-web]
 repo = "https://github.com/Project-Shinkirou/kirikiroid2-web"
@@ -23,11 +23,11 @@ host_commit = "f5f70f1942928605cbaaf720bf36a2f88837cf58"
 
 [ethornell-rs]
 repo = "https://github.com/Project-Shinkirou/ethornell-rs"
-commit = "ee0898860ada086abaca1cac82a05430bb601ab7"
+commit = "455b1834aa24c84ac65873f8b29413d146fc1489"
 
 [ReMinori]
 repo = "https://github.com/Project-Shinkirou/ReMinori"
-commit = "f0508bd37c8e74dfb38880d33348c0b133facd11"
+commit = "c5b678ddce3b2aa28954de381fbb5f92c71953de"
 
 [impacto]
 repo = "https://github.com/Project-Shinkirou/impacto"
@@ -43,5 +43,5 @@ commit = "ac721405102574f3298ab5e64c8b20928dcc81d5"
 
 [krkr2]
 repo = "https://github.com/Project-Shinkirou/krkr2"
-commit = "c7edf3e4e4211bfefc9aef6a44798952a1f16ca0"
+commit = "3e43df1fc5cac222fe55a767f06c6d6692cf7028"
 host_commit = "ac4c4bbcf116297d839445313b6fe74622596de7"
