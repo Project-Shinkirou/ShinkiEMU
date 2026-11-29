@@ -97,6 +97,7 @@ jobs:
           path: .work/ci-report.json
           if-no-files-found: error
       - name: Select real distributable artifact
+        if: github.event.repository.private
         id: artifact
         env:
           REPORT: .work/ci-report.json

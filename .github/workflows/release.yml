@@ -160,7 +160,7 @@ jobs:
         run: |
           {
             echo "The desktop artifacts are not the complete Manager release."
-            echo "Use a run without a source_commit override. Compare \`gh run view $GITHUB_RUN_ID --json headSha --jq .headSha\` with \`git rev-parse HEAD\` before combining artifacts."
+            echo "Check each target's release.json source_commit against \`git rev-parse HEAD\` before combining artifacts. The workflow dispatch SHA is not the product SHA when source_commit is supplied."
             echo "Download this run's release-files-manager@* artifacts and merge their contents into .work/release/."
             echo 'Prepare Android, iOS, and OpenHarmony rows as applicable on private builders. Set SHINKI_EMU_CORE_INPUTS and SHINKI_EMU_CORE_INPUT_LOCK to the reviewed producer inputs.'
             echo '```sh'

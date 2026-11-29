@@ -153,10 +153,32 @@ jobs:
           number=$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")
           git fetch origin "refs/pull/$number/head"
           sha=$(git rev-parse FETCH_HEAD)
+          test "$sha" = "$(jq -er .pull_request.head.sha "$GITHUB_EVENT_PATH")"
+          head=$(jq -er .pull_request.head.ref "$GITHUB_EVENT_PATH")
+          git diff --name-only --no-renames -z origin/main...FETCH_HEAD > paths.txt
+          reserved=false
+          case "$head" in
+            metadata/issue-*|metadata/release-core-*) reserved=true ;;
+          esac
+          if [[ "$reserved" == false ]]; then
+            # Match PR CI's paths-ignore. Product changes validate metadata there.
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                Metadata/*|docs/*|*.md) ;;
+                *) echo 'Mixed product PR: metadata validation runs in PR CI.'; exit 0 ;;
+              esac
+            done < paths.txt
+          fi
           # Use trusted tooling only; Luau submissions are compiled, never executed.
-          git diff --name-only origin/main FETCH_HEAD > paths.txt
-          while IFS= read -r path; do
-            case "$path" in Metadata/compatibility/entries/*.json|Metadata/patches/entries/*.json|Metadata/patches/*.luau|Metadata/engines/cores/*.json|Metadata/engines/presets/*.json|Metadata/intake/*.json) ;; *) echo "Non-data change requires normal product CI: $path"; exit 1;; esac
+          while IFS= read -r -d '' path; do
+            if [[ "$reserved" == false && "$path" != Metadata/* && ( "$path" == docs/* || "$path" == *.md ) ]]; then
+              continue
+            fi
+            if [[ "$head" == metadata/release-core-* && "$path" != Metadata/engines/cores/*.json ]]; then
+              printf 'Unexpected release catalog change: %q\n' "$path"
+              exit 1
+            fi
+            case "$path" in Metadata/compatibility/entries/*.json|Metadata/patches/entries/*.json|Metadata/patches/*.luau|Metadata/engines/cores/*.json|Metadata/engines/presets/*.json|Metadata/intake/*.json) ;; *) printf 'Unexpected metadata review path: %q\n' "$path"; exit 1;; esac
             if git cat-file -e "FETCH_HEAD:$path"; then
               mode=$(git ls-tree FETCH_HEAD -- "$path" | cut -d ' ' -f 1)
               test "$mode" = 100644
@@ -167,7 +189,6 @@ jobs:
             fi
           done < paths.txt
           cargo xtask metadata validate
-          head=$(jq -r .pull_request.head.ref "$GITHUB_EVENT_PATH")
           if [[ "$head" == metadata/issue-* ]]; then
             issue=${head#metadata/issue-}
             [[ "$issue" =~ ^[0-9]+$ ]]
@@ -188,7 +209,7 @@ jobs:
               cmp "Metadata/$path" ".work/reviewed/Metadata/$path"
             done < approved-paths.txt
             # An approved issue branch may change only its generated files and binding.
-            while IFS= read -r changed; do
+            while IFS= read -r -d '' changed; do
               if test "$changed" != "$binding"; then
                 test "${changed#Metadata/}" != "$changed"
                 grep -Fxq -- "${changed#Metadata/}" approved-paths.txt
@@ -200,8 +221,5 @@ jobs:
           if [[ "$head" == metadata/release-core-* ]]; then
             # Release automation creates data-only branches; merge only those after
             # the trusted validator and metadata-review check have succeeded.
-            while IFS= read -r changed; do
-              case "$changed" in Metadata/engines/cores/*.json) ;; *) echo "Unexpected release catalog change: $changed"; exit 1;; esac
-            done < paths.txt
-            gh pr merge "$number" --merge --delete-branch
+            gh pr merge "$number" --merge --delete-branch --match-head-commit "$sha"
           fi
