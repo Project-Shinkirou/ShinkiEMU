@@ -55,11 +55,9 @@ cargo xtask release --component manager --target x86_64-pc-windows-msvc
 
 可以用 `source_commit` 指定确切的 40 位产品提交。指定后，触发工作流的 SHA 与产品 SHA 分开记录。
 
-发布全平台 Manager 时，选一次成功且未覆盖 `source_commit` 的运行，将运行编号设为 `RUN_ID`。确认下面两条命令输出的提交一致，再下载产物：
+发布全平台 Manager 时，用成功的桌面构建运行编号（`RUN_ID`）下载产物。合并前，检查每个目标的 `release.json`：其中的 `source_commit` 必须等于发布用检出的提交，不要求工作流触发提交相同。
 
 ```sh
-gh run view "$RUN_ID" --json headSha --jq .headSha
-git rev-parse HEAD
 gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
 ```
 

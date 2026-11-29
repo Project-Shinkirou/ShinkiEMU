@@ -56,11 +56,9 @@ cargo xtask release --component manager --target x86_64-pc-windows-msvc
 
 `source_commit` に対象製品の正確な 40 桁のコミットを指定できます。指定時はワークフローを起動した SHA と製品の SHA を区別してください。
 
-全プラットフォーム向け Manager の公開には、`source_commit` を上書きしていない成功実行を 1 件使います。実行 ID を `RUN_ID` に設定し、2 つのコミット SHA が一致することを確認してからデスクトップ用の成果物をダウンロードします。
+全プラットフォーム向け Manager の公開では、成功した実行 ID を `RUN_ID` に設定し、デスクトップ用の成果物を取得します。成果物をまとめる前に、各ターゲットの `release.json` の `source_commit` が公開に使うチェックアウトと一致することを確認します。ワークフローを起動した SHA は一致しなくても構いません。
 
 ```sh
-gh run view "$RUN_ID" --json headSha --jq .headSha
-git rev-parse HEAD
 gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
 ```
 

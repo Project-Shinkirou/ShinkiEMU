@@ -63,11 +63,9 @@ Artifacts from a public repository are downloadable by its readers. Set `upload_
 
 Set `source_commit` to select an exact lowercase 40-character product commit. With this override, the workflow records both the dispatch SHA and the distinct product SHA.
 
-For an all-platform Manager release, use one successful run with no `source_commit` override. Set `RUN_ID` to that run's ID; compare the two commit SHAs before downloading:
+For an all-platform Manager release, download the successful desktop artifacts using their run ID (`RUN_ID`). Before combining artifacts, verify that every target's `release.json` records the same `source_commit` as the checkout used to publish. The workflow dispatch SHA need not match.
 
 ```sh
-gh run view "$RUN_ID" --json headSha --jq .headSha
-git rev-parse HEAD
 gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
 ```
 
