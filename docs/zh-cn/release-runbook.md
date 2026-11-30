@@ -56,6 +56,10 @@ git push origin "refs/tags/manager-v$VERSION"
 
 七个构建目标通过后，CI 自动公开六个 `ShinkiEMU-Manager-*` 文件：Windows 和 Linux ZIP、macOS Universal DMG、Android 双 ABI 正式签名 APK、iOS 真机 IPA 与 OHOS ARM64 测试签名 HAP。DMG 内含 ad hoc 签名应用与 Applications 快捷方式，不做 Apple 公证。iOS 模拟器可继续用 `cargo xtask package` 测试，不进入 Release。任务失败应修正配置后重跑，不移动已公开 tag。
 
+### 通过 tag 发布独立核心
+
+先公开 Manager。按 [CoreKit 发布契约](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)把对应源码和重链接材料放到 ShinkiEMU-Sources，再在所属核心仓库推送正式 `core-*` tag。CI 核对 Manager 已公开、源码可匿名获取和全部独立构建目标通过后，只上传二进制 ZIP。确认公开下载地址、大小及 SHA-256 后再更新核心目录。
+
 快照和目录命令见[元数据](metadata.md)，原生包格式见[核心 ABI](core-abi.md)。
 
 ## 发布历史

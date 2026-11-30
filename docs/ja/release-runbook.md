@@ -59,19 +59,9 @@ git push origin "refs/tags/manager-v$VERSION"
 
 ### コアの公開とカタログ更新
 
-1. **Manager を先に公開**し、正しいタグとコミットを匿名で確認できることを確かめます。
-2. **審査済みのコアだけを各コアのリポジトリから公開**します。確認済みターゲットの ZIP、受領書、対応ソースと再リンク資料をそろえ、[CoreKit の公開仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)に沿って審査記録を作成します。`redistribution.json` には公開済み Manager のタグとコミット、コアのリポジトリとコミット、配布物のハッシュを記録します。[Ren’Py の配布要件](../licenses/renpy/README.md)など、コア固有の条件も確認します。
-3. **公開された配布物を検証してからカタログに追加**します。匿名で取得し、サイズと SHA-256 が審査済みの配布物と一致することを確認します。対応する組織リポジトリの公開 URL、サイズ、SHA-256 を新規記録として追加し、旧タグ、旧資産、既存のカタログ項目は変更しません。
-
-コアのリポジトリのクリーンな作業ツリーから、公開する対象ごとに `--artifact` を指定します。まず検証だけを行い、審査が済んだら同じコマンドに `--publish` を加えます。
-
-```sh
-python -B /path/to/CoreKit/tools/core-ci/publish_core.py \
-  --source . --review /path/to/redistribution.json \
-  --artifact /path/to/windows --artifact /path/to/linux
-```
-
-fork の場合は、配布物の作成時に使った Git 管理下の帰属情報ファイルを `--attribution` でも指定します。自製コアの識別情報は `.shinki/core.toml` に記録します。
+1. Manager を先に公開します。
+2. [CoreKit の公開仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)に従い、対応ソースと再リンク資料を ShinkiEMU-Sources に公開してから、各コアのリポジトリで正式な `core-*` タグを送ります。CI は Manager の公開と対応ソースを検証し、ネイティブ ZIP のみを添付します。
+3. 各リポジトリで公開された ZIP のダウンロード URL、サイズ、SHA-256 を検証し、カタログに登録します。
 
 スナップショットとカタログのコマンドは [Metadata](metadata.md)、ネイティブパッケージの形式は[コア ABI](core-abi.md)を参照してください。
 

@@ -64,16 +64,7 @@ git push origin "refs/tags/manager-v$VERSION"
 
 CI requires all seven build rows before making the Release public: Windows x64 ZIP, Linux x64 ZIP, two macOS slices combined into one Universal DMG, a dual-ABI production APK, a self-resign iOS device IPA and an experimental ARM64 test-signed HAP. The DMG contains an ad hoc-signed `.app` and an Applications link; it is not notarized. iOS Simulator packages remain available for testing with `cargo xtask package`, not as Release downloads. If a required job fails, correct the configuration and re-run the same CI run; do not move an already published tag.
 
-Verify the Manager release is publicly accessible before publishing any core. From a clean checkout of the owning core repository, use the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). Set `COREKIT_DIR` to the CoreKit checkout, `REVIEW` to the core's reviewed `redistribution.json`, and `ARTIFACT_DIR` to a verified producer output directory:
-
-```sh
-python -B "$COREKIT_DIR/tools/core-ci/publish_core.py" \
-  --source . --review "$REVIEW" --artifact "$ARTIFACT_DIR"
-```
-
-For a fork, also pass `--attribution` with the same tracked attribution file used to stage the artifacts. Product cores declare their identity in `.shinki/core.toml`.
-
-Repeat `--artifact` for each selected target and add `--publish` only after review. After publication, verify the public downloads and add the owning repository's asset URLs, byte sizes and SHA-256 digests to the core catalog without changing older entries.
+Publish Manager first. Then push the canonical core tag from the owning repository's default branch as described in the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). Publish the matching source and relinking manifest in ShinkiEMU-Sources before pushing the core tag. The core's CI checks that the Manager release is public and attaches only verified native ZIPs. Afterward, verify the owner-repo downloads and update the core catalog with their URLs, sizes and SHA-256 hashes.
 
 See [Metadata](metadata.md) for snapshot and catalog commands and [Core ABI](core-abi.md) for the native package format.
 
