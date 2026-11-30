@@ -67,6 +67,7 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 | `cmvs` | CPZ3/5/6/7 固定头和索引范围，或 PS2A 段范围 | CPZ1/2 保持未知；加密索引、校验和、profile 兼容性留给启动检查 |
 | `lucifen` | 根目录的 `SCRIPT.LPK`（不区分大小写）、LPK1 文件头和索引范围 | 加密索引、`gameinit.sob` 和启动资源由选定核心在启动时校验 |
 | `adv32` | 根目录的 `AdvData/MES/start.mes`（不区分大小写）、受支持的 MES 版本标记和有效的入口偏移表 | 指令和入口是否落在指令边界上，由选定核心在启动时校验 |
+| `leaf` | 候选目录直属的 KCAP 或 LAC 归档索引有效，且包含同名、非空的 BNR/TXT 剧本配对 | 不依赖 EXE 或作品名；归档内容与启动资源由所选核心验证 |
 | `mages` | MPK v2 有界完整索引和资源范围 | MPK 证明家族，不代表 Impacto 选定运行 profile 可用 |
 | `renpy` | RPA2/3、RPC2，或旧 zlib-RPYC 中完整 pickle opcode 流声明的序列化 renpy.ast 对象 | 只检查字节，不导入、构造或执行 pickle；通用 zlib/pickle、RPA1、纯源码保持未知 |
 

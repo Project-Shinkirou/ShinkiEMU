@@ -23,6 +23,7 @@ pub use declared::{DeclaredMatch, DeclaredRules};
 mod entry_tests;
 mod formats;
 mod krkr;
+mod leaf;
 mod musica;
 #[cfg(test)]
 mod musica_tests;
@@ -36,7 +37,7 @@ mod tests;
 
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 6;
+pub const CACHE_VERSION: u32 = 7;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;

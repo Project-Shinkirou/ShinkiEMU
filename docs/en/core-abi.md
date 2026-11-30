@@ -70,6 +70,7 @@ The registered families from `build/cores.toml` use these checks:
 | `cmvs` | CPZ3/5/6/7 fixed headers and index ranges, or PS2A script segments | CPZ1/2 remain unknown; encrypted indexes/checksums/profile compatibility remain launch checks |
 | `lucifen` | Root `SCRIPT.LPK` (case-insensitive), LPK1 signature and in-file index range | The selected core validates the encrypted index, `gameinit.sob`, and startup resources at launch |
 | `adv32` | Root `AdvData/MES/start.mes` (case-insensitive), with a supported MES dialect marker and a valid entry-offset table | The selected core validates bytecode instructions and entrypoint boundaries at launch |
+| `leaf` | Candidate-root KCAP or LAC archive with a valid directory and a nonempty same-stem BNR/TXT scenario pair | No executable or title matching; archive contents and startup are validated by the selected core |
 | `mages` | MPK v2 complete bounded index and resource ranges | MPK alone identifies the family, not Impacto's selected runtime profile |
 | `renpy` | RPA2/3 header/index, RPC2 slots, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized renpy.ast object | Pickle is inspected as bytes, never imported/constructed/executed. Generic zlib/pickle, RPA1 and source-only layouts remain unidentified |
 

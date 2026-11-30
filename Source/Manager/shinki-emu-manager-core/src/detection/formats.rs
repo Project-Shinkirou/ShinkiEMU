@@ -73,6 +73,9 @@ impl<T: DetectionTree> Scan<'_, T> {
         siglus: &SelectedRoot,
     ) -> ScanResult<()> {
         self.checkpoint()?;
+        if head.starts_with(b"KCAP") || head.starts_with(b"LAC\0") {
+            return self.leaf(path, source, head);
+        }
         if head.starts_with(b"CPZ") {
             return self.cpz(source, head);
         }

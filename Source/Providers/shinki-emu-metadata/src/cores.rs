@@ -271,6 +271,7 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
         "shinki.emu.cmvs" => "shinki-emu-cmvs",
         "shinki.emu.lucifen" => "shinki-emu-lucifen",
         "shinki.emu.musica" => "shinki-emu-musica",
+        "whitealbum2-Android" => "shinki-leaf",
         "art3m1s-core" | "cmvs-rs" | "ethornell-rs" | "impacto" | "kirikiroid2-web" | "krkr2"
         | "ReMinori" | "renpy" | "rfvp" | "sena-rs" | "siglus_rs" => plugin_id,
         _ => return None,
@@ -361,6 +362,7 @@ mod tests {
             ("shinki.emu.cmvs", "shinki-emu-cmvs"),
             ("shinki.emu.lucifen", "shinki-emu-lucifen"),
             ("shinki.emu.musica", "shinki-emu-musica"),
+            ("whitealbum2-Android", "shinki-leaf"),
             ("art3m1s-core", "art3m1s-core"),
             ("cmvs-rs", "cmvs-rs"),
             ("ethornell-rs", "ethornell-rs"),

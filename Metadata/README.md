@@ -23,6 +23,18 @@ On Windows, patch output and transaction directories inherit their parent direct
 
 Patches modify resources, not executable code. An output EXE must be byte-identical to the same source file; in-place transactions retain omitted original EXEs.
 
+### Local Leaf resource recipe
+
+[`local-patches/leaf-special-contents-cn.luau`](local-patches/leaf-special-contents-cn.luau) adapts one edition of *WHITE ALBUM2 Special Contents*. Select the installation as the source and the folder containing your authorized `script_cn.pak`, `gcn.pak` and `fon.pak` as the patch input (the installation itself if it already contains those files). The recipe verifies the base and translation archives by SHA-256, preserves the base script and graphics banks, and excludes Windows launchers and saved progress from new-directory output. It supplies a Leaf profile that selects the Chinese banks and starts directly at scene 4000. The native title flow still requires a graphic absent from both UI banks.
+
+```sh
+shinki-emu-manager patch apply \
+  --script Metadata/local-patches/leaf-special-contents-cn.luau \
+  --source "$GAME" --patch "$CHINESE_RESOURCES" --output "$NEW_DIRECTORY"
+```
+
+The recipe supplies no game or translation files and is not in the download catalog. It does not apply to *WHITE ALBUM: Memories like Falling Snow*, whose resources use a different format.
+
 ### Native transforms
 
 Use `ctx.transform(operation, input, args)` for a single native-format conversion. It returns a Luau buffer. The operation is a nonempty ASCII token (at most 64 bytes), the input and result are each limited to 64 MiB, and `args` is a Luau table serialized to a JSON object (at most 1 MiB; omitted means `{}`). Use `ctx.open` and output handles for file access; the transform receives only operation, bytes, and JSON, with no game paths or session. Manager uses the core selected for the source game. CLI callers select the installed core with `patch apply --core <plugin-id>`; a recipe cannot select a different core or supply a native library path. Missing cores and unsupported operations abort the transaction with distinct errors.
