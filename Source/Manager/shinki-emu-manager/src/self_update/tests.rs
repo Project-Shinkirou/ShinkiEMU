@@ -115,6 +115,24 @@ fn selects_platform_asset_and_rejects_remote_link_injection() {
     }
 }
 
+#[test]
+fn ios_links_directly_to_device_ipa() {
+    let mut entry = release("1.0.0");
+    let prefix = format!("{RELEASES}download/manager-v1.0.0/");
+    let ipa = "shinki-emu-manager-manager-1.0.0-ios-aarch64-device-sideload.ipa";
+    let url = format!("{prefix}{ipa}");
+    entry["assets"] = json!([
+        {
+            "name": "shinki-emu-manager-manager-1.0.0-ios-aarch64-simulator-test.zip",
+            "browser_download_url": format!("{prefix}simulator.zip"),
+        },
+        { "name": ipa, "browser_download_url": url },
+    ]);
+    let mut latest = None;
+    select_release(vec![entry], false, "ios", "aarch64", &mut latest);
+    assert_eq!(latest.unwrap().download_url, url);
+}
+
 fn serve(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/releases", listener.local_addr().unwrap());

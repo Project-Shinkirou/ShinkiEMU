@@ -291,8 +291,11 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
     }
     let root = id.root.join(target);
     let record_path = root.join("release.json");
+    let device = crate::apple::ios_frameworks::device(target);
     let platform = if target.contains("android") {
         "android-universal".to_owned()
+    } else if device {
+        format!("ios-{}-device-sideload", spec.architecture)
     } else if spec.platform == "ios" {
         format!("ios-{}-{}-test", spec.architecture, spec.variant)
     } else if spec.platform == "ohos" {
@@ -304,6 +307,8 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
         "hap"
     } else if target.contains("android") {
         "apk"
+    } else if device {
+        "ipa"
     } else {
         "zip"
     };
@@ -325,7 +330,12 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
         let archive = work.join(&filename);
         let mut ohos = None;
         let mut android_signing = None;
-        if extension != "zip" {
+        if device {
+            fs::rename(
+                package_dir.join(crate::apple::ios_frameworks::device_filename(target, version)),
+                &archive,
+            )?;
+        } else if extension != "zip" {
             let (metadata, key) = if target.ends_with("ohos") {
                 ("ohos.json", "hap")
             } else {
@@ -566,10 +576,18 @@ pub(crate) fn publish(inv: &Inventory, version: &str, scope: Scope) -> Result<()
     notes.push_str("\nRedistribution materials: `redistribution.zip` (start with `SOURCE.md`).\n");
     if records
         .iter()
+        .any(|(_, record)| record["target"] == "aarch64-apple-ios")
+    {
+        notes.push_str(
+            "\nThe iOS device IPA must be re-signed and sideloaded with your own signing identity and provisioning profile. Re-sign the app and all embedded Frameworks; the IPA does not contain a publisher provisioning profile.\n\niOS 真机 IPA 不含发布方描述文件。请用自己的签名身份和描述文件重签应用及内置 Framework 后侧载。\n\niOS 実機用 IPA には配布元のプロファイルは含まれません。アプリと内蔵フレームワークを自身の署名で再署名してからサイドロードしてください。\n",
+        );
+    }
+    if records
+        .iter()
         .any(|(_, record)| record["platform"] == "android-universal")
     {
         notes.push_str(
-            "\nAndroid requires Android 9 (API 28) or later. Install separately released cores from the official catalog.\n\nAndroid 需要 Android 9（API 28）或更新版本，核心从官方目录单独安装。\n\nAndroid 9（API 28）以降が必要です。コアは公式カタログから別途インストールしてください。\n",
+            "\nAndroid requires Android 9 (API 28) or later. The APK uses the new ShinkiEMU signing key. If you have a version signed with the previous key, back up your data before uninstalling it and installing this APK. Android cannot upgrade it in place. Install separately released cores from the official catalog.\n\nAndroid 需要 Android 9（API 28）或更新版本。若已安装旧签名版，请先备份数据，再卸载旧版并安装本包；Android 不允许跨签名直接升级。核心从官方目录单独安装。\n\nAndroid 9（API 28）以降が必要です。旧署名版は上書き更新できません。データをバックアップし、旧版をアンインストールしてからこの APK をインストールしてください。コアは公式カタログから別途インストールしてください。\n",
         );
     }
     let existing = release_target(

@@ -423,8 +423,8 @@ pub(crate) fn read_bundled_package(directory: &Path, executable_name: &str) -> O
     read_product_metadata(directory, manifest, true).ok()
 }
 
-/// Check the executable linked by the app-sealed sidecar before dlopen.
-#[cfg(any(target_os = "ios", test))]
+/// Check the exact delivered image before simulator dlopen.
+#[cfg(any(test, all(target_os = "ios", any(target_abi = "sim", target_arch = "x86_64"))))]
 pub(crate) fn verify_bundled_executable(manifest: &CoreManifest, path: &Path) -> Result<(), String> {
     const INVALID: &str = "SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE";
     let expected = manifest.files.iter().find(|file| file.path == manifest.library).ok_or(INVALID)?;

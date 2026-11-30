@@ -466,9 +466,15 @@ fn activate(
     };
     #[cfg(all(not(target_os = "android"), not(target_env = "ohos")))]
     let provider = {
-        // iOS code signing controls executable mappings. Bind this path
-        // to the exact binary recorded by the app seal before dlopen.
-        #[cfg(target_os = "ios")]
+        // Device re-signing changes Framework bytes. Limit activation to the
+        // app-bundled image and let iOS enforce its executable signature.
+        #[cfg(all(target_os = "ios", not(any(target_abi = "sim", target_arch = "x86_64"))))]
+        if !core.bundled
+            || crate::platform::bundled_core_library(plugin_id).as_ref() != Some(&core.library)
+        {
+            return Err("SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE".into());
+        }
+        #[cfg(all(target_os = "ios", any(target_abi = "sim", target_arch = "x86_64")))]
         crate::core_package::verify_bundled_executable(&core.manifest, &core.library)?;
         shinki_emu_manager_core::LoadedFamilyPlugin::load(&core.library)
             .map_err(|error| error.to_string())?

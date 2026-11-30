@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use shinki_emu_metadata::CoreIdentity;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    fs,
     io::{Read, Seek},
     path::{Path, PathBuf},
     process::Command,
@@ -59,186 +59,18 @@ fn install_name(id: &str) -> String {
     format!("@rpath/{id}.framework/{id}")
 }
 
-pub(crate) struct Signing {
-    identity: String,
-    keychain: Option<PathBuf>,
-    profile: Option<PathBuf>,
-    entitlements: Option<PathBuf>,
-    developer_certificates: Vec<Vec<u8>>,
-}
-
-impl Signing {
-    pub(crate) fn for_target(target: &str) -> Result<Self> {
-        require_native_host()?;
-        if !device(target) {
-            return Ok(Self {
-                identity: "-".into(),
-                keychain: None,
-                profile: None,
-                entitlements: None,
-                developer_certificates: Vec::new(),
-            });
-        }
-        let identity = env::var("SHINKI_EMU_IOS_SIGN_IDENTITY")
-            .context("set SHINKI_EMU_IOS_SIGN_IDENTITY to an Apple Development signing identity")?;
-        ensure!(
-            !identity.trim().is_empty() && identity != "-",
-            "iOS device tests require a provisioned Apple Development identity"
-        );
-        let file = |var| -> Result<PathBuf> {
-            let path = PathBuf::from(env::var_os(var).with_context(|| format!("set {var}"))?);
-            ensure!(path.is_file(), "{var} must name an existing file");
-            Ok(path)
-        };
-        let keychain = env::var_os("SHINKI_EMU_IOS_KEYCHAIN")
-            .map(|_| file("SHINKI_EMU_IOS_KEYCHAIN"))
-            .transpose()?;
-        let profile = file("SHINKI_EMU_IOS_PROVISIONING_PROFILE")?;
-        let entitlements = file("SHINKI_EMU_IOS_ENTITLEMENTS")?;
-        let developer_certificates = development_certificates(&profile, &entitlements)?;
-        Ok(Self {
-            identity,
-            keychain,
-            profile: Some(profile),
-            entitlements: Some(entitlements),
-            developer_certificates,
-        })
+pub(super) fn sign(path: &Path, app: bool) -> Result<()> {
+    super::checked(
+        Command::new("codesign")
+            .args(["--force", "--timestamp=none", "--sign", "-"])
+            .arg(path),
+    )?;
+    let mut verify = Command::new("codesign");
+    verify.args(["--verify", "--strict"]);
+    if app {
+        verify.arg("--deep");
     }
-
-    fn sign(&self, path: &Path, app: bool) -> Result<()> {
-        let mut command = Command::new("codesign");
-        command.args(["--force", "--timestamp=none", "--sign", &self.identity]);
-        if let Some(keychain) = &self.keychain {
-            command.arg("--keychain").arg(keychain);
-        }
-        if app && let Some(entitlements) = &self.entitlements {
-            command.arg("--entitlements").arg(entitlements);
-        }
-        // Do not serialize the command or signing diagnostics into CI reports.
-        let output = command.arg(path).output().context("launching codesign")?;
-        ensure!(
-            output.status.success(),
-            "codesign failed for {} ({})",
-            path.display(),
-            output.status
-        );
-        let mut verify = Command::new("codesign");
-        verify.args(["--verify", "--strict"]);
-        if app {
-            verify.arg("--deep");
-        }
-        super::checked(verify.arg(path))?;
-        Ok(())
-    }
-
-    pub(super) fn sign_app(&self, app: &Path) -> Result<()> {
-        self.sign(app, true)?;
-        if self.profile.is_some() {
-            let temp = tempfile::tempdir()?;
-            let prefix = temp.path().join("certificate");
-            let mut extract = std::ffi::OsString::from("--extract-certificates=");
-            extract.push(prefix);
-            let output = Command::new("codesign")
-                .args(["--display", "--verbose=2"])
-                .arg(extract)
-                .arg(app)
-                .output()?;
-            ensure!(
-                output.status.success()
-                    && String::from_utf8_lossy(&output.stderr).lines().any(|line| {
-                        line.starts_with("Authority=Apple Development:")
-                            || line.starts_with("Authority=iPhone Developer:")
-                    }),
-                "iOS device test apps must be signed with an Apple Development certificate"
-            );
-            let leaf = fs::read(temp.path().join("certificate0"))
-                .context("cannot extract the device app's signing certificate")?;
-            ensure!(
-                self.developer_certificates.contains(&leaf),
-                "the iOS Development signing certificate is not authorized by the provisioning profile"
-            );
-        }
-        Ok(())
-    }
-}
-
-fn development_certificates(profile: &Path, entitlements: &Path) -> Result<Vec<Vec<u8>>> {
-    use base64::Engine;
-    use std::io::Write;
-    let decoded = Command::new("security")
-        .args(["cms", "-D", "-i"])
-        .arg(profile)
-        .output()?;
-    ensure!(
-        decoded.status.success(),
-        "cannot decode the iOS development profile"
-    );
-    let mut plist = tempfile::NamedTempFile::new()?;
-    plist.write_all(&decoded.stdout)?;
-    let read = |path: &Path, key: &str| -> Result<String> {
-        let output = Command::new("/usr/libexec/PlistBuddy")
-            .args(["-c", &format!("Print :{key}")])
-            .arg(path)
-            .output()?;
-        ensure!(
-            output.status.success(),
-            "missing {key} in iOS device signing inputs"
-        );
-        Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
-    };
-    ensure!(
-        !read(plist.path(), "ProvisionedDevices:0")?.is_empty()
-            && read(plist.path(), "Entitlements:get-task-allow")? == "true"
-            && read(entitlements, "get-task-allow")? == "true",
-        "iOS device tests require a device-listed development profile and development entitlements"
-    );
-    let team = read(plist.path(), "TeamIdentifier:0")?;
-    let app = read(plist.path(), "Entitlements:application-identifier")?;
-    let requested = read(entitlements, "application-identifier")?;
-    ensure!(
-        (app == requested
-            || app
-                .strip_suffix('*')
-                .is_some_and(|prefix| requested.starts_with(prefix)))
-            && requested
-                .split_once('.')
-                .is_some_and(|(_, id)| id == APP_ID)
-            && read(entitlements, "com.apple.developer.team-identifier")? == team,
-        "iOS development profile and entitlements must authorize {APP_ID} on the same team"
-    );
-    let extract = |key: &str| -> Result<Option<String>> {
-        let output = Command::new("plutil")
-            .args(["-extract", key, "raw", "-o", "-"])
-            .arg(plist.path())
-            .output()?;
-        output
-            .status
-            .success()
-            .then(|| String::from_utf8(output.stdout))
-            .transpose()
-            .context("invalid provisioning profile plist")
-    };
-    let expires =
-        extract("ExpirationDate")?.context("missing development profile expiration date")?;
-    ensure!(
-        chrono::DateTime::parse_from_rfc3339(expires.trim())
-            .context("invalid development profile expiration date")?
-            > chrono::Utc::now(),
-        "the iOS development profile has expired"
-    );
-    let mut certificates = Vec::new();
-    while let Some(value) = extract(&format!("DeveloperCertificates.{}", certificates.len()))? {
-        certificates.push(
-            base64::engine::general_purpose::STANDARD
-                .decode(value.trim())
-                .context("invalid development certificate in the provisioning profile")?,
-        );
-    }
-    ensure!(
-        !certificates.is_empty(),
-        "the iOS development profile contains no signing certificate"
-    );
-    Ok(certificates)
+    super::checked(verify.arg(path))
 }
 
 fn validate_image(path: &Path, target: &str, framework_id: Option<&str>) -> Result<()> {
@@ -342,7 +174,7 @@ pub(crate) struct Manifest {
 
 fn distribution(target: &str) -> &'static str {
     if device(target) {
-        "development-device-test"
+        "ad-hoc-device-sideload"
     } else {
         "ad-hoc-simulator-test"
     }
@@ -452,7 +284,7 @@ impl Manifest {
     ) -> Result<()> {
         ensure!(
             self.distribution == distribution(target),
-            "iOS package must be signed for its test distribution channel"
+            "iOS package does not match its distribution channel"
         );
         self.validate_build(inv, target, version, commit)
     }
@@ -500,11 +332,10 @@ impl Manifest {
 
     pub(crate) fn verify_release_archive(&self, path: &Path) -> Result<()> {
         let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
-        self.verify_manifest_entry(&mut zip, MANIFEST)?;
         if device(&self.target) {
-            let ipa = zip.by_name_seek(&device_filename(&self.target, &self.version))?;
-            self.verify_app(&mut zip::ZipArchive::new(ipa)?, "Payload/ShinkiEMU.app")
+            self.verify_app(&mut zip, "Payload/ShinkiEMU.app")
         } else {
+            self.verify_manifest_entry(&mut zip, MANIFEST)?;
             self.verify_app(&mut zip, "ShinkiEMU-simulator-test.app")
         }
     }
@@ -540,9 +371,12 @@ impl Manifest {
         };
         exists(zip, &format!("{app}/shinki-emu-manager"))?;
         exists(zip, &format!("{app}/_CodeSignature/CodeResources"))?;
-        if device(&self.target) {
-            exists(zip, &format!("{app}/embedded.mobileprovision"))?;
-        }
+        let profile = format!("{app}/embedded.mobileprovision");
+        ensure!(
+            !zip.file_names()
+                .any(|path| path.is_ok_and(|path| path.eq_ignore_ascii_case(&profile))),
+            "the iOS archive must not ship a provisioning profile"
+        );
         let prefix = format!("{app}/Frameworks/");
         let mut actual = BTreeSet::new();
         for path in zip.file_names() {
@@ -603,7 +437,7 @@ impl Manifest {
 }
 
 pub(crate) fn device_filename(target: &str, version: &str) -> String {
-    format!("ShinkiEMU-{version}-{target}-device-test.ipa")
+    format!("ShinkiEMU-{version}-{target}-device-sideload.ipa")
 }
 
 pub(crate) fn read_manifest(
@@ -667,7 +501,6 @@ pub(crate) fn stage(
     inv: &Inventory,
     manager: &BuildArtifact,
     stage: &Path,
-    signing: &Signing,
     version: &str,
 ) -> Result<()> {
     let inputs = Inputs::from_environment()?;
@@ -683,12 +516,9 @@ pub(crate) fn stage(
     let mut records = BTreeMap::new();
     for core in inv.cores.iter().filter(|core| core.ios_framework) {
         let input = load_framework(&inputs, inv, core, target)?;
-        let record = stage_framework(core, target, stage, signing, input)
+        let record = stage_framework(core, target, stage, input)
             .with_context(|| format!("staging iOS Framework {}/{target}", core.id))?;
         records.insert(core.id.clone(), record);
-    }
-    if let Some(profile) = &signing.profile {
-        fs::copy(profile, stage.join("embedded.mobileprovision"))?;
     }
     let manifest = Manifest {
         schema: SCHEMA.into(),
@@ -707,7 +537,6 @@ fn stage_framework(
     core: &Core,
     target: &str,
     stage: &Path,
-    signing: &Signing,
     input: CoreInput,
 ) -> Result<Framework> {
     let id = &core.id;
@@ -733,9 +562,9 @@ fn stage_framework(
             &commit,
         )?,
     )?;
-    signing.sign(&framework, false)?;
+    sign(&framework, false)?;
 
-    // App-sealed sidecars hash the independently signed executable outside their own seal.
+    // Bind the delivered image to its receipt before recipient-side re-signing.
     let dir = stage.join("cores").join(id);
     fs::create_dir_all(&dir)?;
     let sha256 = package::sha256(&executable)?;
@@ -880,9 +709,6 @@ pub(crate) mod tests {
         put(&app.join(MANIFEST), &serde_json::to_vec(manifest).unwrap());
         put(&app.join("shinki-emu-manager"), b"manager");
         put(&app.join("_CodeSignature/CodeResources"), b"app seal");
-        if device(&manifest.target) {
-            put(&app.join("embedded.mobileprovision"), b"device provision");
-        }
         for (id, record) in &manifest.frameworks {
             let dir = app.join("Frameworks").join(format!("{id}.framework"));
             put(
@@ -937,23 +763,42 @@ pub(crate) mod tests {
         let manifest = manifest_for(inv, target, version, commit);
         let temp = crate::temporary::directory().unwrap();
         let stage = temp.path().join("stage");
-        put(
-            &stage.join(MANIFEST),
-            &serde_json::to_vec(&manifest).unwrap(),
-        );
         if device(target) {
-            let ipa_root = temp.path().join("ipa");
-            stage_app_fixture(&ipa_root.join("Payload/ShinkiEMU.app"), &manifest);
-            package::zip_entries(
-                &package::tree(&ipa_root).unwrap(),
-                &stage.join(device_filename(target, version)),
-            )
-            .unwrap();
+            stage_app_fixture(&stage.join("Payload/ShinkiEMU.app"), &manifest);
         } else {
+            put(
+                &stage.join(MANIFEST),
+                &serde_json::to_vec(&manifest).unwrap(),
+            );
             stage_app_fixture(&stage.join("ShinkiEMU-simulator-test.app"), &manifest);
         }
         package::zip_entries(&package::tree(&stage).unwrap(), out).unwrap();
         manifest
+    }
+
+    #[test]
+    fn sideload_ipa_rejects_publisher_provisioning_profile() {
+        let manifest = manifest_for(&inventory(), TARGETS[0], "0.1.0", &"a".repeat(40));
+        let temp = crate::temporary::directory().unwrap();
+        let stage = temp.path().join("sideload");
+        let app = stage.join("Payload/ShinkiEMU.app");
+        stage_app_fixture(&app, &manifest);
+        let archive = |name| {
+            let out = temp.path().join(name);
+            package::zip_entries(&package::tree(&stage).unwrap(), &out).unwrap();
+            out
+        };
+        manifest
+            .verify_release_archive(&archive("sideload.ipa"))
+            .unwrap();
+        put(&app.join("embedded.mobileprovision"), b"publisher profile");
+        let error = manifest
+            .verify_release_archive(&archive("profile.ipa"))
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("must not ship a provisioning profile"),
+            "{error}"
+        );
     }
 
     #[test]

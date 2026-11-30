@@ -186,7 +186,6 @@ pub fn bundle(
     name: &str,
     id: &str,
     version: &str,
-    ios_signing: Option<&ios_frameworks::Signing>,
 ) -> Result<PathBuf> {
     let parsed = semver::Version::parse(version)?;
     let version = format!("{}.{}.{}", parsed.major, parsed.minor, parsed.patch);
@@ -230,9 +229,7 @@ pub fn bundle(
             })
             .cloned(),
     );
-    if ios != ios_signing.is_some()
-        || (ios && (binaries.len() != 1 || !stage.join("Frameworks").is_dir()))
-    {
+    if ios && (binaries.len() != 1 || !stage.join("Frameworks").is_dir()) {
         bail!("the iOS Framework app must embed code under Frameworks, not as loose dylibs");
     }
     let contents = if ios {
@@ -319,8 +316,8 @@ pub fn bundle(
                 .arg(&main),
         )?;
     }
-    if let Some(signing) = ios_signing {
-        signing.sign_app(&app)?;
+    if ios {
+        ios_frameworks::sign(&app, true)?;
     } else if cfg!(target_os = "macos") {
         checked(
             Command::new("codesign")
@@ -360,7 +357,6 @@ mod tests {
                 "../escape",
                 "org.shinkirou.player",
                 "0.1.0",
-                None,
             )
             .is_err()
         );

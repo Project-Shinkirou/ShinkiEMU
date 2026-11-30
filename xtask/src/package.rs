@@ -556,9 +556,7 @@ pub fn package(
     if target.contains("android") {
         return package_android(inv, target, version, out);
     }
-    let ios_signing = crate::apple::ios_frameworks::target_supported(target)
-        .then(|| crate::apple::ios_frameworks::Signing::for_target(target))
-        .transpose()?;
+    let ios = crate::apple::ios_frameworks::target_supported(target);
     let result = build::package_artifact(inv, target, component, version)?;
     reject_overlap(&result.library, out)?;
     if let Some(target) = shinki_emu_build::ohos::Target::from_rust_target(target) {
@@ -579,7 +577,7 @@ pub fn package(
                 "THIRD_PARTY_NOTICES.md".into(),
             ),
         ];
-        if ios_signing.is_none() {
+        if !ios {
             entries.extend(binary::closure(
                 &result.library,
                 &search_dirs(inv, &result)?,
@@ -591,8 +589,10 @@ pub fn package(
         copy_entries(&entries, stage)?;
         drop(temp);
         fs::create_dir_all(stage.join("cores"))?;
-        let instructions = if ios_signing.is_some() {
-            "ShinkiEMU iOS test app. The signed cores are included in the app bundle."
+        let instructions = if crate::apple::ios_frameworks::device(target) {
+            "Re-sign the IPA and all its embedded Frameworks with your own signing identity and provisioning profile before sideloading."
+        } else if ios {
+            "ShinkiEMU iOS simulator app. The signed cores are included in the app bundle."
         } else {
             "Run shinki-emu-manager. Install cores from the Manager catalog."
         };
@@ -600,8 +600,8 @@ pub fn package(
             stage.join("README.md"),
             format!("# ShinkiEMU {version}\n\n{instructions}\n"),
         )?;
-        if let Some(signing) = &ios_signing {
-            crate::apple::ios_frameworks::stage(inv, &result, stage, signing, version)?;
+        if ios {
+            crate::apple::ios_frameworks::stage(inv, &result, stage, version)?;
         }
         if target == "x86_64-unknown-linux-gnu" {
             let icon = crate::icon::Icon::new()?;
@@ -633,13 +633,12 @@ pub fn package(
                 "ShinkiEMU",
                 "org.shinkirou.shinkiemu",
                 version,
-                ios_signing.as_ref(),
             )?;
-            if ios_signing.is_some() {
+            if ios {
                 let manifest = crate::apple::ios_frameworks::MANIFEST;
                 fs::copy(app.join(manifest), stage.join(manifest))?;
             }
-            if target == "aarch64-apple-ios" {
+            if crate::apple::ios_frameworks::device(target) {
                 let payload_stage = tempfile::tempdir_in(stage)?;
                 let payload = payload_stage.path().join("Payload");
                 fs::create_dir(&payload)?;
@@ -665,7 +664,7 @@ const ANDROID_TARGETS: [(&str, &str); 2] = [
 const ANDROID_BUNDLE_MANIFEST: &str = "assets/bundled.manifest";
 // The official APK signing certificate (SHA-256).
 const ANDROID_PRODUCTION_CERT: &str =
-    "c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc";
+    "c6e791c9354fccaebc6383e3ece96f21e02d541b2f8b54a5ec60dc36cfbd0f79";
 // The published manager-v0.1.0-beta.8 APK used versionCode 86.
 const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 86;
 

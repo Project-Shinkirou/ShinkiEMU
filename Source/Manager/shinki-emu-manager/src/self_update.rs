@@ -120,7 +120,7 @@ fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
     match platform {
         "android" => name.ends_with("-android-universal.apk"),
         "ohos" => name.ends_with(&format!("-ohos-{architecture}-debug-test-signed.hap")),
-        "ios" => name.contains(&format!("-ios-{architecture}-device")) && name.ends_with(".zip"),
+        "ios" => name.ends_with(&format!("-ios-{architecture}-device-sideload.ipa")),
         "windows" | "linux" | "macos" => name.ends_with(&format!("-{platform}-{architecture}.zip")),
         _ => false,
     }
