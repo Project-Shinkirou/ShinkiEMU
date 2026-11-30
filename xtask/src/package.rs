@@ -861,7 +861,7 @@ fn verify_android_certificate(signing: &str, expected: &str) -> Result<()> {
             "Signer #1" => 1 << 0,
             "V1 Signer:" => 1 << 1,
             "V2 Signer:" => 1 << 2,
-            "V3 Signer:" => 1 << 3,
+            "V3 Signer:" | "V3.0 Signer:" => 1 << 3,
             "V3.1 Signer:" => 1 << 4,
             "V3.2 Signer:" => 1 << 5,
             "V4 Signer:" => 1 << 6,
@@ -1216,6 +1216,7 @@ mod android_tests {
         let legacy = format!("Signer #1 certificate SHA-256 digest: {debug_cert}");
         let modern = format!("V2 Signer: certificate SHA-256 digest: {debug_cert}");
         let v3 = format!("V3 Signer: certificate SHA-256 digest: {debug_cert}");
+        let v3_0 = format!("V3.0 Signer: certificate SHA-256 digest: {debug_cert}");
         let production =
             format!("V3 Signer: certificate SHA-256 digest: {ANDROID_PRODUCTION_CERT}");
         let count = "Number of signers: 1";
@@ -1223,6 +1224,7 @@ mod android_tests {
             format!("{count}\n{legacy}"),
             format!("{count}\n{modern}"),
             format!("{count}\n{modern}\n{v3}"),
+            format!("{count}\n{modern}\n{v3_0}"),
         ] {
             assert!(verify_android_certificate(&signing, &debug_cert).is_ok());
         }
@@ -1232,6 +1234,7 @@ mod android_tests {
             format!("{count}\n{production}"),
             format!("{count}\n{modern}\n{production}"),
             format!("{count}\n{modern}\n{modern}"),
+            format!("{count}\n{v3}\n{v3_0}"),
             format!("{count}\n{count}\n{modern}"),
             format!("Number of signers: 2\n{modern}"),
             format!("{count}\n{legacy}\nSigner #2 certificate SHA-256 digest: {debug_cert}"),

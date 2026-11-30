@@ -470,7 +470,8 @@ fn activate(
         // app-bundled image and let iOS enforce its executable signature.
         #[cfg(all(target_os = "ios", not(any(target_abi = "sim", target_arch = "x86_64"))))]
         if !core.bundled
-            || crate::platform::bundled_core_library(plugin_id).as_ref() != Some(&core.library)
+            || shinki_emu_manager::platform::bundled_core_library(plugin_id).as_deref()
+                != Some(core.library.as_path())
         {
             return Err("SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE".into());
         }
