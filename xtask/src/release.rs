@@ -332,7 +332,9 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
         let mut android_signing = None;
         if device {
             fs::rename(
-                package_dir.join(crate::apple::ios_frameworks::device_filename(target, version)),
+                package_dir.join(crate::apple::ios_frameworks::device_filename(
+                    target, version,
+                )),
                 &archive,
             )?;
         } else if extension != "zip" {

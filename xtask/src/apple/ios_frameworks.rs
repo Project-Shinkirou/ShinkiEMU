@@ -533,12 +533,7 @@ pub(crate) fn stage(
     Ok(())
 }
 
-fn stage_framework(
-    core: &Core,
-    target: &str,
-    stage: &Path,
-    input: CoreInput,
-) -> Result<Framework> {
+fn stage_framework(core: &Core, target: &str, stage: &Path, input: CoreInput) -> Result<Framework> {
     let id = &core.id;
     let CoreInput {
         manifest: mut sidecar,
@@ -796,7 +791,9 @@ pub(crate) mod tests {
             .verify_release_archive(&archive("profile.ipa"))
             .unwrap_err();
         assert!(
-            error.to_string().contains("must not ship a provisioning profile"),
+            error
+                .to_string()
+                .contains("must not ship a provisioning profile"),
             "{error}"
         );
     }
