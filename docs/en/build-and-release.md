@@ -84,7 +84,7 @@ iOS test packaging takes already linked ABI v3 core inputs from the owning repos
 
 The Framework roster comes from `ios_framework` in [`build/cores.toml`](../../build/cores.toml). An adapter that needs its resources below the Framework root can declare a portable `ios_resource_subdir`. Stage all inputs for the selected target and set `SHINKI_EMU_CORE_INPUTS` and `SHINKI_EMU_CORE_INPUT_LOCK` as described in the [release runbook](release-runbook.md#package-and-release).
 
-Install `cargo-about` as above. For a device build, set `SHINKI_EMU_IOS_SIGN_IDENTITY` to an Apple Development signing identity with its private key in Keychain. Set `SHINKI_EMU_IOS_PROVISIONING_PROFILE` to the development profile for `org.shinkirou.shinkiemu` and the test device, and `SHINKI_EMU_IOS_ENTITLEMENTS` to the matching entitlements file. The simulator uses ad hoc signing and needs none of these inputs.
+Install `cargo-about` as above. Both device and simulator packages use ad hoc signatures for the app and every Framework. Packaging does not read Apple signing credentials or include a provisioning profile.
 
 ```sh
 target=aarch64-apple-ios-sim
@@ -93,7 +93,7 @@ cargo xtask package \
   --target "$target" --manager --version "$version" --out ".work/ios-test-$target"
 ```
 
-The simulator output is `ShinkiEMU-simulator-test.app`; the device output is a `*-device-test.ipa` containing `Payload/ShinkiEMU.app` with `embedded.mobileprovision`. Packaging verifies target, ABI export and native closure, signs each Framework before signing the app, and records the Manager commit, core origins and executable hashes in `ios.json`. Release preparation checks the manifest against the exact Manager commit and archive.
+The simulator output is `ShinkiEMU-simulator-test.app`; the device output is a `*-device-sideload.ipa` containing `Payload/ShinkiEMU.app`. Re-sign the app and all embedded Frameworks with your own signing identity and matching provisioning profile before sideloading on a device. Check the original archive hash before re-signing: `ios.json` records the delivered images, and signing changes their bytes.
 
 For runtime acceptance, verify that opening Manager and scanning games do not load core code. For each core, open a known game, confirm ABI v3 selection and a first frame, then close and reopen in the same process. Check for dyld errors or duplicate Objective-C classes.
 

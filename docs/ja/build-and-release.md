@@ -85,7 +85,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 [`build/cores.toml`](../../build/cores.toml) の `ios_framework` が指定する全コアについて、対象に合わせた[リンク済み入力](#モバイル用の入力)を用意します。実機は `aarch64-apple-ios`、シミュレーターは `aarch64-apple-ios-sim` または `x86_64-apple-ios` を選びます。Manager はアプリ内の署名済み ABI v3 フレームワークだけをロードします。コアをダウンロードしたり、静的コアに切り替えたりはしません。
 
-上記の手順で `cargo-about` を導入します。実機向けには `SHINKI_EMU_IOS_SIGN_IDENTITY` に Apple Development の署名 ID を指定し、対応する秘密鍵をキーチェーンに入れます。`SHINKI_EMU_IOS_PROVISIONING_PROFILE` に `org.shinkirou.shinkiemu` とテスト端末に対応する開発用プロファイルを、`SHINKI_EMU_IOS_ENTITLEMENTS` にそのプロファイルに合った権限ファイルを指定します。シミュレーターは ad hoc 署名を使うため、これらの入力は不要です。
+上記の手順で `cargo-about` を導入します。実機用とシミュレーター用のどちらも、アプリと内蔵フレームワークを ad hoc 署名します。ビルドに Apple の署名資格情報は不要で、プロビジョニングプロファイルも同梱しません。
 
 ```sh
 target=aarch64-apple-ios-sim
@@ -94,7 +94,7 @@ cargo xtask package \
   --target "$target" --manager --version "$version" --out ".work/ios-test-$target"
 ```
 
-シミュレーターの出力は `ShinkiEMU-simulator-test.app` です。実機用の `*-device-test.ipa` には `Payload/ShinkiEMU.app` とアプリ内の `embedded.mobileprovision` が入ります。各フレームワークを先に署名し、その後にアプリを署名します。`ios.json` には Manager のコミットとは別に各コアの出所とハッシュを記録し、実際のパッケージと照合します。
+シミュレーターの出力は `ShinkiEMU-simulator-test.app` です。実機用の `*-device-sideload.ipa` には `Payload/ShinkiEMU.app` が入ります。実機にサイドロードする前に、ご自身の署名 ID と対応するプロビジョニングプロファイルを使い、アプリと内蔵フレームワークをすべて再署名してください。`ios.json` のハッシュは配布時のファイルに対するものです。再署名前に元のアーカイブを検証してください。
 
 Manager の起動やスキャンではコアがロードされないことを確認します。各コアで動作実績のあるゲームを開き、ABI v3 と最初のフレームを確認してから、同じプロセスでゲームを開き直します。ログに dyld エラーや Objective-C クラスの重複がないことも確認します。
 

@@ -89,7 +89,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 为 [`build/cores.toml`](../../build/cores.toml) 中 `ios_framework` 选中的每个核心准备对应目标的[已链接输入](#移动端打包输入)。真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。Manager 只从应用包加载签名的 ABI v3 Framework，不下载核心，也不回退到静态核心。
 
-先按上文安装 `cargo-about`。真机打包时，把 `SHINKI_EMU_IOS_SIGN_IDENTITY` 设为 Apple Development 签名身份，确保钥匙串内有对应私钥。`SHINKI_EMU_IOS_PROVISIONING_PROFILE` 指向适用于 `org.shinkirou.shinkiemu` 和测试设备的开发描述文件，`SHINKI_EMU_IOS_ENTITLEMENTS` 指向与该描述文件匹配的权限文件。模拟器用 ad hoc 签名，不需要这三项。
+先按上文安装 `cargo-about`。真机和模拟器包都对应用和内置 Framework 做 ad hoc 签名，打包不读取 Apple 签名凭据，也不内置描述文件。
 
 ```sh
 target=aarch64-apple-ios-sim
@@ -98,7 +98,7 @@ cargo xtask package \
   --target "$target" --manager --version "$version" --out ".work/ios-test-$target"
 ```
 
-模拟器产出 `ShinkiEMU-simulator-test.app`；真机产出 `*-device-test.ipa`，其中的 `Payload/ShinkiEMU.app` 含 `embedded.mobileprovision`。打包时先逐个签名 Framework，再签名应用。`ios.json` 分开记录 Manager 提交、各核心的来源和哈希，并与实际应用包核对。
+模拟器产出 `ShinkiEMU-simulator-test.app`；真机产出 `*-device-sideload.ipa`，含 `Payload/ShinkiEMU.app`。侧载前请使用自己的签名身份和匹配的描述文件重签应用及所有内置 Framework。`ios.json` 中的哈希对应交付原件，请在重签前验证原始 IPA。
 
 验收时，先确认打开 Manager 或扫描游戏不会加载核心。再用各核心已有的可玩样本验证 ABI v3 和首帧，在同一进程内关闭并重开游戏。查看日志中是否有 dyld 错误或 Objective-C 类名冲突。
 

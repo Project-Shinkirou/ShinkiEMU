@@ -36,7 +36,7 @@ For a release APK, `cargo xtask package` checks the official signing certificate
 The APK metadata check accepts `minSdkVersion` from current Android Build Tools
 and `sdkVersion` from older badging output; both must indicate API 28.
 
-macOS packaging produces a `.app`. iOS packages are for testing: simulators use ad hoc-signed `.app` bundles; a device-test `.ipa` requires an Apple Development identity, matching development profile and entitlements on a private Xcode builder. See [iOS test distribution](build-and-release.md#ios-test-distribution) for the signing variables. Ordinary CI does not receive signing credentials or produce an installable IPA.
+macOS packaging produces a `.app`. iOS simulators use ad hoc-signed `.app` bundles. The device asset is an ad hoc-signed `*-device-sideload.ipa` without a publisher provisioning profile. Recipients re-sign the app and its embedded Frameworks with their own identity and profile before sideloading. See [iOS test distribution](build-and-release.md#ios-test-distribution).
 
 For iOS and OHOS, stage the already linked producer library, `core.json`, its payload files and `origin.json` under `<target>/<plugin_id>/` in `SHINKI_EMU_CORE_INPUTS`. Map each relative `<target>/<plugin_id>/origin.json` path to its reviewed SHA-256 in `SHINKI_EMU_CORE_INPUT_LOCK`, using the same schema as for the Android host receipts. Verify the producer repository, commit, target and manifest digest before recording the receipt hash; a receipt alone does not grant trust. Manager verifies the declared roster and hashes before composing and signing the host. The resulting records distinguish the Manager commit from the bundled core commits.
 

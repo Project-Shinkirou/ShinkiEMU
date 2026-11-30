@@ -29,7 +29,7 @@ APK は `kirikiroid2-web` と `krkr2` の各 fork が生成した Java、AIDL、
 
 正式 APK の署名には `SHINKI_EMU_ANDROID_KEYSTORE`（パス）または `SHINKI_EMU_ANDROID_KEYSTORE_BASE64` と、`SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD`、`SHINKI_EMU_ANDROID_KEY_ALIAS`、`SHINKI_EMU_ANDROID_KEY_PASSWORD` を指定します。`SHINKI_EMU_ANDROID_VERSION_CODE` は前回公開した値より大きくしてください。`package` は正式な署名証明書、パッケージ ID `org.shinkirou.shinkiemu`、指定された `versionName` と `versionCode`、`minSdk` 28 を照合します。
 
-macOS では `.app` を作ります。iOS はテスト配布です。シミュレーター用 `.app` は ad hoc 署名、実機用 `.ipa` は Apple Development の証明書と対応する開発用プロファイルを使用します。OHOS は SDK のテスト PKI で署名した ARM64 の配布テスト用 HAP を DevEco で作ります。x86_64 HAP はローカル QA 専用です。iOS と OHOS には、対象用にあらかじめリンクした ABI v3 ライブラリを組み込みます。`<target>/<plugin_id>/origin.json` を同じ審査済みロックで照合して、Manager のコミットとは別に各コアのコミットとハッシュを記録します。入力の構成と署名の設定は[モバイル用の入力](build-and-release.md#モバイル用の入力)を参照してください。通常の CI は署名シークレットやインストール可能な実機 IPA を扱いません。
+macOS では `.app` を作ります。iOS のシミュレーター用 `.app` と実機用 `*-device-sideload.ipa` は ad hoc 署名です。実機用 IPA にプロビジョニングプロファイルは含まれません。利用者が自身の署名 ID とプロファイルでアプリと内蔵フレームワークを再署名し、サイドロードします。OHOS は SDK のテスト PKI で署名した ARM64 の配布テスト用 HAP を DevEco で作ります。x86_64 HAP はローカル QA 専用です。iOS と OHOS の入力とハッシュの照合方法は[モバイル用の入力](build-and-release.md#モバイル用の入力)を参照してください。
 
 `SHINKI_EMU_MANAGER_FEATURES` でパッケージング時に追加する Cargo feature をカンマ区切りで指定できます。
 

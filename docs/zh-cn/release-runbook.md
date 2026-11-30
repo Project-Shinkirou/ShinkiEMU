@@ -32,7 +32,7 @@ APK 通过随包适配器转发生命周期事件。核心专用 JNI 留在适�
 
 制作正式 APK 时，`cargo xtask package` 核对正式签名证书、包名 `org.shinkirou.shinkiemu`、指定的 `versionName` 和 `versionCode`，以及 `minSdk` 28。私有签名构建须用 `SHINKI_EMU_ANDROID_VERSION_CODE` 指定高于上一公开版本的值，否则已安装的用户无法升级。
 
-macOS 产出 `.app`。iOS 模拟器 `.app` 用 ad hoc 签名，真机测试 `.ipa` 用 Apple Development 证书和匹配的开发描述文件。Manager 签名时消费各核心仓库生成的已链接输入，并用产品提交分别核对宿主、各核心来源及文件哈希。普通 CI 不读取签名密钥，也不生成可安装的 IPA。
+macOS 产出 `.app`。iOS 模拟器 `.app` 和真机 `*-device-sideload.ipa` 使用 ad hoc 签名。真机 IPA 不内置描述文件，接收方用自己的签名身份和描述文件重签应用与内置 Framework 后侧载。Manager 只消费各核心仓库的已链接输入，分别核对宿主提交、核心来源和文件哈希。
 
 打包时用 `SHINKI_EMU_MANAGER_FEATURES` 追加 Cargo feature，以逗号分隔。OHOS 的 ARM64 HAP 随包提供独立的 Musica 库，使用 OpenHarmony SDK 测试 PKI 签名；x86_64 HAP 仍仅用于本地 QA。
 
