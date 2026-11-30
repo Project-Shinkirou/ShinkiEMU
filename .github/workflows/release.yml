@@ -1,74 +1,74 @@
-name: Manager desktop release preparation
-# Mobile hosts compose separately reviewed core artifacts on private builders.
+name: Manager release
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Manager product SemVer
-        required: false
-      source_commit:
-        description: 'Optional exact lowercase 40-hex product SHA; omit to use the workflow commit'
-        type: string
-        required: false
-      release_scope:
-        description: 'Platforms covered by this release'
-        type: choice
-        options: [all, windows-android]
-        default: all
-      upload_packages:
-        description: Confirm redistribution rights for all uploaded packages when preparing on the public repository
-        type: boolean
-        default: false
+  push:
+    tags: ['manager-v*']
+concurrency:
+  group: manager-release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 env:
   CARGO_INCREMENTAL: '0'
-  RELEASE_SCOPE: ${{ inputs.release_scope || 'all' }}
 jobs:
   select:
+    if: github.repository == 'Project-Shinkirou/ShinkiEMU' && !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      mobile: ${{ steps.select.outputs.mobile }}
       version: ${{ steps.select.outputs.version }}
       release_tag: ${{ steps.select.outputs.release_tag }}
       source_commit: ${{ steps.select.outputs.source_commit }}
     steps:
-      - name: Require permission to upload binaries on the public repository
-        if: github.event.repository.private != true && inputs.upload_packages != true
-        run: |
-          echo "::error::Workflow artifacts are downloadable by readers of the public repository. Use local preparation or confirm redistribution rights with upload_packages=true."
-          exit 1
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source_commit || github.sha }}
-      - run: rustup show
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the tag to name a commit already on main
+        shell: bash
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - id: select
         shell: pwsh
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-          EXPECTED_SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:EXPECTED_SOURCE_COMMIT -cnotmatch '^[0-9a-f]{40}$') { throw 'source_commit must be an exact lowercase 40-hex product SHA' }
-          $sourceCommit = (git rev-parse HEAD).Trim()
-          if ($sourceCommit -cne $env:EXPECTED_SOURCE_COMMIT) { throw 'Checked-out product SHA differs from the selected source_commit' }
-          "source_commit=$sourceCommit" >> $env:GITHUB_OUTPUT
-          "Workflow dispatch SHA: $env:GITHUB_SHA; actual product/source SHA: $sourceCommit; scope=$env:RELEASE_SCOPE" >> $env:GITHUB_STEP_SUMMARY
-          $matrixArguments = @('xtask', 'matrix', '--json', '--ci')
-          if ($env:RELEASE_SCOPE -ne 'all') {
-            $matrixArguments += @('--scope', $env:RELEASE_SCOPE)
+          if (!$env:SOURCE_BASE) {
+            throw 'Configure MANAGER_RELEASE_SOURCE_BASE before tagging a release.'
           }
-          $rows = @((cargo @matrixArguments | ConvertFrom-Json).include | Where-Object {
-            $_.component -ceq 'manager' -and $_.platform -cin @('windows', 'linux', 'macos')
+          $sourceCommit = (git rev-parse HEAD).Trim()
+          $version = $env:RELEASE_TAG.Substring('manager-v'.Length)
+          $identity = cargo xtask release --component manager --dry-run --version $version | ConvertFrom-Json
+          if ($identity.release_tag -cne $env:RELEASE_TAG -or $identity.source_commit -cne $sourceCommit) {
+            throw 'Invalid Manager tag or source commit.'
+          }
+          $rows = @((cargo xtask matrix --json --ci | ConvertFrom-Json).include | Where-Object {
+            $_.component -ceq 'manager' -and $_.target -cin $identity.targets -and
+              $_.platform -cin @('windows', 'linux', 'macos')
           })
-          if ($rows.Count -eq 0) { throw 'No hosted Manager desktop targets in this scope' }
-          $arguments = @('xtask', 'release', '--component', 'manager', '--dry-run', '--version', "$env:INPUT_VERSION".Trim())
-          if ($env:RELEASE_SCOPE -ne 'all') { $arguments += @('--scope', $env:RELEASE_SCOPE) }
-          $identity = cargo @arguments | ConvertFrom-Json
+          $mobile = @(
+            @{target='aarch64-linux-android'; runner='shinki-manager-android'},
+            @{target='aarch64-apple-ios'; runner='shinki-manager-ios'},
+            @{target='aarch64-unknown-linux-ohos'; runner='shinki-manager-ohos'}
+          )
+          $actual = ((@($rows.target) + @($mobile.target)) | Sort-Object) -join ','
+          if ($rows.Count -ne 4 -or $actual -cne (($identity.targets | Sort-Object) -join ',')) {
+            throw 'Release plan must include all four desktop and three mobile build rows.'
+          }
+          "source_commit=$sourceCommit" >> $env:GITHUB_OUTPUT
+          "mobile=$(@{include=$mobile} | ConvertTo-Json -Compress -Depth 8)" >> $env:GITHUB_OUTPUT
           "matrix=$(@{include=$rows} | ConvertTo-Json -Compress -Depth 8)" >> $env:GITHUB_OUTPUT
           "version=$($identity.version)" >> $env:GITHUB_OUTPUT
           "release_tag=$($identity.release_tag)" >> $env:GITHUB_OUTPUT
           "Manager release $($identity.release_tag) from $sourceCommit" >> $env:GITHUB_STEP_SUMMARY
+      - name: Require the tagged source and relinking materials to be public
+        env:
+          VERSION: ${{ steps.select.outputs.version }}
+          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
+        run: |
+          cargo xtask release --component manager --dry-run --version "$VERSION" > release-plan.json
+          python3 .github/scripts/publish-manager.py --check-sources release-plan.json "$SOURCE_BASE"
   build:
     needs: select
     strategy:
@@ -86,6 +86,7 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.source_commit }}
           lfs: true
+          persist-credentials: false
       - uses: actions/cache@v5
         with:
           path: .work/vcpkg-binary-cache
@@ -114,62 +115,135 @@ jobs:
       - name: Prepare release files
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo xtask release --component manager --target $env:TARGET --version $env:VERSION --scope $env:RELEASE_SCOPE
+        run: cargo xtask release --component manager --target $env:TARGET --version $env:VERSION
       - uses: actions/upload-artifact@v7
         with:
           name: release-files-manager@${{ matrix.target }}
-          path: .work/release/
-          include-hidden-files: true
+          path: .work/release/${{ needs.select.outputs.release_tag }}/${{ matrix.target }}
           if-no-files-found: error
-  handoff:
+  mobile:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.mobile) }}
+    runs-on: [self-hosted, '${{ matrix.runner }}']
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.select.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+      SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.source_commit }}
+          lfs: true
+          persist-credentials: false
+      - name: Build and verify the signed mobile package
+        env:
+          SHINKI_EMU_ANDROID_KEYSTORE_BASE64: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEYSTORE_BASE64 || '' }}
+          SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD || '' }}
+          SHINKI_EMU_ANDROID_KEY_ALIAS: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEY_ALIAS || '' }}
+          SHINKI_EMU_ANDROID_KEY_PASSWORD: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = $env:MANAGER_RELEASE_INPUT_ROOT
+          if (!$root -or ![IO.Path]::IsPathFullyQualified($root)) {
+            throw 'Set the runner service environment MANAGER_RELEASE_INPUT_ROOT to an absolute local path.'
+          }
+          $inputDir = Join-Path $root $env:RELEASE_TAG $env:SOURCE_COMMIT $env:TARGET
+          $env:SHINKI_EMU_CORE_INPUTS = Join-Path $inputDir 'inputs'
+          $env:SHINKI_EMU_CORE_INPUT_LOCK = Join-Path $inputDir 'input-lock.json'
+          $stagedPath = (Resolve-Path $inputDir).Path
+          $checkout = (Resolve-Path .).Path
+          if ($stagedPath -eq $checkout -or $stagedPath.StartsWith($checkout + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Keep reviewed inputs outside the checkout.'
+          }
+          if ($env:TARGET -eq 'aarch64-linux-android') {
+            $env:SHINKI_EMU_ANDROID_VERSION_CODE = (Get-Content -Raw -LiteralPath (Join-Path $inputDir 'android-version-code')).Trim()
+          }
+          rustup target add $env:TARGET
+          if ($env:TARGET -eq 'aarch64-linux-android') { rustup target add x86_64-linux-android }
+          cargo xtask release --component manager --target $env:TARGET --version $env:VERSION
+          $receipt = Get-Content -Raw -LiteralPath ".work/release/$env:RELEASE_TAG/$env:TARGET/release.json" | ConvertFrom-Json
+          if ($env:TARGET -eq 'aarch64-linux-android' -and $receipt.android_signing -cne 'release') {
+            throw 'Public Android builds require the configured production signing key.'
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files-manager@${{ matrix.target }}
+          path: .work/release/${{ needs.select.outputs.release_tag }}/${{ matrix.target }}
+          if-no-files-found: error
+  dmg:
     needs: [select, build]
-    if: ${{ !cancelled() && needs.select.result == 'success' }}
+    runs-on: macos-15-intel
+    env:
+      VERSION: ${{ needs.select.outputs.version }}
+      SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.source_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files-manager@x86_64-apple-darwin
+          path: prepared/x86_64-apple-darwin
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files-manager@aarch64-apple-darwin
+          path: prepared/aarch64-apple-darwin
+      - run: python3 .github/scripts/manager-dmg.py prepared "$VERSION" "$SOURCE_COMMIT" "ShinkiEMU-Manager-$VERSION-macos-universal.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manager-macos-dmg
+          path: ShinkiEMU-Manager-*-macos-universal.dmg
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: [select, build, mobile, dmg]
     runs-on: ubuntu-24.04
     permissions:
+      contents: write
       actions: read
     env:
       VERSION: ${{ needs.select.outputs.version }}
+      RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+      SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.source_commit }}
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: release-files-manager@*
-          path: .work/release/
-          merge-multiple: true
-      - name: Require every Manager desktop build row
+          path: prepared
+      - uses: actions/download-artifact@v8
+        with:
+          name: manager-macos-dmg
+          path: image
+      - name: Verify all original binary receipts
         shell: bash
-        env:
-          MATRIX: ${{ needs.select.outputs.matrix }}
-          RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
-          SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
         run: |
           set -euo pipefail
-          # Prepared files sit at .work/release/<tag>/<target>/release.json.
-          missing=$(jq -r '.include[].target' <<<"$MATRIX" \
-            | while IFS= read -r target; do test -f ".work/release/$RELEASE_TAG/$target/release.json" || printf '%s ' "$target"; done)
-          if test -n "$missing"; then
-            echo "- **Manager $VERSION incomplete**: build rows failed or were cancelled: $missing" >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::Manager missing prepared build rows: $missing"
-            exit 1
-          fi
+          cargo xtask release --component manager --version "$VERSION" --dry-run > release-plan.json
+          jq -e --arg commit "$SOURCE_COMMIT" --arg tag "$RELEASE_TAG" \
+            '.source_commit == $commit and .release_tag == $tag' release-plan.json
+          root=".work/release/$RELEASE_TAG"
+          mkdir -p "$root"
           while IFS= read -r target; do
-            jq -e --arg version "$VERSION" --arg target "$target" --arg scope "$RELEASE_SCOPE" --arg commit "$SOURCE_COMMIT" \
-              '.component == "manager" and .version == $version and .target == $target and .release_scope == $scope and .source_commit == $commit' \
-              ".work/release/$RELEASE_TAG/$target/release.json" >/dev/null
-          done < <(jq -r '.include[].target' <<<"$MATRIX")
-      - name: Show private mobile composition instructions
-        run: |
-          {
-            echo "The desktop artifacts are not the complete Manager release."
-            echo "Check each target's release.json source_commit against \`git rev-parse HEAD\` before combining artifacts. The workflow dispatch SHA is not the product SHA when source_commit is supplied."
-            echo "Download this run's release-files-manager@* artifacts and merge their contents into .work/release/."
-            echo 'Prepare Android, iOS, and OpenHarmony rows as applicable on private builders. Set SHINKI_EMU_CORE_INPUTS and SHINKI_EMU_CORE_INPUT_LOCK to the reviewed producer inputs.'
-            echo '```sh'
-            echo "cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version $VERSION"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Summarize verified handoff
+            mv "prepared/release-files-manager@$target" "$root/$target"
+          done < <(jq -r '.targets[]' release-plan.json)
+          cargo xtask release --component manager --version "$VERSION" --verify
+      - name: Publish exact binaries after verifying public source material
         env:
-          SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
-        run: |
-          echo "Prepared Manager $VERSION for scope $RELEASE_SCOPE from product SHA $SOURCE_COMMIT." >> "$GITHUB_STEP_SUMMARY"
-          echo 'Download the release-files artifacts for inspection. After reviewing the exact binaries and redistribution materials, publish locally with cargo xtask release --publish. This workflow does not create tags or releases.' >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
+        run: >-
+          python3 .github/scripts/publish-manager.py "$GITHUB_REPOSITORY" "$RELEASE_TAG"
+          release-plan.json ".work/release/$RELEASE_TAG"
+          "image/ShinkiEMU-Manager-$VERSION-macos-universal.dmg" "$SOURCE_BASE"

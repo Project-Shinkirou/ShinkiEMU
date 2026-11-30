@@ -32,12 +32,6 @@ pub fn capture(cmd: &mut Command) -> Result<Vec<u8>> {
     }
     Ok(output.stdout)
 }
-pub fn client() -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
-        .user_agent("Project-Shinkirou-xtask")
-        .timeout(std::time::Duration::from_secs(600))
-        .build()?)
-}
 pub fn ndk_root(inv: &Inventory) -> Result<PathBuf> {
     #[derive(serde::Deserialize)]
     struct AndroidPin {

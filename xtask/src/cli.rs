@@ -59,22 +59,23 @@ pub enum Command {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Prepare one Manager release target, or publish every prepared target.
+    /// Plan, prepare or verify Manager packages for the tag release workflow.
     Release {
         /// Use `manager`. Core releases belong to their owner repositories.
         #[arg(long)]
         component: String,
-        #[arg(long, required_unless_present_any = ["publish", "dry_run"], conflicts_with_all = ["publish", "dry_run"])]
+        #[arg(long, required_unless_present_any = ["verify", "dry_run"], conflicts_with_all = ["verify", "dry_run"])]
         target: Option<String>,
         #[arg(long, default_value = "")]
         version: String,
-        /// Apply the same platform scope to preparation and publication.
+        /// Select the same targets for planning, preparation and verification.
         #[arg(long)]
         scope: Option<crate::release::Scope>,
-        #[arg(long)]
-        publish: bool,
+        /// Require and verify every prepared target in the selected scope.
+        #[arg(long, conflicts_with = "dry_run")]
+        verify: bool,
         /// Print the release version and targets without building.
-        #[arg(long, conflicts_with = "publish")]
+        #[arg(long)]
         dry_run: bool,
     },
     Metadata {

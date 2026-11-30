@@ -38,37 +38,23 @@ macOS 产出 `.app`。iOS 模拟器 `.app` 和真机 `*-device-sideload.ipa` 使
 
 Manager 和自研核心各自使用所属仓库的 SemVer。外部核心的版本由原项目的真实标签或分支、完整上游提交、适配仓库与提交、`adapter_branch` 和经审查的 `release_sequence` 计算；Manager 的 Cargo 依赖不参与计算。标签保持 `manager-v<semver>`、`core-<slug>-v<semver>` 和 `core-<slug>-<version>`。外部核心重新发行须使用未公开的经确认序号，目录按序号选最新版。
 
-```sh
-cargo xtask release --component manager --dry-run
-cargo xtask release --component manager --target x86_64-pc-windows-msvc
-```
+### 通过 tag 发布 Manager
 
-`--dry-run` 只列出 Manager 版本、标签和目标；`--target` 将该目标的产物和 `release.json` 写入 `.work/release/<tag>/<target>/`。`--publish` 使用 `GH_TOKEN` 或 `GITHUB_TOKEN` 发布已审核的 Manager 文件，不发布核心，也不自动提交核心目录。只发 Windows/Android 时，三步均传 `--scope windows-android`。
+发布前，按[对应源码审查说明](../../xtask/README.md#redistribution-review)准备独立公开存储，检查实际分发组件的许可、精确源码及重链接材料。配置仓库变量 `MANAGER_RELEASE_SOURCE_BASE`。GitHub 自动生成的源码链接不受影响；工作流只上传二进制附件，另在 Release 正文链接对应源码。
 
-每份发布记录都要标明本次发布的产品提交。记录来自其他提交，或未记录提交时，需要重新打包。
+为[发布工作流](../../.github/workflows/release.yml)注册专用、临时 self-hosted runner，限制为可信发布标签：`shinki-manager-android`（JDK、Android SDK、NDK）、`shinki-manager-ios`（macOS、Xcode）、`shinki-manager-ohos`（Windows、DevEco SDK）。各构建机预装 PowerShell 7、Git LFS、Rust 和锁定版 `cargo-about`。Android 使用正式签名 secret；OHOS 的 `SHINKI_EMU_OHOS_SIGNING_DIR` 指向工作区外的测试签名目录。限制 `manager-v*` tag 的创建和删除权限。
 
-实玩和 QA 结果供维护者发版时参考，不阻断编译。按实际二进制核对许可、对应源码和重链接材料，包括 [Ren’Py 的分发要求](../licenses/renpy/README.md)。把可公开的材料放进 `.work/release/<tag>/redistribution.zip`。根目录的 `SOURCE.md` 按产物列明许可、精确源码来源和适用的替换或重链接步骤。不要打包未获分发许可的 SDK、游戏资源或密钥。发布工具校验[绑定到本次二进制的收据](../../xtask/README.md#redistribution-review)，上传材料后才公开。
+在各移动 runner 的服务环境里把 `MANAGER_RELEASE_INPUT_ROOT` 设为本机绝对路径，并在 `<根目录>/<tag>/<commit>/<target>/` 下放置 `inputs/` 和 `input-lock.json`。Android 还需要 `android-version-code`，填写大于上一版的正式版本号。Manager 不从会变动的分支自动下载核心输入。
 
-[发布工作流](../../.github/workflows/release.yml)只准备 Manager 桌面包。Android、iOS 和 OpenHarmony 由持有签名材料的构建机使用私有审查后的核心输入组装。维护者核对全部产物及对应源码后，在本地执行 `cargo xtask release --component manager --publish`。
-
-公有仓库的 Actions 产物不是私测渠道。只有已核对所选二进制的上传许可，才使用 `upload_packages=true`；否则在本地或私有仓库准备。
-
-可以用 `source_commit` 指定确切的 40 位产品提交。指定后，触发工作流的 SHA 与产品 SHA 分开记录。
-
-发布全平台 Manager 时，用成功的桌面构建运行编号（`RUN_ID`）下载产物。合并前，检查每个目标的 `release.json`：其中的 `source_commit` 必须等于发布用检出的提交，不要求工作流触发提交相同。
+在已进入 `main` 的审核提交上执行：
 
 ```sh
-gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
+cargo xtask release --component manager --version "$VERSION" --dry-run
+git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/manager-v$VERSION"
 ```
 
-所有受支持的目标都必须有可发布的包。调试签名的 Android APK 不能替代正式包。
-
-下载会为每份产物创建一个目录。将 `<tag>/<target>/` 合并到 `.work/release/<tag>/`，再用同提交、同版本、同范围分别准备 Android、iOS 和 OHOS。核对全部产物并准备再分发材料后再发布。`VERSION` 设为该次运行的 Manager 版本：
-
-```sh
-cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION"
-cargo xtask release --component manager --version "$VERSION" --scope all --publish
-```
+七个构建目标通过后，CI 自动公开六个 `ShinkiEMU-Manager-*` 文件：Windows 和 Linux ZIP、macOS Universal DMG、Android 双 ABI 正式签名 APK、iOS 真机 IPA 与 OHOS ARM64 测试签名 HAP。DMG 内含 ad hoc 签名应用与 Applications 快捷方式，不做 Apple 公证。iOS 模拟器可继续用 `cargo xtask package` 测试，不进入 Release。任务失败应修正配置后重跑，不移动已公开 tag。
 
 快照和目录命令见[元数据](metadata.md)，原生包格式见[核心 ABI](core-abi.md)。
 

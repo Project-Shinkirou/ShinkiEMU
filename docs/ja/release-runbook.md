@@ -41,44 +41,21 @@ Manager と自社コアは、各リポジトリで独立した製品 SemVer を�
 
 ### Manager の公開
 
-```sh
-cargo xtask release --component manager --dry-run
-cargo xtask release --component manager --target x86_64-pc-windows-msvc
-```
+タグを公開する前に、実際に配布する構成のライセンス、対応ソース、再リンク資料を確認し、[公開用ソースマニフェスト](../../xtask/README.md#redistribution-review)を用意します。リポジトリ変数 `MANAGER_RELEASE_SOURCE_BASE` を先に設定してください。GitHub が生成する通常のソースリンクとは別に、リリースノートから対応ソースを案内します。ワークフローが添付するのはバイナリだけです。
 
-`--dry-run` はビルドせずに Manager のバージョン、タグ、ターゲットを表示します。`--target` は `.work/release/<tag>/<target>/` に配布物と `release.json` を用意します。`--publish` は `GH_TOKEN` または `GITHUB_TOKEN` を使って審査済みの Manager の配布物だけを公開します。コアは公開せず、カタログも変更しません。既定の範囲は `all` です。Windows/Android のみの場合は、ワークフローで `release_scope=windows-android` を選び、ローカルでの計画、準備、公開のすべてに `--scope windows-android` を付けます。
+[公開ワークフロー](../../.github/workflows/release.yml)専用の一時 self-hosted runner を登録します。ラベルは `shinki-manager-android`、`shinki-manager-ios`、`shinki-manager-ohos` です。対象 SDK のほか、PowerShell 7、Git LFS、Rust、固定版 `cargo-about` が必要です。Android の本番署名情報は secret、OHOS の SDK テスト署名情報はチェックアウト外の `SHINKI_EMU_OHOS_SIGNING_DIR` に置いてください。`manager-v*` タグの作成と削除は公開担当者に制限します。
 
-各リリース記録には公開対象の製品コミットが必要です。別のコミットで準備した場合や記録にコミットがない場合は、パッケージを作り直してください。
+各モバイル runner のサービス環境で `MANAGER_RELEASE_INPUT_ROOT` をそのマシンの絶対パスに設定し、`<root>/<tag>/<commit>/<target>/` に `inputs/` と `input-lock.json` を用意します。Android では前回より大きい製品コードを `android-version-code` に記録します。
 
-[リリースワークフロー](../../.github/workflows/release.yml)は手動実行で Manager のデスクトップ用パッケージだけを準備します。Android、iOS、OHOS は必要な SDK と署名材料を備えた非公開のビルド環境で、審査済みの入力から別途組み立てます。プレイ検証はビルドを妨げません。
-
-公開リポジトリの Actions 成果物は、そのリポジトリを閲覧できる利用者が取得できます。選んだすべてのバイナリのアップロードが許可されている場合に限り `upload_packages=true` を指定してください。それ以外はローカルまたは非公開リポジトリで準備します。
-
-`source_commit` に対象製品の正確な 40 桁のコミットを指定できます。指定時はワークフローを起動した SHA と製品の SHA を区別してください。
-
-全プラットフォーム向け Manager の公開では、成功した実行 ID を `RUN_ID` に設定し、デスクトップ用の成果物を取得します。成果物をまとめる前に、各ターゲットの `release.json` の `source_commit` が公開に使うチェックアウトと一致することを確認します。ワークフローを起動した SHA は一致しなくても構いません。
+`main` に含まれる審査済みコミットからタグを送ります。
 
 ```sh
-gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
+cargo xtask release --component manager --version "$VERSION" --dry-run
+git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/manager-v$VERSION"
 ```
 
-選んだ公開範囲の全ターゲットに公開可能なパッケージが必要です。デバッグ署名の Android APK は正式版の代わりに使えません。
-
-ダウンロードした各成果物の `<tag>/<target>/` を `.work/release/<tag>/` にまとめます。モバイル用の環境を整え、同じ Manager のコミット、製品バージョン、公開範囲で残りのターゲットを準備します。`VERSION` にはワークフローで使った製品バージョンを設定し、次のコマンドは対象のビルド環境ごとに実行します。
-
-```sh
-cargo xtask release --component manager --target aarch64-linux-android --version "$VERSION"
-cargo xtask release --component manager --target aarch64-apple-ios --version "$VERSION"
-cargo xtask release --component manager --target aarch64-apple-ios-sim --version "$VERSION"
-cargo xtask release --component manager --target x86_64-apple-ios --version "$VERSION"
-cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION"
-```
-
-モバイル側で準備したディレクトリも同じ `.work/release/<tag>/` にまとめます。実際のパッケージのバージョン、コミット、サイズ、ハッシュ、署名を確認し、Windows では展開した `shinki-emu-manager.exe --version` も確認します。配布するバイナリごとにライセンス、正確な対応ソース、必要な再リンク資料を確認してください。[再配布の審査手順](../../xtask/README.md#redistribution-review)に沿って、ルートに `SOURCE.md` を置いた `redistribution.zip` と、実際の配布物のハッシュにひも付く `redistribution.json` を `.work/release/<tag>/` に用意します。非公開 SDK、ゲームデータ、署名材料は含めません。
-
-```sh
-cargo xtask release --component manager --version "$VERSION" --scope all --publish
-```
+七つのビルドが揃うと、CI は Windows と Linux の ZIP、macOS Universal DMG、Android の二 ABI 対応 APK、iOS 実機 IPA、OHOS ARM64 テスト署名 HAP を公開します。DMG には ad hoc 署名済みアプリと Applications リンクが入り、公証は行いません。iOS シミュレーターはテスト用に残し、公開しません。公開済みタグは移動しないでください。
 
 ### コアの公開とカタログ更新
 

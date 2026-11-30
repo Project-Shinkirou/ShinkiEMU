@@ -46,46 +46,23 @@ Manager and first-party cores use their own repositories' SemVer. Pass `--versio
 
 An external core's identity combines `upstream_identity`, the owning adapter repository and exact producer commit, `adapter_branch` and a reviewed `release_sequence`. Use a real upstream tag or branch and full upstream commit. The external version is `<tag|branch>-<ref slug>-<digest>`: lowercase ASCII letters in the first 16 ref bytes, keep ASCII digits and replace other bytes with hyphens; hash the UTF-8 upstream repo/kind/ref/commit, adapter repo/branch/commit and decimal sequence with SHA-256, ending each field with LF. Release tags are `manager-v<semver>` for Manager, `core-<slug>-v<semver>` for first-party cores and `core-<slug>-<version>` for external cores. Lowercase the core ID and replace dots and underscores with hyphens for the tag slug. Reserve a new, unused sequence for a new external publication; the catalog selects the latest typed entry by sequence.
 
-```sh
-cargo xtask release --component manager --dry-run
-cargo xtask release --component manager --target x86_64-pc-windows-msvc
-```
+### Publish Manager
 
-`--dry-run` prints the Manager version, tag and targets. `--target` builds and prepares the asset and `release.json` under `.work/release/<tag>/<target>/`. `--publish` uses `GH_TOKEN` or `GITHUB_TOKEN` to publish the reviewed Manager assets from the same checkout. The default scope is `all`; for a Windows/Android-only release use `--scope windows-android` for planning, preparation and publication, and `release_scope=windows-android` on the workflow.
+Prepare the external [corresponding-source manifest](../../xtask/README.md#redistribution-review) and audit the license, source and relink material for the tagged commit. Configure the repository variable `MANAGER_RELEASE_SOURCE_BASE` before publishing. GitHub adds its standard source links automatically; the workflow attaches only binaries.
 
-Each release record must name the product commit being published. Prepare the package again if the record is from a different commit or does not record a commit.
+Register dedicated, ephemeral self-hosted runners restricted to the [Manager release workflow](../../.github/workflows/release.yml) and trusted release tags. The labels are `shinki-manager-android` (Android JDK, SDK and NDK), `shinki-manager-ios` (macOS with Xcode), and `shinki-manager-ohos` (Windows with DevEco/OpenHarmony SDK). Each needs PowerShell 7, Git LFS, Rust and pinned `cargo-about`. Keep signing material out of the checkout; configure Android production secrets and the local `SHINKI_EMU_OHOS_SIGNING_DIR` for the OHOS SDK test PKI. Restrict creation/deletion of `manager-v*` tags to release maintainers.
 
-Review the actual binaries against the applicable notices, corresponding source and relinking requirements, including the [Ren’Py requirements](../licenses/renpy/README.md) when applicable. Put `redistribution.zip` with `SOURCE.md` at its root and the [review receipt](../../xtask/README.md#redistribution-review) in `.work/release/<tag>/`. List each binary's exact sources, licenses and applicable replacement or relinking steps. Keep restricted SDKs, game files and credentials out of the archive. The publish command verifies the receipt against the prepared binaries and uploads the reviewed material before making the release public. Gameplay and QA inform the maintainer's release decision; they are not compilation gates.
+On each mobile runner, set `MANAGER_RELEASE_INPUT_ROOT` in the service environment to an absolute path on that machine. Stage `inputs/` and `input-lock.json` under `<root>/<tag>/<commit>/<target>/`. Put the reviewed strictly increasing Android code in `android-version-code` beside the Android lock. The release workflow validates the producers' exact inputs instead of taking moving branch builds.
 
-[The manually dispatched release workflow](../../.github/workflows/release.yml) prepares Manager desktop packages only; it does not publish. Assemble Android, iOS and OpenHarmony separately on private builders with the signing materials and reviewed producer inputs above.
-
-Artifacts from a public repository are downloadable by its readers. Set `upload_packages=true` only after confirming that every selected binary may be uploaded. Otherwise prepare locally or in a private repository.
-
-Set `source_commit` to select an exact lowercase 40-character product commit. With this override, the workflow records both the dispatch SHA and the distinct product SHA.
-
-For an all-platform Manager release, download the successful desktop artifacts using their run ID (`RUN_ID`). Before combining artifacts, verify that every target's `release.json` records the same `source_commit` as the checkout used to publish. The workflow dispatch SHA need not match.
+From the approved commit already on `main`:
 
 ```sh
-gh run download "$RUN_ID" --pattern 'release-files-manager@*' --dir .work/release
+cargo xtask release --component manager --version "$VERSION" --dry-run
+git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/manager-v$VERSION"
 ```
 
-Every target in the release scope needs a publishable package. A debug-signed Android APK cannot stand in for the production APK.
-
-The download creates one directory per artifact. Merge the `<tag>/<target>/` directories into `.work/release/<tag>/`. Use the same checkout, Manager `VERSION` and release scope on the private builders: use the reviewed KiriKiri host inputs and production key on Android, native Xcode and reviewed Framework inputs on iOS, and DevEco, the private signing directory and reviewed linked inputs on OpenHarmony. For an all-platform release, prepare these targets on their respective builders:
-
-```sh
-cargo xtask release --component manager --target aarch64-linux-android --version "$VERSION" --scope all
-cargo xtask release --component manager --target aarch64-apple-ios --version "$VERSION" --scope all
-cargo xtask release --component manager --target aarch64-apple-ios-sim --version "$VERSION" --scope all
-cargo xtask release --component manager --target x86_64-apple-ios --version "$VERSION" --scope all
-cargo xtask release --component manager --target aarch64-unknown-linux-ohos --version "$VERSION" --scope all
-```
-
-Merge these target directories into the same release tree. After reviewing all binaries and staging the redistribution materials, publish from the matching Manager checkout:
-
-```sh
-cargo xtask release --component manager --version "$VERSION" --scope all --publish
-```
+CI requires all seven build rows before making the Release public: Windows x64 ZIP, Linux x64 ZIP, two macOS slices combined into one Universal DMG, a dual-ABI production APK, a self-resign iOS device IPA and an experimental ARM64 test-signed HAP. The DMG contains an ad hoc-signed `.app` and an Applications link; it is not notarized. iOS Simulator packages remain available for testing with `cargo xtask package`, not as Release downloads. If a required job fails, correct the configuration and re-run the same CI run; do not move an already published tag.
 
 Verify the Manager release is publicly accessible before publishing any core. From a clean checkout of the owning core repository, use the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). Set `COREKIT_DIR` to the CoreKit checkout, `REVIEW` to the core's reviewed `redistribution.json`, and `ARTIFACT_DIR` to a verified producer output directory:
 

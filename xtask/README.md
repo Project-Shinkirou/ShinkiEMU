@@ -54,25 +54,21 @@ Vcpkg uses `.work/vcpkg-downloads/` for downloads, `.work/vcpkg-binary-cache/` f
 
 Android release packaging checks the production certificate, package ID, `versionName`, `versionCode` and `minSdk` 28. Set `SHINKI_EMU_ANDROID_VERSION_CODE` to the reviewed next value, strictly higher than the previous published APK.
 
-`release --dry-run` prints the Manager plan. `release --target` prepares the selected asset under `.work/release/<tag>/<target>/`. `release --publish` publishes the reviewed Manager files from the same checkout. The hosted workflow prepares desktop rows only. Compose mobile hosts separately with reviewed producer inputs before publishing. Release Manager first; release cores in their owning repos, then add the verified public asset records to the core catalog without changing legacy entries.
+`release --dry-run` prints the Manager tag and build targets. `release --target` prepares the selected package and its receipt under `.work/release/<tag>/<target>/`. `release --verify` checks every receipt, package hash, iOS Framework manifest and the Android production-signing record. Use `--scope windows-android` only for local planning and preparation; the tag workflow always requires all public targets.
 
-`matrix --json --ci --since <ref>` filters Manager-only CI by build inputs. Binary uploads from public CI require explicit redistribution approval.
-
-For a Windows/Android-only release, use `release_scope=windows-android` on `release.yml` or `--scope windows-android` on the local release commands. Plan, prepare and publish with the same scope. This scope does not change product support.
-
-Combine hosted desktop outputs and privately prepared mobile outputs from the exact same Manager commit. The Manager runbook records the handoff and signature requirements.
+The tag CI combines both verified macOS app archives into a Universal ad hoc-signed DMG. iOS Simulator remains a test/package target but is excluded from Manager releases.
 
 ### Redistribution review
 
-Before publishing, put `redistribution.zip` and its local `redistribution.json` receipt in `.work/release/<tag>/`. The ZIP must contain `SOURCE.md` at its root. List each prepared binary's actual components, license notices and exact corresponding source. Include source and relink materials as required, with instructions for rebuilding or replacing the shipped version on each affected target. Where the license permits source by reference, verify anonymous access to the exact trees or archives, not just the repository homepage. Keep restricted SDKs, game files, signing credentials and private grants out of the published ZIP; retain private grants separately and check that they cover the actual distribution.
+Set the repository variable `MANAGER_RELEASE_SOURCE_BASE` to the public HTTPS root used for corresponding source and relinking materials, with no authentication or expiring URLs. Before pushing a tag, publish `<tag>/manifest.json` there:
 
-The receipt has four fields:
+- `tag`: the exact `manager-v<SemVer>` tag.
+- `source_commit`: the full lowercase Git commit named by the tag.
+- `instructions`: public HTTPS URL to license and rebuild/relink instructions for the actual binary composition.
+- `targets`: object with each Rust target listed by `release --dry-run` as a key, including both macOS slices. Each value is the public HTTPS URL to that target's exact corresponding-source materials.
 
-- `source_commit`: the 40-character product commit from the prepared `release.json` records.
-- `packages`: an object mapping every binary archive filename to its reviewed SHA-256, taken from the matching `release.json` and confirmed against the actual file.
-- `archive`: `name` (`redistribution.zip`), `sha256` (the reviewed ZIP's digest), and `size` (its byte count).
-- `attachments`: an array of additional public ZIPs named `redistribution-*.zip`, each with `name`, `sha256`, and `size`. Use separate per-target source or relink archives to stay within the hosting asset limit; name them in `SOURCE.md`. Use `[]` when all material is in `redistribution.zip`.
+CI checks the manifest and anonymous URL availability before building and again before opening the Release. Review the actual component sources and mobile input revisions before tagging; an HTTP success alone does not prove license compliance. Do not include restricted SDKs, game data, signing material or private grants. Release assets are only the six `ShinkiEMU-Manager-*` packages; the Release notes link to the external materials.
 
-Update the receipt only after reviewing the changed files. `--publish` rejects missing or mismatched materials before contacting GitHub, uploads every reviewed ZIP to the draft, then makes the release public. The hash check does not determine whether the license terms have been met.
+Publish Manager first, then release the cores in their owning repositories and update the catalog.
 
 Manager tooling tests: `cargo test --locked -p xtask`. CoreKit checks the ABI header and shared tools in its own repository.

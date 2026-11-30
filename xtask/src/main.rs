@@ -77,7 +77,7 @@ fn run() -> Result<()> {
             target,
             version,
             scope,
-            publish: _,
+            verify: _,
             dry_run,
         } => {
             release::require_manager(&inv, &component)?;
@@ -87,7 +87,7 @@ fn run() -> Result<()> {
             } else if let Some(target) = target {
                 release::prepare(&inv, &target, &version, scope)?;
             } else {
-                release::publish(&inv, &version, scope)?;
+                release::verify(&inv, &version, scope)?;
             }
         }
         cli::Command::Metadata { cmd } => metadata::run(cmd)?,

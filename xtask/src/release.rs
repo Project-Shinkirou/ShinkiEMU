@@ -1,14 +1,13 @@
 use crate::{
     cores::{Inventory, Target},
-    dependencies, package,
+    package,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
-const API: &str = "https://api.github.com/repos/Project-Shinkirou/ShinkiEMU";
 const ANDROID_SECONDARY: &str = "x86_64-linux-android";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, clap::ValueEnum)]
@@ -34,6 +33,8 @@ impl Scope {
         !target.is_local_qa()
             && self.includes(&target.platform)
             && target.triple != ANDROID_SECONDARY
+            && (!target.triple.contains("apple-ios")
+                || crate::apple::ios_frameworks::device(&target.triple))
     }
 
     fn local_manager(self, inv: &Inventory) -> bool {
@@ -56,156 +57,6 @@ fn release_targets(inv: &Inventory, scope: Scope) -> Result<Vec<&Target>> {
         bail!("manager has no release targets in scope {}", scope.name());
     }
     Ok(targets)
-}
-
-struct GitHub {
-    client: reqwest::blocking::Client,
-    token: String,
-}
-impl GitHub {
-    fn new() -> Result<Self> {
-        let token = env::var("GH_TOKEN")
-            .or_else(|_| env::var("GITHUB_TOKEN"))
-            .context("--publish requires GH_TOKEN or GITHUB_TOKEN")?;
-        if token.trim().is_empty() {
-            bail!("empty GitHub credential");
-        }
-        Ok(Self {
-            client: dependencies::client()?,
-            token,
-        })
-    }
-    fn request(&self, method: reqwest::Method, url: &str) -> reqwest::blocking::RequestBuilder {
-        self.client
-            .request(method, url)
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-    }
-    fn get_optional(&self, url: &str) -> Result<Option<Value>> {
-        let r = self.request(reqwest::Method::GET, url).send()?;
-        if r.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        Ok(Some(r.error_for_status()?.json()?))
-    }
-    fn post(&self, path: &str, value: &Value) -> Result<Value> {
-        Ok(self
-            .request(reqwest::Method::POST, &format!("{API}/{path}"))
-            .json(value)
-            .send()?
-            .error_for_status()?
-            .json()?)
-    }
-    /// Upload into the draft, replacing a same-name asset an interrupted run left.
-    fn upload(&self, release: &Value, path: &Path) -> Result<()> {
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .context("asset filename")?;
-        package::portable(name)?;
-        let size = fs::metadata(path)?.len();
-        let id = release["id"].as_u64().context("release id")?;
-        let assets = self
-            .get_optional(&format!("{API}/releases/{id}/assets?per_page=100"))?
-            .context("release asset list")?;
-        for existing in assets
-            .as_array()
-            .context("assets")?
-            .iter()
-            .filter(|a| a["name"] == name)
-        {
-            let asset = existing["id"].as_u64().context("asset id")?;
-            self.request(
-                reqwest::Method::DELETE,
-                &format!("{API}/releases/assets/{asset}"),
-            )
-            .send()?
-            .error_for_status()?;
-        }
-        let base = release["upload_url"]
-            .as_str()
-            .context("upload URL")?
-            .split('{')
-            .next()
-            .unwrap();
-        let asset: Value = self
-            .request(reqwest::Method::POST, base)
-            .query(&[("name", name)])
-            .header("Content-Type", "application/zip")
-            .header("Content-Length", size)
-            .body(fs::File::open(path)?)
-            .send()?
-            .error_for_status()?
-            .json()?;
-        if asset["size"].as_u64() != Some(size) {
-            bail!("GitHub stored {name} with a different size than the local file");
-        }
-        Ok(())
-    }
-    /// The commit an existing tag names, peeling annotated tags.
-    fn tag_commit(&self, tag: &str) -> Result<Option<String>> {
-        let Some(reference) = self.get_optional(&format!("{API}/git/ref/tags/{tag}"))? else {
-            return Ok(None);
-        };
-        let mut object = reference["object"].clone();
-        while object["type"] == "tag" {
-            let sha = object["sha"].as_str().context("tag object SHA")?;
-            object = self
-                .get_optional(&format!("{API}/git/tags/{sha}"))?
-                .context("annotated tag object missing")?["object"]
-                .clone();
-        }
-        if object["type"] != "commit" {
-            bail!("tag {tag} does not name a commit");
-        }
-        Ok(Some(
-            object["sha"].as_str().context("tag commit SHA")?.to_owned(),
-        ))
-    }
-    /// Every release carrying `tag`, drafts included: `releases/tags/{tag}` returns
-    /// published releases only.
-    fn releases_for_tag(&self, tag: &str) -> Result<Vec<Value>> {
-        let mut found = Vec::new();
-        for page in 1.. {
-            let list = self
-                .get_optional(&format!("{API}/releases?per_page=100&page={page}"))?
-                .context("release list")?;
-            let list = list.as_array().context("releases")?;
-            found.extend(list.iter().filter(|r| r["tag_name"] == tag).cloned());
-            if list.len() < 100 {
-                break;
-            }
-        }
-        Ok(found)
-    }
-}
-
-/// The draft this run may reuse, or `None` to create one. GitHub publishes a
-/// release at an existing tag regardless of `target_commitish`, so a tag at another
-/// commit, a published release and a draft opened from another commit are refused.
-fn release_target(
-    releases: &[Value],
-    tag_commit: Option<&str>,
-    commit: &str,
-) -> Result<Option<Value>> {
-    if releases.iter().any(|r| r["draft"] != true) {
-        bail!("release tag already published; refusing to modify published assets");
-    }
-    if let Some(tagged) = tag_commit.filter(|tagged| *tagged != commit) {
-        bail!(
-            "the tag already names commit {tagged}, not this run's commit {commit}; refusing to publish these artifacts under it"
-        );
-    }
-    match releases {
-        [] => Ok(None),
-        [draft] if draft["target_commitish"] == commit => Ok(Some(draft.clone())),
-        [draft] => bail!(
-            "the draft release targets {}, not this run's commit {commit}; delete the draft and publish again",
-            draft["target_commitish"]
-        ),
-        _ => bail!("several draft releases carry this tag; delete the extras and publish again"),
-    }
 }
 
 /// Manager release identity and location of its prepared assets.
@@ -253,7 +104,7 @@ pub(crate) fn dry_run(inv: &Inventory, version: &str, scope: Scope) -> Result<()
         "{}",
         serde_json::to_string(&json!({
             "component":"manager", "version":id.version, "release_tag":id.tag,
-            "source_commit":id.commit, "core_source":null, "identity":null,
+            "source_commit":id.commit, "prerelease":id.prerelease,
             "release_scope":scope.name(), "local_manager":scope.local_manager(inv),
             "targets":targets.iter().map(|target| target.triple.as_str()).collect::<Vec<_>>(),
         }))?
@@ -312,7 +163,7 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
     } else {
         "zip"
     };
-    let filename = format!("shinki-emu-manager-manager-{version}-{platform}.{extension}");
+    let filename = format!("ShinkiEMU-Manager-{version}-{platform}.{extension}");
     package::atomic_directory(&root, |work| {
         let staged = work.join("package");
         let package_dir = package::package(inv, target, "manager", version, &staged)?;
@@ -414,103 +265,15 @@ fn verify_asset(directory: &Path, asset: &Value) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Bind maintainer-reviewed redistribution materials to the exact binary set.
-fn redistribution_assets(
-    root: &Path,
-    source_commit: &str,
-    records: &[(PathBuf, Value)],
-) -> Result<Vec<PathBuf>> {
-    let receipt = root.join("redistribution.json");
-    let review: Value = serde_json::from_slice(&fs::read(&receipt).with_context(|| {
-        format!(
-            "{}: publication requires reviewed redistribution materials",
-            receipt.display()
-        )
-    })?)
-    .with_context(|| format!("reading {}", receipt.display()))?;
-    let packages = review["packages"]
-        .as_object()
-        .context("reviewed packages")?;
-    if review["source_commit"] != source_commit || packages.len() != records.len() {
-        bail!(
-            "{} does not match the prepared release binaries",
-            receipt.display()
-        );
-    }
-    for (_, record) in records {
-        let name = asset_name(&record["archive"])?;
-        if packages.get(name) != Some(&record["archive"]["sha256"]) {
-            bail!("{name}: binary archive is not covered by the redistribution review");
-        }
-    }
-    if asset_name(&review["archive"])? != "redistribution.zip" {
-        bail!("{} must identify redistribution.zip", receipt.display());
-    }
-    let archive = verify_asset(root, &review["archive"])?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(&archive)?)?;
-    let index = zip
-        .by_name("SOURCE.md")
-        .context("redistribution.zip requires SOURCE.md")?;
-    if !index.is_file() || index.size() == 0 {
-        bail!("redistribution.zip requires a nonempty SOURCE.md");
-    }
-    let attachments = review["attachments"]
-        .as_array()
-        .context("redistribution attachments (may be empty)")?;
-    let mut assets = Vec::with_capacity(1 + attachments.len());
-    assets.push(archive);
-    for attachment in attachments {
-        let name = asset_name(attachment)?;
-        if !name.starts_with("redistribution-") || !name.ends_with(".zip") {
-            bail!("redistribution attachment must be named redistribution-*.zip: {name}");
-        }
-        let path = verify_asset(root, attachment)?;
-        if assets
-            .iter()
-            .any(|asset| asset.file_name() == path.file_name())
-        {
-            bail!("duplicate redistribution attachment: {name}");
-        }
-        assets.push(path);
-    }
-    Ok(assets)
-}
-
-struct PreparedRelease {
-    records: Vec<(PathBuf, Value)>,
-    blocked: Vec<String>,
-}
-
-fn collect_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<PreparedRelease> {
-    let require_all = scope == Scope::WindowsAndroid || scope.local_manager(inv);
-    let mut records = Vec::new();
-    let mut blocked = Vec::new();
-    for t in &inv.targets {
-        if !scope.release_row(t) {
-            continue;
-        }
-        if let Some(reason) = inv.blocked("manager", &t.triple)? {
-            blocked.push(format!("- {}: {reason} (artifact=null)", t.triple));
-            continue;
-        }
-        let ios = crate::apple::ios_frameworks::target_supported(&t.triple);
+fn verify_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<()> {
+    for t in release_targets(inv, scope)? {
+        let ios = crate::apple::ios_frameworks::device(&t.triple);
         let directory = id.root.join(&t.triple);
         let path = directory.join("release.json");
-        if !path.is_file() {
-            if require_all || ios {
-                bail!(
-                    "manager release requires a prepared package for {} in scope {}",
-                    t.triple,
-                    scope.name()
-                );
-            }
-            blocked.push(format!(
-                "- {}: no successful build/package in this release run (artifact=null)",
-                t.triple
-            ));
-            continue;
-        }
-        let record: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let record: Value = serde_json::from_slice(
+            &fs::read(&path)
+                .with_context(|| format!("reading prepared record {}", path.display()))?,
+        )?;
         if record["component"] != "manager"
             || record["version"] != id.version
             || record["target"] != t.triple
@@ -536,108 +299,12 @@ fn collect_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<P
         if t.platform == "android" && record["android_signing"] != "release" {
             bail!("manager/{} requires a release-signed Android APK", t.triple);
         }
-        records.push((directory, record));
     }
-    if records.is_empty() {
-        bail!("zero publishable artifacts; no Release created");
-    }
-    Ok(PreparedRelease { records, blocked })
+    Ok(())
 }
 
-/// Publish the prepared Manager packages as one GitHub Release.
-pub(crate) fn publish(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
-    let id = identity(inv, version)?;
-    let local_manager = scope.local_manager(inv);
-    let tag = id.tag.as_str();
-    let PreparedRelease { records, blocked } = collect_records(inv, &id, scope)?;
-    let redistribution = redistribution_assets(&id.root, &id.commit, &records)?;
-    let artifacts = records
-        .iter()
-        .map(|(_, r)| {
-            format!(
-                "- {}: `{}` ({}, {} bytes)",
-                r["target"].as_str().unwrap_or(""),
-                r["archive"]["name"].as_str().unwrap_or(""),
-                r["archive"]["sha256"].as_str().unwrap_or(""),
-                r["archive"]["size"]
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let gh = GitHub::new()?;
-    let name = format!("manager {version}");
-    let notes = format!(
-        "{name}\n\nArtifacts:\n{artifacts}\n\nBlocked platforms:\n{}",
-        blocked.join("\n")
-    );
-    let mut notes = if local_manager {
-        format!("{notes}\nThe experimental OHOS HAP is signed with the OpenHarmony SDK test PKI.\n")
-    } else {
-        notes
-    };
-    notes.push_str("\nRedistribution materials: `redistribution.zip` (start with `SOURCE.md`).\n");
-    if records
-        .iter()
-        .any(|(_, record)| record["target"] == "aarch64-apple-ios")
-    {
-        notes.push_str(
-            "\nThe iOS device IPA must be re-signed and sideloaded with your own signing identity and provisioning profile. Re-sign the app and all embedded Frameworks; the IPA does not contain a publisher provisioning profile.\n\niOS 真机 IPA 不含发布方描述文件。请用自己的签名身份和描述文件重签应用及内置 Framework 后侧载。\n\niOS 実機用 IPA には配布元のプロファイルは含まれません。アプリと内蔵フレームワークを自身の署名で再署名してからサイドロードしてください。\n",
-        );
-    }
-    if records
-        .iter()
-        .any(|(_, record)| record["platform"] == "android-universal")
-    {
-        notes.push_str(
-            "\nAndroid requires Android 9 (API 28) or later. The APK uses the new ShinkiEMU signing key. If you have a version signed with the previous key, back up your data before uninstalling it and installing this APK. Android cannot upgrade it in place. Install separately released cores from the official catalog.\n\nAndroid 需要 Android 9（API 28）或更新版本。若已安装旧签名版，请先备份数据，再卸载旧版并安装本包；Android 不允许跨签名直接升级。核心从官方目录单独安装。\n\nAndroid 9（API 28）以降が必要です。旧署名版は上書き更新できません。データをバックアップし、旧版をアンインストールしてからこの APK をインストールしてください。コアは公式カタログから別途インストールしてください。\n",
-        );
-    }
-    let existing = release_target(
-        &gh.releases_for_tag(tag)?,
-        gh.tag_commit(tag)?.as_deref(),
-        &id.commit,
-    )?;
-    // A new draft records the run's commit; publishing it creates the tag there.
-    let release = match existing {
-        Some(draft) => {
-            let assets = draft["assets"].as_array().context("draft assets")?;
-            for asset in assets {
-                let name = asset["name"].as_str().context("draft asset name")?;
-                if !redistribution
-                    .iter()
-                    .any(|path| path.file_name().and_then(|part| part.to_str()) == Some(name))
-                    && !records
-                        .iter()
-                        .any(|(_, record)| record["archive"]["name"] == name)
-                {
-                    bail!("draft {tag} already has an unreviewed asset: {name}");
-                }
-            }
-            draft
-        }
-        None => gh.post(
-            "releases",
-            &json!({
-                "tag_name":tag, "target_commitish":id.commit, "name":name, "body":notes,
-                "draft":true, "prerelease":id.prerelease,
-            }),
-        )?,
-    };
-    let release_id = release["id"].as_u64().context("release id")?;
-    for (directory, record) in &records {
-        gh.upload(&release, &directory.join(asset_name(&record["archive"])?))?;
-    }
-    for asset in redistribution {
-        gh.upload(&release, &asset)?;
-    }
-    gh.request(
-        reqwest::Method::PATCH,
-        &format!("{API}/releases/{release_id}"),
-    )
-    .json(&json!({"draft":false,"body":notes}))
-    .send()?
-    .error_for_status()?;
-    Ok(())
+pub(crate) fn verify(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
+    verify_records(inv, &identity(inv, version)?, scope)
 }
 
 #[cfg(test)]
@@ -660,33 +327,6 @@ mod tests {
             let error = resolve_version(&inv, core, "1.0.0").unwrap_err();
             assert!(error.to_string().contains(owner), "{error}");
         }
-    }
-
-    #[test]
-    fn publishing_reuses_only_a_draft_at_the_run_commit() {
-        let commit = "1".repeat(40);
-        let other = "2".repeat(40);
-        let draft =
-            |at: &str| json!({"tag_name":"manager-v1.0.0","draft":true,"target_commitish":at});
-        // No release or tag yet: create a draft that GitHub tags at the commit on publish.
-        assert!(release_target(&[], None, &commit).unwrap().is_none());
-        // An existing tag is valid only when it names this exact commit.
-        assert!(
-            release_target(&[], Some(&commit), &commit)
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            release_target(&[draft(&commit)], None, &commit).unwrap(),
-            Some(draft(&commit))
-        );
-        // GitHub would keep an existing tag at its commit and ignore target_commitish.
-        assert!(release_target(&[], Some(&other), &commit).is_err());
-        assert!(release_target(&[draft(&other)], None, &commit).is_err());
-        assert!(release_target(&[draft(&commit), draft(&commit)], None, &commit).is_err());
-        let published =
-            json!({"tag_name":"manager-v1.0.0","draft":false,"target_commitish":commit});
-        assert!(release_target(&[published], Some(&commit), &commit).is_err());
     }
 
     #[test]
@@ -720,6 +360,9 @@ mod tests {
         );
         let error = prepare(&inv, qa, "1.0.0", Scope::All).unwrap_err();
         assert!(error.to_string().contains("not a release row"), "{error}");
+        for simulator in ["x86_64-apple-ios", "aarch64-apple-ios-sim"] {
+            assert!(prepare(&inv, simulator, "1.0.0", Scope::All).is_err());
+        }
     }
 
     #[test]
@@ -768,21 +411,21 @@ mod tests {
             )
             .unwrap();
         }
-        let target_count = targets.len();
-        let qa = shinki_emu_build::ohos::Target::X64.rust_target();
-        let qa_dir = id.root.join(qa);
-        fs::create_dir(&qa_dir).unwrap();
-        fs::write(qa_dir.join("release.json"), b"untrusted local QA record").unwrap();
-        let prepared = collect_records(&inv, &id, Scope::All).unwrap();
-        assert_eq!(prepared.records.len(), target_count);
-        assert!(prepared.blocked.iter().all(|row| !row.contains(qa)));
+        for qa in [
+            shinki_emu_build::ohos::Target::X64.rust_target(),
+            "x86_64-apple-ios",
+            "aarch64-apple-ios-sim",
+        ] {
+            let qa_dir = id.root.join(qa);
+            fs::create_dir(&qa_dir).unwrap();
+            fs::write(qa_dir.join("release.json"), b"untrusted local QA record").unwrap();
+        }
+        verify_records(&inv, &id, Scope::All).unwrap();
         let mut record: Value = serde_json::from_slice(&fs::read(&android).unwrap()).unwrap();
         let different_digit = if id.commit.starts_with('0') { "1" } else { "0" };
         record["source_commit"] = json!(different_digit.repeat(40));
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let Err(error) = collect_records(&inv, &id, Scope::All) else {
-            panic!("all-platform publication accepted a record from another commit");
-        };
+        let error = verify_records(&inv, &id, Scope::All).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -793,74 +436,12 @@ mod tests {
         record["source_commit"] = json!(id.commit);
         record["android_signing"] = json!("debug");
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let Err(error) = collect_records(&inv, &id, Scope::All) else {
-            panic!("all-platform publication accepted a debug Android record");
-        };
+        let error = verify_records(&inv, &id, Scope::All).unwrap_err();
         assert!(
             error
                 .to_string()
                 .contains("requires a release-signed Android APK"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn redistribution_material_must_match_every_published_package() {
-        let out = tempfile::tempdir().unwrap();
-        let root = out.path();
-        let commit = "1".repeat(40);
-        let arm_hash = "2".repeat(64);
-        let x64_hash = "3".repeat(64);
-        let packages = [
-            (
-                root.to_owned(),
-                json!({"archive":{"name":"core-arm.zip","sha256":arm_hash}}),
-            ),
-            (
-                root.to_owned(),
-                json!({"archive":{"name":"core-x64.zip","sha256":x64_hash}}),
-            ),
-        ];
-        assert!(redistribution_assets(root, &commit, &packages).is_err());
-
-        let index = root.join("SOURCE.md");
-        fs::write(&index, "Matching source and rebuild instructions").unwrap();
-        let archive = root.join("redistribution.zip");
-        package::zip_entries(&[(index, "SOURCE.md".to_owned())], &archive).unwrap();
-        let attachment = root.join("redistribution-arm-sources.zip");
-        fs::copy(&archive, &attachment).unwrap();
-        let mut review = json!({
-            "source_commit": commit,
-            "packages": {"core-arm.zip": arm_hash, "core-x64.zip": x64_hash},
-            "archive": {
-                "name": "redistribution.zip",
-                "sha256": package::sha256(&archive).unwrap(),
-                "size": fs::metadata(&archive).unwrap().len(),
-            },
-            "attachments": [{
-                "name": "redistribution-arm-sources.zip",
-                "sha256": package::sha256(&attachment).unwrap(),
-                "size": fs::metadata(&attachment).unwrap().len(),
-            }],
-        });
-        let write_review = |review: &Value| {
-            fs::write(
-                root.join("redistribution.json"),
-                serde_json::to_vec(review).unwrap(),
-            )
-            .unwrap();
-        };
-        write_review(&review);
-        assert_eq!(
-            redistribution_assets(root, &commit, &packages).unwrap(),
-            [archive, attachment.clone()]
-        );
-        review["packages"]["core-x64.zip"] = json!(arm_hash);
-        write_review(&review);
-        assert!(redistribution_assets(root, &commit, &packages).is_err());
-        review["packages"]["core-x64.zip"] = json!(x64_hash);
-        write_review(&review);
-        fs::write(&attachment, b"changed after review").unwrap();
-        assert!(redistribution_assets(root, &commit, &packages).is_err());
     }
 }
