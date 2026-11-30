@@ -25,6 +25,8 @@ Patches modify resources, not executable code. An output EXE must be byte-identi
 
 ### Local Leaf resource recipe
 
+The experimental Leaf core is maintained separately in [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf). This recipe requires that core; the Manager workspace does not build it.
+
 [`local-patches/leaf-special-contents-cn.luau`](local-patches/leaf-special-contents-cn.luau) adapts one edition of *WHITE ALBUM2 Special Contents*. Select the installation as the source and the folder containing your authorized `script_cn.pak`, `gcn.pak` and `fon.pak` as the patch input (the installation itself if it already contains those files). The recipe verifies the base and translation archives by SHA-256, preserves the base script and graphics banks, and excludes Windows launchers and saved progress from new-directory output. It supplies a Leaf profile that selects the Chinese banks and starts directly at scene 4000. The native title flow still requires a graphic absent from both UI banks.
 
 ```sh
@@ -33,7 +35,7 @@ shinki-emu-manager patch apply \
   --source "$GAME" --patch "$CHINESE_RESOURCES" --output "$NEW_DIRECTORY"
 ```
 
-The recipe supplies no game or translation files and is not in the download catalog. It does not apply to *WHITE ALBUM: Memories like Falling Snow*, whose resources use a different format.
+The recipe supplies no game or translation files and is not in the download catalog. It does not apply to *WHITE ALBUM: Memories like Falling Snow*, which uses Aquaplus `Filename`/`Pack` PCK archives and has its own [official Traditional Chinese localization](https://store.steampowered.com/app/2432110/WHITE_ALBUM_Memories_like_Falling_Snow/).
 
 ### Native transforms
 

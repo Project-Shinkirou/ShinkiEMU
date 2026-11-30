@@ -45,3 +45,7 @@ commit = "ac721405102574f3298ab5e64c8b20928dcc81d5"
 repo = "https://github.com/Project-Shinkirou/krkr2"
 commit = "3e43df1fc5cac222fe55a767f06c6d6692cf7028"
 host_commit = "ac4c4bbcf116297d839445313b6fe74622596de7"
+
+[whitealbum2-Android]
+repo = "https://github.com/Project-Shinkirou/shinki-leaf"
+commit = "67effd74fdeac3e41f011bd75076b28cc5d0eb7c"
