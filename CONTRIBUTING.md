@@ -54,6 +54,10 @@ xtask runs Cargo with `--locked`. After adding a workspace member or dependency,
 
 Work on a topic branch from `main` and open a normal, focused PR describing behavior, reproduction and checks actually run. Update callers, behavior regressions and docs with the implementation.
 
+引擎 fork 的分支规则见[组织宪章](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md)：适配和独立核心打包用 `shinki`，只面向上游的修复用 `master`。
+
+See the [organization charter](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md) for engine forks: use `shinki` for the adapter and standalone packaging, and `master` for upstream-only fixes.
+
 **PR 门禁**是构建和打包。改了核心，就按它在 Windows x64 和 Android ARM64 上声明支持的目标运行 Cargo release 构建和 `package`。改了 Manager，就跑 Windows x64 的 Manager 构建和打包。Android Manager 的 `package --manager` 生成双 ABI 通用 APK；未配置发布签名时使用调试签名。PR CI 再跑 tools 任务和受影响组件的 Windows/Linux 行。`cargo test -p <package>`、ABI 探针、headless 回放和示例运行是可选检查。跑过的话，在 PR 描述里写明命令和结果。截图、日志、hash 和运行输出不提交进仓库。
 
 **The PR gate is build and package.** For a core change, run a release Cargo build and `package` for each of Windows x64 and Android ARM64 that the core declares supported. For a Manager change, build and package the Windows x64 Manager. On Android, `package --manager` produces a universal APK; without release signing inputs, it uses debug signing. PR CI runs the tools job and the affected Windows/Linux rows. `cargo test -p <package>`, ABI probes, headless replays and the example walkthrough are optional. Summarize checks you ran in the PR. Keep screenshots, logs, hashes and run output out of the repository.
@@ -61,11 +65,11 @@ Work on a topic branch from `main` and open a normal, focused PR describing beha
 ## 核心 / Cores
 
 - 基于 SDK 写新核心：读 [shinkiemu-new-core](.agents/skills/shinkiemu-new-core/SKILL.md)。示例核心 `Source/Examples/shinki-emu-tilefix`（ID `shinki.example.tilefix`）用自造数据演示 SDK API，可直接用 Cargo 构建，不登记到官方目录。
-- 移植现有引擎：读 [shinkiemu-integrate-existing-core](.agents/skills/shinkiemu-integrate-existing-core/SKILL.md)。在个人 GitHub fork 上开发适配层并用本地 `[patch]` 验证。向组织 fork 提交 PR 时，目标是 `build/cores.toml` 为该核心声明的适配分支。维护者将审查过的提交推到 `Project-Shinkirou/<repo>` 后，ShinkiEMU 的 PR 新增或更新根 `Cargo.toml` 的 `git`/`rev` 和 `Cargo.lock`，并在 `Source/Cores/<id>` 接上入口 crate。原作者仓库的 `upstream_identity` 和 `release_sequence` 放在 `build/cores.toml`。
+- 移植现有引擎：读 [shinkiemu-integrate-existing-core](.agents/skills/shinkiemu-integrate-existing-core/SKILL.md)。在个人 GitHub fork 上开发适配层并用本地 `[patch]` 验证。向组织 fork 提交适配 PR 时，目标是 `shinki`；核心在所属仓库独立打包。Manager 在 `build/core-producers.toml` 固定精确的来源提交，`build/cores.toml` 记录原作者仓库的 `upstream_identity` 和 `release_sequence`。
 - 只有维护者能往组织 fork、`main`、tag 和 catalog 写入。贡献者需要有权按上游许可再分发代码和二进制；保留上游 `LICENSE`、署名和 notice，在 fork 里写 `MODIFICATIONS.md`。外部核心的公开源码是 `Cargo.lock` 上记录的公开 fork 提交。GPL/AGPL 核心默认以独立核心包分发；静态嵌入 Manager 之前需要维护者单独评审许可及对应源码义务。
 
 - New SDK core: read [shinkiemu-new-core](.agents/skills/shinkiemu-new-core/SKILL.md). The example core `Source/Examples/shinki-emu-tilefix` (ID `shinki.example.tilefix`) demonstrates the SDK API with generated data. Build it directly with Cargo; it is outside the official catalog.
-- Porting an existing engine: read [shinkiemu-integrate-existing-core](.agents/skills/shinkiemu-integrate-existing-core/SKILL.md). Develop the adapter in your personal GitHub fork and verify it with a local `[patch]`. Target the organization fork’s adapter branch declared in `build/cores.toml`. Once a maintainer pushes the reviewed commit to `Project-Shinkirou/<repo>`, the ShinkiEMU PR adds or updates the root `Cargo.toml` `git`/`rev` and `Cargo.lock`, and wires the entry crate under `Source/Cores/<id>`. The original repository's `upstream_identity` and `release_sequence` go in `build/cores.toml`.
+- Porting an existing engine: read [shinkiemu-integrate-existing-core](.agents/skills/shinkiemu-integrate-existing-core/SKILL.md). Develop the adapter in a personal fork and verify it with a local `[patch]`. Target the organization fork's `shinki` branch. Package the core in its owner repository. Manager records the exact producer commit in `build/core-producers.toml` and the original repository's `upstream_identity` and `release_sequence` in `build/cores.toml`.
 - Only maintainers write to organization forks, `main`, tags and the catalog. Contributors must have the right to redistribute code and binaries; keep upstream `LICENSE`, attribution and notices and record changes in the fork's `MODIFICATIONS.md`. Each external core's published source is the public fork commit in `Cargo.lock`. GPL/AGPL cores default to standalone distribution; static Manager embedding requires a separate maintainer review of license and corresponding-source obligations.
 
 ## 检查与测试 / Checks and tests
