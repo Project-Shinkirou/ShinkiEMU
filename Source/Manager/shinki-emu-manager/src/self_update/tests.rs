@@ -116,6 +116,28 @@ fn selects_platform_asset_and_rejects_remote_link_injection() {
 }
 
 #[test]
+fn bare_release_uses_universal_dmg_and_skips_unrelated_semver_tags() {
+    let asset = format!("{RELEASES}download/2.0.0/ShinkiEMU-Manager-2.0.0-macos-universal.dmg");
+    let mut latest = None;
+    select_release(
+        vec![
+            json!({"tag_name":"99.0.0","draft":false,"prerelease":false,"assets":[]}),
+            json!({"tag_name":"2.0.0","draft":false,"prerelease":false,"assets":[{
+                "name":"ShinkiEMU-Manager-2.0.0-macos-universal.dmg","browser_download_url":asset
+            }]}),
+            release("1.0.0"),
+        ],
+        false,
+        "macos",
+        "aarch64",
+        &mut latest,
+    );
+    let latest = latest.unwrap();
+    assert_eq!(latest.version, Version::new(2, 0, 0));
+    assert_eq!(latest.download_url, asset);
+}
+
+#[test]
 fn ios_links_directly_to_device_ipa() {
     let mut entry = release("1.0.0");
     let prefix = format!("{RELEASES}download/manager-v1.0.0/");

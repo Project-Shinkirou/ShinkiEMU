@@ -9,7 +9,7 @@ use crate::{
     dependencies,
     package::{self, atomic_directory, copy_entries, sha256},
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use object::{
     Object, ObjectSymbol,
     read::elf::{Dyn, ProgramHeader},
@@ -197,8 +197,7 @@ const APP_CA_KEY_ALIAS: &str = "openharmony application ca";
 const APP_CA: &str = "C=CN,O=OpenHarmony,OU=OpenHarmony Team,CN=OpenHarmony Application CA";
 const DEBUG_SUBJECT: &str = "C=CN,O=Project-Shinkirou,OU=ShinkiEMU,CN=ShinkiEMU OHOS Debug";
 
-/// DevEco Studio tools, located from the native SDK
-/// (`<DevEco>/sdk/default/openharmony/native`).
+/// Packaging and signing tools beside a DevEco Studio or HarmonyOS CLI SDK.
 pub(crate) struct Tools {
     sdk_home: PathBuf,
     node: PathBuf,
@@ -223,10 +222,18 @@ pub(crate) fn tools() -> Result<Tools> {
         .context("DevEco Studio directory")?
         .to_owned();
     let exe = if cfg!(windows) { ".exe" } else { "" };
-    let node = if cfg!(windows) {
-        deveco.join("tools/node/node.exe")
-    } else {
-        deveco.join("tools/node/bin/node")
+    let cli = std::env::var_os("SHINKI_EMU_OHOS_CLI_ROOT").map(PathBuf::from);
+    if let Some(cli) = &cli {
+        ensure!(
+            dunce::canonicalize(cli.join("sdk"))? == dunce::canonicalize(&sdk_home)?,
+            "HarmonyOS CLI and OHOS_SDK_NATIVE must use the same SDK"
+        );
+    }
+    let node = match (&cli, cfg!(windows)) {
+        (Some(cli), true) => cli.join("tool/node/node.exe"),
+        (Some(cli), false) => cli.join("tool/node/bin/node"),
+        (None, true) => deveco.join("tools/node/node.exe"),
+        (None, false) => deveco.join("tools/node/bin/node"),
     };
     let jbr = deveco.join("jbr/bin").join(format!("java{exe}"));
     let java = if jbr.is_file() {
@@ -242,8 +249,14 @@ pub(crate) fn tools() -> Result<Tools> {
     let tools = Tools {
         sdk_home,
         node,
-        hvigor: deveco.join("tools/hvigor/bin/hvigorw.js"),
-        ohpm: deveco.join("tools/ohpm/bin/pm-cli.js"),
+        hvigor: cli.as_ref().map_or_else(
+            || deveco.join("tools/hvigor/bin/hvigorw.js"),
+            |cli| cli.join("hvigor/bin/hvigorw.js"),
+        ),
+        ohpm: cli.as_ref().map_or_else(
+            || deveco.join("tools/ohpm/bin/pm-cli.js"),
+            |cli| cli.join("ohpm/bin/pm-cli.js"),
+        ),
         java,
         sign_tool: lib.join("hap-sign-tool.jar"),
         test_pki: lib,

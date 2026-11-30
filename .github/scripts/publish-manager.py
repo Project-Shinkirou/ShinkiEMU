@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Publish a verified Manager binary set; keep corresponding source off the Release."""
+"""Publish the verified Manager binaries from an existing tag."""
 from hashlib import file_digest
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
-from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import quote
 
 PLATFORMS = {
     'x86_64-pc-windows-msvc': 'windows-x86_64.zip',
@@ -42,33 +40,6 @@ def package_paths(root, dmg, plan):
     return paths
 
 
-def https_url(value):
-    url = urlsplit(value)
-    if url.scheme != 'https' or not url.hostname or url.username or url.password or url.fragment or re.search(r'[^\x21-\x7e]|[<>()\\]', value):
-        raise ValueError('expected an anonymous HTTPS URL')
-    return value
-
-
-def external_sources(base, plan):
-    manifest = https_url(base.rstrip('/') + '/' + quote(plan['release_tag'], safe='') + '/manifest.json')
-    with urlopen(manifest, timeout=30) as response:
-        https_url(response.url)
-        raw = response.read(65537)
-    if len(raw) > 65536:
-        raise ValueError('external source manifest exceeds 64 KiB')
-    data = json.loads(raw)
-    if (data['tag'], data['source_commit']) != (plan['release_tag'], plan['source_commit']):
-        raise ValueError('external source manifest does not match the tagged source')
-    if set(data['targets']) != set(plan['targets']):
-        raise ValueError('external source manifest does not cover the build targets')
-    urls = {https_url(data['instructions']), *(https_url(url) for url in data['targets'].values())}
-    for url in sorted(urls):
-        with urlopen(Request(url, method='HEAD'), timeout=30) as response:
-            https_url(response.url)
-            if response.status != 200:
-                raise ValueError(f'external source is not publicly downloadable: {url}')
-    return manifest, data['instructions']
-
 
 def asset_record(path):
     with path.open('rb') as stream:
@@ -83,7 +54,7 @@ def api(path, body=None, method='POST'):
     return json.loads(gh('api', path, *(() if body is None else ('--method', method, '--input', '-')), body=body))
 
 
-def publish(repo, plan, paths, source_links):
+def publish(repo, plan, paths):
     tag, commit = plan['release_tag'], plan['source_commit']
     if repo != 'Project-Shinkirou/ShinkiEMU':
         raise ValueError('automatic publication is only for the Manager owner')
@@ -94,8 +65,7 @@ def publish(repo, plan, paths, source_links):
             raise ValueError('remote tag no longer points to the verified commit')
     check_tag()
     name = f'ShinkiEMU Manager {plan["version"]}'
-    manifest, instructions = source_links
-    notes = f'''对应源码与重链接材料 / [Corresponding source and relinking]({instructions}) · [Source manifest]({manifest})
+    notes = f'''[Source at the tagged Manager commit](https://github.com/{repo}/tree/{commit}).
 
 - macOS: Universal DMG, ad hoc signed, not notarized.
 - Android 9+ (API 28): back up before replacing an installation signed with the old key; it cannot be upgraded in place.
@@ -127,13 +97,9 @@ def publish(repo, plan, paths, source_links):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['--check-sources']:
-        _, _, plan_file, source_base = sys.argv
-        external_sources(source_base, json.loads(Path(plan_file).read_bytes()))
-        sys.exit(0)
-    _, repo, expected_tag, plan_file, root, dmg, source_base = sys.argv
+    _, repo, expected_tag, plan_file, root, dmg = sys.argv
     plan = json.loads(Path(plan_file).read_bytes())
     if plan['release_tag'] != expected_tag or plan['release_scope'] != 'all' or plan['component'] != 'manager':
         raise ValueError('release plan does not match the event tag')
     paths = package_paths(Path(root), Path(dmg), plan)
-    publish(repo, plan, paths, external_sources(source_base, plan))
+    publish(repo, plan, paths)

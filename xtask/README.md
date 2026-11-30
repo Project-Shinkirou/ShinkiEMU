@@ -58,16 +58,15 @@ Android release packaging checks the production certificate, package ID, `versio
 
 The tag CI combines both verified macOS app archives into a Universal ad hoc-signed DMG. iOS Simulator remains a test/package target but is excluded from Manager releases.
 
-### Redistribution review
+### Private mobile build inputs
 
-Set the repository variable `MANAGER_RELEASE_SOURCE_BASE` to the public HTTPS root used for corresponding source and relinking materials, with no authentication or expiring URLs. Before pushing a tag, publish `<tag>/manifest.json` there:
+Before pushing a Manager tag, stage the three reviewed mobile bundles in `Project-Shinkirou/ShinkiEMU-Release-Inputs` under the same tag. Track the ZIPs with Git LFS. Each ZIP contains exactly the target's `inputs/` tree and its `input-lock.json`. Use `android-universal.zip`, `ios-arm64-device.zip` and `ohos-arm64.zip`.
 
-- `tag`: the exact `manager-v<SemVer>` tag.
-- `source_commit`: the full lowercase Git commit named by the tag.
-- `instructions`: public HTTPS URL to license and rebuild/relink instructions for the actual binary composition.
-- `targets`: object with each Rust target listed by `release --dry-run` as a key, including both macOS slices. Each value is the public HTTPS URL to that target's exact corresponding-source materials.
+The private tag contains `mobile-inputs.json` with `tag`, the tagged **Manager** `source_commit`, `android_version_code`, and `targets` keyed by the three mobile Rust release targets. Each target receipt has the ZIP's byte `size` and lowercase `sha256`. Use a version code strictly greater than the last APK's. Do not put production keys, developer profiles, SDK installers or game files in this repository.
 
-CI checks the manifest and anonymous URL availability before building and again before opening the Release. Review the actual component sources and mobile input revisions before tagging; an HTTP success alone does not prove license compliance. Do not include restricted SDKs, game data, signing material or private grants. Release assets are only the six `ShinkiEMU-Manager-*` packages; the Release notes link to the external materials.
+The hosted jobs use the private input repository's read-only deploy key, stored as `MANAGER_RELEASE_INPUT_SSH_KEY` in `manager-mobile-release`. Each job fetches only its Git LFS ZIP. CI checks its size and SHA-256 before extraction; Manager checks every producer and file against the input lock. Never retarget either tag.
+
+The Release has six `ShinkiEMU-Manager-*` binary attachments. Keep third-party notices in the binaries and review the actual shipped composition before tagging; the Release links the tagged Manager source.
 
 Publish Manager first, then release the cores in their owning repositories and update the catalog.
 

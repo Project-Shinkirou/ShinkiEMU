@@ -37,22 +37,22 @@ macOS では `.app` を作ります。iOS のシミュレーター用 `.app` と
 
 Manager と自社コアは、各リポジトリで独立した製品 SemVer を使います。外部コアの識別子は元のプロジェクトの `upstream_identity` と、適応版を管理する組織リポジトリ、`adapter_branch`、ビルドしたコミット、審査済みの `release_sequence` から決まります。上流には実際のタグまたはブランチと完全なコミットを記録します。Manager の Cargo 依存関係は識別子の計算に使いません。
 
-外部コアの版の形式は `<tag|branch>-<ref slug>-<digest>` です。ref の先頭 16 バイトの ASCII 英数字を小文字にし、他はハイフンに置き換えます。上流のリポジトリ・ref 種別・ref 名・コミット、アダプターのリポジトリ・ブランチ・コミット、十進数の連番を UTF-8 で並べ、各項目に LF を付けて SHA-256 を求めます。タグは Manager が `manager-v<semver>`、自社コアが `core-<slug>-v<semver>`、外部コアが `core-<slug>-<version>` です。タグの slug はコア ID を小文字にし、ピリオドとアンダースコアをハイフンに置き換えます。再リリースには未公開の承認済み連番を使います。カタログで最新版を選ぶ基準は公開順ではなく連番です。
+タグは[組織の命名規則](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#release-tags)に従います。Manager と自製コアは SemVer のみ、外部コアは `<上流バージョン>-shinki-<連番>` です。パッケージとカタログには来歴のダイジェストと審査済み連番を保持します。
 
 ### Manager の公開
 
-タグを公開する前に、実際に配布する構成のライセンス、対応ソース、再リンク資料を確認し、[公開用ソースマニフェスト](../../xtask/README.md#redistribution-review)を用意します。リポジトリ変数 `MANAGER_RELEASE_SOURCE_BASE` を先に設定してください。GitHub が生成する通常のソースリンクとは別に、リリースノートから対応ソースを案内します。ワークフローが添付するのはバイナリだけです。
+非公開の入力リポジトリに[同じタグの入力とロック](../../xtask/README.md#private-mobile-build-inputs)を用意します。Android、iOS 実機、OHOS はそれぞれ GitHub の Linux、macOS、Windows ランナーでビルドします。
 
-[公開ワークフロー](../../.github/workflows/release.yml)専用の一時 self-hosted runner を登録します。ラベルは `shinki-manager-android`、`shinki-manager-ios`、`shinki-manager-ohos` です。対象 SDK のほか、PowerShell 7、Git LFS、Rust、固定版 `cargo-about` が必要です。Android の本番署名情報は secret、OHOS の SDK テスト署名情報はチェックアウト外の `SHINKI_EMU_OHOS_SIGNING_DIR` に置いてください。`manager-v*` タグの作成と削除は公開担当者に制限します。
+`manager-mobile-release` はタグに限定します。非公開入力リポジトリの読み取り専用デプロイキーと Android の本番署名情報を secret に設定します。OHOS は [HarmonyOS CI の例](https://github.com/harmonyos-dev/harmonyos-github-action-example)に倣い、Windows ランナーで固定版コマンドライン SDK のハッシュを確認してからテスト署名を生成します。
 
-各モバイル runner のサービス環境で `MANAGER_RELEASE_INPUT_ROOT` をそのマシンの絶対パスに設定し、`<root>/<tag>/<commit>/<target>/` に `inputs/` と `input-lock.json` を用意します。Android では前回より大きい製品コードを `android-version-code` に記録します。
+GitHub のタグのソースリンクはそのまま提供します。Release が添付するのは、必要なライセンス表示を含む実行用パッケージだけです。
 
 `main` に含まれる審査済みコミットからタグを送ります。
 
 ```sh
 cargo xtask release --component manager --version "$VERSION" --dry-run
-git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
-git push origin "refs/tags/manager-v$VERSION"
+git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/$VERSION"
 ```
 
 七つのビルドが揃うと、CI は Windows と Linux の ZIP、macOS Universal DMG、Android の二 ABI 対応 APK、iOS 実機 IPA、OHOS ARM64 テスト署名 HAP を公開します。DMG には ad hoc 署名済みアプリと Applications リンクが入り、公証は行いません。iOS シミュレーターはテスト用に残し、公開しません。公開済みタグは移動しないでください。
@@ -60,7 +60,7 @@ git push origin "refs/tags/manager-v$VERSION"
 ### コアの公開とカタログ更新
 
 1. Manager を先に公開します。
-2. [CoreKit の公開仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)に従い、対応ソースと再リンク資料を ShinkiEMU-Sources に公開してから、各コアのリポジトリで正式な `core-*` タグを送ります。CI は Manager の公開と対応ソースを検証し、ネイティブ ZIP のみを添付します。
+2. [CoreKit の公開仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)に従い、各コアのリポジトリでバージョンタグを送ります。CI は確認済みのネイティブ ZIP のみを添付します。
 3. 各リポジトリで公開された ZIP のダウンロード URL、サイズ、SHA-256 を検証し、カタログに登録します。
 
 スナップショットとカタログのコマンドは [Metadata](metadata.md)、ネイティブパッケージの形式は[コア ABI](core-abi.md)を参照してください。

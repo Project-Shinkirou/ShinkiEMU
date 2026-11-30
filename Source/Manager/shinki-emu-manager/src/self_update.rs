@@ -100,10 +100,10 @@ pub fn release_url_allowed(value: &str) -> bool {
     };
     let mut parts = path.split('/');
     let route = parts.next();
-    let Some(version) = parts.next().and_then(|tag| tag.strip_prefix("manager-v")) else {
+    let Some(tag) = parts.next() else {
         return false;
     };
-    if version.contains('%') || Version::parse(version).is_err() {
+    if tag.contains('%') || manager_version(tag).is_none() {
         return false;
     }
     match (route, parts.next(), parts.next()) {
@@ -113,14 +113,24 @@ pub fn release_url_allowed(value: &str) -> bool {
     }
 }
 
+fn manager_version(tag: &str) -> Option<Version> {
+    let version = tag.strip_prefix("manager-v").unwrap_or(tag);
+    if version.len() > 128 {
+        return None;
+    }
+    Version::parse(version).ok()
+}
+
 fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
-    if !name.starts_with("shinki-emu-manager-") || name.contains("sources") {
+    let current = name.starts_with("ShinkiEMU-Manager-");
+    if !(current || name.starts_with("shinki-emu-manager-")) || name.contains("sources") {
         return false;
     }
     match platform {
         "android" => name.ends_with("-android-universal.apk"),
         "ohos" => name.ends_with(&format!("-ohos-{architecture}-debug-test-signed.hap")),
         "ios" => name.ends_with(&format!("-ios-{architecture}-device-sideload.ipa")),
+        "macos" if current => name.ends_with("-macos-universal.dmg"),
         "windows" | "linux" | "macos" => name.ends_with(&format!("-{platform}-{architecture}.zip")),
         _ => false,
     }
@@ -137,14 +147,17 @@ fn select_release(
         let Ok(entry) = serde_json::from_value::<RemoteRelease>(entry) else {
             continue;
         };
-        let Some(version) = entry
-            .tag_name
-            .strip_prefix("manager-v")
-            .filter(|v| v.len() <= 128)
-            .and_then(|v| Version::parse(v).ok())
-        else {
+        let Some(version) = manager_version(&entry.tag_name) else {
             continue;
         };
+        if !entry.tag_name.starts_with("manager-v")
+            && !entry
+                .assets
+                .iter()
+                .any(|asset| asset.name.starts_with("ShinkiEMU-Manager-"))
+        {
+            continue;
+        }
         if entry.draft
             || (!include_prerelease && (entry.prerelease || !version.pre.is_empty()))
             || latest
@@ -153,7 +166,7 @@ fn select_release(
         {
             continue;
         }
-        let page = format!("{RELEASES}tag/manager-v{version}");
+        let page = format!("{RELEASES}tag/{}", entry.tag_name);
         if !release_url_allowed(&page) {
             continue;
         }
@@ -165,7 +178,7 @@ fn select_release(
                     && release_url_allowed(&asset.browser_download_url)
                     && asset
                         .browser_download_url
-                        .starts_with(&format!("{RELEASES}download/manager-v{version}/"))
+                        .starts_with(&format!("{RELEASES}download/{}/", entry.tag_name))
             })
             .map_or_else(
                 || format!("{page}#assets"),

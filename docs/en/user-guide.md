@@ -31,7 +31,7 @@ Metadata request failures belong to the selected installation. Starting a retry 
 
 ## Manager updates
 
-When networking is allowed, Manager checks its own version once in the background at startup. This never blocks startup or opens an error dialog. **Settings → Updates → Check now** performs a manual check and displays failures. Releases come from Project-Shinkirou/ShinkiEMU's GitHub Releases and are compared using `manager-v<semver>` tags. Core and store-game updates keep their separate controls.
+When networking is allowed, Manager checks for updates once in the background at startup, without blocking or opening an error dialog. **Settings → Updates → Check now** reports failures for manual checks. Manager compares version tags on the Project-Shinkirou/ShinkiEMU Releases page. Core and store-game updates have separate controls.
 
 The prerelease channel is selectable and defaults to enabled when running a prerelease Manager. An available update shows its version, release notes and a download link for the current platform, opened in the system browser. Manager never downloads or installs itself. Ignored versions are saved locally and are not prompted again; **Later** hides the prompt for this session. Offline mode sends no update requests.
 

@@ -576,7 +576,11 @@ mod tests {
             .unwrap();
         let mut new = old.clone();
         new.version = identity.version();
-        new.release_tag = format!("core-rfvp-{}", new.version);
+        new.release_tag = format!(
+            "{}-shinki-{}",
+            identity.upstream.ref_name.trim_start_matches('v'),
+            identity.release_sequence
+        );
         new.url = format!(
             "{}/releases/download/{}/core.zip",
             identity.adapter.repo, new.release_tag
@@ -589,9 +593,10 @@ mod tests {
             "windows-x86_64"
         }
         .into();
+        monorepo.release_tag = format!("core-rfvp-{}", new.version);
         monorepo.url = format!(
             "{LEGACY_CORE_RELEASE_URL_PREFIX}{}/core.zip",
-            new.release_tag
+            monorepo.release_tag
         );
         let mut first_party = existing
             .entries
@@ -600,8 +605,8 @@ mod tests {
             .expect("published Musica")
             .clone();
         first_party.version = "0.9.0".into();
-        first_party.release_tag = "core-v0.9.0".into();
-        first_party.url = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/core-v0.9.0/core.zip".into();
+        first_party.release_tag = "0.9.0".into();
+        first_party.url = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/0.9.0/core.zip".into();
         let temp = crate::temporary::directory().unwrap();
         root(temp.path());
         for entry in [&old, &new, &monorepo, &first_party] {

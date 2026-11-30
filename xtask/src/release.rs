@@ -114,7 +114,7 @@ pub(crate) fn dry_run(inv: &Inventory, version: &str, scope: Scope) -> Result<()
 
 fn identity<'a>(inv: &Inventory, version: &'a str) -> Result<Identity<'a>> {
     let prerelease = !manager_version(version)?.pre.is_empty();
-    let tag = format!("manager-v{version}");
+    let tag = version.to_owned();
     package::portable(&tag)?;
     let commit = crate::build::source_commit(inv)?;
     Ok(Identity {

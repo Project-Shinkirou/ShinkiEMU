@@ -36,29 +36,29 @@ macOS 产出 `.app`。iOS 模拟器 `.app` 和真机 `*-device-sideload.ipa` 使
 
 打包时用 `SHINKI_EMU_MANAGER_FEATURES` 追加 Cargo feature，以逗号分隔。OHOS 的 ARM64 HAP 随包提供独立的 Musica 库，使用 OpenHarmony SDK 测试 PKI 签名；x86_64 HAP 仍仅用于本地 QA。
 
-Manager 和自研核心各自使用所属仓库的 SemVer。外部核心的版本由原项目的真实标签或分支、完整上游提交、适配仓库与提交、`adapter_branch` 和经审查的 `release_sequence` 计算；Manager 的 Cargo 依赖不参与计算。标签保持 `manager-v<semver>`、`core-<slug>-v<semver>` 和 `core-<slug>-<version>`。外部核心重新发行须使用未公开的经确认序号，目录按序号选最新版。
+按[组织的发行标签规则](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#发行标签)命名：Manager 和自研核心直接用 SemVer，外部核心用 `<上游版本>-shinki-<维护序号>`。外部核心包和目录仍保留完整的来源、摘要与审查序号。
 
 ### 通过 tag 发布 Manager
 
-发布前，按[对应源码审查说明](../../xtask/README.md#redistribution-review)准备独立公开存储，检查实际分发组件的许可、精确源码及重链接材料。配置仓库变量 `MANAGER_RELEASE_SOURCE_BASE`。GitHub 自动生成的源码链接不受影响；工作流只上传二进制附件，另在 Release 正文链接对应源码。
+在私有输入仓准备[同名 tag 与锁定输入](../../xtask/README.md#private-mobile-build-inputs)。Android、iOS 真机和 OHOS 分别用 GitHub 托管 Linux、macOS 和 Windows 构建，不注册本地工作站。
 
-为[发布工作流](../../.github/workflows/release.yml)注册专用、临时 self-hosted runner，限制为可信发布标签：`shinki-manager-android`（JDK、Android SDK、NDK）、`shinki-manager-ios`（macOS、Xcode）、`shinki-manager-ohos`（Windows、DevEco SDK）。各构建机预装 PowerShell 7、Git LFS、Rust 和锁定版 `cargo-about`。Android 使用正式签名 secret；OHOS 的 `SHINKI_EMU_OHOS_SIGNING_DIR` 指向工作区外的测试签名目录。限制 `manager-v*` tag 的创建和删除权限。
+`manager-mobile-release` 仅允许 tag。私有输入仓的只读部署密钥和 Android 生产签名存为环境 secret。OHOS 参照 [HarmonyOS CI 示例](https://github.com/harmonyos-dev/harmonyos-github-action-example)，在 GitHub 托管 Windows runner 上按固定哈希下载 HarmonyOS 命令行 SDK，并生成 SDK 测试签名；不依赖本地 DevEco Studio。
 
-在各移动 runner 的服务环境里把 `MANAGER_RELEASE_INPUT_ROOT` 设为本机绝对路径，并在 `<根目录>/<tag>/<commit>/<target>/` 下放置 `inputs/` 和 `input-lock.json`。Android 还需要 `android-version-code`，填写大于上一版的正式版本号。Manager 不从会变动的分支自动下载核心输入。
+Release 只附二进制，保留包内许可证及 GitHub 自带的 tag 源码链接。SDK、游戏数据和签名材料不进入公开附件。
 
 在已进入 `main` 的审核提交上执行：
 
 ```sh
 cargo xtask release --component manager --version "$VERSION" --dry-run
-git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
-git push origin "refs/tags/manager-v$VERSION"
+git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/$VERSION"
 ```
 
 七个构建目标通过后，CI 自动公开六个 `ShinkiEMU-Manager-*` 文件：Windows 和 Linux ZIP、macOS Universal DMG、Android 双 ABI 正式签名 APK、iOS 真机 IPA 与 OHOS ARM64 测试签名 HAP。DMG 内含 ad hoc 签名应用与 Applications 快捷方式，不做 Apple 公证。iOS 模拟器可继续用 `cargo xtask package` 测试，不进入 Release。任务失败应修正配置后重跑，不移动已公开 tag。
 
 ### 通过 tag 发布独立核心
 
-先公开 Manager。按 [CoreKit 发布契约](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)把对应源码和重链接材料放到 ShinkiEMU-Sources，再在所属核心仓库推送正式 `core-*` tag。CI 核对 Manager 已公开、源码可匿名获取和全部独立构建目标通过后，只上传二进制 ZIP。确认公开下载地址、大小及 SHA-256 后再更新核心目录。
+先公开 Manager。按 [CoreKit 发布契约](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core)在所属核心仓库推送版本 tag。CI 核对 Manager 已公开且全部独立构建目标通过后，只上传二进制 ZIP。确认公开下载地址、大小及 SHA-256 后再更新核心目录。
 
 快照和目录命令见[元数据](metadata.md)，原生包格式见[核心 ABI](core-abi.md)。
 

@@ -65,12 +65,6 @@ impl CoreCatalogEntry {
             return Err(MetadataError::ResponseBounds("core.family_name"));
         }
         crate::validate_core_version(&self.version, self.identity.as_ref())?;
-        if self.identity.is_some() {
-            let slug = self.plugin_id.to_ascii_lowercase().replace(['.', '_'], "-");
-            if slug.len() > 32 || self.release_tag != format!("core-{slug}-{}", self.version) {
-                return Err(MetadataError::SchemaMismatch("core.release_tag_identity"));
-            }
-        }
         if !is_bounded_text(&self.abi, 1, 128) {
             return Err(MetadataError::SchemaMismatch("core.abi"));
         }
@@ -531,7 +525,7 @@ mod tests {
             let identity = release.identity.as_mut().unwrap();
             identity.adapter.repo = format!("https://github.com/Project-Shinkirou/{adapter}");
             release.version = identity.version();
-            release.release_tag = format!("core-reminori-{}", release.version);
+            release.release_tag = "1.0.0-shinki-1".into();
             release.url = format!(
                 "https://github.com/Project-Shinkirou/{asset_repo}/releases/download/{}/core.zip",
                 release.release_tag

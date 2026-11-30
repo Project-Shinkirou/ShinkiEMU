@@ -1,7 +1,7 @@
 name: Manager release
 on:
   push:
-    tags: ['manager-v*']
+    tags: ['**']
 concurrency:
   group: manager-release-${{ github.ref }}
   cancel-in-progress: false
@@ -31,14 +31,10 @@ jobs:
         shell: pwsh
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if (!$env:SOURCE_BASE) {
-            throw 'Configure MANAGER_RELEASE_SOURCE_BASE before tagging a release.'
-          }
           $sourceCommit = (git rev-parse HEAD).Trim()
-          $version = $env:RELEASE_TAG.Substring('manager-v'.Length)
+          $version = $env:RELEASE_TAG
           $identity = cargo xtask release --component manager --dry-run --version $version | ConvertFrom-Json
           if ($identity.release_tag -cne $env:RELEASE_TAG -or $identity.source_commit -cne $sourceCommit) {
             throw 'Invalid Manager tag or source commit.'
@@ -48,9 +44,9 @@ jobs:
               $_.platform -cin @('windows', 'linux', 'macos')
           })
           $mobile = @(
-            @{target='aarch64-linux-android'; runner='shinki-manager-android'},
-            @{target='aarch64-apple-ios'; runner='shinki-manager-ios'},
-            @{target='aarch64-unknown-linux-ohos'; runner='shinki-manager-ohos'}
+            @{target='aarch64-linux-android'; runner='ubuntu-24.04'; bundle='android-universal.zip'},
+            @{target='aarch64-apple-ios'; runner='macos-15'; bundle='ios-arm64-device.zip'},
+            @{target='aarch64-unknown-linux-ohos'; runner='windows-2025'; bundle='ohos-arm64.zip'}
           )
           $actual = ((@($rows.target) + @($mobile.target)) | Sort-Object) -join ','
           if ($rows.Count -ne 4 -or $actual -cne (($identity.targets | Sort-Object) -join ',')) {
@@ -62,13 +58,6 @@ jobs:
           "version=$($identity.version)" >> $env:GITHUB_OUTPUT
           "release_tag=$($identity.release_tag)" >> $env:GITHUB_OUTPUT
           "Manager release $($identity.release_tag) from $sourceCommit" >> $env:GITHUB_STEP_SUMMARY
-      - name: Require the tagged source and relinking materials to be public
-        env:
-          VERSION: ${{ steps.select.outputs.version }}
-          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
-        run: |
-          cargo xtask release --component manager --dry-run --version "$VERSION" > release-plan.json
-          python3 .github/scripts/publish-manager.py --check-sources release-plan.json "$SOURCE_BASE"
   build:
     needs: select
     strategy:
@@ -126,13 +115,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.mobile) }}
-    runs-on: [self-hosted, '${{ matrix.runner }}']
+    runs-on: ${{ matrix.runner }}
+    environment: manager-mobile-release
     timeout-minutes: 180
     env:
       VERSION: ${{ needs.select.outputs.version }}
       TARGET: ${{ matrix.target }}
       RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+      INPUT_BUNDLE: ${{ matrix.bundle }}
     defaults:
       run:
         shell: pwsh
@@ -142,6 +133,66 @@ jobs:
           ref: ${{ needs.select.outputs.source_commit }}
           lfs: true
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check out the reviewed private inputs for the same tag
+        uses: actions/checkout@v7
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+        with:
+          repository: Project-Shinkirou/ShinkiEMU-Release-Inputs
+          ref: refs/tags/${{ needs.select.outputs.release_tag }}
+          path: private-release-inputs
+          ssh-key: ${{ secrets.MANAGER_RELEASE_INPUT_SSH_KEY }}
+          persist-credentials: true
+      - name: Fetch and verify the exact target bundle
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git -C private-release-inputs lfs pull --include="$env:INPUT_BUNDLE" --exclude=""
+          python -B .github/scripts/mobile-release-inputs.py --store private-release-inputs `
+            --tag $env:RELEASE_TAG --commit $env:SOURCE_COMMIT --target $env:TARGET `
+            --output (Join-Path $env:RUNNER_TEMP 'manager-release-inputs') --env $env:GITHUB_ENV
+      - uses: actions/setup-java@v6
+        if: matrix.target == 'aarch64-linux-android'
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: gradle
+      - name: Install Android native and SDK prerequisites
+        if: matrix.target == 'aarch64-linux-android'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config build-essential cmake ninja-build clang unzip zip
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 'platforms;android-37.2' 'build-tools;37.0.0' 'ndk;30.0.16248370'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Select Xcode
+        if: matrix.target == 'aarch64-apple-ios'
+        shell: bash
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_16.2.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        with:
+          arch: x64
+      - uses: actions/setup-java@v6
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up the pinned HarmonyOS command-line SDK
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        run: ./.github/scripts/setup-ohos.ps1
+      - run: cargo install cargo-about --version 0.9.3 --locked --features cli --bin cargo-about
       - name: Build and verify the signed mobile package
         env:
           SHINKI_EMU_ANDROID_KEYSTORE_BASE64: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEYSTORE_BASE64 || '' }}
@@ -150,20 +201,10 @@ jobs:
           SHINKI_EMU_ANDROID_KEY_PASSWORD: ${{ matrix.target == 'aarch64-linux-android' && secrets.SHINKI_EMU_ANDROID_KEY_PASSWORD || '' }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $root = $env:MANAGER_RELEASE_INPUT_ROOT
-          if (!$root -or ![IO.Path]::IsPathFullyQualified($root)) {
-            throw 'Set the runner service environment MANAGER_RELEASE_INPUT_ROOT to an absolute local path.'
-          }
-          $inputDir = Join-Path $root $env:RELEASE_TAG $env:SOURCE_COMMIT $env:TARGET
-          $env:SHINKI_EMU_CORE_INPUTS = Join-Path $inputDir 'inputs'
-          $env:SHINKI_EMU_CORE_INPUT_LOCK = Join-Path $inputDir 'input-lock.json'
-          $stagedPath = (Resolve-Path $inputDir).Path
-          $checkout = (Resolve-Path .).Path
-          if ($stagedPath -eq $checkout -or $stagedPath.StartsWith($checkout + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Keep reviewed inputs outside the checkout.'
-          }
-          if ($env:TARGET -eq 'aarch64-linux-android') {
-            $env:SHINKI_EMU_ANDROID_VERSION_CODE = (Get-Content -Raw -LiteralPath (Join-Path $inputDir 'android-version-code')).Trim()
+          if ($env:TARGET -eq 'aarch64-linux-android' -and
+              (!$env:SHINKI_EMU_ANDROID_KEYSTORE_BASE64 -or !$env:SHINKI_EMU_ANDROID_KEY_ALIAS -or
+               !$env:SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD -or !$env:SHINKI_EMU_ANDROID_KEY_PASSWORD)) {
+            throw 'Configure the production signing credentials in the manager-mobile-release environment.'
           }
           rustup target add $env:TARGET
           if ($env:TARGET -eq 'aarch64-linux-android') { rustup target add x86_64-linux-android }
@@ -239,11 +280,10 @@ jobs:
             mv "prepared/release-files-manager@$target" "$root/$target"
           done < <(jq -r '.targets[]' release-plan.json)
           cargo xtask release --component manager --version "$VERSION" --verify
-      - name: Publish exact binaries after verifying public source material
+      - name: Publish the verified Manager binaries
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_BASE: ${{ vars.MANAGER_RELEASE_SOURCE_BASE }}
         run: >-
           python3 .github/scripts/publish-manager.py "$GITHUB_REPOSITORY" "$RELEASE_TAG"
           release-plan.json ".work/release/$RELEASE_TAG"
-          "image/ShinkiEMU-Manager-$VERSION-macos-universal.dmg" "$SOURCE_BASE"
+          "image/ShinkiEMU-Manager-$VERSION-macos-universal.dmg"

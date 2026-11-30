@@ -44,27 +44,27 @@ For iOS and OHOS, stage the already linked producer library, `core.json`, its pa
 
 Manager and first-party cores use their own repositories' SemVer. Pass `--version` to select a specific Manager product version; use the same value for planning, preparation and publication.
 
-An external core's identity combines `upstream_identity`, the owning adapter repository and exact producer commit, `adapter_branch` and a reviewed `release_sequence`. Use a real upstream tag or branch and full upstream commit. The external version is `<tag|branch>-<ref slug>-<digest>`: lowercase ASCII letters in the first 16 ref bytes, keep ASCII digits and replace other bytes with hyphens; hash the UTF-8 upstream repo/kind/ref/commit, adapter repo/branch/commit and decimal sequence with SHA-256, ending each field with LF. Release tags are `manager-v<semver>` for Manager, `core-<slug>-v<semver>` for first-party cores and `core-<slug>-<version>` for external cores. Lowercase the core ID and replace dots and underscores with hyphens for the tag slug. Reserve a new, unused sequence for a new external publication; the catalog selects the latest typed entry by sequence.
+Follow the [organization tag convention](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#release-tags): Manager and first-party cores use bare SemVer; external cores use `<upstream-version>-shinki-<sequence>`. External packages and catalog entries keep their full provenance digest and reviewed sequence.
 
 ### Publish Manager
 
-Prepare the external [corresponding-source manifest](../../xtask/README.md#redistribution-review) and audit the license, source and relink material for the tagged commit. Configure the repository variable `MANAGER_RELEASE_SOURCE_BASE` before publishing. GitHub adds its standard source links automatically; the workflow attaches only binaries.
+Use the [private mobile input format](../../xtask/README.md#private-mobile-build-inputs) to prepare the same tag in the private input repository. GitHub-hosted Linux builds Android, macOS builds the iOS device IPA, and Windows builds the OpenHarmony HAP. No workstation or self-hosted runner is required.
 
-Register dedicated, ephemeral self-hosted runners restricted to the [Manager release workflow](../../.github/workflows/release.yml) and trusted release tags. The labels are `shinki-manager-android` (Android JDK, SDK and NDK), `shinki-manager-ios` (macOS with Xcode), and `shinki-manager-ohos` (Windows with DevEco/OpenHarmony SDK). Each needs PowerShell 7, Git LFS, Rust and pinned `cargo-about`. Keep signing material out of the checkout; configure Android production secrets and the local `SHINKI_EMU_OHOS_SIGNING_DIR` for the OHOS SDK test PKI. Restrict creation/deletion of `manager-v*` tags to release maintainers.
+Keep `manager-mobile-release` restricted to tags. Store the private input repository's read-only deploy key and production Android signing inputs as environment secrets. The OHOS job uses a pinned HarmonyOS command-line SDK bundle on a hosted Windows runner, following the hosted provisioning approach of the [HarmonyOS CI example](https://github.com/harmonyos-dev/harmonyos-github-action-example). It verifies both archive parts before unpacking and generates the SDK test signature locally on the runner.
 
-On each mobile runner, set `MANAGER_RELEASE_INPUT_ROOT` in the service environment to an absolute path on that machine. Stage `inputs/` and `input-lock.json` under `<root>/<tag>/<commit>/<target>/`. Put the reviewed strictly increasing Android code in `android-version-code` beside the Android lock. The release workflow validates the producers' exact inputs instead of taking moving branch builds.
+GitHub generates the standard tagged source links. The workflow attaches only binaries, with their required notices. Review the composition before tagging and keep games, third-party SDKs and signing material off the release.
 
 From the approved commit already on `main`:
 
 ```sh
 cargo xtask release --component manager --version "$VERSION" --dry-run
-git tag -a "manager-v$VERSION" -m "ShinkiEMU Manager $VERSION"
-git push origin "refs/tags/manager-v$VERSION"
+git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
+git push origin "refs/tags/$VERSION"
 ```
 
 CI requires all seven build rows before making the Release public: Windows x64 ZIP, Linux x64 ZIP, two macOS slices combined into one Universal DMG, a dual-ABI production APK, a self-resign iOS device IPA and an experimental ARM64 test-signed HAP. The DMG contains an ad hoc-signed `.app` and an Applications link; it is not notarized. iOS Simulator packages remain available for testing with `cargo xtask package`, not as Release downloads. If a required job fails, correct the configuration and re-run the same CI run; do not move an already published tag.
 
-Publish Manager first. Then push the canonical core tag from the owning repository's default branch as described in the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). Publish the matching source and relinking manifest in ShinkiEMU-Sources before pushing the core tag. The core's CI checks that the Manager release is public and attaches only verified native ZIPs. Afterward, verify the owner-repo downloads and update the core catalog with their URLs, sizes and SHA-256 hashes.
+Publish Manager first. Push the reviewed version tag in the owning repository, following the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). After CI publishes the verified native ZIPs, verify the downloads and update the core catalog with their URLs, sizes and SHA-256 hashes.
 
 See [Metadata](metadata.md) for snapshot and catalog commands and [Core ABI](core-abi.md) for the native package format.
 

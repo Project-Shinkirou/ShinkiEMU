@@ -665,8 +665,8 @@ const ANDROID_BUNDLE_MANIFEST: &str = "assets/bundled.manifest";
 // The official APK signing certificate (SHA-256).
 const ANDROID_PRODUCTION_CERT: &str =
     "c6e791c9354fccaebc6383e3ece96f21e02d541b2f8b54a5ec60dc36cfbd0f79";
-// The published manager-v0.1.0-beta.8 APK used versionCode 86.
-const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 86;
+// The published manager-v0.1.0-beta.10 APK used versionCode 87.
+const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 87;
 
 fn android_asset_entries(
     inv: &Inventory,
@@ -1200,10 +1200,10 @@ mod android_tests {
 
     #[test]
     fn signed_android_version_code_must_upgrade_and_fit_an_android_int() {
-        for code in ["-1", "0", "85", "86", "2147483648"] {
+        for code in ["-1", "0", "86", "87", "2147483648"] {
             assert!(signed_android_version_code(code).is_err(), "{code}");
         }
-        assert_eq!(signed_android_version_code("87").unwrap(), 87);
+        assert_eq!(signed_android_version_code("88").unwrap(), 88);
         assert_eq!(
             signed_android_version_code("2147483647").unwrap(),
             2147483647
