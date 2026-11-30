@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use shinki_emu_manager_core::FilterSettings;
 
@@ -63,6 +64,27 @@ impl FilterTargets {
 
     pub fn is_bypass(&self) -> bool {
         self.plan.steps.is_empty()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct StageTimestamps<'a> {
+    query_set: &'a wgpu::QuerySet,
+    begin: u32,
+}
+
+impl<'a> StageTimestamps<'a> {
+    pub(super) fn for_pass(
+        timing: Option<Self>,
+        first: bool,
+        last: bool,
+    ) -> Option<wgpu::ComputePassTimestampWrites<'a>> {
+        let timing = timing?;
+        (first || last).then_some(wgpu::ComputePassTimestampWrites {
+            query_set: timing.query_set,
+            beginning_of_pass_write_index: first.then_some(timing.begin),
+            end_of_pass_write_index: last.then_some(timing.begin + 1),
+        })
     }
 }
 
@@ -138,6 +160,39 @@ impl FilterEngine {
         input: &'a wgpu::Texture,
         targets: &'a FilterTargets,
     ) -> Result<&'a wgpu::Texture, FilterError> {
+        self.encode_inner(device, encoder, input, targets, None)
+    }
+
+    /// Names in execution order, including each stage of expanded presets.
+    pub fn stage_labels(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.0.iter().map(|stage| stage.label.as_ref())
+    }
+
+    /// Time CPU encoding per stage and, if supplied, record GPU timestamps
+    /// at the beginning of its first compute pass and end of its last pass.
+    /// The query set must have two timestamp queries per stage.
+    pub fn encode_profiled<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &'a wgpu::Texture,
+        targets: &'a FilterTargets,
+        gpu: Option<&wgpu::QuerySet>,
+        cpu: &mut [Duration],
+    ) -> Result<&'a wgpu::Texture, FilterError> {
+        assert_eq!(cpu.len(), self.0.len());
+        self.encode_inner(device, encoder, input, targets, Some((cpu, gpu)))
+    }
+
+    #[inline(always)]
+    fn encode_inner<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &'a wgpu::Texture,
+        targets: &'a FilterTargets,
+        mut timing: Option<(&mut [Duration], Option<&wgpu::QuerySet>)>,
+    ) -> Result<&'a wgpu::Texture, FilterError> {
         if !targets.matches_input(input.width(), input.height())
             || targets.plan.steps.len() != self.0.len()
         {
@@ -153,12 +208,22 @@ impl FilterEngine {
             return Err(FilterError::TextureUsage);
         }
         let mut source = input;
-        for (stage, step) in self.0.iter_mut().zip(&targets.plan.steps) {
+        for (index, (stage, step)) in self.0.iter_mut().zip(&targets.plan.steps).enumerate() {
             let target = &targets.textures[step.slot];
             if source == target || target.format() != stage.layout.format {
                 return Err(FilterError::TextureFormat);
             }
-            stage.backend.encode(device, encoder, source, target)?;
+            if let Some((cpu, gpu)) = &mut timing {
+                let timestamps = gpu.map(|query_set| StageTimestamps {
+                    query_set,
+                    begin: index as u32 * 2,
+                });
+                let start = Instant::now();
+                stage.backend.encode(device, encoder, source, target, timestamps)?;
+                cpu[index] = start.elapsed();
+            } else {
+                stage.backend.encode(device, encoder, source, target, None)?;
+            }
             source = target;
         }
         Ok(source)

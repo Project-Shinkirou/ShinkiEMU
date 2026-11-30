@@ -23,6 +23,9 @@ use wiring::{FieldScope, Wiring};
 
 #[path = "host_filters.rs"]
 mod filters;
+#[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+#[path = "host_filter_perf.rs"]
+mod filter_perf;
 #[path = "host_game_callbacks.rs"]
 mod game_callbacks;
 #[path = "host_library_callbacks.rs"]
@@ -89,6 +92,13 @@ pub trait ShinkiUnderlayRenderer: 'static {
         Err("SHINKI_EMU_FILTER_RENDERER_NOT_CONFIGURED".into())
     }
     fn take_filter_event(&mut self) -> Option<FilterEvent> {
+        None
+    }
+    fn supports_filter_perf(&self) -> bool {
+        false
+    }
+    fn set_filter_perf_enabled(&mut self, _enabled: bool) {}
+    fn filter_perf_snapshot(&mut self) -> Option<crate::filter_perf::FilterPerfSnapshot> {
         None
     }
     fn setup(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String>;
@@ -718,6 +728,8 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     };
     let wiring = Wiring::new(&adapter, &controller, &gamepad);
     game_callbacks::install(&wiring, &renderer, &runtime_schedule);
+    #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    filter_perf::install(adapter.window(), &renderer);
     settings_callbacks::install(&wiring, &restart);
     library_callbacks::install(&wiring);
     store_callbacks::install(&wiring);
@@ -1031,6 +1043,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     }
     crate::startup::mark("window_show_returned");
     let run_result = adapter.window().run();
+    adapter.window().global::<Filters>().invoke_close_profiler();
     runtime_timer.stop();
     runtime_schedule.borrow_mut().take();
     let shutdown_result = controller.borrow_mut().leave_game();
@@ -1072,13 +1085,18 @@ fn select_wgpu_backend() -> Result<(), HostError> {
         };
     }
     settings.device_required_features |= crate::effects::FilterEngine::format4_features();
+    #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    let profiled = filter_perf::timestamp_device(&settings);
+    #[cfg(not(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))))]
+    let profiled = None;
+    let config = profiled.unwrap_or_else(|| slint::wgpu_30::WGPUConfiguration::Automatic(settings));
     let selector = slint::BackendSelector::new();
     // Android has only the android-activity backend, installed by `android_main`;
     // selecting there requests the wgpu-30 Skia surface the stage underlay draws into.
     #[cfg(not(target_os = "android"))]
     let selector = selector.backend_name("winit".into());
     selector
-        .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(settings))
+        .require_wgpu_30(config)
         .select()?;
     Ok(())
 }
@@ -1234,6 +1252,7 @@ fn clear_game_view(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> Resul
 }
 
 fn clear_game_surface(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> Result<(), String> {
+    window.global::<Filters>().invoke_close_profiler();
     let icon_result = window_commands::set_icon(window.window(), None);
     let session = window.global::<Session>();
     session.set_active(false);

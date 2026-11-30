@@ -692,6 +692,9 @@ export global Filters {
     in-out property <int> selected-stage: -1;
     in-out property <[FilterStageItem]> choices;
     in-out property <string> source-unavailable-reason;
+    in property <bool> profiler-available;
+    callback open-profiler();
+    callback close-profiler();
     callback select-stage(int);
     callback add-stage(string);
     callback remove-stage(int);

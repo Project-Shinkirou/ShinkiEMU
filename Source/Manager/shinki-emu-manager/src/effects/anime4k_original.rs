@@ -149,6 +149,7 @@ impl Anime4kFilter {
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::Texture,
         output: &wgpu::Texture,
+        timing: Option<super::engine::StageTimestamps<'_>>,
     ) -> Result<(), FilterError> {
         let size = input.size();
         let scale = if self.kind == Anime4kKind::RestoreSmall {
@@ -191,11 +192,13 @@ impl Anime4kFilter {
             self.bind(device, input, output);
         }
         let bindings = self.bindings.as_ref().expect("anime4k frame bindings");
-        for (pass, group) in self.passes.iter().zip(&bindings.groups) {
+        for (index, (pass, group)) in self.passes.iter().zip(&bindings.groups).enumerate() {
             // A pass ends before a feature texture is rebound for the opposite usage.
             let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(pass.spec.entry),
-                timestamp_writes: None,
+                timestamp_writes: super::engine::StageTimestamps::for_pass(
+                    timing, index == 0, index + 1 == self.passes.len(),
+                ),
             });
             compute.set_pipeline(&pass.pipeline);
             compute.set_bind_group(0, group, &[]);
@@ -429,11 +432,11 @@ mod tests {
                     let wrong_size =
                         surface(&device, width * scale + 1, height * scale, output.usage());
                     assert!(matches!(
-                        filter.encode(&device, &mut encoder, input, &wrong_size),
+                        filter.encode(&device, &mut encoder, input, &wrong_size, None),
                         Err(FilterError::TextureDimensions)
                     ));
                 }
-                filter.encode(&device, &mut encoder, input, output).unwrap();
+                filter.encode(&device, &mut encoder, input, output, None).unwrap();
                 let actual = readback(&device, &queue, encoder, output);
                 assert_eq!(actual.len(), oracle.len());
                 let (byte, (&a, &b)) = actual

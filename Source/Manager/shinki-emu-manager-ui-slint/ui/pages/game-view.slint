@@ -2,7 +2,7 @@ import {
     MaterialPalette, MaterialText, MaterialTypography, MaterialStyleMetrics, Icon, IconButton, OutlineButton,
     CircularProgressIndicator, HorizontalDivider, ScrollView, StateLayerArea,
 } from "@material";
-import { Session, Selection, Dialogs, Notices } from "../globals.slint";
+import { Session, Selection, Dialogs, Notices, Filters } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { FilterChainScroll } from "../components/filter-chain.slint";
 import { Theme } from "../theme.slint";
@@ -715,6 +715,16 @@ export component GameView inherits Rectangle {
                             style: MaterialTypography.body-small;
                             color: MaterialPalette.on-surface-variant;
                         }
+                    }
+                }
+
+                if Filters.profiler-available && !root.opening : HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    OutlineButton {
+                        text: @tr("滤镜性能");
+                        clicked => { Filters.open-profiler(); }
                     }
                 }
 

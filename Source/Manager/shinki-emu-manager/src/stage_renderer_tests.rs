@@ -552,6 +552,100 @@ fn gpu_filter_chain_preserves_pixels_geometry_and_rollback() {
     eprintln!("Manager filter GPU: bypass bytes, legacy effects, ordered external/Scale2x, original Anime4K, stable targets, geometry and rollback");
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+#[test]
+#[ignore = "requires a native compute adapter with timestamp queries"]
+fn filter_perf_tracks_real_passes_and_resets() {
+    use shinki_emu_manager::filter_perf::GpuTiming;
+    use shinki_emu_manager_core::FilterStage;
+    use std::time::Duration;
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let request_adapter = || pollster::block_on(instance.request_adapter(&Default::default()))
+        .expect("native compute adapter");
+    for timestamps in [wgpu::Features::empty(), wgpu::Features::TIMESTAMP_QUERY] {
+        let adapter = request_adapter();
+        let info_gpu = adapter.get_info();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: timestamps,
+            ..Default::default()
+        })).expect("native compute device");
+        let context = || WgpuFrameContext { device: &device, queue: &queue };
+        let mailbox = FrameMailbox::new();
+        mailbox.activate(7).unwrap();
+        let mut renderer = ManagerStageRenderer::new(mailbox.clone());
+        renderer.setup(context()).unwrap();
+        let chain = FilterSettings {
+            stages: vec![FilterStage::Scale2x, FilterStage::Lanczos3 { scale: 1.25 }],
+        };
+        renderer.configure_filter(&chain).unwrap();
+        let stage_info = info(64, 48, 256, FrameAlpha::Opaque);
+        let publish = |epoch, generation| {
+            mailbox.publish(lease([19, 47, 83, 255].repeat(64 * 48), stage_info, epoch, generation)).unwrap();
+        };
+
+        publish(7, 1);
+        renderer.render(context()).unwrap();
+        assert!(matches!(renderer.take_filter_event(), Some(FilterEvent::Activated)));
+        assert!(renderer.filter_perf_snapshot().is_none(), "closed window does not sample");
+
+        renderer.set_filter_perf_enabled(true);
+        for generation in 2..=3 {
+            publish(7, generation);
+            renderer.render(context()).unwrap();
+        }
+        renderer.render(context()).unwrap(); // Repaint is not a new frame.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let snapshot = loop {
+            let snapshot = renderer.filter_perf_snapshot().unwrap();
+            if timestamps.is_empty() || snapshot.gpu_samples == 2 || Instant::now() >= deadline {
+                break snapshot;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        assert_eq!(snapshot.frame_samples, 2);
+        assert!(snapshot.host_frame_ms.unwrap() > 0.0);
+        assert!(snapshot.frame_interval_ms.unwrap() > 0.0);
+        assert_eq!(
+            snapshot.stages.iter().map(|stage| stage.label.as_str()).collect::<Vec<_>>(),
+            ["Scale2x", "Lanczos3"],
+        );
+        for stage in &snapshot.stages {
+            assert!(stage.cpu_ms.unwrap() > 0.0);
+            eprintln!("Filter perf {} ({:?}) {}: CPU {:?} ms, GPU {:?} ms",
+                info_gpu.name, info_gpu.backend, stage.label, stage.cpu_ms, stage.gpu_ms);
+        }
+        if timestamps.is_empty() {
+            assert_eq!(snapshot.gpu_status, GpuTiming::Unsupported);
+            assert!(snapshot.stages.iter().all(|stage| stage.gpu_ms.is_none()));
+        } else {
+            assert_eq!(snapshot.gpu_status, GpuTiming::Ready);
+            assert_eq!(snapshot.gpu_samples, 2);
+            assert!(snapshot.stages.iter().all(|stage| stage.gpu_ms.is_some_and(|ms| ms > 0.0)));
+        }
+
+        renderer.configure_filter(&FilterSettings::default()).unwrap();
+        renderer.render(context()).unwrap();
+        assert!(renderer.filter_perf_snapshot().is_none(), "bypass clears both histories");
+        renderer.configure_filter(&chain).unwrap();
+        publish(7, 4);
+        renderer.render(context()).unwrap();
+        assert_eq!(renderer.filter_perf_snapshot().unwrap().frame_samples, 1);
+        mailbox.clear(7).unwrap();
+        mailbox.activate(8).unwrap();
+        publish(8, 1);
+        renderer.render(context()).unwrap();
+        let next = renderer.filter_perf_snapshot().unwrap();
+        assert_eq!(next.frame_samples, 1, "new session starts a fresh window");
+        assert_eq!(next.frame_interval_ms, None);
+        renderer.set_filter_perf_enabled(false);
+        publish(8, 2);
+        renderer.render(context()).unwrap();
+        assert!(renderer.filter_perf_snapshot().is_none());
+        renderer.teardown().unwrap();
+    }
+}
+
 fn legacy(preset: &str, scale: f32) -> FilterSettings {
     serde_json::from_value(serde_json::json!({
         "configuration": {"preset": preset, "scale": scale, "strength": 0.35, "parameters": {}},

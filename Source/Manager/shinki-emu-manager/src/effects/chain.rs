@@ -1,11 +1,13 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{borrow::Cow, collections::BTreeMap, path::Path};
 
 use shinki_emu_manager_core::{FILTER_DEFAULT_STRENGTH, FilterSettings, FilterStage};
+use shinki_emu_manager_ui_slint::tr;
 
 use super::{
     FilterError,
     anime4k_original::{Anime4kFilter, Anime4kKind},
     classic::{ClassicFilter, ClassicKind},
+    engine::StageTimestamps,
     format4_gpu::{Format4Filter, PreparedFormat4},
 };
 
@@ -151,6 +153,7 @@ pub(super) fn extent((width, height): Size) -> wgpu::Extent3d {
 
 pub(super) struct PreparedStage {
     pub(super) layout: StageLayout,
+    label: Cow<'static, str>,
     backend: PreparedBackend,
 }
 
@@ -162,6 +165,7 @@ enum PreparedBackend {
 
 pub(super) struct Stage {
     pub(super) layout: StageLayout,
+    pub(super) label: Cow<'static, str>,
     pub(super) backend: Backend,
 }
 
@@ -190,6 +194,7 @@ impl PreparedStage {
         };
         Ok(Stage {
             layout: self.layout,
+            label: self.label,
             backend,
         })
     }
@@ -214,11 +219,12 @@ impl Backend {
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::Texture,
         output: &wgpu::Texture,
+        timing: Option<StageTimestamps<'_>>,
     ) -> Result<(), FilterError> {
         match self {
-            Self::Format4(effect) => effect.encode(device, encoder, input, output),
-            Self::Classic(effect) => effect.encode(device, encoder, input, output),
-            Self::Anime4k(effect) => effect.encode(device, encoder, input, output),
+            Self::Format4(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Classic(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Anime4k(effect) => effect.encode(device, encoder, input, output, timing),
         }
     }
 }
@@ -228,36 +234,47 @@ pub(super) fn prepared_stages(
 ) -> Result<Vec<PreparedStage>, FilterError> {
     let mut stages = Vec::with_capacity(settings.stages.len());
     let empty = BTreeMap::new();
-    let format4 = |source: &str, strength, params, mode: Option<OutputMode>, format| {
+    let format4 = |label: Option<&'static str>, source: &str, strength, params, mode: Option<OutputMode>, format| {
         let effect = PreparedFormat4::new(source, strength, params)?;
+        let label = match label {
+            Some(label) => Cow::Borrowed(label),
+            None => effect.display_name().map_or_else(
+                || Cow::Borrowed(tr!("外部 HLSL 效果")),
+                |name| Cow::Owned(name.to_owned()),
+            ),
+        };
         Ok::<_, FilterError>(PreparedStage {
             layout: StageLayout {
                 output: mode.unwrap_or(effect.output_mode()),
                 format,
             },
+            label,
             backend: PreparedBackend::Format4(effect),
         })
     };
-    let builtin = |source, strength, mode, format| format4(source, strength, &empty, mode, format);
+    let builtin = |label, source, strength, mode, format| format4(Some(label), source, strength, &empty, mode, format);
     for stage in &settings.stages {
         match stage {
             FilterStage::Scale { scale } => stages.push(builtin(
+                tr!("平滑放大"),
                 SCALE_SOURCE,
                 FILTER_DEFAULT_STRENGTH,
                 Some(OutputMode::Resize(Resize::Factor(*scale))),
                 RGBA8,
             )?),
             FilterStage::Sharpen { strength } => {
-                stages.push(builtin(SHARPEN_SOURCE, *strength, None, RGBA8)?);
+                stages.push(builtin(tr!("锐化"), SHARPEN_SOURCE, *strength, None, RGBA8)?);
             }
             FilterStage::LegacyAnime4k => {
                 stages.push(builtin(
+                    "Magpie Anime4K · Restore CNN (S)",
                     RESTORE_SOURCE,
                     FILTER_DEFAULT_STRENGTH,
                     None,
                     wgpu::TextureFormat::Rgba16Float,
                 )?);
                 stages.push(builtin(
+                    "Magpie Anime4K · Upscale CNN 2× (S)",
                     UPSCALE_SOURCE,
                     FILTER_DEFAULT_STRENGTH,
                     None,
@@ -270,7 +287,7 @@ pub(super) fn prepared_stages(
                 parameters,
                 disabled: false,
             } => {
-                stages.push(format4(source, *strength, parameters, None, RGBA8)?);
+                stages.push(format4(None, source, *strength, parameters, None, RGBA8)?);
             }
             FilterStage::Format4 { disabled: true, .. } => {}
             FilterStage::Lanczos3 { scale } => stages.push(PreparedStage {
@@ -278,6 +295,7 @@ pub(super) fn prepared_stages(
                     output: OutputMode::Resize(Resize::Factor(*scale)),
                     format: RGBA8,
                 },
+                label: Cow::Borrowed("Lanczos3"),
                 backend: PreparedBackend::Classic(ClassicKind::Lanczos3),
             }),
             FilterStage::Scale2x => stages.push(PreparedStage {
@@ -285,6 +303,7 @@ pub(super) fn prepared_stages(
                     output: OutputMode::Resize(Resize::Exact { x: 2, y: 2 }),
                     format: RGBA8,
                 },
+                label: Cow::Borrowed("Scale2x"),
                 backend: PreparedBackend::Classic(ClassicKind::Scale2x),
             }),
             FilterStage::Anime4kOriginalRestore => stages.push(PreparedStage {
@@ -292,6 +311,7 @@ pub(super) fn prepared_stages(
                     output: OutputMode::SameExtent,
                     format: RGBA8,
                 },
+                label: Cow::Borrowed(tr!("原版 Anime4K 修复")),
                 backend: PreparedBackend::Anime4k(Anime4kKind::RestoreSmall),
             }),
             FilterStage::Anime4kOriginalX2 => stages.push(PreparedStage {
@@ -299,6 +319,7 @@ pub(super) fn prepared_stages(
                     output: OutputMode::Resize(Resize::Exact { x: 2, y: 2 }),
                     format: RGBA8,
                 },
+                label: Cow::Borrowed(tr!("原版 Anime4K 修复 + 2× 放大")),
                 backend: PreparedBackend::Anime4k(Anime4kKind::RestoreSmallThenUpscaleSmall2x),
             }),
         }

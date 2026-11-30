@@ -100,6 +100,10 @@ impl PreparedFormat4 {
         self.output
     }
 
+    pub(super) fn display_name(&self) -> Option<&str> {
+        (!self.effect.sort_name.is_empty()).then_some(&self.effect.sort_name)
+    }
+
     pub(super) fn build(
         self,
         device: &wgpu::Device,
@@ -305,6 +309,7 @@ impl Format4Filter {
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::Texture,
         output: &wgpu::Texture,
+        timing: Option<super::engine::StageTimestamps<'_>>,
     ) -> Result<(), FilterError> {
         let geometry = self
             .geometry
@@ -369,10 +374,12 @@ impl Format4Filter {
             });
         }
         let groups = &geometry.bindings.as_ref().unwrap().groups;
-        for ((pass, bind), (_, (x, y))) in self.passes.iter().zip(groups).zip(&geometry.uniforms) {
+        for (index, ((pass, bind), (_, (x, y)))) in self.passes.iter().zip(groups).zip(&geometry.uniforms).enumerate() {
             let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("shinki.emu.effect.pass"),
-                timestamp_writes: None,
+                timestamp_writes: super::engine::StageTimestamps::for_pass(
+                    timing, index == 0, index + 1 == self.passes.len(),
+                ),
             });
             compute.set_pipeline(&pass.pipeline);
             compute.set_bind_group(0, bind, &[]);

@@ -1,4 +1,5 @@
 pub mod effects;
+pub mod filter_perf;
 mod gamepad;
 mod host;
 pub mod modal_service;

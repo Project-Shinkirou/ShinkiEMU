@@ -1,4 +1,4 @@
-use super::FilterError;
+use super::{FilterError, engine::StageTimestamps};
 
 const SCALE2X: &str = include_str!("../../../../../Assets/Effects/Builtin/scale2x.wgsl");
 const LANCZOS3: &str = include_str!("../../../../../Assets/Effects/Builtin/lanczos3.wgsl");
@@ -58,6 +58,7 @@ impl ClassicFilter {
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::Texture,
         output: &wgpu::Texture,
+        timing: Option<StageTimestamps<'_>>,
     ) -> Result<(), FilterError> {
         if !self
             .bound
@@ -74,9 +75,9 @@ impl ClassicFilter {
         }
         if let Some(bound) = &self.bound {
             if let Some(first) = &bound.first {
-                first.encode(encoder);
+                first.encode(encoder, StageTimestamps::for_pass(timing, true, false));
             }
-            bound.last.encode(encoder);
+            bound.last.encode(encoder, StageTimestamps::for_pass(timing, bound.first.is_none(), true));
         }
         Ok(())
     }
@@ -253,8 +254,11 @@ struct BoundPass {
 }
 
 impl BoundPass {
-    fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+    fn encode(&self, encoder: &mut wgpu::CommandEncoder, timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: None,
+            timestamp_writes,
+        });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.dispatch_workgroups(self.groups.0, self.groups.1, 1);
@@ -399,7 +403,7 @@ mod tests {
             }
             let output = texture(*size, usage);
             filter
-                .encode(device, &mut encoder, &current, &output)
+                .encode(device, &mut encoder, &current, &output, None)
                 .unwrap();
             current = output;
         }

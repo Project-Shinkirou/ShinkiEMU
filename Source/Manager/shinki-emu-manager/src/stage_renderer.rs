@@ -3,12 +3,14 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+use std::time::Instant;
 
 #[cfg(target_env = "ohos")]
 use shinki_emu_manager::StageImageUpdate;
 use shinki_emu_manager::{
     FilterApplyState, FilterEvent, ShinkiUnderlayRenderer, StageTextureUpdate, WgpuFrameContext,
     effects::{FilterError, PreparedFilter, gpu_checked},
+    filter_perf::{FilterPerfCapture, FilterPerfSnapshot},
 };
 use shinki_emu_manager_core::{
     FilterSettings,
@@ -56,6 +58,8 @@ pub(crate) struct ManagerStageRenderer {
     pending_filter: Option<PendingFilter>,
     failed_filter_size: Option<(u32, u32)>,
     filter_event: Option<FilterEvent>,
+    profile_enabled: bool,
+    profile_capture: Option<Box<FilterPerfCapture>>,
     #[cfg(target_env = "ohos")]
     software: software::SoftwarePresentation,
 }
@@ -92,6 +96,8 @@ impl ManagerStageRenderer {
             pending_filter: None,
             failed_filter_size: None,
             filter_event: None,
+            profile_enabled: false,
+            profile_capture: None,
             #[cfg(target_env = "ohos")]
             software: software::SoftwarePresentation::default(),
         }
@@ -123,17 +129,21 @@ impl ManagerStageRenderer {
                 PendingFilter::Ready(filter) => Ok(filter),
             };
             match candidate {
-                Ok(mut candidate) => match self.draw_frame(&context, frame, Some(&mut candidate)) {
-                    Ok(()) => {
-                        self.active_filter = (!candidate.targets.is_bypass()).then_some(candidate);
-                        self.failed_filter_size = None;
-                        self.filter_event = Some(FilterEvent::Activated);
+                Ok(mut candidate) => {
+                    let previous_capture = self.profile_capture.take();
+                    match self.draw_frame(&context, frame, Some(&mut candidate)) {
+                        Ok(()) => {
+                            self.active_filter = (!candidate.targets.is_bypass()).then_some(candidate);
+                            self.failed_filter_size = None;
+                            self.filter_event = Some(FilterEvent::Activated);
+                        }
+                        Err(DrawError::Filter(error)) => {
+                            self.profile_capture = previous_capture;
+                            self.filter_event = Some(FilterEvent::Rejected(error.to_string()));
+                        }
+                        Err(DrawError::Host(error)) => return Err(error),
                     }
-                    Err(DrawError::Filter(error)) => {
-                        self.filter_event = Some(FilterEvent::Rejected(error.to_string()));
-                    }
-                    Err(DrawError::Host(error)) => return Err(error),
-                },
+                }
                 Err(error) => self.filter_event = Some(FilterEvent::Rejected(error.to_string())),
             }
             return Ok(());
@@ -144,6 +154,7 @@ impl ManagerStageRenderer {
         match self.draw_frame(&context, frame, None) {
             Ok(()) => self.failed_filter_size = None,
             Err(DrawError::Filter(error)) => {
+                self.profile_capture = None;
                 self.failed_filter_size = Some(size);
                 self.filter_event = Some(FilterEvent::RenderFailed(error.to_string()));
             }
@@ -167,6 +178,14 @@ impl ManagerStageRenderer {
         } else {
             None
         };
+        let capture = if self.profile_enabled && let Some(active) = &active {
+            Some(self.profile_capture.get_or_insert_with(|| {
+                Box::new(FilterPerfCapture::new(context, &active.engine, identity, info.width, info.height))
+            }))
+        } else {
+            None
+        };
+        let mut capture = capture.map(|capture| (capture, Instant::now()));
         let gpu = match frame {
             StageFrame::Gpu(gpu) => Some(gpu),
             StageFrame::Cpu(_) => None,
@@ -199,7 +218,11 @@ impl ManagerStageRenderer {
                     baseline.clone()
                 };
                 let output = if let Some(active) = active {
-                    active.engine.encode(context.device, &mut encoder, &baseline, &active.targets)?.clone()
+                    if let Some((capture, _)) = &mut capture {
+                        capture.encode(&mut active.engine, context.device, &mut encoder, &baseline, &active.targets)?.clone()
+                    } else {
+                        active.engine.encode(context.device, &mut encoder, &baseline, &active.targets)?.clone()
+                    }
                 } else {
                     baseline.clone()
                 };
@@ -243,6 +266,9 @@ impl ManagerStageRenderer {
             context.queue.submit([encoder.finish()]);
         }
         self.mailbox.presented(identity, info).map_err(DrawError::Host)?;
+        if let Some((capture, start)) = capture {
+            capture.presented(start, fresh);
+        }
         if let Some(input) = replacement {
             self.input_texture = Some(input);
         }
@@ -315,6 +341,21 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.filter_event.take()
     }
 
+    fn supports_filter_perf(&self) -> bool {
+        cfg!(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))
+    }
+
+    fn set_filter_perf_enabled(&mut self, enabled: bool) {
+        self.profile_enabled = enabled && self.supports_filter_perf();
+        if !self.profile_enabled {
+            self.profile_capture = None;
+        }
+    }
+
+    fn filter_perf_snapshot(&mut self) -> Option<FilterPerfSnapshot> {
+        Some(self.profile_capture.as_mut()?.snapshot(self.device.as_ref()?))
+    }
+
     fn setup(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String> {
         if self.device.is_some() {
             return Err("SHINKI_EMU_HOST_RENDERER_DUPLICATE_SETUP".into());
@@ -368,6 +409,7 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     fn render(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String> {
         self.retired_gpu = None;
         let Some(frame) = self.mailbox.stage_snapshot()? else {
+            self.profile_capture = None;
             if self.uploaded_identity.is_some() {
                 if let (Some(gpu), Some(output)) = (&self.presented_gpu, &mut self.output_texture)
                     && gpu.texture == *output
@@ -406,6 +448,12 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
             }
             return Ok(());
         };
+        if let Some(capture) = &self.profile_capture {
+            let info = frame.info();
+            if !capture.matches(frame.identity(), info.width, info.height) {
+                self.profile_capture = None;
+            }
+        }
         self.render_frame(context, &frame)
     }
 
@@ -434,6 +482,7 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.pending_filter = None;
         self.failed_filter_size = None;
         self.filter_event = None;
+        self.profile_capture = None;
         #[cfg(target_env = "ohos")]
         {
             self.software = software::SoftwarePresentation::default();
