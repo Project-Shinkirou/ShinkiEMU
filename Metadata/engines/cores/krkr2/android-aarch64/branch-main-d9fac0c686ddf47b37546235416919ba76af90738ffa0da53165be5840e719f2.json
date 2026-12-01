@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "KrKr2",
+  "family_name": "KiriKiri",
+  "identity": {
+    "adapter": {
+      "branch": "shinki",
+      "commit": "92d3a2de19a469551e7eebe7ab90c79d9b4404a1",
+      "repo": "https://github.com/Project-Shinkirou/krkr2"
+    },
+    "release_sequence": 3,
+    "upstream": {
+      "commit": "dca7264572a63e753c1b07ca7053513d1751ce70",
+      "ref_kind": "branch",
+      "ref_name": "main",
+      "repo": "https://github.com/2468785842/krkr2"
+    }
+  },
+  "license": "LicenseRef-KiriKiri2",
+  "platform": "android-aarch64",
+  "plugin_id": "krkr2",
+  "release_tag": "1.5.0-shinki-3",
+  "sha256": "d4c2e514c637276124f38e9ec5ec8455d4fbef2d1056be27ce700ad0e12f68f6",
+  "size": 114276220,
+  "url": "https://github.com/Project-Shinkirou/krkr2/releases/download/1.5.0-shinki-3/shinki-emu-core-krkr2-branch-main-d9fac0c686ddf47b37546235416919ba76af90738ffa0da53165be5840e719f2-android-aarch64.zip",
+  "version": "branch-main-d9fac0c686ddf47b37546235416919ba76af90738ffa0da53165be5840e719f2"
+}
