@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "RFVP",
+  "family_name": "FVP",
+  "identity": {
+    "adapter": {
+      "branch": "fix/sakura-font",
+      "commit": "3389455a41088eddac0fa1a7ffcea30f1d0a0a80",
+      "repo": "https://github.com/Project-Shinkirou/rfvp"
+    },
+    "release_sequence": 4,
+    "upstream": {
+      "commit": "99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1",
+      "ref_kind": "tag",
+      "ref_name": "0.7.0",
+      "repo": "https://github.com/xmoezzz/rfvp"
+    }
+  },
+  "license": "MPL-2.0",
+  "platform": "windows-x86_64",
+  "plugin_id": "rfvp",
+  "release_tag": "0.7.0-shinki-4",
+  "sha256": "97fa582284aad4e9451c85cf30b4b3514c6b44c3591dfc95a26ecba14420daa3",
+  "size": 24895310,
+  "url": "https://github.com/Project-Shinkirou/rfvp/releases/download/0.7.0-shinki-4/shinki-emu-core-rfvp-tag-0-7-0-a36d77d08618f0f35d0dafb9c8acfca19defd97ed630bf3c3a3da362fac43ca9-windows-x86_64.zip",
+  "version": "tag-0-7-0-a36d77d08618f0f35d0dafb9c8acfca19defd97ed630bf3c3a3da362fac43ca9"
+}
