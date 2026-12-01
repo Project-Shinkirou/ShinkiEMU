@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "Art3m1s",
+  "family_name": "Artemis",
+  "identity": {
+    "adapter": {
+      "branch": "shinki-android-isolation",
+      "commit": "48b802f50c2665fc4fb32f60269e9320c8f7a532",
+      "repo": "https://github.com/Project-Shinkirou/art3m1s-core"
+    },
+    "release_sequence": 11,
+    "upstream": {
+      "commit": "13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a",
+      "ref_kind": "tag",
+      "ref_name": "v0.4.0-fix.1",
+      "repo": "https://github.com/Alphaly2K/art3m1s-core"
+    }
+  },
+  "license": "MPL-2.0",
+  "platform": "macos-aarch64",
+  "plugin_id": "art3m1s-core",
+  "release_tag": "0.4.0-fix.1-shinki-11",
+  "sha256": "3c8a431ce6dded9e05fbec75c54b52fc359b3226828dbb2b04048f34508dd324",
+  "size": 15453405,
+  "url": "https://github.com/Project-Shinkirou/art3m1s-core/releases/download/0.4.0-fix.1-shinki-11/shinki-emu-core-art3m1s-core-tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f-macos-aarch64.zip",
+  "version": "tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f"
+}
