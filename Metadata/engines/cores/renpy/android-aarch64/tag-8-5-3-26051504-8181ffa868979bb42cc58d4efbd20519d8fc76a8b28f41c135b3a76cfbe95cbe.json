@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "Ren’Py",
+  "family_name": "Ren’Py",
+  "identity": {
+    "adapter": {
+      "branch": "shinki-android-ports",
+      "commit": "4f3627b8e21f94a46d6295dc108e7dba144331e4",
+      "repo": "https://github.com/Project-Shinkirou/renpy"
+    },
+    "release_sequence": 7,
+    "upstream": {
+      "commit": "39895c1e017f0b36ffea2447d97eccd69d76ee1c",
+      "ref_kind": "tag",
+      "ref_name": "8.5.3.26051504",
+      "repo": "https://github.com/renpy/renpy"
+    }
+  },
+  "license": "MIT AND LGPL-2.1-or-later",
+  "platform": "android-aarch64",
+  "plugin_id": "renpy",
+  "release_tag": "8.5.3.26051504-shinki-7",
+  "sha256": "ed6118f6c282b626cd50c8528c0ddf2dd1b3a92a07d5d5004b915293b6ae48ae",
+  "size": 39800446,
+  "url": "https://github.com/Project-Shinkirou/renpy/releases/download/8.5.3.26051504-shinki-7/shinki-emu-core-renpy-tag-8-5-3-26051504-8181ffa868979bb42cc58d4efbd20519d8fc76a8b28f41c135b3a76cfbe95cbe-android-aarch64.zip",
+  "version": "tag-8-5-3-26051504-8181ffa868979bb42cc58d4efbd20519d8fc76a8b28f41c135b3a76cfbe95cbe"
+}
