@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "Sena",
+  "family_name": "SoftPAL",
+  "identity": {
+    "adapter": {
+      "branch": "shinki-save-policy",
+      "commit": "de8a8e41157dc31f1a011993e818c33274b023ed",
+      "repo": "https://github.com/Project-Shinkirou/sena-rs"
+    },
+    "release_sequence": 1,
+    "upstream": {
+      "commit": "7f633dbb89408297827d6c1857eb8e97dc363dff",
+      "ref_kind": "branch",
+      "ref_name": "main",
+      "repo": "https://github.com/xmoezzz/sena-rs"
+    }
+  },
+  "license": "MPL-2.0 AND LGPL-2.1-or-later",
+  "platform": "windows-x86_64",
+  "plugin_id": "sena-rs",
+  "release_tag": "0.1.0-shinki-1",
+  "sha256": "96224f6f02ccebae179e77dc12d863c798a4f6432b0392726b18421c48959cc0",
+  "size": 10044181,
+  "url": "https://github.com/Project-Shinkirou/sena-rs/releases/download/0.1.0-shinki-1/shinki-emu-core-sena-rs-branch-main-87ab2a05998a7cadec7532a37917fc829d7cf462c28c329fc69c15884470dcc0-windows-x86_64.zip",
+  "version": "branch-main-87ab2a05998a7cadec7532a37917fc829d7cf462c28c329fc69c15884470dcc0"
+}
