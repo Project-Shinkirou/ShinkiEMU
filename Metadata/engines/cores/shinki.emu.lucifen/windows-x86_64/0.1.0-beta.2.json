@@ -1,0 +1,13 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "Shinki Lucifen",
+  "family_name": "Lucifen",
+  "license": "MIT OR Apache-2.0",
+  "platform": "windows-x86_64",
+  "plugin_id": "shinki.emu.lucifen",
+  "release_tag": "0.1.0-beta.2",
+  "sha256": "f69ad7333b663e5e44b23b094729115b2f1f5bc7ec9c53461dba6a33d532dad7",
+  "size": 30128307,
+  "url": "https://github.com/Project-Shinkirou/shinki-emu-lucifen/releases/download/0.1.0-beta.2/shinki-emu-core-shinki-emu-lucifen-0.1.0-beta.2-windows-x86_64.zip",
+  "version": "0.1.0-beta.2"
+}
