@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "cmvs-rs",
+  "family_name": "CMVS / CVNS",
+  "identity": {
+    "adapter": {
+      "branch": "shinki",
+      "commit": "ed2cbf82072f4be9ee19f0840ba323565f49300e",
+      "repo": "https://github.com/Project-Shinkirou/cmvs-rs"
+    },
+    "release_sequence": 2,
+    "upstream": {
+      "commit": "b9fed68ba05f80444338331bb3999f14c8f4f976",
+      "ref_kind": "branch",
+      "ref_name": "main",
+      "repo": "https://github.com/Shizuku-in/cmvs-rs"
+    }
+  },
+  "license": "MIT OR Apache-2.0",
+  "platform": "macos-x86_64",
+  "plugin_id": "cmvs-rs",
+  "release_tag": "0.1.0-shinki-2",
+  "sha256": "d2949a643c5dc7a2f055b56848d6263a65f47f6831e4fb4f5482bf418d5ac373",
+  "size": 2118811,
+  "url": "https://github.com/Project-Shinkirou/cmvs-rs/releases/download/0.1.0-shinki-2/shinki-emu-core-cmvs-rs-branch-main-83b04beefdd938b09c8fd4ce23bf05b8a415bcb903c7ec729561b4a6e9ecdafa-macos-x86_64.zip",
+  "version": "branch-main-83b04beefdd938b09c8fd4ce23bf05b8a415bcb903c7ec729561b4a6e9ecdafa"
+}
