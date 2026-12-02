@@ -83,11 +83,24 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
                     used += buffer.len(block)
                 end)
                 local mark = if used >= 2 then buffer.readu16(text, 0) else 0
-                if convert or (mark ~= 0xfeff and mark ~= 0xfffe
-                    and not pcall(ctx.encoding.decode, text, "utf8")
-                    and not pcall(ctx.encoding.decode, text, "cp932"))
-                then
-                    text = buffer.fromstring(ctx.encoding.decode(text, "gbk"))
+                local unicode
+                if convert then
+                    unicode = ctx.encoding.decode(text, "gbk")
+                elseif mark ~= 0xfeff then
+                    local utf8, decoded = pcall(ctx.encoding.decode, text, "utf8")
+                    if utf8 and string.find(decoded, "[\128-\255]") then
+                        unicode = if string.sub(decoded, 1, 3) == "\239\187\191"
+                            then string.sub(decoded, 4) else decoded
+                    elseif not utf8 and not pcall(ctx.encoding.decode, text, "cp932") then
+                        unicode = ctx.encoding.decode(text, "gbk")
+                    end
+                end
+                if unicode ~= nil then
+                    local native = ctx.encoding.encode(unicode, "utf16le")
+                    text = buffer.create(2 + buffer.len(native))
+                    buffer.writeu16(text, 0, 0xfeff)
+                    buffer.copy(text, 2, native)
+                    if buffer.len(text) > 16 * 1024 * 1024 then ctx.fail("BOUNDS", "QLIE text resource is too large") end
                 end
                 out:write(position, text)
                 position += buffer.len(text)
