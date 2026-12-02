@@ -1,8 +1,9 @@
 {
   "id": "siglus-rewrite-plus-cn",
   "title": {
-    "zh-CN": "Rewrite+ 中文资源合并",
-    "en": "Rewrite+ Chinese resource merge"
+    "zh-CN": "Rewrite+：简体中文汉化补丁（V2）资源适配",
+    "en": "Rewrite+ — Simplified Chinese Patch (V2) Adaptation",
+    "ja": "Rewrite+・簡体字中国語パッチ（V2）対応"
   },
   "version": "0.1.0",
   "emulators": [
@@ -12,8 +13,9 @@
   "license": "MIT OR Apache-2.0",
   "authorization_url": null,
   "summary": {
-    "zh-CN": "合并用户已授权使用的本地完整汉化补丁 V2 资源，选择核心原生 chs 剧本、配置、G01 图像和 mov_chs 影片。仅合并资源，机器码行为保持不变，五处原汉化启动器的 RVA 修改未实现。需用户提供游戏及中文资源，不包含游戏素材、翻译正文或字体。",
-    "en": "Merges user-authorized local Complete Chinese Patch V2 resources using the core's native chs scripts, configuration, G01 images and mov_chs movies. Resource merge only: machine-code behavior is unchanged and the original Chinese launcher's five RVA patches are not implemented. Requires local game and Chinese resources; includes no game assets, translated text or fonts."
+    "zh-CN": "整合用户本地的《Rewrite+》完整汉化补丁 V2 资源，自动配置 Siglus 核心加载原生中文剧本（Scene.chs / Gameexe.chs）、G01 汉化图像与 mov_chs 影片。仅合并资源，原汉化启动器的五处 RVA 机器码修改未实现；不含任何游戏或翻译文件。",
+    "en": "Adapts your local Rewrite+ Complete Chinese Patch V2 resources and configures the Siglus core to load native chs scripts (Scene.chs / Gameexe.chs), G01 graphics and mov_chs movies. Resource adaptation only (the original launcher's five RVA machine-code patches are not implemented); contains no game assets or translation files.",
+    "ja": "手元の『Rewrite+』簡体字中国語パッチ V2 のリソースを統合し、Siglus コアがネイティブ chs スクリプト・G01 画像・mov_chs 動画を読み込むよう構成します。リソース統合のみで（元ランチャーの 5 箇所の RVA 改変は未実装）、ゲームデータや翻訳ファイルは含みません。"
   },
   "issue_url": null,
   "recipe": {

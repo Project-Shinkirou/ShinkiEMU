@@ -1,0 +1,50 @@
+{
+  "id": "leaf-special-contents-cn",
+  "title": {
+    "zh-CN": "白色相簿 2 Special Contents：简体中文汉化资源适配",
+    "en": "WHITE ALBUM2 Special Contents — Simplified Chinese Resource Adaptation",
+    "ja": "WHITE ALBUM2 Special Contents・簡体字中国語リソース対応"
+  },
+  "version": "0.1.0",
+  "emulators": [
+    "whitealbum2-Android"
+  ],
+  "source_url": "https://github.com/Project-Shinkirou/ShinkiEMU/blob/main/Metadata/patches/leaf-special-contents-cn.luau",
+  "license": "MIT OR Apache-2.0",
+  "authorization_url": "https://github.com/Project-Shinkirou/ShinkiEMU/blob/main/Metadata/LICENSE",
+  "summary": {
+    "zh-CN": "校验并整合用户本地的《白色相簿 2 Special Contents》简体中文剧本、界面与字体资源包（script_cn.pak / gcn.pak / fon.pak），保留原版语音与基础包，配置 Leaf 核心以中文资源启动剧情入口。不含任何游戏或汉化文件。",
+    "en": "Verifies and merges your local WHITE ALBUM2 Special Contents Simplified Chinese script, UI and font PAKs (script_cn.pak, gcn.pak, fon.pak) alongside the original base archives, and configures the Leaf core to launch directly into the translated scenario. Contains no game or translation files.",
+    "ja": "手元の『WHITE ALBUM2 Special Contents』簡体字中国語パッチ（script_cn.pak / gcn.pak / fon.pak）を検証・統合し、元の基本パックを保持したまま Leaf コアで中国語リソースから起動できるよう構成します。ゲーム本体や翻訳ファイルは含みません。"
+  },
+  "issue_url": null,
+  "recipe": {
+    "script": "leaf-special-contents-cn.luau"
+  },
+  "downloads": [],
+  "releases": [
+    {
+      "release_id": "r54856",
+      "vn_id": "v16493",
+      "title": {
+        "zh-CN": "白色相簿 2 EXTENDED EDITION（Special Contents 特典盘）",
+        "en": "WHITE ALBUM2 EXTENDED EDITION (Special Contents Bonus Disc)",
+        "ja": "WHITE ALBUM2 EXTENDED EDITION（Special Contents 特典ディスク）"
+      },
+      "edition": "WHITE ALBUM2 EXTENDED EDITION (DVD, Special Contents bonus disc)",
+      "game_version": null,
+      "fingerprints": [
+        {
+          "path": "script.pak",
+          "size": 5242793,
+          "sha256": "9b8a02b9d569bcf9f501eaf55bca5ba22be13a6f2eedbf836e3f4f6a2c8fc1a3"
+        },
+        {
+          "path": "grp.pak",
+          "size": 113512769,
+          "sha256": "eabc97f9c2e04c6da87895e761bdd46961ff8e5665aa24f3b13cf9265768cfaa"
+        }
+      ]
+    }
+  ]
+}

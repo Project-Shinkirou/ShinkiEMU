@@ -60,7 +60,7 @@ local function parent(ctx, path)
     if dir then ctx.mkdir(dir) end
 end
 return {
-    id="fvp-sakura-cn", version=2, title="樱花萌放原生脚本离线转换",
+    id="fvp-sakura-cn", version=2, title="樱花，萌放：简体中文汉化补丁适配（离线原生转换）",
     apply=function(ctx)
         local fvp = ctx.load("common/fvp.luau")
         local hcb_writer = ctx.load("common/hcb.luau")

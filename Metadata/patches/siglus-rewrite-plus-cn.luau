@@ -19,7 +19,7 @@ end
 return {
     id = "siglus-rewrite-plus-cn",
     version = 1,
-    title = "Rewrite+ 中文资源合并",
+    title = "Rewrite+：简体中文汉化补丁（V2）资源适配",
     apply = function(ctx)
         local copy = ctx.load("common/copy.luau")
         pinned(ctx, "source", "SiglusEngine.exe", 6003200,

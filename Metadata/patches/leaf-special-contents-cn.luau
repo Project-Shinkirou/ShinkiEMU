@@ -11,7 +11,7 @@ local translated = {"script_cn.pak", "gcn.pak", "fon.pak"}
 return {
     id = "leaf-special-contents-cn",
     version = 1,
-    title = "白色相簿 2 Special Contents 中文资源",
+    title = "白色相簿 2 Special Contents：简体中文汉化资源适配",
     apply = function(ctx)
         pinned(ctx, "source", "script.pak", 5242793, "9b8a02b9d569bcf9f501eaf55bca5ba22be13a6f2eedbf836e3f4f6a2c8fc1a3")
         pinned(ctx, "source", "grp.pak", 113512769, "eabc97f9c2e04c6da87895e761bdd46961ff8e5665aa24f3b13cf9265768cfaa")

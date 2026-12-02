@@ -1,8 +1,9 @@
 {
   "id": "renpy-himanatsu",
   "title": {
-    "zh-CN": "HimaNatsu RPA 索引归一化",
-    "en": "HimaNatsu RPA index normalization"
+    "zh-CN": "HimaNatsu：官方 Ren'Py 核心兼容格式转换",
+    "en": "HimaNatsu — Standard Ren'Py Core Compatibility Conversion",
+    "ja": "HimaNatsu・標準 Ren'Py コア互換変換"
   },
   "version": "0.3.0",
   "emulators": [
@@ -12,8 +13,9 @@
   "license": "MIT OR Apache-2.0",
   "authorization_url": "https://github.com/Project-Shinkirou/ShinkiEMU/blob/main/Metadata/LICENSE",
   "summary": {
-    "zh-CN": "将本地非标准 RPA 索引和分辨率模块转换为官方 Ren'Py 原生数据，输出独立目录，不复制存档或旧运行时。",
-    "en": "Converts local nonstandard RPA indices and the resolution module to official Ren'Py data in an independent directory, excluding saves and the legacy runtime."
+    "zh-CN": "将本版本特有的非标准 RPA 封包索引与强制 720p 分辨率脚本转换为官方 Ren'Py 核心可直接加载的标准格式，输出到独立游戏目录（不复制旧运行时与存档），让作品在多平台正常运行。",
+    "en": "Converts this edition's non-standard RPA archive index and custom 720p resolution script into standard Ren'Py format in a clean directory (without legacy runtime or saves) so it runs natively on the official Ren'Py core.",
+    "ja": "本エディション特有の非標準 RPA インデックスと 720p 解像度スクリプトを標準 Ren'Py 形式へ変換し、クリーンな出力先で公式 Ren'Py コアからネイティブ実行できるようにします。"
   },
   "issue_url": null,
   "recipe": {

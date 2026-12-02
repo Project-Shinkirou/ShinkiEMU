@@ -33,7 +33,7 @@ end
 return {
     id = "renpy-himanatsu",
     version = 3,
-    title = "HimaNatsu 标准 Ren'Py 资源",
+    title = "HimaNatsu：官方 Ren'Py 核心兼容格式转换",
     apply = function(ctx)
         local version = ctx.open("source", "game/script_version.txt")
         if version:size() > 64 then

@@ -7,7 +7,7 @@ use std::{
 };
 
 const RECIPE: &str =
-    include_str!("../../../../Metadata/local-patches/leaf-special-contents-cn.luau");
+    include_str!("../../../../Metadata/patches/leaf-special-contents-cn.luau");
 const SOURCE_PINS: &[(&str, &[u8])] =
     &[("script.pak", b"base script"), ("grp.pak", b"base graphics")];
 const PATCH_PINS: &[(&str, &[u8])] = &[
