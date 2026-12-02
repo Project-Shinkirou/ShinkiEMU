@@ -31,7 +31,7 @@ commit = "c5b678ddce3b2aa28954de381fbb5f92c71953de"
 
 [impacto]
 repo = "https://github.com/Project-Shinkirou/impacto"
-commit = "e01d6fb9eefe9d7b3d768aa71a3834f2696ad057"
+commit = "7885d60b009101211c5fde8c1c28f45d75c4249e"
 
 [renpy]
 repo = "https://github.com/Project-Shinkirou/renpy"
