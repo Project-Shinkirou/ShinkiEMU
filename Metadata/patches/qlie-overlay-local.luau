@@ -273,6 +273,10 @@ return {
         if directory ~= "" then
             copy_movies(directory)
         end
-        return {plugin_id = "crysirror-qlie", configuration = {font_locale = "zh-Hans"}}
+        local configuration = {font_locale = "zh-Hans"}
+        if release.launcher ~= nil then
+            configuration.mixed_resource_names = "true"
+        end
+        return {plugin_id = "crysirror-qlie", configuration = configuration}
     end,
 }

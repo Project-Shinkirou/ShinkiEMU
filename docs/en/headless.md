@@ -57,11 +57,16 @@ default. To enable it for a headless session, pass a configuration file containi
 
 The option applies to the recognized QLIE DVD verification script module.
 
-The QLIE Chinese resource recipe selects the `zh-Hans` system font. Give a
-standalone headless run the same setting through its configuration file.
+The QLIE Chinese resource recipe selects the `zh-Hans` system font. When
+importing a Silvana launcher, it also enables resolution of CP932 resource
+names retained in GBK scripts. Pass these settings in a standalone headless
+configuration file when using such an import.
 
 ```json
-[{"id":"font_locale","value":{"Enum":"zh-Hans"}}]
+[
+  {"id":"font_locale","value":{"Enum":"zh-Hans"}},
+  {"id":"mixed_resource_names","value":{"Bool":true}}
+]
 ```
 
 The host waits up to `--startup-timeout-ms` (default 30000, after native open) for a completed CPU frame. Rendering and game scripts remain enabled. No Slint window, display surface or event loop is created for core runs. Cores own their own graphics/audio devices; a GPU or audio device required by a core remains required. The runner does not silently disable audio, movies or script work.
