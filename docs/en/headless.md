@@ -47,6 +47,16 @@ Native size, position, mode, visibility and minimize requests operate on a coher
 
 `--configuration config.json` reads the existing Manager `ConfigEntry` array, for example `[{"id":"profile_path","value":{"String":"key.toml"}}]`; use the selected core's actual declared field IDs.
 
+
+CrySirror QLIE exposes an advanced Boolean `skip_disc_check` option, off by
+default. To enable it for a headless session, pass a configuration file containing:
+
+```json
+[{"id":"skip_disc_check","value":{"Bool":true}}]
+```
+
+The option applies to the recognized QLIE DVD verification script module.
+
 The host waits up to `--startup-timeout-ms` (default 30000, after native open) for a completed CPU frame. Rendering and game scripts remain enabled. No Slint window, display surface or event loop is created for core runs. Cores own their own graphics/audio devices; a GPU or audio device required by a core remains required. The runner does not silently disable audio, movies or script work.
 
 `--audio-device nullaudiodevice` selects a paced null sink for headless logic and frame checks. The runner checks that the core declares `nullaudiodevice` under `headless_audio_device` before probing. If not, it exits 1 with `core does not support the requested headless audio device`. The option overrides that field from `--configuration` and is recorded in `run.json`. Desktop Siglus enables this field only in the isolated headless child and uses RoukakuEngine’s paced null device; decoding and mixing remain active. This does not verify audible output. Without the option, Manager and headless runs use the real device. Device failures never fall back to null.
@@ -56,6 +66,16 @@ shinki-emu-headless run --core siglus-core.zip --game-dir C:/Games/MyGame --audi
 ```
 
 The Windows Lucifen core and ADV32 also accept this option through the SDK's clocked null output. Native audio remains the default. Frame and logic runs with the null output do not validate physical playback.
+
+CrySirror supports timed replay at up to eight simulation steps per presented
+frame. Pass `--audio-device nullaudiodevice` with the
+`headless_steps_per_frame` integer setting. A value of 1 uses the normal host
+clock. Higher values run consecutive 60 Hz simulation steps and render one
+output frame after the batch. Replay input still uses the host timeline.
+
+```json
+[{"id":"headless_steps_per_frame","value":{"Integer":4}}]
+```
 
 ### Clock and frame meaning
 

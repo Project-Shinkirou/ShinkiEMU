@@ -109,6 +109,23 @@ Ordinary ABI calls are serialized on the host's owner thread. The core's native 
 
 The shared Rust diagnostic bridge forwards each original event once. If a host callback emits tracing events into the same statically linked subscriber, those nested events are not forwarded back through the ABI. A thread-local guard covers formatting and the callback, resets on return or unwind, and leaves other threads and subsequent events independent. This applies to every core using `shinki-emu-abi/diagnostic-bridge`, without changing log levels or worker stack budgets.
 
+## Multiple logical cores in one library
+
+The optional `shinki.emu.multi_core` version 1 extension returns an immutable,
+library-lifetime C table. Its fields, in order, are `uint32_t size` and two
+callbacks with the signature
+`Status(Bytes selector, const CoreApi **out, Error *error)`. The first callback accepts an
+installed game directory and the second accepts a logical plugin ID.
+Both return an ordinary ABI v3 `CoreApi` for the selected logical core. An
+unrecognized selector returns `NO_MATCH` with a null output. Selection may inspect
+game resources read-only. It happens before initialization and creates no session.
+
+The selected table owns its ordinary descriptor, capability negotiation,
+initialization and session operations. Headless selects by game directory.
+Manager activation selects by the catalog plugin ID and compares the returned
+descriptor to that ID and its family. Libraries without the extension use the
+normal ABI v3 entry point.
+
 ## Optional GPU scene service
 
 `OpenRequestGpuV1` retains the complete `OpenRequestTextV1` prefix and appends a pointer to `GpuSceneServiceV1`. A new core first checks the request size, then the table version, size and callbacks. An absent service, or `UNSUPPORTED` from `create`, selects CPU leases before the session starts. The core must still support CPU output for older hosts and headless use. ABI version 3 and the core entry point are unchanged.
