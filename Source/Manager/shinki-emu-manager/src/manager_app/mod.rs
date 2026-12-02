@@ -259,7 +259,10 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut observability = roukaku_observability::HostObservabilityConfig::for_cli(filter);
     observability.role = roukaku_observability::HostRole::Manager;
-    observability.console = false;
+    observability.console = cfg!(all(
+        debug_assertions,
+        not(any(target_os = "android", target_env = "ohos"))
+    ));
     observability.log_dir = Some(data_dir.join("diagnostics"));
     let _observability = std::sync::Arc::new(roukaku_observability::init_host(observability)?);
     shinki_emu_manager::startup::mark("process_entry");

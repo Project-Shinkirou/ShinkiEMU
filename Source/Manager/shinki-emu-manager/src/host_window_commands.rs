@@ -6,7 +6,8 @@ use slint::winit_030::WinitWindowAccessor;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// Let the window manager fit the initial window when the preferred UI size
-/// exceeds the current display, including its native decorations.
+/// exceeds the current display, including its native decorations, then bring
+/// the newly created window to the foreground.
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(super) fn fit_initial_window(window: &slint::Window) {
     let oversized = window.with_winit_window(|window| {
@@ -19,6 +20,22 @@ pub(super) fn fit_initial_window(window: &slint::Window) {
     if oversized == Some(true) {
         window.set_maximized(true);
     }
+    window.with_winit_window(|native| {
+        native.set_visible(true);
+        native.focus_window();
+        let size = native.outer_size();
+        let position = native.outer_position().ok();
+        tracing::info!(
+            event = "shinki.emu.host.window_ready",
+            visible = native.is_visible(),
+            minimized = native.is_minimized(),
+            maximized = native.is_maximized(),
+            width = size.width,
+            height = size.height,
+            x = position.map(|pos| pos.x),
+            y = position.map(|pos| pos.y),
+        );
+    });
 }
 
 /// None restores the Manager application icon on desktop platforms.

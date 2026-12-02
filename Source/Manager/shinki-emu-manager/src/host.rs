@@ -924,6 +924,16 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                                 window_commands::fit_initial_window(
                                                     window.window(),
                                                 );
+                                                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                                                if let Err(error) = window_commands::set_icon(
+                                                    window.window(),
+                                                    None,
+                                                ) {
+                                                    tracing::warn!(
+                                                        event = "shinki.emu.host.window_icon_failed",
+                                                        message = %error
+                                                    );
+                                                }
                                             }
                                         },
                                     );
@@ -1032,10 +1042,6 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     }
     crate::startup::mark("window_show_requested");
     adapter.window().show()?;
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    if let Err(error) = window_commands::set_icon(adapter.window().window(), None) {
-        tracing::warn!(event = "shinki.emu.host.window_icon_failed", message = %error);
-    }
     crate::startup::mark("window_show_returned");
     let run_result = adapter.window().run();
     adapter.window().global::<Filters>().invoke_close_profiler();
