@@ -44,6 +44,9 @@ pub(super) fn directories(data_dir: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 pub(super) fn supports_installed_packages(plugin_id: &str) -> bool {
+    if !core_catalog::lookup(plugin_id).is_some_and(|core| core.package_id == plugin_id) {
+        return false;
+    }
     #[cfg(target_os = "android")]
     { core_catalog::lookup(plugin_id).is_some_and(|core| core.android_dynamic.is_some()) }
     #[cfg(any(target_os = "ios", target_env = "ohos"))]
@@ -264,15 +267,16 @@ pub(super) fn installed_core<'a>(
     installed: &'a BTreeMap<String, InstalledCore>,
     plugin_id: &str,
 ) -> Option<&'a InstalledCore> {
-    let package = installed.get(plugin_id);
+    let package_id = core_catalog::lookup(plugin_id)?.package_id;
+    let package = installed.get(package_id);
     #[cfg(target_env = "ohos")]
     if shinki_emu_manager::platform::ohos::bundled::configured_cores()
-        .iter().any(|&(id, _)| id == plugin_id)
+        .iter().any(|&(id, _)| id == package_id)
     {
         return package.filter(|core| core.bundled);
     }
     #[cfg(target_os = "ios")]
-    if shinki_emu_manager::platform::bundled_core_ids().contains(&plugin_id) {
+    if shinki_emu_manager::platform::bundled_core_ids().contains(&package_id) {
         return package.filter(|core| core.bundled);
     }
     package
@@ -299,7 +303,7 @@ pub(super) struct InstalledCore {
 pub(super) fn scan_rules(installed: &BTreeMap<String, InstalledCore>) -> DeclaredRules {
     let rules: BTreeMap<_, _> = core_catalog::entries().iter().filter_map(|core| {
         let id = core.plugin_id;
-        if !is_supported(core) { return None; }
+        if core.package_id != id || !is_supported(core) { return None; }
         let declaration = &installed_core(installed, id)?.manifest.recognition;
         (!declaration.is_empty()).then_some((id, (core.family_id, declaration)))
     }).collect();

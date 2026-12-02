@@ -222,6 +222,22 @@ fn recognized_family_has_displayable_candidates_without_any_core_installation() 
     println!("recognized {}: {candidates:?}", detected[0].family_id);
 }
 
+#[test]
+fn logical_engine_uses_the_package_install_identity() {
+    use shinki_emu_manager_core::core_catalog::lookup;
+
+    let package = lookup("CrySirror").unwrap();
+    let qlie = lookup("crysirror-qlie").unwrap();
+    let tyrano = lookup("crysirror-tyranoscript").unwrap();
+    assert_eq!(package.package_id, package.plugin_id);
+    assert_eq!(qlie.package_id, package.plugin_id);
+    assert_eq!(tyrano.package_id, package.plugin_id);
+    assert_eq!(qlie.family_id, "qlie");
+    assert_eq!(tyrano.family_id, "tyranoscript");
+    assert_eq!(qlie.supported, package.supported);
+    assert_eq!(tyrano.supported, package.supported);
+}
+
 fn lucifen_header(encoded_index: u32) -> [u8; 8] {
     let mut header = *b"LPK1\0\0\0\0";
     header[4..].copy_from_slice(&encoded_index.to_le_bytes());

@@ -195,6 +195,7 @@ impl ShinkiEmuManagerController {
 
     /// Highest released version of a core for this platform and ABI.
     pub(super) fn online_core(&self, plugin_id: &str) -> Option<&CoreCatalogEntry> {
+        let plugin_id = core_catalog::lookup(plugin_id)?.package_id;
         if !recognition::supports_installed_packages(plugin_id) { return None; }
         latest_eligible_release(
             &self.metadata_catalog.as_ref()?.cores.entries,
@@ -214,7 +215,7 @@ impl ShinkiEmuManagerController {
         &'a self,
         plugin_id: &str,
     ) -> (&'a str, Option<&'a shinki_emu_metadata::CoreIdentity>, Option<&'a str>) {
-        self.registry.installed().get(plugin_id).map_or(("", None, None), |core| {
+        recognition::installed_core(self.registry.installed(), plugin_id).map_or(("", None, None), |core| {
             (&core.manifest.version, core.manifest.identity.as_ref(), core.source_commit.as_deref())
         })
     }

@@ -7,6 +7,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoreCatalogEntry {
     pub plugin_id: &'static str,
+    /// The installable library identity shared by a package's logical cores.
+    pub package_id: &'static str,
     pub family_id: &'static str,
     /// Canonical engine label shared by every implementation of this family.
     pub family_name: &'static str,
@@ -40,7 +42,7 @@ pub fn entries() -> &'static [CoreCatalogEntry] {
     ENTRIES
 }
 
-/// Exact, case-sensitive package plugin identity; unknown IDs remain unknown.
+/// Exact, case-sensitive package or logical plugin identity.
 pub fn lookup(plugin_id: &str) -> Option<&'static CoreCatalogEntry> {
     ENTRIES.iter().find(|entry| entry.plugin_id == plugin_id)
 }

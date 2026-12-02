@@ -57,6 +57,13 @@ default. To enable it for a headless session, pass a configuration file containi
 
 The option applies to the recognized QLIE DVD verification script module.
 
+The QLIE Chinese resource recipe selects the `zh-Hans` system font. Give a
+standalone headless run the same setting through its configuration file.
+
+```json
+[{"id":"font_locale","value":{"Enum":"zh-Hans"}}]
+```
+
 The host waits up to `--startup-timeout-ms` (default 30000, after native open) for a completed CPU frame. Rendering and game scripts remain enabled. No Slint window, display surface or event loop is created for core runs. Cores own their own graphics/audio devices; a GPU or audio device required by a core remains required. The runner does not silently disable audio, movies or script work.
 
 `--audio-device nullaudiodevice` selects a paced null sink for headless logic and frame checks. The runner checks that the core declares `nullaudiodevice` under `headless_audio_device` before probing. If not, it exits 1 with `core does not support the requested headless audio device`. The option overrides that field from `--configuration` and is recorded in `run.json`. Desktop Siglus enables this field only in the isolated headless child and uses RoukakuEngine’s paced null device; decoding and mixing remain active. This does not verify audible output. Without the option, Manager and headless runs use the real device. Device failures never fall back to null.

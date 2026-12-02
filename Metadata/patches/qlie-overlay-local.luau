@@ -273,6 +273,6 @@ return {
         if directory ~= "" then
             copy_movies(directory)
         end
-        return {plugin_id = "crysirror-qlie", configuration = {}}
+        return {plugin_id = "crysirror-qlie", configuration = {font_locale = "zh-Hans"}}
     end,
 }
