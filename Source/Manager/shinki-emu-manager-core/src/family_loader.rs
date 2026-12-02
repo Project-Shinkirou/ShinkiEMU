@@ -1,6 +1,6 @@
 //! Native C protocol loader. A loaded library is resident even if validation fails.
 use crate::{
-    family::{FamilyPluginDescriptor, SessionMenuEntry},
+    family::{FamilyExtension, FamilyPluginDescriptor, SessionMenuEntry},
     model::*,
     native_config::{self, ConfigPathRule},
 };
@@ -182,6 +182,58 @@ fn supports_pointer_cancel(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> 
     Ok(true)
 }
 
+fn query_patch_transform(api: &abi::CoreApi) -> Result<Option<abi::PatchTransformV1>, FamilyLoadError> {
+    let mut extension = std::ptr::null();
+    let status = unsafe {
+        api.extension.unwrap()(
+            abi::Bytes::new(abi::PATCH_TRANSFORM_EXTENSION),
+            abi::PATCH_TRANSFORM_VERSION,
+            &mut extension,
+        )
+    };
+    if status == abi::UNSUPPORTED && extension.is_null() {
+        return Ok(None);
+    }
+    let table = extension.cast::<abi::PatchTransformV1>();
+    if status != abi::OK || table.is_null() || !table.is_aligned() {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let header = unsafe { *table.cast::<abi::Header>() };
+    if header.version != abi::PatchTransformV1::HEADER.version
+        || header.size < abi::PatchTransformV1::HEADER.size
+    {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let table = unsafe { *table };
+    if table.transform.is_none() {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    Ok(Some(table))
+}
+
+fn supports_android_context(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> {
+    let mut extension = std::ptr::null();
+    let status = unsafe {
+        api.extension.unwrap()(
+            abi::Bytes::new(abi::ANDROID_CONTEXT_EXTENSION),
+            abi::ANDROID_CONTEXT_VERSION,
+            &mut extension,
+        )
+    };
+    if status == abi::UNSUPPORTED && extension.is_null() {
+        return Ok(false);
+    }
+    let table = extension.cast::<abi::AndroidContextV1>();
+    if status != abi::OK || table.is_null() || !table.is_aligned() {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let header = unsafe { *table.cast::<abi::Header>() };
+    if !header.accepts::<abi::AndroidContextV1>() || unsafe { (*table).initialize }.is_none() {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    Ok(true)
+}
+
 struct NativeModule {
     api: abi::CoreApi,
     pointer_cancel: bool,
@@ -198,6 +250,7 @@ pub struct LoadedFamilyPlugin {
     descriptor: FamilyPluginDescriptor,
     configuration: Vec<ConfigField>,
     path_rules: BTreeMap<String, ConfigPathRule>,
+    extensions: Vec<FamilyExtension>,
     location: PathBuf,
     menu: Vec<SessionMenuEntry>,
     directories: Option<HostDirectories>,
@@ -341,10 +394,12 @@ impl LoadedFamilyPlugin {
         let (descriptor, configuration) =
             unsafe { super::native_config::descriptor(descriptor.assume_init()) }
                 .map_err(FamilyLoadError::DescriptorError)?;
-        let path_rules = native_config::path_rules(&api, &configuration)?;
+        let (path_rules, has_config_paths) = native_config::path_rules(&api, &configuration)?;
         let pointer_cancel = supports_pointer_cancel(&api)?;
         let resources = crate::native_module_owner::ModuleResources::discover(&api)
             .map_err(FamilyLoadError::ProviderError)?;
+        let has_patch_transform = query_patch_transform(&api)?.is_some();
+        let has_android_context = supports_android_context(&api)?;
         let mut extension = std::ptr::null();
         let status = unsafe {
             api.extension.unwrap()(
@@ -353,8 +408,8 @@ impl LoadedFamilyPlugin {
                 &mut extension,
             )
         };
-        let menu = if status == abi::UNSUPPORTED && extension.is_null() {
-            Vec::new()
+        let (menu, has_session_menu) = if status == abi::UNSUPPORTED && extension.is_null() {
+            (Vec::new(), false)
         } else {
             if status != abi::OK
                 || extension.is_null()
@@ -397,8 +452,27 @@ impl LoadedFamilyPlugin {
                     label,
                 });
             }
-            menu
+            (menu, true)
         };
+        let mut extensions = Vec::new();
+        if resources.is_some() {
+            extensions.push(FamilyExtension::ModuleOwner);
+        }
+        if has_session_menu {
+            extensions.push(FamilyExtension::SessionMenu);
+        }
+        if has_config_paths {
+            extensions.push(FamilyExtension::ConfigPaths);
+        }
+        if has_patch_transform {
+            extensions.push(FamilyExtension::PatchTransform);
+        }
+        if pointer_cancel {
+            extensions.push(FamilyExtension::InputPointerCancel);
+        }
+        if has_android_context {
+            extensions.push(FamilyExtension::AndroidContext);
+        }
         Ok(Self {
             inner: Rc::new(NativeModule {
                 api,
@@ -409,6 +483,7 @@ impl LoadedFamilyPlugin {
             descriptor,
             configuration,
             path_rules,
+            extensions,
             location: PathBuf::new(),
             directories: None,
             menu,
@@ -422,6 +497,9 @@ impl LoadedFamilyPlugin {
     }
     pub fn configuration(&self) -> &[ConfigField] {
         &self.configuration
+    }
+    pub fn extensions(&self) -> &[FamilyExtension] {
+        &self.extensions
     }
     pub(super) fn config_path_options(
         &self,
@@ -442,32 +520,7 @@ impl LoadedFamilyPlugin {
         if self.inner.closed {
             return Err(FamilyLoadError::Provider);
         }
-        let mut extension = std::ptr::null();
-        let status = unsafe {
-            self.inner.api.extension.unwrap()(
-                abi::Bytes::new(abi::PATCH_TRANSFORM_EXTENSION),
-                abi::PATCH_TRANSFORM_VERSION,
-                &mut extension,
-            )
-        };
-        if status == abi::UNSUPPORTED && extension.is_null() {
-            return Ok(None);
-        }
-        let table = extension.cast::<abi::PatchTransformV1>();
-        if status != abi::OK || table.is_null() || !table.is_aligned() {
-            return Err(FamilyLoadError::AbiLayout);
-        }
-        let header = unsafe { *table.cast::<abi::Header>() };
-        if header.version != abi::PatchTransformV1::HEADER.version
-            || header.size < abi::PatchTransformV1::HEADER.size
-        {
-            return Err(FamilyLoadError::AbiLayout);
-        }
-        let table = unsafe { *table };
-        if table.transform.is_none() {
-            return Err(FamilyLoadError::AbiLayout);
-        }
-        Ok(Some(table))
+        query_patch_transform(&self.inner.api)
     }
 
     pub fn session_menu(&self) -> &[SessionMenuEntry] {

@@ -35,8 +35,8 @@ pub use family_diagnostics::{
 
 pub use appearance::AppearanceSettings;
 pub use family::{
-    FamilyCapability, FamilyPluginDescriptor, FamilyPluginRegistry, FamilyPolicyError,
-    FamilyProbeCandidate, FamilyProbeReport, FamilyProbeSelection,
+    FamilyCapability, FamilyExtension, FamilyPluginDescriptor, FamilyPluginRegistry,
+    FamilyPolicyError, FamilyProbeCandidate, FamilyProbeReport, FamilyProbeSelection,
     INDEPENDENT_FAMILY_ABI_FINGERPRINT, RenderSupport, SessionMenuEntry,
 };
 pub use family_loader::{

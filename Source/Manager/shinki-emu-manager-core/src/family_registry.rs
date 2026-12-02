@@ -359,6 +359,13 @@ impl FamilyProviderRegistry {
             .unwrap_or(&[])
     }
 
+    pub fn extensions(&self, plugin_id: &str) -> &[crate::FamilyExtension] {
+        self.providers
+            .get(plugin_id)
+            .map(LoadedFamilyPlugin::extensions)
+            .unwrap_or(&[])
+    }
+
     pub fn probe(
         &self,
         request: &ProbeRequest,

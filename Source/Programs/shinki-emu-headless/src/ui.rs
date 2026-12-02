@@ -138,6 +138,10 @@ struct DemoCore {
     #[serde(default)]
     message: String,
     #[serde(default)]
+    capabilities: Vec<String>,
+    #[serde(default)]
+    extensions: Vec<String>,
+    #[serde(default)]
     update_version: String,
     #[serde(default)]
     removable: bool,
@@ -388,6 +392,8 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
                 state: c.state,
                 source: c.source,
                 message: c.message,
+                capabilities: c.capabilities,
+                extensions: c.extensions,
                 update_version: c.update_version,
                 removable: c.removable,
                 ..Default::default()

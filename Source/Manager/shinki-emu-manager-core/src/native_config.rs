@@ -45,10 +45,11 @@ impl ConfigPathRule {
 }
 
 /// Reads the optional table on the owner. Only owned metadata leaves it.
+/// Returns the parsed rules and whether `shinki.emu.config_paths` v1 is supported.
 pub(super) fn path_rules(
     api: &abi::CoreApi,
     schema: &[ConfigField],
-) -> Result<BTreeMap<String, ConfigPathRule>, crate::FamilyLoadError> {
+) -> Result<(BTreeMap<String, ConfigPathRule>, bool), crate::FamilyLoadError> {
     use crate::FamilyLoadError::AbiLayout;
 
     let mut raw = std::ptr::null();
@@ -60,7 +61,7 @@ pub(super) fn path_rules(
         )
     };
     if status == abi::UNSUPPORTED && raw.is_null() {
-        return Ok(BTreeMap::new());
+        return Ok((BTreeMap::new(), false));
     }
     let table = raw.cast::<abi::ConfigPathsV1>();
     if status != abi::OK || table.is_null() || !table.is_aligned() {
@@ -137,7 +138,7 @@ pub(super) fn path_rules(
             return Err(AbiLayout);
         }
     }
-    Ok(rules)
+    Ok((rules, true))
 }
 
 pub(super) unsafe fn descriptor(

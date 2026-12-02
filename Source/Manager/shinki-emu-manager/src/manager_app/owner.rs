@@ -91,6 +91,7 @@ pub(super) struct CoreMetadata {
     pub(super) configuration: Vec<ConfigField>,
     pub(super) menu: Vec<SessionMenuEntry>,
     pub(super) config_paths: BTreeMap<String, shinki_emu_manager_core::ConfigPathOptions>,
+    pub(super) extensions: Vec<shinki_emu_manager_core::FamilyExtension>,
 }
 
 pub(super) type Metadata = BTreeMap<String, CoreMetadata>;
@@ -344,6 +345,13 @@ impl FamilyOwner {
 
     pub(super) fn descriptor(&self, id: &str) -> Option<&FamilyPluginDescriptor> {
         self.metadata.get(id).map(|meta| &meta.descriptor)
+    }
+
+    pub(super) fn extensions(&self, id: &str) -> &[shinki_emu_manager_core::FamilyExtension] {
+        self.metadata
+            .get(id)
+            .map(|meta| meta.extensions.as_slice())
+            .unwrap_or(&[])
     }
 
     #[cfg(test)]
@@ -621,6 +629,7 @@ pub(super) fn collect_metadata(
         configuration: registry.configuration(plugin_id).map_err(|error| error.to_string())?,
         menu: registry.session_menu(plugin_id).to_vec(),
         config_paths: registry.config_path_options(plugin_id),
+        extensions: registry.extensions(plugin_id).to_vec(),
     })
 }
 

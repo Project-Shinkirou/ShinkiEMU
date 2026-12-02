@@ -34,6 +34,7 @@ fn android_game_window_cancels_only_the_deferred_launch() {
         configuration: Vec::new(),
         menu: Vec::new(),
         config_paths: BTreeMap::new(),
+        extensions: Vec::new(),
     };
 
     controller.native_action = Some(NativeAction::Diagnose(plugin_id.clone()));

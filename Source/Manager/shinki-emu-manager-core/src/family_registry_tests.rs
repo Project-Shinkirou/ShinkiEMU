@@ -193,3 +193,33 @@ fn descriptor_names_are_decoded_from_the_core() {
         ("a", "fvp")
     );
 }
+
+#[test]
+fn negotiated_extensions_are_recorded_from_core_table() {
+    let mut registry = FamilyProviderRegistry::new();
+    let minimal = Fixture::new("minimal", "fvp", "fvp.hcb");
+    registry
+        .register_provider(test_native::install(0, minimal))
+        .unwrap();
+    assert_eq!(
+        registry.extensions("minimal"),
+        [crate::FamilyExtension::SessionMenu]
+    );
+
+    let mut full = Fixture::new("full", "fvp", "fvp.hcb");
+    full.module_owner = true;
+    full.patch_transform = true;
+    full.pointer_cancel = true;
+    registry
+        .register_provider(test_native::install(1, full))
+        .unwrap();
+    assert_eq!(
+        registry.extensions("full"),
+        [
+            crate::FamilyExtension::ModuleOwner,
+            crate::FamilyExtension::SessionMenu,
+            crate::FamilyExtension::PatchTransform,
+            crate::FamilyExtension::InputPointerCancel,
+        ]
+    );
+}

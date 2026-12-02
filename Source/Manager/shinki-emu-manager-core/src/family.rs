@@ -35,6 +35,20 @@ pub enum FamilyCapability {
     AuthoredGalleryClip,
 }
 
+/// Optional C ABI v3 extensions negotiated via `CoreApi::extension`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FamilyExtension {
+    ModuleOwner,
+    SessionMenu,
+    ConfigPaths,
+    PatchTransform,
+    InputPointerCancel,
+    AndroidContext,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionMenuEntry {
     pub control: u32,

@@ -3087,3 +3087,24 @@ msgstr "All available cores are already installed."
 
 msgid "没有找到核心，可以从本地安装官方核心包。"
 msgstr "No cores found. You can install an official core package from a local file."
+
+msgid "扩展"
+msgstr "Extensions"
+
+msgid "跨会话资源复用"
+msgstr "Cross-session module owner"
+
+msgid "会话菜单"
+msgstr "Session menu"
+
+msgid "配置路径校验"
+msgstr "Config path validation"
+
+msgid "离线补丁转换"
+msgstr "Offline patch transform"
+
+msgid "指针取消输入"
+msgstr "Pointer cancel input"
+
+msgid "Android 上下文"
+msgstr "Android context"

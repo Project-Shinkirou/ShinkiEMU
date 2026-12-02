@@ -1,7 +1,9 @@
 use super::*;
 use crate::core_download::Phase;
 use crate::core_package::{self, PendingKind};
-use shinki_emu_manager_core::{FamilyCapability, INDEPENDENT_FAMILY_ABI_FINGERPRINT, core_catalog};
+use shinki_emu_manager_core::{
+    FamilyCapability, FamilyExtension, INDEPENDENT_FAMILY_ABI_FINGERPRINT, core_catalog,
+};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
     ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel, CoreViewModel, CoresViewModel,
@@ -138,6 +140,17 @@ fn capability_label(capability: FamilyCapability) -> &'static str {
     }
 }
 
+fn extension_label(extension: FamilyExtension) -> &'static str {
+    match extension {
+        FamilyExtension::ModuleOwner => tr!("跨会话资源复用"),
+        FamilyExtension::SessionMenu => tr!("会话菜单"),
+        FamilyExtension::ConfigPaths => tr!("配置路径校验"),
+        FamilyExtension::PatchTransform => tr!("离线补丁转换"),
+        FamilyExtension::InputPointerCancel => tr!("指针取消输入"),
+        FamilyExtension::AndroidContext => tr!("Android 上下文"),
+    }
+}
+
 /// Short commits only in the Manager's core list. The identity still owns
 /// the full commits used to compare versions, select packages, and verify installs.
 fn core_card_version(version: &str, identity: Option<&CoreIdentity>) -> String {
@@ -260,6 +273,7 @@ impl ShinkiEmuManagerController {
                     product_version_label(version, source_commit)
                 },
                 capabilities: native.map(|descriptor| descriptor.capabilities.iter().copied().map(capability_label).map(str::to_owned).collect()).unwrap_or_default(),
+                extensions: self.registry.extensions(id).iter().copied().map(extension_label).map(str::to_owned).collect(),
                 state: state.into(),
                 source: if bundled { "bundled" } else { "user" }.into(),
                 message: self.native_failures.get(id).cloned().unwrap_or_default(),
@@ -1522,5 +1536,32 @@ mod tests {
         app.install_core(&archive).unwrap();
         assert_eq!(item(&app, id).state, "pending-install");
         assert!(cores.join(core_package::PENDING).join(stem).is_dir());
+    }
+
+    #[test]
+    fn loaded_core_view_exposes_supported_extension_labels() {
+        let root = tempfile::tempdir().unwrap();
+        let app = super::family_config::tests::configured_controller(root.path(), |fixture| {
+            fixture.module_owner = true;
+            fixture.patch_transform = true;
+            fixture.pointer_cancel = true;
+        });
+        let plugin_id = app.candidates["game"].plugin_id.clone();
+        let view = app.cores_view().unwrap();
+        let row = view
+            .items
+            .iter()
+            .find(|item| item.id == plugin_id)
+            .unwrap();
+        assert_eq!(row.state, "loaded");
+        assert_eq!(
+            row.extensions,
+            vec![
+                tr!("跨会话资源复用").to_owned(),
+                tr!("会话菜单").to_owned(),
+                tr!("离线补丁转换").to_owned(),
+                tr!("指针取消输入").to_owned(),
+            ]
+        );
     }
 }

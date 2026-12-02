@@ -1071,6 +1071,7 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         source: value.source.as_str().into(),
         message: value.message.as_str().into(),
         capabilities: strings(&value.capabilities),
+        extensions: strings(&value.extensions),
         removable: value.removable,
         update_version: value.update_version.as_str().into(),
         download_phase: download.phase.as_str().into(),

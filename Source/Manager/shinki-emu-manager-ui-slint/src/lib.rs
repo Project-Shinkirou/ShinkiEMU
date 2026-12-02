@@ -451,6 +451,7 @@ pub struct CoreViewModel {
     pub source: String,
     pub message: String,
     pub capabilities: Vec<String>,
+    pub extensions: Vec<String>,
     pub removable: bool,
     pub update_version: String,
     pub download: CoreDownloadViewModel,
