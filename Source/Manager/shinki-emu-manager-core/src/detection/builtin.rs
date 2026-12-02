@@ -30,7 +30,7 @@ pub(super) fn recognize<T: DetectionTree>(
 
 fn lookahead_child(parent: &Path, name: &OsStr) -> bool {
     if parent.as_os_str().is_empty() {
-        ["data", "startdata", "game", "usrdir"]
+        ["data", "gamedata", "startdata", "game", "usrdir"]
             .into_iter()
             .any(|child| name.eq_ignore_ascii_case(child))
     } else {
@@ -125,6 +125,27 @@ fn inspect_file<T: DetectionTree>(
     let Some(mut source) = scan.open(&full, 0)? else {
         return Ok(());
     };
+    if path.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("pack") || extension.eq_ignore_ascii_case("pac")
+    }) && let Some(index_end) = source.length.checked_sub(28)
+    {
+        let mut footer = [0; 28];
+        scan.read_at(&mut source, index_end, &mut footer)?;
+        let count = u32::from_le_bytes(footer[16..20].try_into().unwrap());
+        let index_start = u64::from_le_bytes(footer[20..28].try_into().unwrap());
+        if count != 0 && index_start < index_end {
+            let format = match &footer[..16] {
+                b"FilePackVer1.0\0\0" => Some("filepack-1.0"),
+                b"FilePackVer2.0\0\0" => Some("filepack-2.0"),
+                b"FilePackVer3.0\0\0" => Some("filepack-3.0"),
+                b"FilePackVer3.1\0\0" => Some("filepack-3.1"),
+                _ => None,
+            };
+            if let Some(format) = format {
+                return scan.matched("qlie", format);
+            }
+        }
+    }
     let mut head = [0; 128];
     let size = source.length.min(head.len() as u64) as usize;
     scan.read_at(&mut source, 0, &mut head[..size])?;
