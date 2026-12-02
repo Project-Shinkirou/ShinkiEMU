@@ -1,25 +1,24 @@
-# Third-party sources / 第三方源码
+# Third-Party Sources & Core Repositories / 第三方源码与核心仓库
 
-外部核心保留完整 fork 历史、上游署名和原生实现。在根 `Cargo.toml` 固定 Git 提交，由 Cargo 获取；公开源码是 `Cargo.lock` 记录的公开 fork 提交。适配代码和构建入口通过普通提交和 PR 维护，保留上游默认分支。
+ShinkiEMU 主仓库仅包含 **Manager、Headless、Patch 工具、Providers、Metadata 注册表与示例核心**，不再通过 Git 子模块或本地源码树内嵌第三方引擎核心。
 
-External cores retain their fork history, upstream attribution and native implementation. Cargo fetches exact Git revisions from the root `Cargo.toml`. The published source is the public fork commit in `Cargo.lock`. Adapters and build entry points use normal commits and PRs and retain the upstream default branch.
+This repository contains **Manager, Headless, Patch tooling, Providers, the Metadata registry, and the example core**. Third-party engine cores are no longer embedded as Git submodules or checked into this workspace.
 
-`build/cores.toml` 记录 plugin ID、许可输入、目标状态、嵌入范围与上游身份。外部 ID 保留上游仓库名和大小写。构建独立核心时选 `Source/Cores/<id>` 下的 Cargo 入口包。Musica 和 CMVS 的实现在 `Source/Families/`。
+## 核心维护与分发方式 / Core Ownership & Distribution
 
-`build/cores.toml` supplies plugin IDs, license inputs, target status, embedding and upstream attribution. External IDs keep upstream names and case. Build a standalone core through the Cargo entry package under `Source/Cores/<id>`. Musica and CMVS are implemented in-tree under `Source/Families/`.
+- **独立仓库维护 / Standalone repositories**：每个原生核心均在各自的组织 fork 或独立仓库中维护适配层与原生实现，保留完整的上游历史、署名与许可（详见 [`build/cores.toml`](../build/cores.toml) 与 [`build/core-producers.toml`](../build/core-producers.toml)）。
+- **统一 ABI 契约 / Shared ABI contract**：所有核心均实现 `shinki-emu-abi`（C ABI v3，C/C++ 侧使用同源生成的 `shinki_emu.h`），底层公共能力复用固定版本的 [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine) 与 [ShinkiEMU-CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit)。
+- **动态加载 / Dynamic loading**：
+  - **桌面端与 Android**：由各自核心仓库按 CoreKit 契约独立构建并打包 ZIP；Android 端依据 `android_dynamic` 策略与哈希校验进行安装准入。
+  - **iOS**：Manager 将 `ios_framework` 核心作为独立签名的 Framework 打入应用包。
+  - **OHOS**：从签名 HAP 中加载对应 ABI 的独立动态库。
+- **独立核心边界 / Independent KiriKiri cores**：[Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2) 与 `kirikiroid2-web` 相互独立，各自维护独立的 `shinki/` 适配层与符号闭包，不互相链接或转发。
 
-[Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2) is independent of kirikiroid2-web. Its own `shinki/` adapter and static symbol closure do not link or forward to kirikiroid2-web.
+## 参考文档 / References
 
-## ABI and build ownership / ABI 与构建职责
+- **构建与发布 / Build & Release**：[简体中文](../docs/zh-cn/build-and-release.md) · [English](../docs/en/build-and-release.md) · [日本語](../docs/ja/build-and-release.md)
+- **核心资料 / Core Docs**：[简体中文](../docs/zh-cn/index.md) · [English](../docs/en/index.md) · [日本語](../docs/ja/index.md)
+- **许可与溯源 / Licensing & Origins**：[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) · [ORIGINS.md](../ORIGINS.md)
 
-所有核心使用 ShinkiEMU 的 `shinki-emu-abi`（C ABI v3），C++ 使用同一来源生成的 `shinki_emu.h`。共享底层库来自精确 revision 的 RoukakuEngine。VM、原生图形、音频、菜单及存档仍由核心负责；SDK 只复用公共机制。
-
-Cargo build scripts drive native CMake builds and supply the resulting libraries and runtime inputs to packaging. Rust standalone cores build through their entry crates. Ren’Py packages need the matching official runtime and `Resources/` alongside the library.
-
-Artemis 在所有平台都使用 Luau，并以独立核心包接入 Android Manager。CPAL 保留产品的原生音频修复；crates.io 上的 mlua 0.12.2 已包含精确数字分类，取代了旧回补。按组件构建，不对整个工作区启用全部 feature。
-
-Artemis uses Luau on every platform and integrates with Android Manager as a standalone core package. CPAL retains the product's native-audio fixes. Registry mlua 0.12.2 includes exact numeric classification and replaces the old vendored backport.
-
-The iOS Manager packages each `ios_framework` core from `build/cores.toml` as an independently signed Framework. Manager loads core binaries dynamically. The root patch for Ruffle's `rust-flash-lso` uses `Project-Shinkirou/rust-flash-lso@5573168345ef2d92d01ee0766bab29acf89584c0` (`shinki`), preserving upstream `61b717248aae853a4f5d8a103eba704268d286c8` with only its exact thiserror constraint relaxed to compatible 2.x.
-
-构建命令见[中文文档](../docs/zh-cn/build-and-release.md) / [English guide](../docs/en/build-and-release.md) / [日本語ガイド](../docs/ja/build-and-release.md)，格式与行为见[核心资料](../docs/zh-cn/index.md)。许可和分发义务见[第三方声明](../THIRD_PARTY_NOTICES.md)，历史来源见 [ORIGINS](../ORIGINS.md)。构建成功不代表附件已获分发许可或游戏已验证可玩。
+> 构建成功不代表附件已获分发许可，也不代表商业游戏已验证可玩。  
+> A successful build does not imply redistribution rights for attachments or verified gameplay compatibility.

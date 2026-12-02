@@ -15,7 +15,7 @@ ShinkiEMU がゲームディレクトリ内に書き込むファイルは `<game
 
 Manager は [Cargo.toml](../../Cargo.toml) と [Cargo.lock](../../Cargo.lock) で、公開されている [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) の ABI、SDK、共通ライブラリを同じコミットに固定します。コアのランタイムは Manager の Cargo 依存関係に含まれません。[コア定義](../../build/cores.toml)は対応ターゲットと読み込み方針、[コアの供給元](../../build/core-producers.toml)は組織 fork の URL と審査済みコミットを記録します。[Manager の依存関係](../../build/dependencies.toml)と[ターゲット定義](../../build/targets.toml)も参照してください。
 
-`git clone --recurse-submodules https://github.com/Project-Shinkirou/ShinkiEMU` でクローンします。既存のクローンでは `git submodule update --init --recursive` でワークスペースの `ThirdParty/cpal` パッチを初期化します。Git と rustup を導入し、[`rust-toolchain.toml`](../../rust-toolchain.toml) が指定する Rust 1.99.1 を使います。対象の Rust ターゲットと、必要なネイティブコンパイラー、CMake、Ninja、SDK を用意してください。
+`git clone https://github.com/Project-Shinkirou/ShinkiEMU` でクローンします。Git と rustup を導入し、[`rust-toolchain.toml`](../../rust-toolchain.toml) が指定する Rust 1.99.1 を使います。対象の Rust ターゲットと、必要なネイティブコンパイラー、CMake、Ninja、SDK を用意してください。
 
 CoreKit のビルドヘルパーは固定リビジョンの vcpkg を `.work/vcpkg` に用意し、マニフェストと triplet ごとに `.work/vcpkg-installs/<triplet>-<key>/installed/` にインストールします。キャッシュは `.work/vcpkg-downloads/` と `.work/vcpkg-binary-cache/` にあります。固定リビジョンの vcpkg を共有するには `SHINKI_EMU_VCPKG_ROOT` を指定します。ホストのシステムパッケージと SDK は別途導入します。コア固有の依存関係は各コアのビルド手順に従ってください。
 

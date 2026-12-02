@@ -15,7 +15,7 @@ ShinkiEMU 自己写入游戏目录的文件统一放在 `<game>/.shinki/` 下。
 
 Manager 的 [Cargo.toml](../../Cargo.toml) 和 [Cargo.lock](../../Cargo.lock) 将 ABI、SDK 和共用库固定在公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 同一个提交上。Manager 的 Cargo 依赖不包含核心运行时。[核心清单](../../build/cores.toml)记录目标支持和加载策略，[核心来源](../../build/core-producers.toml)记录组织 fork 的 URL 和经审查的提交。另见 [Manager 依赖](../../build/dependencies.toml)和[目标定义](../../build/targets.toml)。
 
-用 `git clone --recurse-submodules https://github.com/Project-Shinkirou/ShinkiEMU` 克隆。已有工作副本时，运行 `git submodule update --init --recursive` 初始化工作区使用的 `ThirdParty/cpal` 补丁。安装 Git 和 rustup，由 [`rust-toolchain.toml`](../../rust-toolchain.toml) 选用 Rust 1.99.1。按需安装 Rust 目标和对应的原生编译器、CMake、Ninja、SDK。
+用 `git clone https://github.com/Project-Shinkirou/ShinkiEMU` 克隆。安装 Git 和 rustup，由 [`rust-toolchain.toml`](../../rust-toolchain.toml) 选用 Rust 1.99.1。按需安装 Rust 目标和对应的原生编译器、CMake、Ninja、SDK。
 
 CoreKit 构建工具会在 `.work/vcpkg` 准备固定版本的 vcpkg，按清单和 triplet 安装到 `.work/vcpkg-installs/<triplet>-<key>/installed/`。下载和二进制缓存分别在 `.work/vcpkg-downloads/`、`.work/vcpkg-binary-cache/`。如需共用一份固定版本的 vcpkg，设置 `SHINKI_EMU_VCPKG_ROOT`。系统包和 SDK 要单独安装。核心专用依赖按各核心仓库的构建说明准备。
 

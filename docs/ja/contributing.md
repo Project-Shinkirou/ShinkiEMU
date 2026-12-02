@@ -59,7 +59,7 @@ UI の原文は簡体字中国語（`msgid`）で、日本語と英語の翻訳�
 ## ブランチ・PR・外部コア規則
 
 - **メインリポジトリ**：`main` からトピックブランチを切り、変更理由・再現手順・実行済みテストを明記して PR を作成します。
-- **外部コア**：組織 fork の対象コアで、[`build/cores.toml`](../../build/cores.toml) に記載されたアダプターブランチへ PR を出します。マージ後はルートの [`Cargo.toml`](../../Cargo.toml) にコミットを固定し、更新した [`Cargo.lock`](../../Cargo.lock) もコミットします。サブモジュールは `ThirdParty/cpal` のみです。
+- **外部コア**：組織 fork の対象コアで、[`build/cores.toml`](../../build/cores.toml) に記載されたアダプターブランチへ PR を出します。マージ後はルートの [`Cargo.toml`](../../Cargo.toml) にコミットを固定し、更新した [`Cargo.lock`](../../Cargo.lock) もコミットします。
 - **新コア作成／移植**：リポジトリ内蔵ガイド [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md)・[shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) を参照してください。
 
 ## AI / エージェント支援による貢献

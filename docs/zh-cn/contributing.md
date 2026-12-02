@@ -59,7 +59,7 @@ Manager 以简体中文为源语言（Slint `@tr("…")` 与 Rust `tr!("…")` �
 ## 分支、PR 与外部核心规则
 
 - **主仓 PR**：从 `main` 切出聚焦的功能分支，说明改动动机、复现步骤与实际运行的验证命令；源码、行为回归测试与三语文档同步更新。
-- **外部核心 PR**：向组织 fork 中 [`build/cores.toml`](../../build/cores.toml) 为该核心指定的适配分支提交 PR。合并后在根目录 [`Cargo.toml`](../../Cargo.toml) 更新固定提交，刷新并提交 [`Cargo.lock`](../../Cargo.lock)。本仓库只有 `ThirdParty/cpal` 一个子模块。
+- **外部核心 PR**：向组织 fork 中 [`build/cores.toml`](../../build/cores.toml) 为该核心指定的适配分支提交 PR。合并后在根目录 [`Cargo.toml`](../../Cargo.toml) 更新固定提交，刷新并提交 [`Cargo.lock`](../../Cargo.lock)。
 - **开发新核心或接入外部引擎**：仓库内置了完整指导手册 [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md) 与 [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md)。
 
 ## AI / Agent 辅助贡献说明

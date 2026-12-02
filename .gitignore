@@ -1,8 +1,8 @@
 target/
 /.work/
 /.tmp/
+/.private/
 __pycache__/
 *.pyc
 /ThirdParty/*
 !/ThirdParty/README.md
-!/ThirdParty/cpal/

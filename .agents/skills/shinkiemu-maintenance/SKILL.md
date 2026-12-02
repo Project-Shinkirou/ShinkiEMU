@@ -45,7 +45,7 @@ TEMP/TMP               <tmp>/<slice>
 证据与发布实物          <release-scratch>/<owner>/             （不进仓库）
 ```
 
-- 新 worktree 从最新公开 `origin/main` 开：`git worktree add -b <branch> <worktrees>/<slice> origin/main`，再 `git -C <worktrees>/<slice> submodule update --init --recursive` 取得 `ThirdParty/cpal`。
+- 新 worktree 从最新公开 `origin/main` 开：`git worktree add -b <branch> <worktrees>/<slice> origin/main`。
 - Cargo 根据根 `Cargo.toml` 和 `Cargo.lock` 获取 fork 依赖。要用自己的 fork 工作树调试，在根 `Cargo.toml` 添加临时 `[patch]`，运行 `cargo metadata --format-version 1` 重新解析后构建。提交前移除 patch，恢复公开 pin。示例见 [Build and release](../../../docs/en/build-and-release.md#work-on-a-fork-locally)。
 - 同一时刻 Mac 只有一个 native slot，`main`、tag、catalog 只有一个发布 owner。没被指派时不要 push `main`、打 tag 或开 catalog PR。
 

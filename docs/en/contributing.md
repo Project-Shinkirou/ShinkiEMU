@@ -59,7 +59,7 @@ Add every new or edited string to both `.po` files; missing or empty entries fai
 ## Branching, PRs & External Cores
 
 - **Main repository PRs**: Branch from `main`, open a focused PR describing behavior changes and exact checks run, and update regressions and trilingual docs together.
-- **External core PRs**: Target the adapter branch declared in [`build/cores.toml`](../../build/cores.toml) for the corresponding organization fork. Pin the merged commit in root [`Cargo.toml`](../../Cargo.toml), then refresh and commit [`Cargo.lock`](../../Cargo.lock). `ThirdParty/cpal` is the only submodule.
+- **External core PRs**: Target the adapter branch declared in [`build/cores.toml`](../../build/cores.toml) for the corresponding organization fork. Pin the merged commit in root [`Cargo.toml`](../../Cargo.toml), then refresh and commit [`Cargo.lock`](../../Cargo.lock).
 - **Writing or integrating a core**: Follow [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md) and [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md).
 
 ## AI / Agent-Assisted Contributions
