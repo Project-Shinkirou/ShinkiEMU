@@ -2,9 +2,9 @@ use super::*;
 use shinki_emu_manager_ui_slint::tr;
 use time::{OffsetDateTime, PlainDateTime};
 
-pub(super) const NETWORK_ALLOWED_KEY: &str = "network.allowed";
 pub(super) const TRANSLATION_ENABLED_KEY: &str = "translation.enabled";
 pub(super) const SENSITIVE_COVERS_KEY: &str = "covers.sensitive";
+pub(super) const PRIMARY_METADATA_PROVIDER_KEY: &str = "metadata.primary_provider";
 pub(super) const ONBOARDING_COMPLETED_KEY: &str = "onboarding.completed";
 pub(super) const BANGUMI_SECRET_REFERENCE: &str = "metadata.bangumi";
 

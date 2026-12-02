@@ -9,6 +9,7 @@ mod json;
 mod license;
 mod matcher;
 mod model;
+mod nextmoe;
 mod patches;
 mod presets;
 mod sync;
@@ -100,6 +101,7 @@ pub use matcher::{
     MATCHER_VERSION, MatchInput, match_metadata, normalize_title, unique_exact_match,
 };
 pub use model::*;
+pub use nextmoe::{DEFAULT_NEXTMOE_BASE_URL, NextmoeProvider, NextmoeProviderConfig};
 pub use presets::{PRESET_DATABASE_SCHEMA_VERSION, Preset, PresetDatabase, parse_preset_database};
 pub use sync::{DEFAULT_METADATA_BASE_URL, MetadataSyncClient, SyncOutcome};
 pub use vndb::{VndbProvider, VndbProviderConfig, plain_description};

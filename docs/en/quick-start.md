@@ -32,14 +32,14 @@ For earlier package inventories, see the [release history](release-runbook.md#re
 On first launch, Manager displays a bilingual **free & open-source anti-resale notice**. Read through it until the confirmation timer completes, check "我已阅读 / I have read this", and continue. You can reopen the notice anytime under **Settings → About**.
 
 - Manager follows your OS language automatically (Simplified Chinese, English, or Japanese) and can be switched immediately under **Settings → Appearance → Language**.
-- Enable network access under **Settings → Network** to sync the core catalog, fetch metadata, or download from stores.
+- Online features are enabled by default. Primary metadata defaults to NextMoe for Simplified Chinese and VNDB for other languages, and can be switched under **Settings → Network**.
 
 ## 3. Add Games & Install Cores
 
 Add games you legally own in either way:
 
 1. **Local folders**: Use **Add folder** in the library header and select the original game folder.
-2. **Store downloads**: With networking enabled, use **Download** in the library header and sign in to Steam or DLsite to download owned PC titles.
+2. **Store downloads**: Use **Download** in the library header and sign in to Steam or DLsite to download owned PC titles.
 
 On desktop and Android releases with a core catalog, open **Cores** and install the required core if it is not bundled. iOS and OpenHarmony use their bundled cores.
 

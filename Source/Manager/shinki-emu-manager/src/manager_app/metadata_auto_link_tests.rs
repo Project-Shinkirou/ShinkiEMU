@@ -10,7 +10,7 @@ struct Harness {
     _root: tempfile::TempDir,
 }
 
-fn harness(network: bool) -> Harness {
+fn harness(_network: bool) -> Harness {
     let root = tempfile::tempdir().unwrap();
     let mut app = ShinkiEmuManagerController::open_library(
         root.path().into(),
@@ -20,7 +20,7 @@ fn harness(network: bool) -> Harness {
     .unwrap();
     let (runtime, commands, completions) = MetadataRuntime::scripted();
     app.metadata = runtime;
-    app.network_allowed = network;
+    app.primary_metadata_provider = "vndb".into();
     Harness {
         app,
         commands,
@@ -238,35 +238,6 @@ fn a_link_saved_while_fetching_wins_over_the_automatic_candidate() {
 }
 
 #[test]
-fn disabling_network_during_search_or_fetch_skips_automatic_association() {
-    for during_fetch in [false, true] {
-        let mut h = harness(true);
-        h.add_game("game", "Localized release");
-        h.app.enqueue_auto_link().unwrap();
-        let search = h.submitted().unwrap();
-        let result = Ok(MetadataPayload::Search(vec![record("v10", "Original title", &[])]));
-        if during_fetch {
-            h.complete(search, result);
-            let fetch = h.submitted().unwrap();
-            h.app.set_network_allowed(false).unwrap();
-            h.complete(
-                fetch,
-                Ok(MetadataPayload::Fetch {
-                    record: Box::new(record("v10", "Original title", &[])),
-                    cover: None,
-                }),
-            );
-        } else {
-            h.app.set_network_allowed(false).unwrap();
-            h.complete(search, result);
-        }
-        assert!(h.submitted().is_none());
-        assert!(h.vndb_remote_id("game").is_none());
-        assert!(!h.app.auto_link_attempted.contains("game"));
-    }
-}
-
-#[test]
 fn ambiguous_or_missing_matches_keep_candidates_and_continue_the_batch() {
     let mut h = harness(true);
     h.add_game("a", "Air");
@@ -308,19 +279,6 @@ fn ambiguous_or_missing_matches_keep_candidates_and_continue_the_batch() {
 }
 
 #[test]
-fn nothing_is_queued_without_network_permission() {
-    let mut h = harness(false);
-    h.add_game("first", "Air");
-    h.app.enqueue_auto_link().unwrap();
-    assert!(h.submitted().is_none());
-    assert!(h.app.auto_link_queue.is_empty());
-    assert!(h.app.pending_metadata.is_empty());
-    h.app.set_network_allowed(true).unwrap();
-    let search = h.submitted().unwrap();
-    assert_eq!(search_title(&search), "Air");
-}
-
-#[test]
 fn attempted_games_are_not_searched_again_after_restart() {
     let mut h = harness(true);
     h.add_game("first", "Air");
@@ -343,7 +301,6 @@ fn attempted_games_are_not_searched_again_after_restart() {
     );
     let (runtime, commands, _completions) = MetadataRuntime::scripted();
     app.metadata = runtime;
-    app.network_allowed = true;
     assert!(app.auto_link_attempted.contains("first"));
     app.enqueue_auto_link().unwrap();
     assert!(commands.try_recv().is_err());
@@ -374,7 +331,6 @@ fn manually_unlinked_games_are_not_linked_again_after_restart() {
     let mut app = ShinkiEmuManagerController::open_library(root, FrameMailbox::new(), Vec::new()).unwrap();
     let (runtime, commands, _completions) = MetadataRuntime::scripted();
     app.metadata = runtime;
-    app.network_allowed = true;
     app.enqueue_auto_link().unwrap();
     assert!(commands.try_recv().is_err());
 }
@@ -594,4 +550,55 @@ fn release_fetch_completion_targets_its_install_and_failed_refresh_keeps_pin() {
     assert_eq!(selected.releases[0].title, title);
     assert!(!selected.metadata_busy);
     assert_eq!(h.app.library.game_release("download").unwrap(), None);
+}
+
+#[test]
+fn chinese_locale_defaults_to_nextmoe_and_auto_links_work() {
+    use shinki_emu_manager_ui_slint::i18n;
+
+    let original_locale = i18n::current();
+    let _ = i18n::apply("zh-CN");
+    let mut h = harness(true);
+    h.app.primary_metadata_provider = "auto".into();
+    assert_eq!(
+        h.app.effective_primary_metadata_provider(),
+        MetadataProviderId::Nextmoe
+    );
+    h.add_game("clannad", "CLANNAD");
+    h.app.enqueue_auto_link().unwrap();
+    let search = h.submitted().unwrap();
+    assert_eq!(search.provider, MetadataProviderId::Nextmoe);
+    let mut nextmoe_record = record("86", "クラナド", &["CLANNAD"]);
+    nextmoe_record.provider = MetadataProviderId::Nextmoe;
+    h.complete(search, Ok(MetadataPayload::Search(vec![nextmoe_record.clone()])));
+    let fetch = h.submitted().unwrap();
+    assert_eq!(fetch.provider, MetadataProviderId::Nextmoe);
+    assert!(matches!(&fetch.kind, MetadataCommandKind::Fetch(id) if id == "86"));
+    h.complete(
+        fetch,
+        Ok(MetadataPayload::Fetch {
+            record: Box::new(nextmoe_record),
+            cover: None,
+        }),
+    );
+    let linked = h
+        .app
+        .library
+        .external_identities("clannad")
+        .unwrap()
+        .into_iter()
+        .find(|identity| identity.provider == "nextmoe")
+        .map(|identity| identity.remote_id);
+    assert_eq!(linked.as_deref(), Some("86"));
+
+    // Explicit provider override persists and overrides auto locale detection.
+    let view = h.app.set_primary_metadata_provider("vndb").unwrap();
+    assert_eq!(view.settings.metadata_provider, "vndb");
+    assert_eq!(view.settings.effective_metadata_provider, "vndb");
+    assert_eq!(
+        h.app.effective_primary_metadata_provider(),
+        MetadataProviderId::Vndb
+    );
+
+    let _ = i18n::apply(original_locale.id());
 }

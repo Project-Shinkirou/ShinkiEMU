@@ -81,8 +81,6 @@ fn install_app<C: ManagerController>(
 
     let network = window.global::<Network>();
     let w = wiring.clone();
-    network.on_set_allowed(move |allowed| w.run(|c| c.set_network_allowed(allowed)));
-    let w = wiring.clone();
     network.on_sync_now(move || w.run(|c| c.sync_metadata()));
 
     let w = wiring.clone();
@@ -248,6 +246,10 @@ fn install_settings<C: ManagerController>(
         .on_set_translation_enabled(move |enabled| w.run(|c| c.set_translation_enabled(enabled)));
     let w = wiring.clone();
     settings.on_set_sensitive_covers(move |enabled| w.run(|c| c.set_sensitive_covers(enabled)));
+    let w = wiring.clone();
+    settings.on_set_metadata_provider(move |provider| {
+        w.run(|c| c.set_metadata_provider(provider.as_str()))
+    });
     let w = wiring.clone();
     settings.on_save_bangumi_token(move |token| w.run(|c| c.save_bangumi_token(token.as_str())));
     let w = wiring.clone();

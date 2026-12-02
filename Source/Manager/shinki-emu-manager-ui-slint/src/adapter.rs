@@ -371,7 +371,6 @@ impl SlintManagerAdapter {
         app.set_appearance(appearance(&model.app.appearance));
 
         let network = self.window.global::<Network>();
-        network.set_allowed(model.network.allowed);
         network.set_syncing(model.network.syncing);
         network.set_sync_status(model.network.sync_status.as_str().into());
         network.set_source(model.network.source.as_str().into());
@@ -382,7 +381,6 @@ impl SlintManagerAdapter {
         let view = &model.self_update;
         update.set_current_version(view.current_version.as_str().into());
         update.set_include_prerelease(view.include_prerelease);
-        update.set_offline(view.offline);
         update.set_status(view.status.as_str().into());
         update.set_failure_reason(view.failure_reason.as_str().into());
         update.set_latest_version(view.latest_version.as_str().into());
@@ -591,6 +589,8 @@ impl SlintManagerAdapter {
         settings.set_translation_test_for(view.translation_test_for.as_str().into());
         settings.set_translation_saved(view.translation_saved as i32);
         settings.set_sensitive_covers(view.sensitive_covers);
+        settings.set_metadata_provider(view.metadata_provider.as_str().into());
+        settings.set_effective_metadata_provider(view.effective_metadata_provider.as_str().into());
         settings.set_bangumi_token_saved(view.bangumi_token_saved);
         settings.set_compat_summary(view.compat_summary.as_str().into());
         settings.set_gamepad_enabled(view.gamepad_enabled);

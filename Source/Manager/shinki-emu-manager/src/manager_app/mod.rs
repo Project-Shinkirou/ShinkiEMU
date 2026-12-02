@@ -164,10 +164,11 @@ struct ShinkiEmuManagerController {
     auto_link: Option<metadata_auto_link::AutoLinkRequest>,
     /// Games whose automatic search already ran; persisted, never retried.
     auto_link_attempted: BTreeSet<String>,
-    network_allowed: bool,
     metadata_tokens: BTreeMap<String, String>,
     metadata_tokens_loaded: bool,
     sensitive_covers: bool,
+    /// User preference for primary metadata provider: "auto" | "nextmoe" | "vndb".
+    primary_metadata_provider: String,
     bangumi_play_status: String,
     bangumi_rating: i32,
     bangumi_note: String,

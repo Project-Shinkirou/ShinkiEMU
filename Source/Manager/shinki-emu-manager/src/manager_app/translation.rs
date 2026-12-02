@@ -240,7 +240,6 @@ impl ShinkiEmuManagerController {
         form: &TranslationFormViewModel,
         secret: &str,
     ) -> Result<ManagerViewModel, String> {
-        self.require_network()?;
         self.connection_test.take();
         let mut form = form.clone();
         if form.model.trim().is_empty() {
@@ -503,7 +502,6 @@ impl ShinkiEmuManagerController {
         enabled: bool,
     ) -> Result<ManagerViewModel, String> {
         if enabled {
-            self.require_network()?;
             self.profile()?
                 .ok_or("SHINKI_EMU_TRANSLATION_PROFILE_REQUIRED")?;
         }
@@ -515,9 +513,9 @@ impl ShinkiEmuManagerController {
     }
 
     /// The live translation profile for a new session, or `None` when the
-    /// network permission, the translation switch or an enabled card is missing.
+    /// translation switch or an enabled card is missing.
     pub(super) fn launch_translation_profile(&self) -> Result<Option<TranslationProfile>, String> {
-        if !self.network_allowed || !self.translation_enabled {
+        if !self.translation_enabled {
             return Ok(None);
         }
         self.profile()

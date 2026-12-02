@@ -40,7 +40,12 @@ impl ShinkiEmuManagerController {
                 .get(&game.game_id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            let records = Self::metadata_from_snapshot(&game.game_id, linked, &metadata_snapshots)?;
+            let records = Self::metadata_from_snapshot(
+                &game.game_id,
+                linked,
+                &metadata_snapshots,
+                self.effective_primary_metadata_provider(),
+            )?;
             let has_metadata = records.iter().any(Option::is_some);
             let title = game
                 .user_title
@@ -260,6 +265,11 @@ impl ShinkiEmuManagerController {
                 translation_test_for: self.translation_test_for.clone(),
                 translation_saved: self.translation_saved,
                 sensitive_covers: self.sensitive_covers,
+                metadata_provider: self.primary_metadata_provider.clone(),
+                effective_metadata_provider: self
+                    .effective_primary_metadata_provider()
+                    .as_str()
+                    .into(),
                 bangumi_token_saved: self
                     .metadata_tokens
                     .contains_key(MetadataProviderId::Bangumi.as_str()),
@@ -744,7 +754,7 @@ impl ShinkiEmuManagerController {
 
 fn matches_game_title(
     game: &GameRecord,
-    records: &[Option<MetadataRecord>; 2],
+    records: &[Option<MetadataRecord>],
     title: &str,
     query: &str,
 ) -> bool {

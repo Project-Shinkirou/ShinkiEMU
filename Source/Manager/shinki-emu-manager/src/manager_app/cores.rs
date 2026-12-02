@@ -478,7 +478,6 @@ impl ShinkiEmuManagerController {
     /// Queue the newest release of a core; returns its package size.
     fn start_core_download(&mut self, plugin_id: &str) -> Result<u64, String> {
         require_online_core_downloads()?;
-        self.require_network()?;
         let entry = self
             .downloadable_core(plugin_id)
             .cloned()
@@ -526,7 +525,6 @@ impl ShinkiEmuManagerController {
     /// `core_download::MAX_PARALLEL` at a time.
     pub(super) fn update_all_cores(&mut self) -> Result<ManagerViewModel, String> {
         require_online_core_downloads()?;
-        self.require_network()?;
         if self.core_batch.as_ref().is_some_and(|batch| !batch.finished()) {
             return Err("SHINKI_EMU_CORE_DOWNLOAD_PENDING".into());
         }
@@ -537,7 +535,6 @@ impl ShinkiEmuManagerController {
     /// Start a new run with the failed members of the last one.
     pub(super) fn retry_failed_cores(&mut self) -> Result<ManagerViewModel, String> {
         require_online_core_downloads()?;
-        self.require_network()?;
         let failed: Vec<String> = self
             .core_batch
             .as_ref()
@@ -917,11 +914,6 @@ mod tests {
         assert_eq!(online.version, "0.3.0");
         assert_eq!(view.updates_available, 0);
         assert_eq!(
-            app.install_online_core("shinki.emu.musica").unwrap_err(),
-            "SHINKI_EMU_NETWORK_PERMISSION_REQUIRED"
-        );
-        app.network_allowed = true;
-        assert_eq!(
             app.install_online_core("shinki.emu.other").unwrap_err(),
             "SHINKI_EMU_CORE_NOT_AVAILABLE"
         );
@@ -988,7 +980,6 @@ mod tests {
             .map(|(id, bytes)| package_entry(id, bytes))
             .collect();
         app.metadata_catalog = Some(catalog);
-        app.network_allowed = true;
         app.host_wake = Some(std::sync::Arc::new(|| {}));
         (app, packages)
     }
@@ -1067,7 +1058,6 @@ mod tests {
             root.path().into(), FrameMailbox::new(), Vec::new(),
         ).unwrap();
         app.metadata_catalog = None;
-        assert!(!app.network_allowed);
         assert!(!app.cores_started());
         let initial = app.cores_view().unwrap();
         assert!(initial.items.is_empty());
@@ -1145,7 +1135,6 @@ mod tests {
         let cores = root.path().join("cores");
         fs::write(&archive, &package).unwrap();
         app.metadata_catalog = None;
-        assert!(!app.network_allowed);
         let bare = root.path().join(format!("{stem}.{}", env::consts::DLL_EXTENSION));
         fs::write(&bare, b"unidentified library bytes").unwrap();
         assert!(app.install_core(&bare).is_err());

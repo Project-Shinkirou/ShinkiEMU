@@ -308,7 +308,6 @@ fn base(model: &mut ManagerViewModel, language: &str) {
     model.app.appearance.theme_mode = "dark".into();
     model.app.appearance.reduce_motion = true;
     model.library.prepare_state = "ready".into();
-    model.network.allowed = true;
 }
 
 fn reset_editor(adapter: &SlintManagerAdapter) {

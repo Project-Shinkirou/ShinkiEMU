@@ -28,19 +28,18 @@ impl State {
     fn available(&self) -> bool {
         self.latest.as_ref().is_some_and(|latest| latest.version.cmp_precedence(&self.current).is_gt())
     }
-    fn view(&self, network_allowed: bool) -> SelfUpdateViewModel {
+    fn view(&self) -> SelfUpdateViewModel {
         let ignored = self.latest.as_ref().is_some_and(|latest| self.settings.is_ignored(&latest.version));
         SelfUpdateViewModel {
             current_version: updates::CURRENT_VERSION.into(),
             include_prerelease: self.settings.include_prerelease(&self.current),
-            offline: !network_allowed,
             status: self.status.into(), failure_reason: self.failure.clone(),
             latest_version: self.latest.as_ref().map(|r| r.version.to_string()).unwrap_or_default(),
             notes_summary: self.latest.as_ref().map(|r| r.notes.clone()).unwrap_or_default(),
             download_url: self.latest.as_ref().map(|r| r.download_url.clone()).unwrap_or_default(),
             last_checked: self.last_checked.clone(),
             ignored_version: if ignored { self.latest.as_ref().map(|r| r.version.to_string()).unwrap_or_default() } else { String::new() },
-            banner_visible: network_allowed && self.status == "available" && !ignored && !self.dismissed,
+            banner_visible: self.status == "available" && !ignored && !self.dismissed,
         }
     }
     fn accept(&mut self, result: Result<Option<Release>, updates::CheckError>) {
@@ -72,12 +71,9 @@ impl State {
 }
 
 impl ShinkiEmuManagerController {
-    pub(super) fn self_update_view(&self) -> SelfUpdateViewModel { self.self_update.view(self.network_allowed) }
+    pub(super) fn self_update_view(&self) -> SelfUpdateViewModel { self.self_update.view() }
 
     pub(super) fn begin_self_update(&mut self, manual: bool) {
-        if !self.network_allowed {
-            return;
-        }
         if self.self_update.job.is_some() {
             self.self_update.manual |= manual;
             return;
@@ -106,14 +102,6 @@ impl ShinkiEmuManagerController {
         self.self_update.job = None;
         self.self_update.accept(result);
         true
-    }
-
-    pub(super) fn self_update_network_changed(&mut self) {
-        if !self.network_allowed {
-            self.self_update.job = None;
-            self.self_update.status = "idle";
-            self.self_update.failure.clear();
-        }
     }
 
     pub(super) fn start_self_update_once(&mut self) {
@@ -173,12 +161,12 @@ mod tests {
         let mut restored = State::load(&library).unwrap();
         assert_eq!(restored.settings.include_prerelease, Some(false));
         restored.accept(Ok(Some(Release { version: next, notes: "notes".into(), download_url: String::new() })));
-        assert!(!restored.view(true).banner_visible);
-        assert_eq!(restored.view(true).status, "available");
+        assert!(!restored.view().banner_visible);
+        assert_eq!(restored.view().status, "available");
         restored.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new() })));
-        assert!(restored.view(true).banner_visible);
+        assert!(restored.view().banner_visible);
         restored.dismissed = true;
-        assert!(!restored.view(true).banner_visible);
+        assert!(!restored.view().banner_visible);
     }
     #[test]
     fn silent_errors_do_not_prompt_but_manual_errors_have_a_reason() {
@@ -191,25 +179,7 @@ mod tests {
         state.accept(Err(updates::CheckError { reason: "bad JSON".into(), retry_at: None }));
         assert_eq!(state.status, "failed");
         assert!(state.failure.contains("bad JSON"));
-        assert!(!state.view(true).banner_visible);
-    }
-    #[test]
-    fn offline_controller_skips_startup_and_manual_requests() {
-        let root = tempfile::tempdir().unwrap();
-        let mut app = ShinkiEmuManagerController::open_library(
-            root.path().into(), FrameMailbox::new(), Vec::new(),
-        ).unwrap();
-        app.set_host_wake(std::sync::Arc::new(|| {}));
-        assert!(app.self_update.job.is_none());
-        assert!(!app.self_update.startup_pending);
-        let view = app.self_update_action(SelfUpdateAction::CheckNow).unwrap();
-        assert!(view.self_update.offline);
-        assert_eq!(view.self_update.status, "idle");
-        assert!(app.self_update.job.is_none());
-        app.self_update_action(SelfUpdateAction::SetIncludePrerelease(false)).unwrap();
-        assert!(app.self_update.job.is_none());
-        assert_eq!(app.library.app_state::<updates::Settings>(updates::SETTINGS_KEY)
-            .unwrap().unwrap().include_prerelease, Some(false));
+        assert!(!state.view().banner_visible);
     }
 
     #[test]
@@ -218,10 +188,9 @@ mod tests {
         let mut state = State::load(&library).unwrap();
         state.accept(Ok(Some(Release { version: state.current.clone(), notes: String::new(), download_url: String::new() })));
         assert_eq!(state.status, "up-to-date");
-        assert!(!state.view(true).banner_visible);
+        assert!(!state.view().banner_visible);
         state.dismissed = true;
         state.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new() })));
-        assert!(state.view(true).banner_visible);
-        assert!(!state.view(false).banner_visible);
+        assert!(state.view().banner_visible);
     }
 }

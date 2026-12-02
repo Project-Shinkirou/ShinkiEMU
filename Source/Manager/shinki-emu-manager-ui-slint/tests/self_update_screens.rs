@@ -113,15 +113,6 @@ fn states() -> Vec<(
             },
         ),
         (
-            "settings-offline",
-            "settings",
-            "updates",
-            SelfUpdateViewModel {
-                offline: true,
-                ..base.clone()
-            },
-        ),
-        (
             "banner-library",
             "library",
             "appearance",
@@ -187,7 +178,6 @@ fn show(
     model.app.appearance.theme_mode = "dark".into();
     model.app.appearance.reduce_motion = true;
     model.library.prepare_state = "ready".into();
-    model.network.allowed = !state.offline;
     model.self_update = state.clone();
     adapter.apply(&model);
     let app = adapter.window().global::<App>();

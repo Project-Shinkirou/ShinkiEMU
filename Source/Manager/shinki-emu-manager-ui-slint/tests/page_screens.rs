@@ -340,7 +340,6 @@ fn base() -> ManagerViewModel {
     m.library.prepare_state = "ready".into();
     m.library.can_refresh = true;
     m.library.prepare_label = shinki_emu_manager_ui_slint::tr!("刷新资料库").into();
-    m.network.allowed = true;
     m.cores.online_downloads = true;
     m.settings.roots = vec!["D:/Games/Visual Novels".into(), "E:/Archive/Galgame".into()];
     m
@@ -461,17 +460,10 @@ fn states() -> Vec<(&'static str, Setup)> {
             page(a, "onboarding");
             a.window().global::<Onboarding>().set_step(0);
         }),
-        ("onboarding/step1-network", |a, _| {
-            let mut m = base();
-            m.network.allowed = false;
-            a.apply(&m);
-            page(a, "onboarding");
-            a.window().global::<Onboarding>().set_step(1);
-        }),
-        ("onboarding/step2-appearance", |a, _| {
+        ("onboarding/step1-appearance", |a, _| {
             a.apply(&base());
             page(a, "onboarding");
-            a.window().global::<Onboarding>().set_step(2);
+            a.window().global::<Onboarding>().set_step(1);
         }),
         // 游戏库
         ("library/empty-no-roots", |a, _| {
@@ -1120,7 +1112,6 @@ fn exercise_library(
     let app = window.global::<App>();
     let library = window.global::<Library>();
     let onboarding = window.global::<Onboarding>();
-    let network = window.global::<shinki_emu_manager_ui_slint::Network>();
     let search_button = tr!("搜索");
     let download = tr!("下载");
     let add = tr!("添加文件夹");
@@ -1146,7 +1137,6 @@ fn exercise_library(
 
     reset(a);
     let mut model = base_empty();
-    model.network.allowed = false;
     model.library.can_refresh = false;
     a.apply(&model);
     page(a, "onboarding");
@@ -1158,13 +1148,6 @@ fn exercise_library(
         1,
         "next works immediately on the first step"
     );
-    assert!(
-        !network.get_allowed(),
-        "advance does not grant network access"
-    );
-    frame();
-    click_label(software, tr!("下一步"));
-    assert_eq!(onboarding.get_step(), 2);
     frame();
     let weak = window.as_weak();
     onboarding.on_finish(move || {
@@ -1191,7 +1174,6 @@ fn exercise_library(
             report_error(a.window(), "SHINKI_EMU_ANDROID_PICK_PERMISSION");
         } else {
             let mut model = base_empty();
-            model.network.allowed = false;
             model.settings.roots = vec!["D:/Games/Visual Novels".into()];
             model.library.prepare_state = "scanning".into();
             model.library.prepare_progress = Some(0.4);
@@ -1221,7 +1203,6 @@ fn exercise_library(
     assert!(!visible(refresh), "a running scan cannot be refreshed");
 
     let mut model = library_model(data);
-    model.network.allowed = false;
     model.library.games[1].title = "Harbor Letters".into();
     a.apply(&model);
     let all_games = model.library.games.clone();
@@ -1900,19 +1881,9 @@ fn exercise_core_list(
     save("cores/available-list", frame());
     click_label(software, tr!("安装"));
     assert_eq!(clicked.borrow()[1], "online");
-    model.network.allowed = false;
-    a.apply(&model);
-    save("cores/offline-install-disabled", frame());
-    click_label(software, tr!("安装"));
-    assert_eq!(
-        clicked.borrow().len(),
-        2,
-        "offline install remains disabled"
-    );
 
     // `no-core-download`: the same installed and bundled cores stay listed with
     // their defaults, diagnosis and local install; online routes are gone.
-    model.network.allowed = true;
     model.cores.online_downloads = false;
     model.cores.updates_available = 1;
     model.cores.update_all_count = 1;

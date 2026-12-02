@@ -241,15 +241,10 @@ fn response_error(status: reqwest::StatusCode, headers: &reqwest::header::Header
 async fn fetch(
     client: &reqwest::Client,
     endpoint: &str,
-    network_allowed: bool,
     include_prerelease: bool,
     platform: &str,
     architecture: &str,
 ) -> Result<Option<Release>, CheckError> {
-    // This guard is before request construction, including for tests/local servers.
-    if !network_allowed {
-        return Err(CheckError::invalid("offline"));
-    }
     let mut latest = None;
     for page in 1..=MAX_PAGES {
         let mut response = client
@@ -328,7 +323,7 @@ impl Job {
                     tokio::select! {
                         biased;
                         _ = cancelled => Err(CheckError::invalid("cancelled")),
-                        result = fetch(&client, RELEASES_API, true, include_prerelease, platform(), std::env::consts::ARCH) => result,
+                        result = fetch(&client, RELEASES_API, include_prerelease, platform(), std::env::consts::ARCH) => result,
                     }
                 })
             })();

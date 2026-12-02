@@ -132,6 +132,18 @@ fn validate_cover_url(provider: MetadataProviderId, url: &Url) -> Result<(), Met
     let permitted = match provider {
         MetadataProviderId::Vndb => matches!(host, "t.vndb.org" | "s2.vndb.org" | "s.vndb.org"),
         MetadataProviderId::Bangumi => matches!(host, "lain.bgm.tv" | "api.bgm.tv"),
+        MetadataProviderId::Nextmoe => {
+            matches!(
+                host,
+                "image.kungal.iloveren.link"
+                    | "t.vndb.org"
+                    | "s2.vndb.org"
+                    | "s.vndb.org"
+                    | "lain.bgm.tv"
+            ) || host.ends_with(".nextmoe.dev")
+                || host.ends_with(".nextmoe.com")
+                || host.ends_with(".kungal.com")
+        }
     };
     if permitted {
         Ok(())

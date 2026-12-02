@@ -226,11 +226,10 @@ export component TranslationSection {
         SettingGroup {
             SwitchRow {
                 label: @tr("启用实时翻译");
-                description: !Network.allowed ? @tr("需要先在 联网与资料 中允许联网")
-                    : !root.has-providers ? @tr("需要先添加一个翻译服务商")
+                description: !root.has-providers ? @tr("需要先添加一个翻译服务商")
                     : @tr("游戏运行时把对白发送到翻译服务，并显示译文。");
-                value: Settings.translation-enabled && Network.allowed && root.has-providers;
-                enabled: Network.allowed && root.has-providers;
+                value: Settings.translation-enabled && root.has-providers;
+                enabled: root.has-providers;
                 toggled(on) => { Settings.set-translation-enabled(on); }
             }
         }
@@ -436,7 +435,7 @@ component ProviderEditorSheet {
     property <bool> dirty: !root.choosing && (root.name != root.source.name || root.preset != root.source.preset || root.form != root.source.form || root.secret != "");
     changed dirty => { ProviderEditor.dirty = root.dirty; }
     property <bool> narrow: sheet.width < 480px;
-    property <bool> can-fetch: Network.allowed && root.base-url != "" && (root.secret != "" || !root.is-new);
+    property <bool> can-fetch: root.base-url != "" && (root.secret != "" || !root.is-new);
 
     function choose-model(value: string) {
         root.model = value;
@@ -764,13 +763,6 @@ component ProviderEditorSheet {
                             wrap: word-wrap;
                             overflow: clip;
                         }
-                        if !Network.allowed : MaterialText {
-                            text: @tr("获取模型和测试连接需要先允许联网。");
-                            style: MaterialTypography.body-small;
-                            color: MaterialPalette.on-surface-variant;
-                            wrap: word-wrap;
-                            overflow: clip;
-                        }
                     }
 
                     ChoiceSelect {
@@ -889,7 +881,7 @@ component ProviderEditorSheet {
                     }
                     TextButton {
                         text: @tr("测试连接");
-                        enabled: Network.allowed && root.base-url != "" && (root.secret != "" || !root.is-new) && root.prompt-length <= 2000;
+                        enabled: root.base-url != "" && (root.secret != "" || !root.is-new) && root.prompt-length <= 2000;
                         clicked => { Settings.test-translation(root.source.id, root.form, root.secret); }
                     }
                     FilledButton {

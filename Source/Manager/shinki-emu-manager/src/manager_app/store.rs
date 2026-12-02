@@ -199,7 +199,6 @@ enum Job {
 
 enum StoreCommand {
     Run(Job, provider::CancelToken),
-    Disconnect,
 }
 
 pub(super) struct StoreRuntime {
@@ -316,14 +315,6 @@ impl StoreRuntime {
                 }
             });
         }
-    }
-    pub(super) fn suspend(&self) -> Result<(), String> {
-        self.cancel();
-        if self.pending.is_none() {
-            self.commands.try_send(StoreCommand::Disconnect)
-                .map_err(|_| tr!("无法停止 Store 连接，请重新打开管理器").to_owned())?;
-        }
-        Ok(())
     }
     pub(super) fn set_wake(&self, wake: HostWake) {
         *self.shared.wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
@@ -446,22 +437,8 @@ impl Worker {
             self.shared.update(|v| v.error = error.to_string());
         }
         while let Some(command) = self.commands.recv().await {
-            let action = match command {
-                StoreCommand::Disconnect => {
-                    self.session = None;
-                    self.shared.update(|v| {
-                        v.login_state = StoreLoginState::SignedOut;
-                        v.qr_url.clear();
-                        v.branch_password.clear();
-                    });
-                    self.shared.busy.store(false, Ordering::Release);
-                    continue;
-                }
-                StoreCommand::Run(job, cancel) => {
-                    self.cancel = cancel;
-                    job
-                }
-            };
+            let StoreCommand::Run(action, cancel) = command;
+            self.cancel = cancel;
             let download = matches!(
                 action,
                 Job::Action(StoreAction::Download | StoreAction::Verify)
@@ -1022,28 +999,11 @@ fn game_view(
 
 impl ShinkiEmuManagerController {
     pub(super) fn store_action(&mut self, action: StoreAction) -> Result<ManagerViewModel, String> {
-        if !self.network_allowed
-            && !matches!(
-                action,
-                StoreAction::Logout
-                    | StoreAction::Cancel
-                    | StoreAction::OpenDestination
-                    | StoreAction::Search { .. }
-                    | StoreAction::SetLibraryRoot { .. }
-                    | StoreAction::SelectDepot { .. }
-                    | StoreAction::SelectBranch { .. }
-            )
-        {
-            return Err(tr!("请先在设置中允许网络访问").into());
-        }
         self.store.dispatch(action)?;
         self.model()
     }
     /// The sign-in rule the host's webview follows for the selected provider.
     pub(super) fn store_web_login(&self) -> Result<&'static provider::WebLogin, String> {
-        if !self.network_allowed {
-            return Err(tr!("请先在设置中允许网络访问").into());
-        }
         self.store.web_login()
     }
     /// Hand the cookies the webview captured to the selected provider.
@@ -1051,9 +1011,6 @@ impl ShinkiEmuManagerController {
         &mut self,
         cookies: Vec<provider::WebCookie>,
     ) -> Result<ManagerViewModel, String> {
-        if !self.network_allowed {
-            return Err(tr!("请先在设置中允许网络访问").into());
-        }
         self.store.web_signed_in(cookies)?;
         self.model()
     }

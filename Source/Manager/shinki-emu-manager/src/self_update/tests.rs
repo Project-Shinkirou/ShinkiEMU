@@ -196,31 +196,11 @@ fn client() -> reqwest::Client {
 }
 
 #[tokio::test]
-async fn offline_never_connects_to_listener() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let error = fetch(
-        &client(),
-        &format!("http://{}/", listener.local_addr().unwrap()),
-        false,
-        true,
-        "windows",
-        "x86_64",
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(error.reason, "offline");
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-}
-#[tokio::test]
 async fn malformed_remote_data_returns_errors_and_skips_broken_entries() {
     for body in ["not json", "{}", "null"] {
         let (endpoint, worker) = serve(vec![response(body)]);
         assert!(
-            fetch(&client(), &endpoint, true, true, "windows", "x86_64")
+            fetch(&client(), &endpoint, true, "windows", "x86_64")
                 .await
                 .is_err()
         );
@@ -233,7 +213,7 @@ async fn malformed_remote_data_returns_errors_and_skips_broken_entries() {
     ])
     .unwrap();
     let (endpoint, worker) = serve(vec![response(&body)]);
-    let result = fetch(&client(), &endpoint, true, true, "windows", "x86_64")
+    let result = fetch(&client(), &endpoint, true, "windows", "x86_64")
         .await
         .unwrap()
         .unwrap();
@@ -255,7 +235,7 @@ async fn paginates_past_unrelated_core_releases() {
     let second = serde_json::to_string(&vec![release("0.1.0-beta.7")]).unwrap();
     let (endpoint, worker) = serve(vec![response(&first), response(&second)]);
     assert_eq!(
-        fetch(&client(), &endpoint, true, true, "windows", "x86_64")
+        fetch(&client(), &endpoint, true, "windows", "x86_64")
             .await
             .unwrap()
             .unwrap()
@@ -271,7 +251,7 @@ async fn paginates_past_unrelated_core_releases() {
 async fn reports_rate_limit_without_retrying_and_bounds_response() {
     let (endpoint, worker) = serve(vec!["HTTP/1.1 403 Forbidden\r\nX-RateLimit-Reset: 9999999999\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()]);
     assert_eq!(
-        fetch(&client(), &endpoint, true, true, "windows", "x86_64")
+        fetch(&client(), &endpoint, true, "windows", "x86_64")
             .await
             .unwrap_err()
             .retry_at,
@@ -283,7 +263,7 @@ async fn reports_rate_limit_without_retrying_and_bounds_response() {
         MAX_RESPONSE_BYTES + 1
     )]);
     assert!(
-        fetch(&client(), &endpoint, true, true, "windows", "x86_64")
+        fetch(&client(), &endpoint, true, "windows", "x86_64")
             .await
             .is_err()
     );

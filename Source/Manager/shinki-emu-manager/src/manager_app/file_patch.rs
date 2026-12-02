@@ -623,7 +623,7 @@ impl ShinkiEmuManagerController {
         }
         let game = self.patch_game()?;
         let source = PathBuf::from(&game.location);
-        let (releases, mut downloads) = self
+        let (releases, downloads) = self
             .metadata_catalog
             .as_ref()
             .and_then(|catalog| {
@@ -646,9 +646,6 @@ impl ShinkiEmuManagerController {
                 }
             })
             .map_err(|error| format!("SHINKI_EMU_PATCH_RELEASE_REQUIRED: {error}"))?;
-        if !self.network_allowed {
-            downloads = Some(Vec::new());
-        }
         let request = PatchRequest {
             script: script.to_owned(),
             patch: if patch.as_os_str().is_empty() {

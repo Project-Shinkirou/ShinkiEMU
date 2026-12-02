@@ -18,27 +18,41 @@ enum AutoLinkStage {
 pub(super) struct AutoLinkRequest {
     pub(super) request_id: String,
     pub(super) game_id: String,
+    provider: MetadataProviderId,
     stage: AutoLinkStage,
 }
 
-fn valid_vndb_candidate(record: &MetadataRecord) -> bool {
-    record.provider == MetadataProviderId::Vndb
-        && record.remote_id.len() <= 256
-        && record.remote_id.strip_prefix('v').is_some_and(|digits| {
+fn valid_auto_link_candidate(provider: MetadataProviderId, record: &MetadataRecord) -> bool {
+    if record.provider != provider || record.remote_id.len() > 256 {
+        return false;
+    }
+    let valid_id = match provider {
+        MetadataProviderId::Vndb => record.remote_id.strip_prefix('v').is_some_and(|digits| {
             !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-        })
+        }),
+        MetadataProviderId::Nextmoe => {
+            !record.remote_id.is_empty()
+                && record.remote_id.len() <= 32
+                && record.remote_id.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        MetadataProviderId::Bangumi => false,
+    };
+    valid_id
         && std::iter::once(&record.title)
             .chain(&record.alternate_titles)
             .any(|title| !title.trim().is_empty())
 }
 
+fn has_primary_identity(identities: &[shinki_emu_manager_core::ExternalIdentityRecord]) -> bool {
+    identities.iter().any(|identity| {
+        identity.provider == MetadataProviderId::Vndb.as_str()
+            || identity.provider == MetadataProviderId::Nextmoe.as_str()
+    })
+}
+
 impl ShinkiEmuManagerController {
     /// Queue every unlinked, not yet attempted game and start the batch.
-    /// Does nothing while network access is not allowed.
     pub(super) fn enqueue_auto_link(&mut self) -> Result<(), String> {
-        if !self.network_allowed {
-            return Ok(());
-        }
         let snapshot = self
             .library
             .library_snapshot()
@@ -47,11 +61,7 @@ impl ShinkiEmuManagerController {
             let linked = snapshot
                 .identities
                 .get(&game.game_id)
-                .is_some_and(|identities| {
-                    identities
-                        .iter()
-                        .any(|identity| identity.provider == MetadataProviderId::Vndb.as_str())
-                });
+                .is_some_and(|identities| has_primary_identity(identities));
             if linked
                 || game.display_title().trim().is_empty()
                 || self.auto_link_attempted.contains(&game.game_id)
@@ -73,10 +83,7 @@ impl ShinkiEmuManagerController {
         if self.auto_link.is_some() {
             return Ok(());
         }
-        if !self.network_allowed {
-            self.auto_link_queue.clear();
-            return Ok(());
-        }
+        let provider = self.effective_primary_metadata_provider();
         while let Some(game_id) = self.auto_link_queue.pop_front() {
             let Some(game) = self
                 .library
@@ -85,12 +92,11 @@ impl ShinkiEmuManagerController {
             else {
                 continue;
             };
-            let linked = self
+            let identities = self
                 .library
                 .external_identities(&game_id)
-                .map_err(|error| error.to_string())?
-                .iter()
-                .any(|identity| identity.provider == MetadataProviderId::Vndb.as_str());
+                .map_err(|error| error.to_string())?;
+            let linked = has_primary_identity(&identities);
             let busy = self
                 .pending_metadata
                 .values()
@@ -112,16 +118,21 @@ impl ShinkiEmuManagerController {
             let title = query.title.clone();
             match self.queue_metadata(
                 &game,
-                MetadataProviderId::Vndb,
+                provider,
                 MetadataCommandKind::Search(query),
                 AUTO_LINK_PREFIX,
             ) {
                 Ok(request_id) => {
+                    let status = match provider {
+                        MetadataProviderId::Nextmoe => tr!("正在 NextMoe 自动匹配…"),
+                        _ => tr!("正在 VNDB 自动匹配…"),
+                    };
                     self.metadata_status
-                        .insert(game_id.clone(), MetadataStatus::Message(tr!("正在 VNDB 自动匹配…").into()));
+                        .insert(game_id.clone(), MetadataStatus::Message(status.into()));
                     self.auto_link = Some(AutoLinkRequest {
                         request_id,
                         game_id,
+                        provider,
                         stage: AutoLinkStage::Search { query: title },
                     });
                     return Ok(());
@@ -141,7 +152,12 @@ impl ShinkiEmuManagerController {
         request: AutoLinkRequest,
         result: Result<MetadataPayload, String>,
     ) -> Result<(), String> {
-        let AutoLinkRequest { game_id, stage, .. } = request;
+        let AutoLinkRequest {
+            game_id,
+            provider,
+            stage,
+            ..
+        } = request;
         match (stage, result) {
             (_, Err(error)) => {
                 self.stop_auto_link(game_id, error);
@@ -149,9 +165,12 @@ impl ShinkiEmuManagerController {
             }
             (AutoLinkStage::Search { query }, Ok(MetadataPayload::Search(mut records))) => {
                 let returned = records.len();
-                records.retain(valid_vndb_candidate);
+                records.retain(|record| valid_auto_link_candidate(provider, record));
                 if returned != 0 && records.is_empty() {
-                    self.stop_auto_link(game_id, "SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
+                    self.stop_auto_link(
+                        game_id,
+                        "SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into(),
+                    );
                     return Ok(());
                 }
                 // Ten results at most. Collapse repeated works in place while
@@ -178,21 +197,24 @@ impl ShinkiEmuManagerController {
                 };
                 self.match_candidates
                     .retain(|_, (candidate_game, _)| *candidate_game != game_id);
-                self.store_match_candidates(&game_id, MetadataProviderId::Vndb, records);
-                if let Some(remote_id) = matched.filter(|_| self.network_allowed) {
+                self.store_match_candidates(&game_id, provider, records);
+                if let Some(remote_id) = matched {
                     let game = self.game(&game_id)?;
                     match self.queue_metadata(
                         &game,
-                        MetadataProviderId::Vndb,
+                        provider,
                         MetadataCommandKind::Fetch(remote_id.clone()),
                         AUTO_LINK_PREFIX,
                     ) {
                         Ok(request_id) => {
-                            self.metadata_status
-                                .insert(game_id.clone(), MetadataStatus::Message(tr!("正在自动关联…").into()));
+                            self.metadata_status.insert(
+                                game_id.clone(),
+                                MetadataStatus::Message(tr!("正在自动关联…").into()),
+                            );
                             self.auto_link = Some(AutoLinkRequest {
                                 request_id,
                                 game_id,
+                                provider,
                                 stage: AutoLinkStage::Fetch { remote_id },
                             });
                         }
@@ -203,42 +225,43 @@ impl ShinkiEmuManagerController {
                 self.metadata_status.insert(
                     game_id.clone(),
                     MetadataStatus::Message(if count == 0 {
-                        tr!("未在 VNDB 找到匹配作品").into()
+                        match provider {
+                            MetadataProviderId::Nextmoe => tr!("未在 NextMoe 找到匹配作品").into(),
+                            _ => tr!("未在 VNDB 找到匹配作品").into(),
+                        }
                     } else {
                         tr!("未能自动关联，找到 {count} 个候选，请手动选择", count = count)
                     }),
                 );
-                if self.network_allowed {
-                    self.mark_auto_link_attempted(&game_id)?;
-                }
+                self.mark_auto_link_attempted(&game_id)?;
             }
             (AutoLinkStage::Fetch { remote_id }, Ok(MetadataPayload::Fetch { record, cover })) => {
-                if !self.network_allowed {
-                    self.metadata_status.remove(&game_id);
-                    self.auto_link_queue.clear();
-                    return Ok(());
-                }
-                if !valid_vndb_candidate(&record) || record.remote_id != remote_id {
-                    self.stop_auto_link(game_id, "SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
+                if !valid_auto_link_candidate(provider, &record) || record.remote_id != remote_id {
+                    self.stop_auto_link(
+                        game_id,
+                        "SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into(),
+                    );
                     return Ok(());
                 }
                 let identities = self
                     .library
                     .external_identities(&game_id)
                     .map_err(|error| error.to_string())?;
-                if Self::vndb_id(&identities).is_some() {
+                if has_primary_identity(&identities) {
                     self.metadata_status.remove(&game_id);
                     return self.pump_auto_link();
                 }
-                let title = match self.link_metadata(&game_id, MetadataProviderId::Vndb, *record, cover) {
+                let title = match self.link_metadata(&game_id, provider, *record, cover) {
                     Ok(title) => title,
                     Err(error) => {
                         self.stop_auto_link(game_id, error);
                         return Ok(());
                     }
                 };
-                self.metadata_status
-                    .insert(game_id.clone(), MetadataStatus::Message(tr!("已自动关联：{title}", title = title)));
+                self.metadata_status.insert(
+                    game_id.clone(),
+                    MetadataStatus::Message(tr!("已自动关联：{title}", title = title)),
+                );
                 self.mark_auto_link_attempted(&game_id)?;
             }
             (_, Ok(_)) => return Err("SHINKI_EMU_METADATA_RESPONSE_UNEXPECTED".into()),

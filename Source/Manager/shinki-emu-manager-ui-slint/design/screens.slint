@@ -132,7 +132,7 @@ global Mock {
         App.version = "0.2.0";
         App.build = "a8de46595";
         App.page = "library";
-        Network.allowed = true;
+        // Always online by default.
         Network.sync-status = "已同步 · 3 分钟前";
         Network.source = "https://project-shinkirou.github.io/data/shinkiemu/v1/";
         Settings.roots = ["D:\\Games\\VN", "E:\\Galgame\\Collection 2024"];
@@ -553,7 +553,7 @@ export component OnboardingNetwork inherits ManagerWindow {
         Mock.base(true);
         App.page = "onboarding";
         Onboarding.step = 1;
-        Network.allowed = false;
+        // Always online by default.
     }
 }
 

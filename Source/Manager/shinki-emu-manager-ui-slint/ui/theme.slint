@@ -1,4 +1,3 @@
-import { Palette } from "std-widgets.slint";
 import { MaterialScheme, MaterialStyleMetrics } from "@material";
 import { App } from "./globals.slint";
 
@@ -10,10 +9,19 @@ export struct Accent {
     soft: color,
 }
 
+// Unified "Clear Sky Mirage（晴空蜃景）" brand palette aligned with the
+// Project-Shinkirou organization banner (org-banner-dark / org-banner-light)
+// and the official portal.
 export global Theme {
-    out property <color> seed: Palette.accent-background;
+    out property <color> seed: #0284c7;
     out property <bool> dark: App.dark;
     out property <bool> compact-density: App.appearance.density == "compact";
+
+    // Brand accent tokens mirrored from org-banner & BRANDING.md.
+    out property <color> sky-azure: dark ? #38bdf8 : #0284c7;
+    out property <color> clear-indigo: dark ? #12326e : #0f244d;
+    out property <color> dawn-gold: dark ? #f6b756 : #d97706;
+    out property <color> sakura-blush: dark ? #fcd5e5 : #ec4899;
 
     // Touch density: `MaterialWindowAdapter.touch`, set by the Rust adapter on
     // Android/iOS. Desktop values are unchanged; touch raises hit targets to 48px.
@@ -39,124 +47,114 @@ export global Theme {
     out property <length> cover-width: (App.appearance.cover-size == "large" ? 208px : App.appearance.cover-size == "small" ? 136px : 168px) - (compact-density ? 12px : 0px);
     out property <length> cover-height: cover-width * 4 / 3 + 52px;
 
-    pure function tone(t: float, c: float, h: float) -> color {
-        return oklch(t / 100, c, h);
-    }
-
-    public pure function scheme(seed: color, dark: bool) -> MaterialScheme {
-        let o = seed.to-oklch();
-        let ph = o.hue;
-        let pc = clamp(o.chroma, 0.04, 0.12);
-        let sc = pc / 3;
-        let th = mod(ph + 60, 360);
-        let tc = pc * 0.6;
-        let nc = 0.01;
-        let vc = 0.02;
-        let eh = 27;
-        let ec = 0.17;
+    public pure function scheme(_seed: color, dark: bool) -> MaterialScheme {
         if dark {
+            // Night Mirage — deep clear-indigo night sky with luminous Sky Azure
+            // primary accents and Dawn Gold lantern highlights.
             return {
-                primary: tone(80, pc, ph),
-                surfaceTint: tone(80, pc, ph),
-                onPrimary: tone(20, pc, ph),
-                primaryContainer: tone(30, pc, ph),
-                onPrimaryContainer: tone(90, pc, ph),
-                secondary: tone(80, sc, ph),
-                onSecondary: tone(20, sc, ph),
-                secondaryContainer: tone(30, sc, ph),
-                onSecondaryContainer: tone(90, sc, ph),
-                tertiary: tone(80, tc, th),
-                onTertiary: tone(20, tc, th),
-                tertiaryContainer: tone(30, tc, th),
-                onTertiaryContainer: tone(90, tc, th),
-                error: tone(80, ec, eh),
-                onError: tone(20, ec, eh),
-                errorContainer: tone(30, ec, eh),
-                onErrorContainer: tone(90, ec, eh),
-                background: tone(6, nc, ph),
-                onBackground: tone(90, nc, ph),
-                surface: tone(6, nc, ph),
-                onSurface: tone(90, nc, ph),
-                surfaceVariant: tone(30, vc, ph),
-                onSurfaceVariant: tone(80, vc, ph),
-                outline: tone(60, vc, ph),
-                outlineVariant: tone(30, vc, ph),
+                primary: #38bdf8,
+                surfaceTint: #38bdf8,
+                onPrimary: #06253c,
+                primaryContainer: #133a5c,
+                onPrimaryContainer: #e0f2fe,
+                secondary: #93c5fd,
+                onSecondary: #0d2647,
+                secondaryContainer: #1b345c,
+                onSecondaryContainer: #dbeafe,
+                tertiary: #f6b756,
+                onTertiary: #3b2400,
+                tertiaryContainer: #4a320d,
+                onTertiaryContainer: #fef3c7,
+                error: #fca5a5,
+                onError: #5c1118,
+                errorContainer: #6b1d26,
+                onErrorContainer: #fee2e2,
+                background: #0b162c,
+                onBackground: #edf4ff,
+                surface: #0b162c,
+                onSurface: #edf4ff,
+                surfaceVariant: #1a2d50,
+                onSurfaceVariant: #a8c0e0,
+                outline: #4c6996,
+                outlineVariant: #253b63,
                 shadow: #000000,
                 scrim: #000000,
-                inverseSurface: tone(90, nc, ph),
-                inverseOnSurface: tone(20, nc, ph),
-                inversePrimary: tone(40, pc, ph),
-                primaryFixed: tone(90, pc, ph),
-                onPrimaryFixed: tone(10, pc, ph),
-                primaryFixedDim: tone(80, pc, ph),
-                onPrimaryFixedVariant: tone(30, pc, ph),
-                secondaryFixed: tone(90, sc, ph),
-                onSecondaryFixed: tone(10, sc, ph),
-                secondaryFixedDim: tone(80, sc, ph),
-                onSecondaryFixedVariant: tone(30, sc, ph),
-                tertiaryFixed: tone(90, tc, th),
-                onTertiaryFixed: tone(10, tc, th),
-                tertiaryFixedDim: tone(80, tc, th),
-                onTertiaryFixedVariant: tone(30, tc, th),
-                surfaceDim: tone(6, nc, ph),
-                surfaceBright: tone(24, nc, ph),
-                surfaceContainerLowest: tone(4, nc, ph),
-                surfaceContainerLow: tone(10, nc, ph),
-                surfaceContainer: tone(12, nc, ph),
-                surfaceContainerHigh: tone(17, nc, ph),
-                surfaceContainerHighest: tone(22, nc, ph),
+                inverseSurface: #edf4ff,
+                inverseOnSurface: #0f244d,
+                inversePrimary: #0284c7,
+                primaryFixed: #e0f2fe,
+                onPrimaryFixed: #06253c,
+                primaryFixedDim: #38bdf8,
+                onPrimaryFixedVariant: #0369a1,
+                secondaryFixed: #dbeafe,
+                onSecondaryFixed: #0f244d,
+                secondaryFixedDim: #93c5fd,
+                onSecondaryFixedVariant: #1e40af,
+                tertiaryFixed: #fef3c7,
+                onTertiaryFixed: #3b2400,
+                tertiaryFixedDim: #f6b756,
+                onTertiaryFixedVariant: #b45309,
+                surfaceDim: #081022,
+                surfaceBright: #1f345c,
+                surfaceContainerLowest: #070e1e,
+                surfaceContainerLow: #101e39,
+                surfaceContainer: #142444,
+                surfaceContainerHigh: #1a2d52,
+                surfaceContainerHighest: #223863,
             };
         }
+        // Clear Sky Dawn — airy Sky Mist canvas with Clear Indigo typography,
+        // Sky Azure primary actions, and warm Dawn Gold accents.
         return {
-            primary: tone(40, pc, ph),
-            surfaceTint: tone(40, pc, ph),
-            onPrimary: tone(100, pc, ph),
-            primaryContainer: tone(90, pc, ph),
-            onPrimaryContainer: tone(10, pc, ph),
-            secondary: tone(40, sc, ph),
-            onSecondary: tone(100, sc, ph),
-            secondaryContainer: tone(90, sc, ph),
-            onSecondaryContainer: tone(10, sc, ph),
-            tertiary: tone(40, tc, th),
-            onTertiary: tone(100, tc, th),
-            tertiaryContainer: tone(90, tc, th),
-            onTertiaryContainer: tone(10, tc, th),
-            error: tone(40, ec, eh),
-            onError: tone(100, ec, eh),
-            errorContainer: tone(90, ec, eh),
-            onErrorContainer: tone(10, ec, eh),
-            background: tone(98, nc, ph),
-            onBackground: tone(10, nc, ph),
-            surface: tone(98, nc, ph),
-            onSurface: tone(10, nc, ph),
-            surfaceVariant: tone(90, vc, ph),
-            onSurfaceVariant: tone(30, vc, ph),
-            outline: tone(50, vc, ph),
-            outlineVariant: tone(80, vc, ph),
-            shadow: #000000,
-            scrim: #000000,
-            inverseSurface: tone(20, nc, ph),
-            inverseOnSurface: tone(95, nc, ph),
-            inversePrimary: tone(80, pc, ph),
-            primaryFixed: tone(90, pc, ph),
-            onPrimaryFixed: tone(10, pc, ph),
-            primaryFixedDim: tone(80, pc, ph),
-            onPrimaryFixedVariant: tone(30, pc, ph),
-            secondaryFixed: tone(90, sc, ph),
-            onSecondaryFixed: tone(10, sc, ph),
-            secondaryFixedDim: tone(80, sc, ph),
-            onSecondaryFixedVariant: tone(30, sc, ph),
-            tertiaryFixed: tone(90, tc, th),
-            onTertiaryFixed: tone(10, tc, th),
-            tertiaryFixedDim: tone(80, tc, th),
-            onTertiaryFixedVariant: tone(30, tc, th),
-            surfaceDim: tone(87, nc, ph),
-            surfaceBright: tone(98, nc, ph),
-            surfaceContainerLowest: tone(100, nc, ph),
-            surfaceContainerLow: tone(96, nc, ph),
-            surfaceContainer: tone(94, nc, ph),
-            surfaceContainerHigh: tone(92, nc, ph),
-            surfaceContainerHighest: tone(90, nc, ph),
+            primary: #0284c7,
+            surfaceTint: #0284c7,
+            onPrimary: #ffffff,
+            primaryContainer: #e0f2fe,
+            onPrimaryContainer: #0c3556,
+            secondary: #2563eb,
+            onSecondary: #ffffff,
+            secondaryContainer: #e6f0ff,
+            onSecondaryContainer: #0f244d,
+            tertiary: #d97706,
+            onTertiary: #ffffff,
+            tertiaryContainer: #fef3c7,
+            onTertiaryContainer: #451a03,
+            error: #dc2626,
+            onError: #ffffff,
+            errorContainer: #fee2e2,
+            onErrorContainer: #7f1d1d,
+            background: #f4f8ff,
+            onBackground: #0f244d,
+            surface: #f4f8ff,
+            onSurface: #0f244d,
+            surfaceVariant: #e5eefc,
+            onSurfaceVariant: #465d82,
+            outline: #7c96bd,
+            outlineVariant: #cbdcf4,
+            shadow: #0f244d,
+            scrim: #0b162c,
+            inverseSurface: #0f244d,
+            inverseOnSurface: #f4f8ff,
+            inversePrimary: #38bdf8,
+            primaryFixed: #e0f2fe,
+            onPrimaryFixed: #0c3556,
+            primaryFixedDim: #7dd3fc,
+            onPrimaryFixedVariant: #0369a1,
+            secondaryFixed: #e6f0ff,
+            onSecondaryFixed: #0f244d,
+            secondaryFixedDim: #93c5fd,
+            onSecondaryFixedVariant: #1e40af,
+            tertiaryFixed: #fef3c7,
+            onTertiaryFixed: #451a03,
+            tertiaryFixedDim: #f6b756,
+            onTertiaryFixedVariant: #b45309,
+            surfaceDim: #dde8fa,
+            surfaceBright: #ffffff,
+            surfaceContainerLowest: #ffffff,
+            surfaceContainerLow: #eef4ff,
+            surfaceContainer: #e6effd,
+            surfaceContainerHigh: #dce8fa,
+            surfaceContainerHighest: #d1e0f7,
         };
     }
 
@@ -166,19 +164,19 @@ export global Theme {
         return {
             primary: is-dark ? oklch(0.80, c, o.hue) : oklch(0.50, c + 0.01, o.hue),
             on-primary: is-dark ? oklch(0.25, c * 0.7, o.hue) : #ffffff,
-            container: is-dark ? oklch(0.34, c * 0.7, o.hue) : oklch(0.92, c * 0.35, o.hue),
-            on-container: is-dark ? oklch(0.92, c * 0.35, o.hue) : oklch(0.30, c * 0.8, o.hue),
-            soft: is-dark ? oklch(0.26, c * 0.35, o.hue) : oklch(0.955, c * 0.18, o.hue),
+            container: is-dark ? oklch(0.30, c * 0.65, o.hue) : oklch(0.93, c * 0.30, o.hue),
+            on-container: is-dark ? oklch(0.92, c * 0.35, o.hue) : oklch(0.28, c * 0.75, o.hue),
+            soft: is-dark ? oklch(0.22, c * 0.35, o.hue) : oklch(0.96, c * 0.16, o.hue),
         };
     }
 
     public pure function status-color(status: string) -> color {
-        return status == "perfect" ? oklch(0.6, 0.14, 160)
-            : status == "completable" ? oklch(0.6, 0.12, 215)
-            : status == "flawed" ? oklch(0.7, 0.14, 85)
-            : status == "boot_only" ? oklch(0.65, 0.15, 50)
-            : status == "unplayable" ? oklch(0.6, 0.17, 25)
-            : oklch(0.6, 0.0, 0);
+        return status == "perfect" ? (dark ? #4ade80 : #16a34a)
+            : status == "completable" ? (dark ? #38bdf8 : #0284c7)
+            : status == "flawed" ? (dark ? #f6b756 : #d97706)
+            : status == "boot_only" ? (dark ? #fb923c : #ea580c)
+            : status == "unplayable" ? (dark ? #f87171 : #dc2626)
+            : (dark ? #94a3b8 : #64748b);
     }
 
     public pure function status-label(status: string) -> string {

@@ -268,7 +268,6 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn submit_metadata_sync(&mut self) -> Result<(), String> {
-        self.require_network()?;
         if self.metadata_sync.request.is_some() {
             return Ok(());
         }
@@ -366,7 +365,6 @@ impl ShinkiEmuManagerController {
             }
         };
         NetworkViewModel {
-            allowed: self.network_allowed,
             syncing: self.metadata_sync.request.is_some(),
             sync_status,
             source: DEFAULT_METADATA_BASE_URL.into(),

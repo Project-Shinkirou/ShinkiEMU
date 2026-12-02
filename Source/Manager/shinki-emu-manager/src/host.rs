@@ -206,8 +206,6 @@ pub trait ManagerController: 'static {
         &mut self,
         code: shinki_emu_manager_core::model::KeyCode,
     ) -> Result<ManagerViewModel, String>;
-    /// Whether the persisted network permission is granted.
-    fn network_allowed(&self) -> bool;
     fn remove_library_root(&mut self, path: &str) -> Result<ManagerViewModel, String>;
     fn onboarding_completed(&self) -> Result<bool, String>;
     /// Persisted `AppearanceSettings::language`.
@@ -251,9 +249,8 @@ pub trait ManagerController: 'static {
         provider_id: &str,
     ) -> Result<ManagerViewModel, String>;
     fn set_translation_enabled(&mut self, enabled: bool) -> Result<ManagerViewModel, String>;
-    /// One persisted switch for VNDB, Bangumi, metadata sync, core downloads and translation.
-    fn set_network_allowed(&mut self, enabled: bool) -> Result<ManagerViewModel, String>;
     fn set_sensitive_covers(&mut self, enabled: bool) -> Result<ManagerViewModel, String>;
+    fn set_metadata_provider(&mut self, provider: &str) -> Result<ManagerViewModel, String>;
     fn save_bangumi_token(&mut self, token: &str) -> Result<ManagerViewModel, String>;
     fn clear_bangumi_token(&mut self) -> Result<ManagerViewModel, String>;
     fn add_game_directory(&mut self, path: &std::path::Path) -> Result<ManagerViewModel, String>;
@@ -868,22 +865,20 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         window.global::<Library>().set_cover_loading(true);
                     }
                 });
-                if controller.borrow().network_allowed() {
-                    let controller = controller.clone();
-                    let adapter = weak_adapter.clone();
-                    let weak = weak_window.clone();
-                    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                        let result = controller.borrow_mut().sync_metadata();
-                        match result {
-                            Ok(model) => apply_model(&adapter, &model),
-                            Err(error) => {
-                                if let Some(window) = weak.upgrade() {
-                                    report_error(&window, &error);
-                                }
+                let controller = controller.clone();
+                let adapter = weak_adapter.clone();
+                let weak = weak_window.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    let result = controller.borrow_mut().sync_metadata();
+                    match result {
+                        Ok(model) => apply_model(&adapter, &model),
+                        Err(error) => {
+                            if let Some(window) = weak.upgrade() {
+                                report_error(&window, &error);
                             }
                         }
-                    });
-                }
+                    }
+                });
             }
             Ok(())
         }

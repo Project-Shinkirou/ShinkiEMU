@@ -1,13 +1,13 @@
 import { MaterialPalette, MaterialText, MaterialTypography, FilledButton, OutlineButton, TextButton, HorizontalDivider, Icon, ScrollView } from "@material";
-import { App, Network, Onboarding, Settings } from "../globals.slint";
+import { App, Onboarding, Settings } from "../globals.slint";
 import { Icons } from "../icons.slint";
-import { SettingGroup, SwitchRow } from "./settings/common.slint";
+import { SettingGroup } from "./settings/common.slint";
 import { PathRow, EmptyLine, SharedStorageAccess } from "./settings/roots.slint";
 import { ThemeChooser, CoverSizeChooser } from "./settings/appearance.slint";
 
 component StepDots {
     in property <int> step;
-    in property <int> count: 3;
+    in property <int> count: 2;
 
     height: 12px;
     accessible-role: progress-indicator;
@@ -78,7 +78,7 @@ component RootsStep {
         StepHeader {
             icon: Icons.folder-open;
             title: @tr("添加库目录");
-            description: @tr("选一个存放游戏的文件夹，ShinkiEMU 会自动识别游戏。也可以稍后添加。");
+            description: @tr("选一个存放游戏的文件夹，ShinkiEMU 会自动识别游戏并匹配资料。也可以稍后添加。");
         }
         if Settings.android-storage-access-available : SharedStorageAccess {
             action-label: @tr("允许访问所有文件");
@@ -112,28 +112,6 @@ component RootsStep {
     }
 }
 
-component NetworkStep {
-    min-height: l.min-height;
-    preferred-height: l.preferred-height;
-
-    l := VerticalLayout {
-        spacing: 24px;
-        StepHeader {
-            icon: Icons.public;
-            title: @tr("联网服务");
-            description: @tr("ShinkiEMU 默认不联网。开启后可以使用以下服务，随时可以在 设置→联网与资料 关闭。");
-        }
-        SettingGroup {
-            SwitchRow {
-                label: @tr("允许联网");
-                description: @tr("涵盖 VNDB 资料与封面、Bangumi 同步、ShinkiEMU 元数据（兼容性、推荐配置、补丁）与核心更新，以及实时翻译。");
-                value: Network.allowed;
-                toggled(on) => { Network.set-allowed(on); }
-            }
-        }
-    }
-}
-
 component AppearanceStep {
     min-height: l.min-height;
     preferred-height: l.preferred-height;
@@ -153,7 +131,7 @@ component AppearanceStep {
 }
 
 export component OnboardingPage {
-    property <int> step: clamp(Onboarding.step, 0, 2);
+    property <int> step: clamp(Onboarding.step, 0, 1);
     property <bool> phone: root.width < 600px;
     property <length> pad: root.phone ? 16px : 32px;
     // Landscape phones: a slimmer footer and tighter vertical rhythm keep the step content above half the height.
@@ -161,7 +139,7 @@ export component OnboardingPage {
     property <length> footer-height: root.short ? 56px : 80px;
 
     function go(next: int) {
-        Onboarding.step = clamp(next, 0, 2);
+        Onboarding.step = clamp(next, 0, 1);
     }
 
     function finish() {
@@ -222,8 +200,7 @@ export component OnboardingPage {
                 }
 
                 if root.step == 0 : RootsStep { }
-                if root.step == 1 : NetworkStep { }
-                if root.step == 2 : AppearanceStep { }
+                if root.step == 1 : AppearanceStep { }
             }
         }
     }
@@ -245,7 +222,6 @@ export component OnboardingPage {
                 width: min(600px, root.width - 2 * (root.phone ? 8px : root.pad));
                 spacing: root.phone ? 4px : 8px;
 
-                // On phones Skip collapses to its short label so Back and the primary action stay whole.
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 0;
@@ -270,10 +246,10 @@ export component OnboardingPage {
                     alignment: center;
                     horizontal-stretch: 0;
                     FilledButton {
-                        text: root.step == 2 ? @tr("完成") : @tr("下一步");
-                        icon: root.step == 2 && !root.phone ? Icons.check : @image-url("");
+                        text: root.step == 1 ? @tr("完成") : @tr("下一步");
+                        icon: root.step == 1 && !root.phone ? Icons.check : @image-url("");
                         clicked => {
-                            if root.step == 2 {
+                            if root.step == 1 {
                                 root.finish();
                             } else {
                                 root.go(root.step + 1);

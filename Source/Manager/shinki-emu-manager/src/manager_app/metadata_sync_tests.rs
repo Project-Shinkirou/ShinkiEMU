@@ -229,28 +229,25 @@ fn patch_recipes_match_the_vndb_work_and_an_emulator_of_the_game() {
 }
 
 #[test]
-fn metadata_sync_requires_network_permission() {
+fn metadata_sync_starts_immediately_without_network_gate() {
     let root = tempfile::tempdir().unwrap();
     let mut app = controller(root.path());
-    assert_eq!(
-        app.sync_metadata().unwrap_err(),
-        "SHINKI_EMU_NETWORK_PERMISSION_REQUIRED"
-    );
-    assert!(app.pending_metadata.is_empty());
-    assert_eq!(app.network_view(0).sync_status, "未同步");
+    let (runtime, _commands, _completions) = MetadataRuntime::scripted();
+    app.metadata = runtime;
+    app.sync_metadata().unwrap();
+    assert_eq!(app.pending_metadata.len(), 1);
+    assert!(app.network_view(0).syncing);
 }
 
 #[test]
 fn library_refresh_scans_locally_and_only_submits_catalog_sync_with_permission() {
-    for allowed in [false, true] {
+    {
         let root = tempfile::tempdir().unwrap();
         let mut app = controller(&root.path().join("manager"));
         app.metadata_catalog = None;
         let (runtime, commands, completions) = MetadataRuntime::scripted();
         app.metadata = runtime;
         app.set_host_wake(std::sync::Arc::new(|| {}));
-        // Set the same state as a saved permission without triggering opt-in work.
-        app.network_allowed = allowed;
         settle_background(&mut app);
 
         let folder = root.path().join("games");
@@ -264,44 +261,41 @@ fn library_refresh_scans_locally_and_only_submits_catalog_sync_with_permission()
         write_game(&game);
         let refreshing = app.refresh_library().unwrap();
         assert_eq!(refreshing.library.prepare_state, "scanning");
-        assert_eq!(refreshing.network.allowed, allowed);
-        assert_eq!(refreshing.network.syncing, allowed);
+        assert!(refreshing.network.syncing);
         settle_background(&mut app);
         let games = app.library.list_games().unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].family_id.as_deref(), Some("fvp"));
 
-        if allowed {
-            let command = commands.try_recv().unwrap();
-            assert!(command.case_identity.is_empty());
-            assert!(command.access_token.is_none());
-            assert!(matches!(
-                command.kind,
-                MetadataCommandKind::Sync { base_url, .. } if base_url == DEFAULT_METADATA_BASE_URL
-            ));
-            let files = files(compatibility_json(""), "");
-            completions
-                .send(crate::metadata_runtime::MetadataCompletion {
-                    request_id: command.request_id,
-                    case_identity: command.case_identity,
-                    provider: command.provider,
-                    result: Ok(MetadataPayload::Synced(Box::new(SyncOutcome::Updated {
-                        index: index(1, &files),
-                        etag: Some("\"refresh\"".into()),
-                        files,
-                    }))),
-                })
-                .unwrap();
-            let synchronized = app.poll_platform().unwrap().unwrap();
-            assert!(!synchronized.network.syncing);
-            assert_eq!(synchronized.library.games.len(), 1);
-            let record = app
-                .library
-                .app_state::<SyncRecord>(METADATA_SYNC_KEY)
-                .unwrap()
-                .unwrap();
-            assert_eq!(record.etag.as_deref(), Some("\"refresh\""));
-        }
+        let command = commands.try_recv().unwrap();
+        assert!(command.case_identity.is_empty());
+        assert!(command.access_token.is_none());
+        assert!(matches!(
+            command.kind,
+            MetadataCommandKind::Sync { base_url, .. } if base_url == DEFAULT_METADATA_BASE_URL
+        ));
+        let files = files(compatibility_json(""), "");
+        completions
+            .send(crate::metadata_runtime::MetadataCompletion {
+                request_id: command.request_id,
+                case_identity: command.case_identity,
+                provider: command.provider,
+                result: Ok(MetadataPayload::Synced(Box::new(SyncOutcome::Updated {
+                    index: index(1, &files),
+                    etag: Some("\"refresh\"".into()),
+                    files,
+                }))),
+            })
+            .unwrap();
+        let synchronized = app.poll_platform().unwrap().unwrap();
+        assert!(!synchronized.network.syncing);
+        assert_eq!(synchronized.library.games.len(), 1);
+        let record = app
+            .library
+            .app_state::<SyncRecord>(METADATA_SYNC_KEY)
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.etag.as_deref(), Some("\"refresh\""));
         assert!(commands.try_recv().is_err(), "unexpected metadata request");
     }
 }
@@ -319,7 +313,6 @@ fn library_refresh_reuses_in_flight_sync_and_keeps_remote_failure_separate() {
     app.add_game_directory(&folder).unwrap();
     settle_background(&mut app);
 
-    app.network_allowed = true;
     app.sync_metadata().unwrap();
     let command = commands.try_recv().unwrap();
     let game = folder.join("new-game");
@@ -391,8 +384,7 @@ fn catalog_network_failure_stays_in_settings_and_local_import_continues() {
         let (runtime, commands, completions) = MetadataRuntime::scripted();
         app.metadata = runtime;
 
-        // Onboarding's network opt-in starts a remote catalog sync.
-        assert!(app.set_network_allowed(true).unwrap().network.syncing);
+        assert!(app.sync_metadata().unwrap().network.syncing);
         let command = commands.try_recv().unwrap();
         completions
             .send(MetadataCompletion {
@@ -403,7 +395,6 @@ fn catalog_network_failure_stays_in_settings_and_local_import_continues() {
             })
             .unwrap();
         let failed = app.poll_platform().unwrap().unwrap();
-        assert!(failed.network.allowed);
         assert!(!failed.network.syncing);
         assert!(failed.network.sync_status.contains(&error));
 

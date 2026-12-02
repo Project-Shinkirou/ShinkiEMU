@@ -2997,3 +2997,93 @@ msgstr "Frame samples: {0} · GPU samples: {1}"
 
 msgid "无法打开滤镜性能窗口。"
 msgstr "Could not open the filter performance window."
+
+msgid "开启后才会访问 NextMoe / VNDB 资料与封面、Bangumi、ShinkiEMU 元数据与核心更新，以及实时翻译服务。关闭时 ShinkiEMU 不发出任何网络请求。"
+msgstr "Allow access to NextMoe / VNDB metadata and covers, Bangumi, ShinkiEMU metadata and core updates, and live translation. When off, ShinkiEMU makes no network requests."
+
+msgid "首选资料来源"
+msgstr "Primary metadata source"
+
+msgid "自动模式下，中文界面默认使用 NextMoe，其他语言默认使用 VNDB。"
+msgstr "In Auto mode, Chinese UI defaults to NextMoe while other languages default to VNDB."
+
+msgid "自动"
+msgstr "Auto"
+
+msgid "关闭时，标记为敏感的封面不会下载，以占位图代替。"
+msgstr "When off, covers marked sensitive are not downloaded and use a placeholder instead."
+
+msgid "已保存（用于同步收藏状态与评分）"
+msgstr "Saved (used to sync collection status and ratings)"
+
+msgid "可选，仅用于同步 Bangumi 收藏状态与评分。"
+msgstr "Optional. Only needed to sync Bangumi collection status and ratings."
+
+msgid "收起"
+msgstr "Collapse"
+
+msgid "管理"
+msgstr "Manage"
+
+msgid "配置"
+msgstr "Configure"
+
+msgid "涵盖 NextMoe / VNDB 资料与封面、Bangumi 同步、ShinkiEMU 元数据（兼容性、推荐配置、补丁）与核心更新，以及实时翻译。"
+msgstr "Covers NextMoe / VNDB metadata and covers, Bangumi sync, ShinkiEMU metadata (compatibility, presets, patches), core updates, and live translation."
+
+msgid "开启联网后即可直接搜索并自动获取作品资料与封面，随时可在设置中关闭。"
+msgstr "Enable networking to search and fetch metadata and covers right away. You can turn it off anytime in Settings."
+
+msgid "立即允许联网"
+msgstr "Enable networking"
+
+msgid "尚未关联作品资料。"
+msgstr "No metadata linked yet."
+
+msgid "管理作品资料…"
+msgstr "Manage metadata…"
+
+msgid "正在 NextMoe 自动匹配…"
+msgstr "Auto-matching on NextMoe…"
+
+msgid "未在 NextMoe 找到匹配作品"
+msgstr "No matching work found on NextMoe"
+
+msgid "选一个存放游戏的文件夹，ShinkiEMU 会自动识别游戏并匹配资料。也可以稍后添加。"
+msgstr "Choose a folder where your games live. ShinkiEMU detects engines and matches metadata automatically. You can also add folders later."
+
+msgid "在线目录"
+msgstr "Online catalog"
+
+msgid "点击下方按钮加载核心后即可调整默认参数。"
+msgstr "Load the selected core below to adjust its default settings."
+
+msgid "此版本使用内置或本地安装的核心。"
+msgstr "This build uses bundled or locally installed cores."
+
+msgid "按需在线安装或更新原生引擎核心，变更将在重启后生效。"
+msgstr "Install or update native engine cores on demand. Changes take effect after restarting."
+
+msgid "引擎核心目录"
+msgstr "Engine Core Catalog"
+
+msgid "已安装 {}"
+msgstr "Installed {}"
+
+msgid "可安装 {}"
+msgstr "Available {}"
+
+msgid "可更新 {}"
+msgstr "Updates {}"
+
+msgid "核心状态"
+msgstr "Core status"
+
+msgid "还没有安装任何核心，切换到「可安装」即可一键获取。"
+msgstr "No cores installed yet. Switch to Available to install one."
+
+msgid "所有可用核心都已安装。"
+msgstr "All available cores are already installed."
+
+msgid "没有找到核心，可以从本地安装官方核心包。"
+msgstr "No cores found. You can install an official core package from a local file."

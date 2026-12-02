@@ -265,10 +265,6 @@ impl ShinkiEmuManagerController {
                 pinned_releases.insert(game.game_id.clone(), release);
             }
         }
-        let network_allowed = library
-            .app_state::<bool>(NETWORK_ALLOWED_KEY)
-            .map_err(|error| error.to_string())?
-            .unwrap_or(false);
         let translation_enabled = library
             .app_state::<bool>(TRANSLATION_ENABLED_KEY)
             .map_err(|error| error.to_string())?
@@ -277,6 +273,11 @@ impl ShinkiEmuManagerController {
             .app_state::<bool>(SENSITIVE_COVERS_KEY)
             .map_err(|error| error.to_string())?
             .unwrap_or(false);
+        let primary_metadata_provider = library
+            .app_state::<String>(PRIMARY_METADATA_PROVIDER_KEY)
+            .map_err(|error| error.to_string())?
+            .filter(|value| matches!(value.as_str(), "auto" | "nextmoe" | "vndb"))
+            .unwrap_or_else(|| "auto".into());
         let self_update = self_update::State::load(&library)?;
         #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
         let optical_games = games.iter().filter(|game| optical::is_optical(&game.location))
@@ -340,10 +341,10 @@ impl ShinkiEmuManagerController {
             auto_link_queue: VecDeque::new(),
             auto_link: None,
             auto_link_attempted,
-            network_allowed,
             metadata_tokens: BTreeMap::new(),
             metadata_tokens_loaded: false,
             sensitive_covers,
+            primary_metadata_provider,
             bangumi_play_status: "wish".into(),
             bangumi_rating: 0,
             bangumi_note: String::new(),

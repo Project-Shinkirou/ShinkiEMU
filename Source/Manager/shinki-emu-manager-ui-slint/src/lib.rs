@@ -69,7 +69,6 @@ pub struct ChoiceViewModel {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetworkViewModel {
-    pub allowed: bool,
     pub syncing: bool,
     pub sync_status: String,
     pub source: String,
@@ -81,8 +80,6 @@ pub struct NetworkViewModel {
 pub struct SelfUpdateViewModel {
     pub current_version: String,
     pub include_prerelease: bool,
-    /// Network access is off: no check runs and 立即检查 is disabled.
-    pub offline: bool,
     /// `"idle"`, `"checking"`, `"up-to-date"`, `"available"` or `"failed"`.
     pub status: String,
     /// Localized reason shown under 检查失败 while `status` is `"failed"`.
@@ -541,6 +538,8 @@ pub struct SettingsViewModel {
     /// Changes after every successful card save.
     pub translation_saved: u32,
     pub sensitive_covers: bool,
+    pub metadata_provider: String,
+    pub effective_metadata_provider: String,
     pub bangumi_token_saved: bool,
     pub compat_summary: String,
     pub gamepad_enabled: bool,
@@ -560,6 +559,8 @@ impl Default for SettingsViewModel {
             translation_test_for: String::new(),
             translation_saved: 0,
             sensitive_covers: false,
+            metadata_provider: "auto".into(),
+            effective_metadata_provider: "nextmoe".into(),
             bangumi_token_saved: false,
             compat_summary: String::new(),
             gamepad_enabled: true,

@@ -105,7 +105,7 @@ mod android_policy_tests {
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../Metadata/engines/cores/siglus_rs/android-x86_64/",
-            "tag-1-0-0-b800731f5cb5a67479e6f5fe98d89882dd534f864bfff17aa0209993a5065482.json"
+            "tag-1-0-0-b04428ddf18becb4fc62b310bfbf8566eb009891e08c10ecfe75887a30ca1498.json"
         ))).unwrap()
     }
 
@@ -115,7 +115,7 @@ mod android_policy_tests {
         let artemis: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../Metadata/engines/cores/art3m1s-core/android-x86_64/",
-            "branch-master-4a8daa07610e299a8ff8c7ccce8bed61dbc28af2810ee081c1241cc182c0e894.json"
+            "tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f.json"
         ))).unwrap();
         for release in [siglus, artemis] {
             release.validate().unwrap();

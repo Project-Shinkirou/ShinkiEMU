@@ -351,7 +351,6 @@ fn a_metadata_failure_does_not_delay_or_restart_local_import() {
     import(&mut app, &first);
     let (metadata, commands, completions) = MetadataRuntime::scripted();
     app.metadata = metadata;
-    app.network_allowed = true;
     app.search_metadata("vndb", "title").unwrap();
     let request = commands.recv_timeout(Duration::from_secs(5)).unwrap();
     app.add_game_directory(&later).unwrap();

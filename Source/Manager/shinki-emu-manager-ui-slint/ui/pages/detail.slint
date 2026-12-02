@@ -335,10 +335,10 @@ export component DetailPanel {
                         if Selection.game.aliases != "" : InfoRow { label: @tr("别名"); value: Selection.game.aliases; }
                         if Selection.game.tags != "" : InfoRow { label: @tr("标签"); value: Selection.game.tags; }
 
-                        Card {
+                        if Selection.game.developer == "" && Selection.game.description == "" && Selection.game.release-date == "" : Card {
                             SectionTitle { text: @tr("作品资料"); }
                             MaterialText {
-                                text: Selection.metadata-status != "" ? Selection.metadata-status : @tr("尚未关联 VNDB 或 Bangumi 作品资料。");
+                                text: Selection.metadata-status != "" ? Selection.metadata-status : @tr("尚未关联作品资料。");
                                 style: MaterialTypography.body-medium;
                                 color: MaterialPalette.on-surface-variant;
                                 wrap: word-wrap;
@@ -350,6 +350,14 @@ export component DetailPanel {
                                     text: @tr("关联作品资料…");
                                     clicked => { GameNav.open-settings(Selection.game.id, "metadata"); }
                                 }
+                            }
+                        }
+
+                        if Selection.game.developer != "" || Selection.game.description != "" || Selection.game.release-date != "" : HorizontalLayout {
+                            alignment: start;
+                            TextButton {
+                                text: @tr("管理作品资料…");
+                                clicked => { GameNav.open-settings(Selection.game.id, "metadata"); }
                             }
                         }
 

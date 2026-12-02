@@ -97,11 +97,6 @@ fn metadata_search_rejects_invalid_input_and_overlapping_requests() {
     let root = tempfile::tempdir().unwrap();
     let mut app = controller(root.path());
     add_game(&mut app, "first");
-    assert_eq!(
-        app.search_metadata("vndb", "Title").unwrap_err(),
-        "SHINKI_EMU_NETWORK_PERMISSION_REQUIRED"
-    );
-    app.network_allowed = true;
     assert!(app.search_metadata("vndb", "   ").is_err());
     assert!(app.search_metadata("vndb", &"x".repeat(257)).is_err());
     assert!(app.pending_metadata.is_empty());
@@ -270,41 +265,24 @@ fn cached_work_titles_follow_live_language_without_changing_identity() {
 }
 
 #[test]
-fn network_permission_gates_metadata_and_translation_and_persists() {
+fn translation_enabled_persists_with_default_online_access() {
     let root = tempfile::tempdir().unwrap();
     {
         let mut app = controller(root.path());
         add_game(&mut app, "first");
-        assert!(!app.network_allowed);
-        assert_eq!(
-            app.search_metadata("bangumi", "Title").unwrap_err(),
-            "SHINKI_EMU_NETWORK_PERMISSION_REQUIRED"
-        );
-        assert!(app.pending_metadata.is_empty());
         let profile = TranslationProfile {
             model: "model".into(),
             ..TranslationProfile::default()
         };
         app.library.set_translation_profile(&profile).unwrap();
-        app.library
-            .set_app_state(TRANSLATION_ENABLED_KEY, &true)
-            .unwrap();
     }
-    let mut app = controller(root.path());
-    let (runtime, _commands, _completions) = MetadataRuntime::scripted();
-    app.metadata = runtime;
+    {
+        let mut app = controller(root.path());
+        app.set_translation_enabled(true).unwrap();
+    }
+    let app = controller(root.path());
     assert!(app.translation_enabled);
-    assert!(app.launch_translation_profile().unwrap().is_none());
-    assert_eq!(
-        app.set_translation_enabled(true).unwrap_err(),
-        "SHINKI_EMU_NETWORK_PERMISSION_REQUIRED"
-    );
-    app.set_network_allowed(true).unwrap();
     assert!(app.launch_translation_profile().unwrap().is_some());
-    drop(app);
-    let mut app = controller(root.path());
-    assert!(app.network_allowed);
-    assert!(app.model().unwrap().network.allowed);
 }
 
 fn releases(app: &mut ShinkiEmuManagerController, game_id: &str, json: &str) {

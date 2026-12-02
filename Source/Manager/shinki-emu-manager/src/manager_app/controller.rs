@@ -286,12 +286,12 @@ impl ManagerController for ShinkiEmuManagerController {
         ShinkiEmuManagerController::set_translation_enabled(self, enabled)
     }
 
-    fn set_network_allowed(&mut self, enabled: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_network_allowed(self, enabled)
-    }
-
     fn set_sensitive_covers(&mut self, enabled: bool) -> Result<ManagerViewModel, String> {
         ShinkiEmuManagerController::set_sensitive_covers(self, enabled)
+    }
+
+    fn set_metadata_provider(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::set_primary_metadata_provider(self, provider)
     }
 
     fn save_bangumi_token(&mut self, token: &str) -> Result<ManagerViewModel, String> {
@@ -535,10 +535,6 @@ impl ManagerController for ShinkiEmuManagerController {
 
     fn apply_recommended_config(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
         ShinkiEmuManagerController::apply_recommended_config(self, game_id)
-    }
-
-    fn network_allowed(&self) -> bool {
-        self.network_allowed
     }
 
     fn fetch_releases(&mut self) -> Result<ManagerViewModel, String> {

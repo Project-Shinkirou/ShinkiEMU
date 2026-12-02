@@ -70,7 +70,10 @@ impl ShinkiEmuManagerController {
         self.library
             .remove_external_identity(&game.game_id, provider.as_str())
             .map_err(|error| error.to_string())?;
-        if provider == MetadataProviderId::Vndb {
+        if matches!(
+            provider,
+            MetadataProviderId::Vndb | MetadataProviderId::Nextmoe
+        ) {
             self.mark_auto_link_attempted(&game.game_id)?;
         }
         self.metadata_status
@@ -98,27 +101,6 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    pub(super) fn set_network_allowed(
-        &mut self,
-        enabled: bool,
-    ) -> Result<ManagerViewModel, String> {
-        self.library
-            .set_app_state(NETWORK_ALLOWED_KEY, &enabled)
-            .map_err(|error| error.to_string())?;
-        let enabling = enabled && !self.network_allowed;
-        self.network_allowed = enabled;
-        self.self_update_network_changed();
-        if !enabled {
-            self.store.suspend()?;
-            self.auto_link_queue.clear();
-        }
-        if enabling {
-            self.enqueue_auto_link()?;
-            return self.sync_metadata();
-        }
-        self.model()
-    }
-
     pub(super) fn set_sensitive_covers(
         &mut self,
         enabled: bool,
@@ -127,6 +109,21 @@ impl ShinkiEmuManagerController {
             .set_app_state(SENSITIVE_COVERS_KEY, &enabled)
             .map_err(|error| error.to_string())?;
         self.sensitive_covers = enabled;
+        self.model()
+    }
+
+    pub(super) fn set_primary_metadata_provider(
+        &mut self,
+        provider: &str,
+    ) -> Result<ManagerViewModel, String> {
+        if !matches!(provider, "auto" | "nextmoe" | "vndb") {
+            return Err("SHINKI_EMU_METADATA_PROVIDER_INVALID".into());
+        }
+        let value = provider.to_owned();
+        self.library
+            .set_app_state(PRIMARY_METADATA_PROVIDER_KEY, &value)
+            .map_err(|error| error.to_string())?;
+        self.primary_metadata_provider = value;
         self.model()
     }
 
@@ -211,17 +208,26 @@ impl ShinkiEmuManagerController {
 
     pub(super) fn fetch_releases(&mut self) -> Result<ManagerViewModel, String> {
         let game = self.selected_game()?;
-        let identity = self
+        let identities = self
             .library
             .external_identities(&game.game_id)
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .find(|identity| identity.provider == "vndb")
-            .ok_or_else(|| "SHINKI_EMU_VNDB_IDENTITY_REQUIRED".to_owned())?;
+            .map_err(|error| error.to_string())?;
+        let (provider, remote_id) = if let Some(identity) =
+            identities.iter().find(|identity| identity.provider == "vndb")
+        {
+            (MetadataProviderId::Vndb, identity.remote_id.clone())
+        } else if let Some(identity) = identities
+            .iter()
+            .find(|identity| identity.provider == "nextmoe")
+        {
+            (MetadataProviderId::Nextmoe, identity.remote_id.clone())
+        } else {
+            return Err("SHINKI_EMU_VNDB_IDENTITY_REQUIRED".to_owned());
+        };
         self.queue_metadata(
             &game,
-            MetadataProviderId::Vndb,
-            MetadataCommandKind::FetchReleases(identity.remote_id),
+            provider,
+            MetadataCommandKind::FetchReleases(remote_id),
             "releases",
         )?;
         self.model()

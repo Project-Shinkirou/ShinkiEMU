@@ -14,15 +14,22 @@ impl ShinkiEmuManagerController {
         match value {
             "vndb" => Ok(MetadataProviderId::Vndb),
             "bangumi" => Ok(MetadataProviderId::Bangumi),
+            "nextmoe" => Ok(MetadataProviderId::Nextmoe),
             _ => Err("SHINKI_EMU_METADATA_PROVIDER_INVALID".into()),
         }
     }
 
-    pub(super) fn require_network(&self) -> Result<(), String> {
-        if self.network_allowed {
-            Ok(())
-        } else {
-            Err("SHINKI_EMU_NETWORK_PERMISSION_REQUIRED".into())
+    /// Resolve the active primary metadata provider. In `"auto"` mode, Chinese
+    /// UI users default to NextMoe while non-Chinese users default to VNDB.
+    pub(super) fn effective_primary_metadata_provider(&self) -> MetadataProviderId {
+        match self.primary_metadata_provider.as_str() {
+            "nextmoe" => MetadataProviderId::Nextmoe,
+            "vndb" => MetadataProviderId::Vndb,
+            _ => match shinki_emu_manager_ui_slint::i18n::current() {
+                shinki_emu_manager_ui_slint::i18n::Locale::ZhCn => MetadataProviderId::Nextmoe,
+                shinki_emu_manager_ui_slint::i18n::Locale::En
+                | shinki_emu_manager_ui_slint::i18n::Locale::Ja => MetadataProviderId::Vndb,
+            },
         }
     }
 
@@ -56,7 +63,6 @@ impl ShinkiEmuManagerController {
         kind: MetadataCommandKind,
         prefix: &str,
     ) -> Result<String, String> {
-        self.require_network()?;
         if self
             .pending_metadata
             .values()
@@ -279,11 +285,16 @@ impl ShinkiEmuManagerController {
         game_id: &str,
         identities: &[shinki_emu_manager_core::ExternalIdentityRecord],
         snapshots: &BTreeMap<(String, String), shinki_emu_manager_core::MetadataSnapshotRecord>,
-    ) -> Result<[Option<MetadataRecord>; 2], String> {
-        let mut records = [None, None];
+        primary: MetadataProviderId,
+    ) -> Result<[Option<MetadataRecord>; 3], String> {
+        let secondary = match primary {
+            MetadataProviderId::Nextmoe => MetadataProviderId::Vndb,
+            _ => MetadataProviderId::Nextmoe,
+        };
+        let mut records = [None, None, None];
         for (slot, provider) in records
             .iter_mut()
-            .zip([MetadataProviderId::Vndb, MetadataProviderId::Bangumi])
+            .zip([primary, secondary, MetadataProviderId::Bangumi])
         {
             let Some(identity) = identities
                 .iter()

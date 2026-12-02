@@ -1,8 +1,7 @@
 import {
-    MaterialPalette, MaterialText, MaterialTypography, TextField, FilledButton, TextButton,
-    OutlineButton, LinearProgressIndicator, HorizontalDivider,
+    TextField, FilledButton, TextButton, OutlineButton, LinearProgressIndicator, HorizontalDivider,
 } from "@material";
-import { App, Network, Selection } from "../../globals.slint";
+import { Selection, Settings } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Theme } from "../../theme.slint";
 import { Segments } from "../../components/segments.slint";
@@ -10,11 +9,15 @@ import { SectionTitle, Panel, InfoRow, SelectableTile } from "./parts.slint";
 
 export component MetadataSection {
     in property <bool> narrow;
-    in-out property <int> provider-index: 0;
+    property <bool> provider-chosen: false;
+    property <int> default-provider-index: Settings.effective-metadata-provider == "vndb" ? 1 : 0;
+    in-out property <int> provider-index: root.provider-chosen ? root.chosen-index : root.default-provider-index;
+    property <int> chosen-index: 0;
     in-out property <string> query: Selection.game.title;
-    property <string> provider: root.provider-index == 1 ? "bangumi" : "vndb";
-    property <string> provider-label: root.provider-index == 1 ? "Bangumi" : "VNDB";
-    property <bool> can-search: Network.allowed && !Selection.metadata-busy && root.query != "";
+    property <string> provider: root.provider-index == 2 ? "bangumi" : root.provider-index == 1 ? "vndb" : "nextmoe";
+    property <string> provider-label: root.provider-index == 2 ? "Bangumi" : root.provider-index == 1 ? "VNDB" : "NextMoe";
+    property <bool> can-search: !Selection.metadata-busy && root.query != "";
+    property <bool> has-details: Selection.game.developer != "" || Selection.game.release-date != "" || Selection.game.aliases != "";
 
     function search() {
         if root.can-search {
@@ -23,43 +26,21 @@ export component MetadataSection {
     }
 
     pure function provider-name(id: string) -> string {
-        return id == "bangumi" ? "Bangumi" : id == "vndb" ? "VNDB" : id;
+        return id == "bangumi" ? "Bangumi" : id == "nextmoe" ? "NextMoe" : id == "vndb" ? "VNDB" : id;
     }
 
     VerticalLayout {
         spacing: Theme.space-xl;
-
-        if !Network.allowed : Panel {
-            HorizontalLayout {
-                spacing: Theme.space-md;
-                SectionTitle {
-                    horizontal-stretch: 1;
-                    text: @tr("需要允许联网");
-                    description: @tr("搜索和刷新作品资料需要先在 设置→联网与资料 中允许联网。解除关联不需要联网。");
-                }
-                VerticalLayout {
-                    horizontal-stretch: 0;
-                    alignment: center;
-                    TextButton {
-                        text: @tr("前往设置");
-                        clicked => {
-                            App.settings-category = "network";
-                            App.page = "settings";
-                        }
-                    }
-                }
-            }
-        }
 
         Panel {
             SectionTitle {
                 text: @tr("当前资料");
                 description: Selection.metadata-status != "" ? Selection.metadata-status : @tr("还没有关联作品资料。");
             }
-            InfoRow { label: @tr("开发商"); value: Selection.game.developer; }
-            InfoRow { label: @tr("发行日期"); value: Selection.game.release-date; }
-            InfoRow { label: @tr("别名"); value: Selection.game.aliases; }
-            HorizontalLayout {
+            if root.has-details && Selection.game.developer != "" : InfoRow { label: @tr("开发商"); value: Selection.game.developer; }
+            if root.has-details && Selection.game.release-date != "" : InfoRow { label: @tr("发行日期"); value: Selection.game.release-date; }
+            if root.has-details && Selection.game.aliases != "" : InfoRow { label: @tr("别名"); value: Selection.game.aliases; }
+            if root.has-details || Selection.metadata-status != "" : HorizontalLayout {
                 alignment: end;
                 spacing: Theme.space-sm;
                 TextButton {
@@ -71,7 +52,7 @@ export component MetadataSection {
                 OutlineButton {
                     text: @tr("刷新");
                     icon: Icons.refresh;
-                    enabled: Network.allowed && !Selection.metadata-busy;
+                    enabled: !Selection.metadata-busy;
                     clicked => { Selection.refresh-metadata(root.provider); }
                 }
             }
@@ -85,11 +66,15 @@ export component MetadataSection {
             HorizontalLayout {
                 alignment: start;
                 Segments {
-                    width: 208px;
+                    width: 300px;
                     label: @tr("资料来源");
-                    items: ["VNDB", "Bangumi"];
+                    items: ["NextMoe", "VNDB", "Bangumi"];
                     index: root.provider-index;
-                    selected(index) => { root.provider-index = index; }
+                    selected(index) => {
+                        root.chosen-index = index;
+                        root.provider-chosen = true;
+                        root.provider-index = index;
+                    }
                 }
             }
             if !root.narrow : HorizontalLayout {
@@ -99,7 +84,6 @@ export component MetadataSection {
                     label: @tr("在 {} 中搜索", root.provider-label);
                     leading-icon: Icons.search;
                     text <=> root.query;
-                    enabled: Network.allowed;
                     accepted => { root.search(); }
                 }
                 VerticalLayout {
@@ -119,7 +103,6 @@ export component MetadataSection {
                     label: @tr("在 {} 中搜索", root.provider-label);
                     leading-icon: Icons.search;
                     text <=> root.query;
-                    enabled: Network.allowed;
                     accepted => { root.search(); }
                 }
                 HorizontalLayout {

@@ -31,9 +31,9 @@ Metadata request failures belong to the selected installation. Starting a retry 
 
 ## Manager updates
 
-When networking is allowed, Manager checks for updates once in the background at startup, without blocking or opening an error dialog. **Settings → Updates → Check now** reports failures for manual checks. Manager compares version tags on the Project-Shinkirou/ShinkiEMU Releases page. Core and store-game updates have separate controls.
+Manager checks for updates once in the background at startup, without blocking or opening an error dialog. **Settings → Updates → Check now** reports failures for manual checks. Manager compares version tags on the Project-Shinkirou/ShinkiEMU Releases page. Core and store-game updates have separate controls.
 
-The prerelease channel is selectable and defaults to enabled when running a prerelease Manager. An available update shows its version, release notes and a download link for the current platform, opened in the system browser. Manager never downloads or installs itself. Ignored versions are saved locally and are not prompted again; **Later** hides the prompt for this session. Offline mode sends no update requests.
+The prerelease channel is selectable and defaults to enabled when running a prerelease Manager. An available update shows its version, release notes and a download link for the current platform, opened in the system browser. Manager never downloads or installs itself. Ignored versions are saved locally and are not prompted again; **Later** hides the prompt for this session.
 
 ## Add games and install cores
 
@@ -47,7 +47,7 @@ On desktop (Windows, macOS and Linux) the header also has an **Open game disc** 
 
 On Android 11 or later, the folder step in first-time setup also offers **Allow access to all files**. This opens Android's system settings and is optional.
 
-On a touch screen, pull down from the top of the library list and release to scan again. This also syncs metadata when networking is allowed. To manage folders or refresh with the keyboard, use **Settings → Library folders**.
+On a touch screen, pull down from the top of the library list and release to scan again and sync metadata. To manage folders or refresh with the keyboard, use **Settings → Library folders**.
 
 On Android 11 or later, if a compatible core needs direct file access, use **Settings → Library folders → Allow shared storage access**. Android asks whether to grant ShinkiEMU access to all files in shared storage. Folder scanning still uses the access you granted in the folder picker. A crossed-out folder icon on a game card means the core cannot read that folder directly; select the game to see the cause in its details.
 
@@ -65,7 +65,7 @@ Settings removed by a core update are removed from saved configuration automatic
 
 ### Installing and updating cores
 
-Allow networking in Settings before synchronizing metadata or downloading cores. In the core management page, refresh the catalog and install or update the desired core for your platform. The catalog supplies the version, ABI, download URL and hash. Complete the session and restart Manager when an update requires replacing a loaded library. Keep the whole core directory, including `core.json`, dependencies, `Resources/` when present and licenses; a DLL copied alone is not an installation.
+In the core management page, refresh the catalog, filter by status or engine, and install or update the desired core for your platform. The catalog supplies the version, ABI, download URL and hash. Complete the session and restart Manager when an update requires replacing a loaded library. Keep the whole core directory, including `core.json`, dependencies, `Resources/` when present and licenses; a DLL copied alone is not an installation.
 
 The core page lists the engine families supported on your platform, even offline. Choose an engine to filter the core list, or clear the filter to see every package, including packages whose engine is unknown. Recognition, installation, and gameplay compatibility are separate.
 
@@ -77,7 +77,7 @@ On Android, install Impacto for your device’s ABI (release sequence 4 or later
 
 ## Store downloads
 
-Choose **Download** in the library header after allowing network access in Settings. When several providers are compiled in, select a store first. The login options come from that provider: Steam offers QR, account/password with Steam Guard, and desktop client import; DLsite and DMM/FANZA sign in on their own pages inside Manager. Cookies and refresh tokens are stored only in the platform secret store, never in installation records or logs. Logging out removes that provider’s stored login.
+Choose **Download** in the library header. When several providers are compiled in, select a store first. The login options come from that provider: Steam offers QR, account/password with Steam Guard, and desktop client import; DLsite and DMM/FANZA sign in on their own pages inside Manager. Cookies and refresh tokens are stored only in the platform secret store, never in installation records or logs. Logging out removes that provider’s stored login.
 
 **Web sign-in (DLsite, DMM/FANZA):** choose **Open sign-in page**. Manager shows the store’s official sign-in page in the system web view — WebView2 on Windows, WKWebView on macOS and iOS, a WebKitGTK window on Linux, and Android’s WebView over the app. Sign in there, including any CAPTCHA or two-step verification. Once the store reaches its signed-in page with the account session, Manager reads that store’s cookies (HttpOnly ones included) directly from the web view, closes it and finishes the login; there is nothing to copy or paste. The web view starts with an empty private cookie store and keeps nothing after it closes; only the provider’s login is saved, in the platform secret store. **Cancel**, closing the window, Android’s back gesture or leaving the Store page abandons the sign-in. Windows needs the Microsoft Edge WebView2 Runtime (included with Windows 11) and Linux needs WebKitGTK 4.1 (`libwebkit2gtk-4.1`).
 

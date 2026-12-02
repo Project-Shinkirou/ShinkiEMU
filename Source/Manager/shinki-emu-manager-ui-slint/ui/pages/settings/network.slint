@@ -1,72 +1,67 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TonalButton, TextButton, FilledButton, TextField, LinearProgressIndicator } from "@material";
+import { TonalButton, TextButton, FilledButton, TextField, LinearProgressIndicator, HorizontalDivider } from "@material";
 import { Network, Settings } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
+import { Segments } from "../../components/segments.slint";
 import { PageScroll, SettingGroup, SwitchRow, RowText } from "./common.slint";
 
 export component NetworkSection inherits PageScroll {
     title: @tr("联网与资料");
-
-    SettingGroup {
-        title: @tr("联网");
-
-        SwitchRow {
-            label: @tr("允许联网");
-            description: @tr("开启后才会访问 VNDB 资料与封面、Bangumi、ShinkiEMU 元数据与核心更新，以及实时翻译服务。关闭时 ShinkiEMU 不发出任何网络请求。");
-            value: Network.allowed;
-            toggled(on) => { Network.set-allowed(on); }
-        }
-    }
-
-    SettingGroup {
-        title: @tr("ShinkiEMU 元数据");
-        description: @tr("兼容性记录、推荐配置、补丁目录和在线核心列表来自元数据仓库。");
-
-        RowText {
-            label: Network.syncing ? @tr("正在同步…") : Network.sync-status != "" ? Network.sync-status : @tr("未同步");
-            description: Network.allowed ? "" : @tr("需要先允许联网");
-            enabled: Network.allowed;
-        }
-        HorizontalLayout {
-            alignment: start;
-            TonalButton {
-                text: @tr("立即同步");
-                icon: Icons.refresh;
-                enabled: Network.allowed && !Network.syncing;
-                clicked => { Network.sync-now(); }
-            }
-        }
-
-        if Network.syncing : LinearProgressIndicator {
-            indeterminate: true;
-        }
-
-        if Network.source != "" : RowText {
-            label: @tr("数据来源");
-            description: Network.source;
-        }
-
-        if Settings.compat-summary != "" : RowText {
-            label: @tr("兼容性数据");
-            description: Settings.compat-summary;
-        }
-    }
+    property <bool> bangumi-expanded: false;
+    property <int> provider-index: Settings.metadata-provider == "nextmoe" ? 1 : Settings.metadata-provider == "vndb" ? 2 : 0;
 
     SettingGroup {
         title: @tr("作品资料");
 
+        VerticalLayout {
+            spacing: 8px;
+            RowText {
+                label: @tr("首选资料来源");
+                description: @tr("自动模式下，中文界面默认使用 NextMoe，其他语言默认使用 VNDB。");
+            }
+            HorizontalLayout {
+                alignment: start;
+                Segments {
+                    width: 300px;
+                    label: @tr("首选资料来源");
+                    items: [@tr("自动"), "NextMoe", "VNDB"];
+                    index: root.provider-index;
+                    selected(index) => {
+                        Settings.set-metadata-provider(index == 1 ? "nextmoe" : index == 2 ? "vndb" : "auto");
+                    }
+                }
+            }
+        }
+
         SwitchRow {
             label: @tr("下载敏感封面");
-            description: @tr("关闭时，VNDB 标记为敏感的封面不会下载，以占位图代替。");
+            description: @tr("关闭时，标记为敏感的封面不会下载，以占位图代替。");
             value: Settings.sensitive-covers;
             toggled(on) => { Settings.set-sensitive-covers(on); }
         }
 
-        VerticalLayout {
-            spacing: 8px;
+        HorizontalDivider { }
+
+        HorizontalLayout {
+            spacing: 12px;
             RowText {
+                horizontal-stretch: 1;
                 label: @tr("Bangumi 访问令牌");
-                description: @tr("用于同步收藏状态与评分。令牌保存在系统凭据库中。");
+                description: Settings.bangumi-token-saved
+                    ? @tr("已保存（用于同步收藏状态与评分）")
+                    : @tr("可选，仅用于同步 Bangumi 收藏状态与评分。");
             }
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
+                TextButton {
+                    text: root.bangumi-expanded ? @tr("收起") : Settings.bangumi-token-saved ? @tr("管理") : @tr("配置");
+                    clicked => { root.bangumi-expanded = !root.bangumi-expanded; }
+                }
+            }
+        }
+
+        if root.bangumi-expanded : VerticalLayout {
+            spacing: 8px;
             token := TextField {
                 label: Settings.bangumi-token-saved ? @tr("已保存（输入新令牌可替换）") : @tr("访问令牌");
                 input-type: InputType.password;
@@ -97,6 +92,39 @@ export component NetworkSection inherits PageScroll {
                     }
                 }
             }
+        }
+    }
+
+    SettingGroup {
+        title: @tr("ShinkiEMU 元数据");
+        description: @tr("兼容性记录、推荐配置、补丁目录和在线核心列表来自元数据仓库。");
+
+        RowText {
+            label: Network.syncing ? @tr("正在同步…") : Network.sync-status != "" ? Network.sync-status : @tr("未同步");
+            description: "";
+        }
+        HorizontalLayout {
+            alignment: start;
+            TonalButton {
+                text: @tr("立即同步");
+                icon: Icons.refresh;
+                enabled: !Network.syncing;
+                clicked => { Network.sync-now(); }
+            }
+        }
+
+        if Network.syncing : LinearProgressIndicator {
+            indeterminate: true;
+        }
+
+        if Network.source != "" : RowText {
+            label: @tr("数据来源");
+            description: Network.source;
+        }
+
+        if Settings.compat-summary != "" : RowText {
+            label: @tr("兼容性数据");
+            description: Settings.compat-summary;
         }
     }
 }

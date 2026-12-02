@@ -7,6 +7,7 @@ use thiserror::Error;
 pub enum MetadataProviderId {
     Vndb,
     Bangumi,
+    Nextmoe,
 }
 
 impl MetadataProviderId {
@@ -14,6 +15,7 @@ impl MetadataProviderId {
         match self {
             Self::Vndb => "vndb",
             Self::Bangumi => "bangumi",
+            Self::Nextmoe => "nextmoe",
         }
     }
 }

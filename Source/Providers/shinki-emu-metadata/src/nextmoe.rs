@@ -1,0 +1,587 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
+
+use serde::Deserialize;
+use tokio::sync::Mutex;
+use url::Url;
+
+use crate::{
+    CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle, MetadataError, MetadataProvider,
+    MetadataProviderId, MetadataRecord, MetadataRelease, MetadataSearchQuery, RemoteCover,
+};
+
+pub const DEFAULT_NEXTMOE_BASE_URL: &str = "https://api.nextmoe.dev";
+const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const USER_AGENT: &str = concat!("ShinkiEMU/", env!("CARGO_PKG_VERSION"));
+
+#[derive(Debug, Clone)]
+pub struct NextmoeProviderConfig {
+    pub base_url: String,
+    pub timeout: Duration,
+    pub minimum_request_delay: Duration,
+}
+
+impl Default for NextmoeProviderConfig {
+    fn default() -> Self {
+        Self {
+            base_url: DEFAULT_NEXTMOE_BASE_URL.to_owned(),
+            timeout: Duration::from_secs(20),
+            minimum_request_delay: Duration::from_millis(350),
+        }
+    }
+}
+
+pub struct NextmoeProvider {
+    client: reqwest::Client,
+    base_url: Url,
+    covers: CoverFetcher,
+    minimum_request_delay: Duration,
+    last_request: Mutex<Option<Instant>>,
+}
+
+impl NextmoeProvider {
+    pub fn new(config: NextmoeProviderConfig) -> Result<Self, MetadataError> {
+        let base_url = Url::parse(config.base_url.trim_end_matches('/'))
+            .map_err(|_| MetadataError::InvalidRequest("nextmoe-base-url"))?;
+        if base_url.scheme() != "https" && base_url.scheme() != "http" {
+            return Err(MetadataError::InvalidRequest("nextmoe-base-url"));
+        }
+        let client = reqwest::Client::builder()
+            .timeout(config.timeout)
+            .user_agent(USER_AGENT)
+            .build()
+            .map_err(|error| MetadataError::Network(error.to_string()))?;
+        let covers = CoverFetcher::new(CoverPolicy::default())?;
+        Ok(Self {
+            client,
+            base_url,
+            covers,
+            minimum_request_delay: config.minimum_request_delay,
+            last_request: Mutex::new(None),
+        })
+    }
+
+    async fn pace(&self) {
+        if self.minimum_request_delay.is_zero() {
+            return;
+        }
+        let mut last = self.last_request.lock().await;
+        if let Some(previous) = *last {
+            let elapsed = previous.elapsed();
+            if let Some(remaining) = self.minimum_request_delay.checked_sub(elapsed) {
+                tokio::time::sleep(remaining).await;
+            }
+        }
+        *last = Some(Instant::now());
+    }
+
+    async fn get_json<T: for<'de> Deserialize<'de>>(&self, url: Url) -> Result<T, MetadataError> {
+        self.pace().await;
+        let mut response = self
+            .client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .send()
+            .await
+            .map_err(|error| MetadataError::Network(error.to_string()))?;
+        let status = response.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(MetadataError::RateLimited);
+        }
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(MetadataError::Unauthorized);
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(MetadataError::NotFound("nextmoe".into()));
+        }
+        if status == reqwest::StatusCode::BAD_REQUEST {
+            return Err(MetadataError::RequestRejected("nextmoe"));
+        }
+        if !status.is_success() {
+            return Err(MetadataError::Upstream(format!(
+                "nextmoe:http-{}",
+                status.as_u16()
+            )));
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+        {
+            return Err(MetadataError::ResponseBounds("nextmoe-content-length"));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| MetadataError::Network(error.to_string()))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+                return Err(MetadataError::ResponseBounds("nextmoe-bytes"));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&bytes).map_err(|_| MetadataError::SchemaMismatch("nextmoe-v2"))
+    }
+}
+
+impl MetadataProvider for NextmoeProvider {
+    fn provider_id(&self) -> MetadataProviderId {
+        MetadataProviderId::Nextmoe
+    }
+
+    async fn search(
+        &self,
+        query: &MetadataSearchQuery,
+    ) -> Result<Vec<MetadataRecord>, MetadataError> {
+        query.validate()?;
+        let mut url = self
+            .base_url
+            .join("/v2/catalog/works")
+            .map_err(|_| MetadataError::InvalidRequest("nextmoe-search-url"))?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("q", query.title.trim());
+            pairs.append_pair("limit", &query.limit.to_string());
+            pairs.append_pair("view", "full");
+        }
+        let list: NextmoeListResponse<NextmoeWork> = self.get_json(url).await?;
+        Ok(list
+            .items
+            .into_iter()
+            .filter_map(work_to_record)
+            .collect())
+    }
+
+    async fn fetch_by_id(&self, remote_id: &str) -> Result<MetadataRecord, MetadataError> {
+        if !is_nextmoe_id(remote_id) {
+            return Err(MetadataError::InvalidRemoteId(remote_id.to_owned()));
+        }
+        let mut url = self
+            .base_url
+            .join(&format!("/v2/catalog/works/{remote_id}"))
+            .map_err(|_| MetadataError::InvalidRequest("nextmoe-work-url"))?;
+        url.query_pairs_mut().append_pair("view", "full");
+        let work: NextmoeWork = self.get_json(url).await?;
+        work_to_record(work).ok_or(MetadataError::SchemaMismatch("nextmoe-v2"))
+    }
+
+    async fn fetch_cover(
+        &self,
+        record: &MetadataRecord,
+        allow_sensitive: bool,
+    ) -> Result<CoverAsset, MetadataError> {
+        self.covers.fetch(record, allow_sensitive).await
+    }
+
+    async fn fetch_releases(&self, remote_id: &str) -> Result<Vec<MetadataRelease>, MetadataError> {
+        if !is_nextmoe_id(remote_id) {
+            return Err(MetadataError::InvalidRemoteId(remote_id.to_owned()));
+        }
+        let mut url = self
+            .base_url
+            .join(&format!("/v2/catalog/works/{remote_id}/releases"))
+            .map_err(|_| MetadataError::InvalidRequest("nextmoe-releases-url"))?;
+        url.query_pairs_mut().append_pair("limit", "50");
+        let list: NextmoeListResponse<NextmoeRelease> = self.get_json(url).await?;
+        let mut seen = BTreeSet::new();
+        let mut releases = Vec::new();
+        for item in list.items {
+            let release_id = item
+                .refs
+                .iter()
+                .find(|r| r.source == "vndb" && is_vndb_release_id(&r.external_id))
+                .map(|r| r.external_id.clone())
+                .unwrap_or_else(|| format!("nextmoe:{}", item.id));
+            if !seen.insert(release_id.clone()) {
+                continue;
+            }
+            let mut platforms = item.platforms;
+            if platforms.is_empty()
+                && let Some(platform) = item.platform
+                && !platform.trim().is_empty()
+            {
+                platforms.push(platform);
+            }
+            releases.push(MetadataRelease {
+                release_id,
+                title: item.title.filter(|value| !value.trim().is_empty()),
+                released: item.date.filter(|value| !value.trim().is_empty()),
+                platforms,
+            });
+        }
+        Ok(releases)
+    }
+}
+
+pub fn is_nextmoe_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 32 && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn is_vndb_release_id(value: &str) -> bool {
+    value
+        .strip_prefix('r')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn work_to_record(work: NextmoeWork) -> Option<MetadataRecord> {
+    if !is_nextmoe_id(&work.id) {
+        return None;
+    }
+
+    let mut localized_titles = Vec::new();
+    let mut alt_seen = BTreeSet::new();
+    let mut alternate_titles = Vec::new();
+
+    for (lang, entry) in &work.localized {
+        let value = entry.value.trim();
+        if !value.is_empty() {
+            localized_titles.push(LocalizedTitle {
+                language: lang.clone(),
+                title: value.to_owned(),
+                official: !entry.is_machine,
+                main: work.olang.as_deref() == Some(lang.as_str()),
+            });
+            if alt_seen.insert(value.to_owned()) {
+                alternate_titles.push(value.to_owned());
+            }
+        }
+    }
+
+    for item in &work.titles {
+        let title = item.title.trim();
+        if title.is_empty() {
+            continue;
+        }
+        if !item.lang.trim().is_empty()
+            && !localized_titles
+                .iter()
+                .any(|existing| existing.language == item.lang && existing.title == title)
+        {
+            localized_titles.push(LocalizedTitle {
+                language: item.lang.clone(),
+                title: title.to_owned(),
+                official: item.title_kind.as_deref() == Some("official") && !item.is_machine,
+                main: work.olang.as_deref() == Some(item.lang.as_str()),
+            });
+        }
+        if alt_seen.insert(title.to_owned()) {
+            alternate_titles.push(title.to_owned());
+        }
+    }
+
+    let title = work
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            localized_titles
+                .first()
+                .map(|entry| entry.title.as_str())
+        })?
+        .to_owned();
+
+    alternate_titles.retain(|value| value != &title);
+
+    let description = pick_intro(&work.intros);
+
+    let mut dev_seen = BTreeSet::new();
+    let mut developers = Vec::new();
+    for company in &work.companies {
+        let name = company.display_name.trim();
+        if !name.is_empty() && dev_seen.insert(name.to_owned()) {
+            developers.push(name.to_owned());
+        }
+    }
+
+    let mut tag_seen = BTreeSet::new();
+    let mut tags = Vec::new();
+    for tag in &work.tags {
+        if tag.spoiler.as_deref().unwrap_or("none") != "none" {
+            continue;
+        }
+        let name = tag.display_name.trim();
+        if !name.is_empty() && tag_seen.insert(name.to_owned()) {
+            tags.push(name.to_owned());
+            if tags.len() >= 16 {
+                break;
+            }
+        }
+    }
+
+    let mut plat_seen = BTreeSet::new();
+    let mut platforms = Vec::new();
+    for release in &work.releases {
+        for platform in &release.platforms {
+            let p = platform.trim();
+            if !p.is_empty() && plat_seen.insert(p.to_owned()) {
+                platforms.push(p.to_owned());
+            }
+        }
+        if let Some(platform) = release.platform.as_deref().map(str::trim)
+            && !platform.is_empty()
+            && plat_seen.insert(platform.to_owned())
+        {
+            platforms.push(platform.to_owned());
+        }
+    }
+
+    let engine = work
+        .engines
+        .first()
+        .map(|e| e.display_name.trim().to_owned())
+        .filter(|value| !value.is_empty());
+
+    let chosen_cover = work.cover.as_ref().or(work.cover_sfw.as_ref());
+    let sexual_score = chosen_cover
+        .and_then(|c| c.sexual.as_deref())
+        .and_then(parse_sensitivity_score);
+    let violence_score = chosen_cover
+        .and_then(|c| c.violence.as_deref())
+        .and_then(parse_sensitivity_score);
+
+    let sensitive = work.content_limit.as_deref() == Some("nsfw")
+        || work.content_rating.as_deref() == Some("r18")
+        || sexual_score.is_some_and(|score| score >= 1.5)
+        || violence_score.is_some_and(|score| score >= 1.5);
+
+    let cover = chosen_cover
+        .filter(|c| !c.url.trim().is_empty())
+        .map(|c| RemoteCover {
+            url: c.url.clone(),
+            width: c.width,
+            height: c.height,
+            sexual: sexual_score,
+            violence: violence_score,
+        });
+
+    Some(MetadataRecord {
+        provider: MetadataProviderId::Nextmoe,
+        remote_id: work.id,
+        title,
+        localized_titles,
+        description,
+        alternate_titles,
+        tags,
+        developers,
+        release_date: work.release_date.filter(|value| !value.trim().is_empty()),
+        platforms,
+        engine,
+        cover,
+        sensitive,
+    })
+}
+
+fn pick_intro(intros: &[NextmoeIntro]) -> Option<String> {
+    let preferred_langs = ["zh-Hans", "zh-CN", "zh", "zh-Hant", "ja", "en"];
+    for lang in preferred_langs {
+        if let Some(found) = intros
+            .iter()
+            .find(|intro| intro.lang.eq_ignore_ascii_case(lang) && !intro.value.trim().is_empty())
+        {
+            return Some(found.value.trim().to_owned());
+        }
+    }
+    intros
+        .iter()
+        .find(|intro| !intro.value.trim().is_empty())
+        .map(|intro| intro.value.trim().to_owned())
+}
+
+fn parse_sensitivity_score(label: &str) -> Option<f32> {
+    match label.to_ascii_lowercase().as_str() {
+        "safe" | "none" => Some(0.0),
+        "suggestive" | "tame" | "mild" => Some(1.0),
+        "explicit" | "brutal" | "nsfw" => Some(2.0),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeListResponse<T> {
+    #[serde(default = "Vec::new")]
+    items: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeWork {
+    id: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    olang: Option<String>,
+    #[serde(default)]
+    content_rating: Option<String>,
+    #[serde(default)]
+    content_limit: Option<String>,
+    #[serde(default)]
+    release_date: Option<String>,
+    #[serde(default)]
+    localized: BTreeMap<String, NextmoeLocalizedValue>,
+    #[serde(default)]
+    titles: Vec<NextmoeTitle>,
+    #[serde(default)]
+    cover: Option<NextmoeCover>,
+    #[serde(default)]
+    cover_sfw: Option<NextmoeCover>,
+    #[serde(default)]
+    companies: Vec<NextmoeCompany>,
+    #[serde(default)]
+    tags: Vec<NextmoeTag>,
+    #[serde(default)]
+    intros: Vec<NextmoeIntro>,
+    #[serde(default)]
+    engines: Vec<NextmoeEngine>,
+    #[serde(default)]
+    releases: Vec<NextmoeRelease>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeLocalizedValue {
+    value: String,
+    #[serde(default)]
+    is_machine: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeTitle {
+    #[serde(default)]
+    lang: String,
+    title: String,
+    #[serde(default)]
+    title_kind: Option<String>,
+    #[serde(default)]
+    is_machine: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeCover {
+    url: String,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    sexual: Option<String>,
+    #[serde(default)]
+    violence: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeCompany {
+    display_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeTag {
+    display_name: String,
+    #[serde(default)]
+    spoiler: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeIntro {
+    #[serde(default)]
+    lang: String,
+    value: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeEngine {
+    display_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeRelease {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    platform: Option<String>,
+    #[serde(default)]
+    platforms: Vec<String>,
+    #[serde(default)]
+    refs: Vec<NextmoeRef>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NextmoeRef {
+    source: String,
+    external_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_nextmoe_numeric_ids() {
+        assert!(is_nextmoe_id("86"));
+        assert!(is_nextmoe_id("123456"));
+        assert!(!is_nextmoe_id(""));
+        assert!(!is_nextmoe_id("v86"));
+        assert!(!is_nextmoe_id("86/path"));
+    }
+
+    #[test]
+    fn parses_nextmoe_work_with_localized_titles_and_chinese_intro() {
+        let sample = r#"{
+            "id": "86",
+            "display_name": "クラナド",
+            "olang": "ja",
+            "content_rating": "all_ages",
+            "content_limit": "sfw",
+            "release_date": "2004-04-28",
+            "localized": {
+                "en": { "value": "CLANNAD", "is_machine": false },
+                "ja": { "value": "クラナド", "is_machine": false },
+                "zh-Hans": { "value": "CLANNAD | 克兰纳德", "is_machine": false }
+            },
+            "titles": [
+                { "lang": "", "title": "团子大家族", "title_kind": "alias", "is_machine": false }
+            ],
+            "cover": {
+                "url": "https://image.kungal.iloveren.link/70/80/sample.webp",
+                "width": 300,
+                "height": 510,
+                "sexual": "suggestive",
+                "violence": null
+            },
+            "companies": [
+                { "display_name": "Key" }
+            ],
+            "tags": [
+                { "display_name": "催泪", "spoiler": "none" },
+                { "display_name": "剧透标签", "spoiler": "major" }
+            ],
+            "intros": [
+                { "lang": "en", "value": "English intro" },
+                { "lang": "zh-Hans", "value": "中文简介" }
+            ],
+            "engines": [
+                { "display_name": "RealLive" }
+            ],
+            "releases": [
+                { "id": "161663", "platforms": ["win"] }
+            ]
+        }"#;
+        let work: NextmoeWork = serde_json::from_str(sample).expect("parse sample work");
+        let record = work_to_record(work).expect("convert to MetadataRecord");
+        assert_eq!(record.provider, MetadataProviderId::Nextmoe);
+        assert_eq!(record.remote_id, "86");
+        assert_eq!(record.title, "クラナド");
+        assert_eq!(record.localized_title("zh-CN"), Some("CLANNAD | 克兰纳德"));
+        assert_eq!(record.localized_title("en"), Some("CLANNAD"));
+        assert_eq!(record.description.as_deref(), Some("中文简介"));
+        assert_eq!(record.developers, vec!["Key"]);
+        assert_eq!(record.tags, vec!["催泪"]);
+        assert_eq!(record.engine.as_deref(), Some("RealLive"));
+        assert_eq!(record.platforms, vec!["win"]);
+        assert!(!record.sensitive);
+        assert!(record.alternate_titles.contains(&"团子大家族".to_owned()));
+    }
+}

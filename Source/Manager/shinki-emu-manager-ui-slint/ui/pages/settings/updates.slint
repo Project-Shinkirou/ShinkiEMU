@@ -64,7 +64,7 @@ export component UpdatesSection inherits PageScroll {
                     TonalButton {
                         text: @tr("立即检查");
                         icon: Icons.refresh;
-                        enabled: !SelfUpdate.offline && !root.checking;
+                        enabled: !root.checking;
                         clicked => { SelfUpdate.check-now(); }
                     }
                 }
@@ -75,28 +75,13 @@ export component UpdatesSection inherits PageScroll {
                 TonalButton {
                     text: @tr("立即检查");
                     icon: Icons.refresh;
-                    enabled: !SelfUpdate.offline && !root.checking;
+                    enabled: !root.checking;
                     clicked => { SelfUpdate.check-now(); }
                 }
             }
 
             if root.checking : LinearProgressIndicator {
                 indeterminate: true;
-            }
-
-            if SelfUpdate.offline : VerticalLayout {
-                spacing: 4px;
-                RowText {
-                    label: @tr("离线模式");
-                    description: @tr("离线模式下不会检查更新。在“联网与资料”中允许联网后才能检查。");
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        text: @tr("联网设置");
-                        clicked => { App.settings-category = "network"; }
-                    }
-                }
             }
         }
 

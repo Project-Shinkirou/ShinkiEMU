@@ -59,11 +59,9 @@ export global App {
 }
 
 export global Network {
-    in-out property <bool> allowed;
     in-out property <bool> syncing;
     in-out property <string> sync-status;
     in-out property <string> source;
-    callback set-allowed(bool);
     callback sync-now();
 }
 
@@ -71,7 +69,6 @@ export global Network {
 export global SelfUpdate {
     in-out property <string> current-version;
     in-out property <bool> include-prerelease;
-    in-out property <bool> offline;
     // "idle" | "checking" | "up-to-date" | "available" | "failed"
     in-out property <string> status: "idle";
     in-out property <string> failure-reason;
@@ -459,9 +456,12 @@ export global Settings {
     callback set-translation-enabled(bool);
 
     in-out property <bool> sensitive-covers;
+    in-out property <string> metadata-provider: "auto";
+    in-out property <string> effective-metadata-provider: "nextmoe";
     in-out property <bool> bangumi-token-saved;
     in-out property <string> compat-summary;
     callback set-sensitive-covers(bool);
+    callback set-metadata-provider(string);
     callback save-bangumi-token(string);
     callback clear-bangumi-token();
 

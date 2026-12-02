@@ -7,8 +7,8 @@ use std::{
 
 use shinki_emu_metadata::{
     BangumiPlayUpdate, CoverAsset, MetadataLicenseManifest, MetadataProvider, MetadataProviderId,
-    MetadataRecord, MetadataRelease, MetadataSearchQuery, MetadataSyncClient, ReleaseUse,
-    SyncOutcome, VndbProvider, VndbProviderConfig,
+    MetadataRecord, MetadataRelease, MetadataSearchQuery, MetadataSyncClient, NextmoeProvider,
+    NextmoeProviderConfig, ReleaseUse, SyncOutcome, VndbProvider, VndbProviderConfig,
 };
 // bangumi-api enables native-tls, which has no Android or OHOS OpenSSL provider.
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
@@ -157,11 +157,12 @@ fn worker(
         Ok(runtime) => runtime,
         Err(_) => return,
     };
-    // One VNDB client for the worker's lifetime, so its request delay also
-    // spaces consecutive commands, such as an automatic linking batch.
+    // One client per primary provider for the worker's lifetime, so request
+    // delays space consecutive commands during automatic linking batches.
     let mut vndb = None;
+    let mut nextmoe = None;
     while let Ok(command) = commands.recv() {
-        let result = runtime.block_on(execute(&command, &mut vndb));
+        let result = runtime.block_on(execute(&command, &mut vndb, &mut nextmoe));
         if completions
             .send(MetadataCompletion {
                 request_id: command.request_id,
@@ -182,6 +183,7 @@ fn worker(
 async fn execute(
     command: &MetadataCommand,
     vndb: &mut Option<VndbProvider>,
+    nextmoe: &mut Option<NextmoeProvider>,
 ) -> Result<MetadataPayload, String> {
     if let MetadataCommandKind::Sync {
         base_url,
@@ -211,6 +213,16 @@ async fn execute(
                         minimum_request_delay: Duration::from_millis(1_000),
                     })
                     .map_err(|error| error.to_string())?,
+                ),
+            };
+            execute_provider(provider, command).await
+        }
+        MetadataProviderId::Nextmoe => {
+            let provider = match nextmoe {
+                Some(provider) => provider,
+                slot => slot.insert(
+                    NextmoeProvider::new(NextmoeProviderConfig::default())
+                        .map_err(|error| error.to_string())?,
                 ),
             };
             execute_provider(provider, command).await

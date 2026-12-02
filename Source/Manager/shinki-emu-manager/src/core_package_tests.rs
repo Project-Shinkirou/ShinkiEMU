@@ -426,7 +426,7 @@ fn published_first_party_v1_desktop_shape_remains_installable() {
     // Published Musica entry before product provenance was part of Manager admission.
     let published: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../Metadata/engines/cores/shinki.emu.musica/windows-x86_64/0.1.0-beta.4.json",
+        "/../../../Metadata/engines/cores/shinki.emu.musica/windows-x86_64/0.1.0-beta.6.json",
     ))).unwrap();
     let root = tempfile::tempdir().unwrap();
     let archive = root.path().join("legacy.zip");
