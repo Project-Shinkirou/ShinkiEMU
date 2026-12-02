@@ -183,7 +183,8 @@ fn manual_core_is_saved_once_after_its_first_valid_frame() {
         assert!(Instant::now() < deadline, "first frame was not observed: {}", app.diagnostic);
         std::thread::yield_now();
     }
-    assert_eq!(count(&musica, "probe"), 1);
+    // Launch selects the candidate, then open revalidates it.
+    assert_eq!(count(&musica, "probe"), 2);
     assert_eq!(count(&rfvp, "probe"), 0);
     assert!(count(&musica, "frame") >= 1);
     assert!(app.manual_launch.is_none());
@@ -219,7 +220,7 @@ fn manual_core_is_saved_once_after_its_first_valid_frame() {
 }
 
 #[test]
-fn stale_detector_binding_neither_blocks_nor_prepares_a_pending_pick() {
+fn pending_pick_can_prepare_its_own_configuration() {
     let root = tempfile::tempdir().unwrap();
     let Manual { mut app, musica, rfvp } = unrecognized(root.path(), true, None);
     app.library.set_game_family(GAME, Some("fvp")).unwrap();
@@ -234,9 +235,9 @@ fn stale_detector_binding_neither_blocks_nor_prepares_a_pending_pick() {
 
     let model = app.set_game_emulator(GAME, MUSICA).unwrap();
     assert!(model.selection.game.launchable);
-    assert_eq!(model.game_settings.configuration_state, "manual-pending");
-    assert_eq!(app.prepare_game_configuration(GAME).unwrap_err(), "SHINKI_EMU_EMULATOR_SELECTION_REQUIRED");
-    assert!(app.native_action.is_none());
+    assert_eq!(app.configurable_emulator(GAME).unwrap(), MUSICA);
+    app.prepare_game_configuration(GAME).unwrap();
+    assert!(app.native_action.is_some());
     for calls in [&musica, &rfvp] {
         assert_eq!(count(calls, "probe"), 0);
         assert_eq!(count(calls, "open"), 0);

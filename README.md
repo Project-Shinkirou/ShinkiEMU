@@ -195,6 +195,12 @@ External cores adapt existing open-source engine implementations. Thank you to t
 | `krkr2` | KiriKiri | [2468785842/krkr2](https://github.com/2468785842/krkr2) | KiriKiri copyright W.Dee and contributors; KrKr2 contributors | [KiriKiri and bundled component licenses](https://github.com/2468785842/krkr2/blob/dca7264572a63e753c1b07ca7053513d1751ce70/LICENSE) |
 | `impacto` | MAGES. | [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto) | Committee of Zero and contributors ([@CommitteeOfZero](https://github.com/CommitteeOfZero)) | [ISC](https://github.com/CommitteeOfZero/impacto/blob/3706ddd89d4ad4aed0e32e127355c4251f22e574/LICENSE) |
 
+The local Impacto integration for the `sg0-pc`, `sg-pc` and `mo6tw-pc`
+profiles uses the [Tyranor-Next-MAGES patch series](https://github.com/SIRENA-Core/Tyranor-Next-MAGES/tree/309bc46cd3827483a86db47da7d2375f6e2a95cc/engine/impacto/patches).
+The [source project's license notice](https://github.com/SIRENA-Core/Tyranor-Next-MAGES/blob/309bc46cd3827483a86db47da7d2375f6e2a95cc/NOTICE.md)
+lists the patch contributions' license as undecided. The integration remains
+local while redistribution permission is pending.
+
 [`build/cores.toml`](build/cores.toml) records upstream attribution and [`build/core-producers.toml`](build/core-producers.toml) records reviewed core producer commits. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full third-party notices.
 
 ## License & Brand
