@@ -151,10 +151,15 @@ jobs:
         run: |
           set -euo pipefail
           number=$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")
-          git fetch origin "refs/pull/$number/head"
+          head=$(jq -er .pull_request.head.ref "$GITHUB_EVENT_PATH")
+          head_repo=$(jq -er .pull_request.head.repo.full_name "$GITHUB_EVENT_PATH")
+          if [[ "$head_repo" == "$GH_REPO" ]]; then
+            git fetch origin "refs/heads/$head"
+          else
+            git fetch origin "refs/pull/$number/head"
+          fi
           sha=$(git rev-parse FETCH_HEAD)
           test "$sha" = "$(jq -er .pull_request.head.sha "$GITHUB_EVENT_PATH")"
-          head=$(jq -er .pull_request.head.ref "$GITHUB_EVENT_PATH")
           git diff --name-only --no-renames -z origin/main...FETCH_HEAD > paths.txt
           reserved=false
           case "$head" in
