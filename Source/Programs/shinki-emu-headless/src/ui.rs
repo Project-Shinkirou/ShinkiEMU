@@ -7,13 +7,14 @@ use shinki_emu_manager_ui_slint as ui;
 use slint::{
     ComponentHandle,
     platform::{
-        Platform, WindowAdapter, WindowEvent,
+        EventLoopProxy, Platform, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     },
 };
 use std::{
     path::PathBuf,
     rc::Rc,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -73,12 +74,93 @@ struct DemoData {
     games: Vec<DemoGame>,
     #[serde(default)]
     roots: Vec<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    build: Option<String>,
+    #[serde(default)]
+    cores: Option<Vec<DemoCore>>,
+    #[serde(default)]
+    engines: Vec<DemoChoice>,
+    #[serde(default)]
+    updates_available: i32,
+    #[serde(default)]
+    update_all_count: i32,
+    #[serde(default)]
+    patch_game_index: Option<usize>,
+    #[serde(default)]
+    patch_step: Option<i32>,
+    #[serde(default)]
+    patch_recipes: Vec<DemoRecipe>,
+    #[serde(default)]
+    metadata_provider: Option<String>,
+    #[serde(default)]
+    effective_metadata_provider: Option<String>,
+    #[serde(default)]
+    compat_summary: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DemoGame {
     title: String,
     description: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    cover_uri: String,
+    #[serde(default)]
+    ready: Option<bool>,
+    #[serde(default)]
+    problem: Option<String>,
+    #[serde(default)]
+    play_time: String,
+    #[serde(default)]
+    last_played: String,
+    #[serde(default)]
+    compat: String,
+    #[serde(default)]
+    linked: bool,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DemoCore {
+    id: String,
+    name: String,
+    #[serde(default)]
+    engine_id: String,
+    engine: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default = "default_available")]
+    state: String,
+    #[serde(default = "default_online")]
+    source: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    update_version: String,
+    #[serde(default)]
+    removable: bool,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DemoChoice {
+    id: String,
+    label: String,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DemoRecipe {
+    id: String,
+    title: String,
+    #[serde(default)]
+    recommended: bool,
+}
+fn default_available() -> String {
+    "available".into()
+}
+fn default_online() -> String {
+    "online".into()
 }
 impl Default for DemoData {
     fn default() -> Self {
@@ -87,18 +169,74 @@ impl Default for DemoData {
                 DemoGame {
                     title: "ShinkiEMU UI Sample".into(),
                     description: "Synthetic interface example · no game assets".into(),
+                    version: String::new(),
+                    cover_uri: String::new(),
+                    ready: None,
+                    problem: None,
+                    play_time: String::new(),
+                    last_played: String::new(),
+                    compat: String::new(),
+                    linked: false,
                 },
                 DemoGame {
                     title: "The Paper Observatory".into(),
                     description: "Self-authored demo entry · no game executable".into(),
+                    version: String::new(),
+                    cover_uri: String::new(),
+                    ready: None,
+                    problem: None,
+                    play_time: String::new(),
+                    last_played: String::new(),
+                    compat: String::new(),
+                    linked: false,
                 },
                 DemoGame {
                     title: "A Quiet Afternoon".into(),
                     description: "Self-authored demo entry · no game executable".into(),
+                    version: String::new(),
+                    cover_uri: String::new(),
+                    ready: None,
+                    problem: None,
+                    play_time: String::new(),
+                    last_played: String::new(),
+                    compat: String::new(),
+                    linked: false,
                 },
             ],
             roots: vec!["C:/ShinkiEMU/Demo".into()],
+            version: None,
+            build: None,
+            cores: None,
+            engines: Vec::new(),
+            updates_available: 0,
+            update_all_count: 0,
+            patch_game_index: None,
+            patch_step: None,
+            patch_recipes: Vec::new(),
+            metadata_provider: None,
+            effective_metadata_provider: None,
+            compat_summary: None,
         }
+    }
+}
+
+type UiJob = Box<dyn FnOnce() + Send>;
+static UI_JOBS: Mutex<Vec<UiJob>> = Mutex::new(Vec::new());
+
+struct SoftwareProxy;
+impl EventLoopProxy for SoftwareProxy {
+    fn quit_event_loop(&self) -> std::result::Result<(), slint::EventLoopError> {
+        Ok(())
+    }
+    fn invoke_from_event_loop(&self, event: UiJob) -> std::result::Result<(), slint::EventLoopError> {
+        UI_JOBS.lock().expect("ui job queue").push(event);
+        Ok(())
+    }
+}
+fn drain_ui_jobs() {
+    let jobs = std::mem::take(&mut *UI_JOBS.lock().expect("ui job queue"));
+    for job in jobs {
+        job();
     }
 }
 
@@ -114,6 +252,9 @@ impl Platform for SoftwarePlatform {
     }
     fn duration_since_start(&self) -> Duration {
         self.start.elapsed()
+    }
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(SoftwareProxy))
     }
 }
 
@@ -159,8 +300,12 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
     };
     ui::i18n::apply(language);
     let mut model = ui::ManagerViewModel::default();
-    model.app.version = env!("CARGO_PKG_VERSION").into();
-    model.app.build = "Headless UI demo · synthetic data".into();
+    model.app.version = data
+        .version
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+    model.app.build = data
+        .build
+        .unwrap_or_else(|| "Headless UI demo · synthetic data".into());
     model.app.appearance.language = language.into();
     model.app.appearance.theme_mode = match args.theme {
         Theme::Dark => "dark",
@@ -171,43 +316,113 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
     model.library.prepare_state = "ready".into();
     model.library.can_refresh = true;
     model.settings.roots = data.roots;
+    if let Some(provider) = data.metadata_provider {
+        model.settings.metadata_provider = provider;
+    }
+    if let Some(effective) = data.effective_metadata_provider {
+        model.settings.effective_metadata_provider = effective;
+    } else {
+        model.settings.effective_metadata_provider = if language == "zh-CN" {
+            "nextmoe".into()
+        } else {
+            "vndb".into()
+        };
+    }
+    if let Some(summary) = data.compat_summary {
+        model.settings.compat_summary = summary;
+    }
+    let has_covers = data.games.iter().any(|g| !g.cover_uri.is_empty());
     for (index, game) in data.games.into_iter().enumerate() {
         let id = format!("demo-{index}");
+        let ready = game.ready.unwrap_or(false);
+        let problem = game
+            .problem
+            .unwrap_or_else(|| if ready { String::new() } else { "UI demo".into() });
         model.library.games.push(ui::GameCardViewModel {
             id: id.clone(),
             title: game.title.clone(),
             subtitle: game.description.clone(),
-            ready: false,
-            problem: "UI demo".into(),
+            version: game.version,
+            cover_uri: game.cover_uri.clone(),
+            ready,
+            problem,
+            play_time: game.play_time,
+            last_played: game.last_played,
+            compat: game.compat,
             ..Default::default()
         });
         model.patch.games.push(ui::PatchGameViewModel {
             id,
             title: game.title,
             subtitle: game.description,
-            linked: false,
-            ..Default::default()
+            cover_uri: game.cover_uri,
+            linked: game.linked,
         });
     }
-    for (id, name, engine) in [
-        ("rfvp", "RFVP", "FVP"),
-        ("siglus_rs", "Siglus", "SiglusEngine"),
-        ("shinki.emu.musica", "Musica", "Musica"),
-        ("shinki.emu.cmvs", "CMVS", "CMVS"),
-    ] {
-        model.cores.items.push(ui::CoreViewModel {
-            id: id.into(),
-            name: name.into(),
-            engine: engine.into(),
-            state: "available".into(),
-            source: "online".into(),
-            message: "Synthetic catalog preview".into(),
-            ..Default::default()
-        });
+    if let Some(idx) = data.patch_game_index
+        && let Some(pg) = model.patch.games.get(idx).cloned()
+    {
+        model.patch.game = pg;
     }
-    // Synthetic preview of the online catalog; independent of Manager build features.
+    if let Some(step) = data.patch_step {
+        model.patch.state.step = step;
+    }
+    model.patch.recipes = data
+        .patch_recipes
+        .into_iter()
+        .map(|r| ui::RecipeViewModel {
+            id: r.id,
+            title: r.title,
+            recommended: r.recommended,
+        })
+        .collect();
+    if let Some(cores) = data.cores {
+        model.cores.items = cores
+            .into_iter()
+            .map(|c| ui::CoreViewModel {
+                id: c.id,
+                name: c.name,
+                engine_id: c.engine_id,
+                engine: c.engine,
+                version: c.version,
+                state: c.state,
+                source: c.source,
+                message: c.message,
+                update_version: c.update_version,
+                removable: c.removable,
+                ..Default::default()
+            })
+            .collect();
+    } else {
+        for (id, name, engine) in [
+            ("rfvp", "RFVP", "FVP"),
+            ("siglus_rs", "Siglus", "SiglusEngine"),
+            ("shinki.emu.musica", "Musica", "Musica"),
+            ("shinki.emu.cmvs", "CMVS", "CMVS"),
+        ] {
+            model.cores.items.push(ui::CoreViewModel {
+                id: id.into(),
+                name: name.into(),
+                engine: engine.into(),
+                state: "available".into(),
+                source: "online".into(),
+                message: "Synthetic catalog preview".into(),
+                ..Default::default()
+            });
+        }
+    }
+    model.cores.engines = data
+        .engines
+        .into_iter()
+        .map(|e| ui::ChoiceViewModel {
+            id: e.id,
+            label: e.label,
+        })
+        .collect();
+    model.cores.updates_available = data.updates_available;
+    model.cores.update_all_count = data.update_all_count;
+    // Online core catalog preview; independent of Manager build features.
     model.cores.online_downloads = true;
-    adapter.apply(&model);
     adapter
         .window()
         .global::<ui::App>()
@@ -216,6 +431,8 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
         .window()
         .global::<ui::App>()
         .set_settings_category(args.settings_category.into());
+    adapter.window().global::<ui::Library>().set_cover_loading(has_covers);
+    adapter.apply(&model);
     let size = slint::PhysicalSize::new(args.width, args.height);
     software.set_size(size);
     software.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
@@ -228,13 +445,28 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
         .map_err(|error| Error::Run(error.to_string()))?;
     let mut pixels =
         vec![slint::Rgb8Pixel { r: 0, g: 0, b: 0 }; args.width as usize * args.height as usize];
-    // Instantiate lazy page components and settle property bindings before capture.
-    for _ in 0..3 {
+    // Instantiate lazy page components, drain async cover decode completions, and settle bindings.
+    let max_frames = if has_covers { 180 } else { 4 };
+    let mut idle_streak = 0_u32;
+    for frame in 0..max_frames {
+        drain_ui_jobs();
         slint::platform::update_timers_and_animations();
         software.request_redraw();
         software.draw_if_needed(|renderer| {
             renderer.render(&mut pixels, args.width as usize);
         });
+        if has_covers {
+            let idle = UI_JOBS.lock().expect("ui job queue").is_empty();
+            if frame >= 30 && idle && !software.window().has_active_animations() {
+                idle_streak += 1;
+                if idle_streak >= 8 {
+                    break;
+                }
+            } else {
+                idle_streak = 0;
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
     }
     let mut rgba = Vec::with_capacity(pixels.len() * 4);
     for pixel in pixels {

@@ -10,8 +10,8 @@
 **名作ビジュアルノベルを、いまの PC とスマートフォンでネイティブに。**
 
 [![Release](https://img.shields.io/github/v/release/Project-Shinkirou/ShinkiEMU?include_prereleases&sort=date&label=release&color=0284c7)](https://github.com/Project-Shinkirou/ShinkiEMU/releases)
-[![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-38bdf8)](LICENSE-MIT)
-[![Discussions](https://img.shields.io/github/discussions/Project-Shinkirou/ShinkiEMU?color=f59e0b)](https://github.com/Project-Shinkirou/ShinkiEMU/discussions)
+[![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-0f244d)](LICENSE-MIT)
+[![Discussions](https://img.shields.io/github/discussions/Project-Shinkirou/ShinkiEMU?color=d97706)](https://github.com/Project-Shinkirou/ShinkiEMU/discussions)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · 日本語
 
