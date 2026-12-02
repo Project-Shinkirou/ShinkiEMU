@@ -80,6 +80,7 @@ function pe.parse(ctx, source)
         overlay = math.max(overlay, binary.add(offset, size))
     end
     local parsed = { reader = reader, machine = machine, base = base, image_size = image_size,
+        entry_rva = reader:u32le(optional + 16),
         headers_size = headers_size, sections = sections, directories = directories, overlay = overlay }
     contexts[parsed] = ctx
     return parsed

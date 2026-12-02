@@ -84,6 +84,16 @@ pub(crate) fn install(lua: &Lua, ctx: &Table, cancelled: Arc<AtomicBool>) -> mlu
             buffer::output(lua, &result)
         })?,
     )?;
+    let flag = cancelled.clone();
+    crypto.set(
+        "newdes",
+        lua.create_function(move |lua, (bytes, key, decrypt): (Buffer, Buffer, bool)| {
+            let result = buffer::input2(lua, bytes, key, |bytes, key| {
+                newdes(bytes, key, decrypt, &flag)
+            })?;
+            buffer::output(lua, &result)
+        })?,
+    )?;
     crypto.set(
         "rc4",
         lua.create_function(move |lua, (bytes, key, skip): (Buffer, Buffer, Value)| {
@@ -112,6 +122,80 @@ fn expected_size(value: Value) -> mlua::Result<usize> {
 
 fn codec_error(message: &'static str) -> PatchError {
     PatchError::new(PatchErrorKind::Codec, message)
+}
+
+// Robert Scott's NewDES permutation, used by legacy resource containers.
+const NEWDES_S_BOX: [u8; 256] = [
+    32, 137, 239, 188, 102, 125, 221, 72, 212, 68, 81, 37, 86, 237, 147, 149, 70, 229, 17, 124,
+    115, 207, 33, 20, 122, 143, 25, 215, 51, 183, 138, 142, 146, 211, 110, 173, 1, 228, 189, 14,
+    103, 78, 162, 36, 253, 167, 116, 255, 158, 45, 185, 50, 98, 168, 250, 235, 54, 141, 195, 247,
+    240, 63, 148, 2, 224, 169, 214, 180, 62, 22, 117, 108, 19, 172, 161, 159, 160, 47, 43, 171,
+    194, 175, 178, 56, 196, 112, 23, 220, 89, 21, 164, 130, 157, 8, 85, 251, 216, 44, 94, 179, 226,
+    38, 90, 119, 40, 202, 34, 206, 35, 69, 231, 246, 29, 109, 74, 71, 176, 6, 60, 145, 65, 13, 77,
+    151, 12, 127, 95, 199, 57, 101, 5, 232, 150, 210, 129, 24, 181, 10, 121, 187, 48, 193, 139,
+    252, 219, 64, 88, 233, 96, 128, 80, 53, 191, 144, 218, 11, 106, 132, 155, 104, 91, 136, 31, 42,
+    243, 66, 126, 135, 30, 26, 87, 186, 182, 154, 242, 123, 82, 166, 208, 39, 152, 190, 113, 205,
+    114, 105, 225, 84, 73, 163, 99, 111, 204, 61, 200, 217, 170, 15, 198, 28, 192, 254, 134, 234,
+    222, 7, 236, 248, 201, 41, 177, 156, 92, 131, 67, 249, 245, 184, 203, 9, 241, 0, 27, 46, 133,
+    174, 75, 18, 93, 209, 100, 120, 76, 213, 16, 83, 4, 107, 140, 52, 58, 55, 3, 244, 97, 197, 238,
+    227, 118, 49, 79, 230, 223, 165, 153, 59,
+];
+
+fn newdes(
+    bytes: &[u8],
+    key: &[u8],
+    decrypt: bool,
+    cancelled: &AtomicBool,
+) -> Result<Vec<u8>, PatchError> {
+    if key.len() != 15 {
+        return Err(codec_error("NewDES requires a 15-byte key"));
+    }
+    let mut schedule = [0; 60];
+    for (round, destination) in schedule.chunks_mut(7).enumerate() {
+        let first = if decrypt { 11 + 8 * round } else { 7 * round };
+        let second = if decrypt { first + 12 } else { first + 4 };
+        for (index, byte) in destination.iter_mut().enumerate() {
+            let source = if index < 4 {
+                first + index
+            } else {
+                second + index - 4
+            };
+            *byte = key[source % key.len()];
+        }
+    }
+    let mut output = bytes.to_vec();
+    for (index, block) in output.chunks_exact_mut(8).enumerate() {
+        if index % (WORK / 8) == 0 {
+            check_cancelled(cancelled)?;
+        }
+        for round in schedule.chunks(7) {
+            for column in 0..4 {
+                block[4 + column] ^= NEWDES_S_BOX[usize::from(block[column] ^ round[column])];
+            }
+            if round.len() == 7 {
+                block[1] ^= NEWDES_S_BOX[usize::from(block[4] ^ round[4])];
+                block[2] ^= NEWDES_S_BOX[usize::from(block[4] ^ block[5])];
+                block[3] ^= NEWDES_S_BOX[usize::from(block[6] ^ round[5])];
+                block[0] ^= NEWDES_S_BOX[usize::from(block[7] ^ round[6])];
+            }
+        }
+    }
+    // The container leaves a final partial block as stored.
+    Ok(output)
+}
+
+#[cfg(test)]
+#[test]
+fn newdes_preserves_a_legacy_container_partial_block() {
+    let key = std::array::from_fn::<u8, 15, _>(|index| index as u8);
+    let message = [0, 1, 2, 3, 4, 5, 6, 7, 0x2a];
+    let encrypted = [0x25, 0x5c, 0xc7, 0x95, 0x3f, 0xee, 0x5a, 0xeb, 0x2a];
+    let cancelled = AtomicBool::new(false);
+    assert_eq!(
+        newdes(&message, &key, false, &cancelled).unwrap(),
+        encrypted
+    );
+    assert_eq!(newdes(&encrypted, &key, true, &cancelled).unwrap(), message);
 }
 
 fn inflate(bytes: &[u8], expected: usize, cancelled: &AtomicBool) -> Result<Vec<u8>, PatchError> {
