@@ -1,15 +1,14 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.png">
   <img src="docs/assets/readme-banner-light.png" alt="ShinkiEMU — クロスプラットフォーム対応のビジュアルノベルライブラリ＆ネイティブコア">
 </picture>
 
-<div align="center">
-
 # ShinkiEMU
 
 **名作ビジュアルノベルを、いまの PC とスマートフォンでネイティブに。**
 
-[![CI](https://github.com/Project-Shinkirou/ShinkiEMU/actions/workflows/ci.yml/badge.svg)](https://github.com/Project-Shinkirou/ShinkiEMU/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Project-Shinkirou/ShinkiEMU?include_prereleases&sort=date&label=release&color=0284c7)](https://github.com/Project-Shinkirou/ShinkiEMU/releases)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-38bdf8)](LICENSE-MIT)
 [![Discussions](https://img.shields.io/github/discussions/Project-Shinkirou/ShinkiEMU?color=f59e0b)](https://github.com/Project-Shinkirou/ShinkiEMU/discussions)
@@ -22,7 +21,7 @@
 
 ---
 
-ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラリです。Manager で作品の整理、ネイティブコアの導入、メタデータの取得、購入済み PC 作品のダウンロード、コミュニティパッチの適用ができます。
+ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラリ管理＆モジュール式ネイティブ実行ホストです。作品の整理、ネイティブコアのオンデマンド導入、Bangumi / VNDB メタデータ取得、購入済み PC 作品のダウンロード、安全なコミュニティパッチ適用をひとつにまとめています。
 
 > [!IMPORTANT]
 > **無料・オープンソース · ベータ版**
@@ -31,7 +30,7 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 
 ## 主な特徴
 
-- **モジュール式ネイティブコア**：各コアは元のエンジンの VM、描画、音声、メニュー、セーブ仕様を保ちます。デスクトップ版はコアを個別に導入できます。Android では Impacto などの対応コアを検証済みパッケージから導入します。iOS と OpenHarmony は同梱コアを使用します。
+- **モジュール式ネイティブコア** — 各コアは元のエンジンの VM、描画、音声、メニュー、セーブ仕様を忠実に保ちます。デスクトップ版と Android では検証済みコアパッケージをオンデマンド導入でき、iOS と OpenHarmony はアプリに署名同梱されたコアを読み込みます。
 - **統一ライブラリとメタデータ** — ローカルの作品フォルダを自動検出し、Bangumi / VNDB から作品情報を取得。日本語・英語・簡体字中国語の 3 言語 UI とライト／ダークテーマに対応しています。
 - **ストア連携ダウンロード** — Manager 内で **Steam** や **DLsite** にサインインし、所有済みの PC 版作品を直接ライブラリへダウンロード可能。Steam は差分更新と整合性検証に対応し、認証情報は OS の安全な資格情報ストアのみに保存されます。*（DMM GAMES/FANZA は現在サインインのみ対応）*
 - **サンドボックス化 Luau パッチ** — [パッチライブラリ](https://project-shinkirou.github.io/ja/shinkiemu/patches/)のレビュー済みレシピやローカルの `.luau`/ZIP を安全に適用。標準では別フォルダへ出力し元データを保護し、上書きモードでもハッシュ検証付きバックアップからワンクリックで復元できます。
@@ -64,36 +63,38 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 ## 3 ステップで始める
 
 1. **ダウンロード** — [ポータル](https://project-shinkirou.github.io/ja/shinkiemu/#download)または [GitHub Releases](https://github.com/Project-Shinkirou/ShinkiEMU/releases) からお使いのプラットフォーム向け Manager を入手します。
-2. **ゲームを追加**：Manager を起動し、ライブラリ上部からフォルダを追加します。購入済みの PC 作品は、ネットワークを有効にしてダウンロードできます。Linux では[実行時ライブラリ](docs/ja/troubleshooting.md#linux-デスクトップランタイム)を導入してください。
-3. **コアを入れて起動**：デスクトップとコアカタログを使える Android ビルドでは、同梱されていないコアを**コア**画面から導入できます。ライブラリで作品を選んで起動します。
+2. **ゲームを追加** — Manager を起動し、ライブラリ上部からフォルダを追加するか、**ダウンロード**画面から購入済み PC 作品を取得します。Linux では[実行時ライブラリ](docs/ja/troubleshooting.md#linux-デスクトップランタイム)を先に導入してください。
+3. **コアを入れて起動** — デスクトップと Android では**コア**画面から対応するコアを導入し、ライブラリで作品を選んで起動します。
 
 詳しくは[クイックスタート](docs/ja/quick-start.md)と[ユーザーガイド](docs/ja/user-guide.md)をご覧ください。
 
 ## 対応プラットフォームとコア
 
-現行ソースのビルド対象、`android_dynamic` ポリシー、公開保留は[`build/cores.toml`](build/cores.toml)で確認できます。Android は Android 9（API 28）以降に対応し、KiriKiri の Java ホストを Manager に含めます。許可された KiriKiri コアは起動時に読み込みます。外部コア `cmvs-rs` は実作品での検証が終わるまで公開を保留しています。
+ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS**（テストビルド）、**OpenHarmony**（実験版）に対応し、**13 のエンジン系統・16 のネイティブコア**を扱えます。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
 
 <details>
-<summary><strong>過去の配布内容：Manager 0.1.0-beta.8</strong></summary>
+<summary><strong>現在のコア一覧（Manager 0.1.0-beta.12 および現行ソース）</strong></summary>
 
-[`Manager 0.1.0-beta.8`](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.8) 時点の公開コア一覧：
+| エンジン系統 | コア | Windows | Linux | macOS | Android | iOS |
+|---|---|---|---|---|---|---|
+| FVP | [`rfvp`](docs/ja/cores/rfvp.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
+| SiglusEngine | [`siglus_rs`](docs/ja/cores/siglus-rs.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
+| Artemis | [`art3m1s-core`](docs/ja/cores/art3m1s-core.md) | ✓ | ✓ | ✓ | 動的導入 | — |
+| Musica | [`shinki.emu.musica`](docs/ja/cores/shinki-emu-musica.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
+| Musica | [`ReMinori`](docs/ja/cores/reminori.md) | ✓ | ✓ | ✓ | — | Framework |
+| CMVS | [`shinki.emu.cmvs`](docs/ja/cores/shinki-emu-cmvs.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
+| CMVS / CVNS | [`cmvs-rs`](docs/ja/cores/cmvs-rs.md) | ✓ | ✓ | ✓ | — | — |
+| KiriKiri | [`kirikiroid2-web`](docs/ja/cores/kirikiroid2-web.md) | ✓ | ✓ | ✓ | 動的導入 | — |
+| KiriKiri | [`krkr2`](docs/ja/cores/krkr2.md) | — | — | — | 動的導入 | Framework |
+| MAGES. | [`impacto`](docs/ja/cores/impacto.md) | ✓ | ✓ | ✓ | 動的導入 | — |
+| Ren'Py | [`renpy`](docs/ja/cores/renpy.md) | ✓ | ✓ | ✓ | 動的導入 | — |
+| SoftPAL | [`sena-rs`](docs/ja/cores/sena-rs.md) | ✓ | ✓ | ✓ | — | Framework |
+| BGI / Ethornell | [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
+| ADV32 | [`shinki.emu.adv32`](docs/ja/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | — | — |
+| Lucifen | `shinki.emu.lucifen` | ✓ | — | — | — | — |
+| Leaf | `whitealbum2-Android` | ✓ | ✓ | ✓ | ✓ | — |
 
-| エンジン系統 | コア | Windows x64 | Linux x64 | macOS x64/arm64 | Android | iOS | OpenHarmony |
-|---|---|---|---|---|---|---|---|
-| FVP | [`rfvp`](docs/ja/cores/rfvp.md) | ✓ | ✓ | ✓ | 同梱 | 同梱 | — |
-| SiglusEngine | [`siglus_rs`](docs/ja/cores/siglus-rs.md) | ✓ | ✓ | ✓ | 同梱 | 同梱 | — |
-| Artemis | [`art3m1s-core`](docs/ja/cores/art3m1s-core.md) | ✓ | ✓ | ✓ | 同梱 | — | — |
-| Musica | [`shinki.emu.musica`](docs/ja/cores/shinki-emu-musica.md) | ✓ | ✓ | ✓ | 同梱 | 同梱 | 同梱 |
-| Musica | [`ReMinori`](docs/ja/cores/reminori.md) | ✓ | ✓ | ✓ | — | 同梱 | — |
-| CMVS | [`shinki.emu.cmvs`](docs/ja/cores/shinki-emu-cmvs.md) | ✓ | ✓ | ✓ | 同梱 | — | — |
-| KiriKiri | [`kirikiroid2-web`](docs/ja/cores/kirikiroid2-web.md) | ✓ | ✓ | ✓ | 同梱 | — | — |
-| MAGES. | [`impacto`](docs/ja/cores/impacto.md) | ✓ | ✓ | ✓ | 同梱 | — | — |
-| Ren'Py | [`renpy`](docs/ja/cores/renpy.md) | ✓ | ✓ | ✓ | 同梱 | — | — |
-| SoftPAL | [`sena-rs`](docs/ja/cores/sena-rs.md) | ✓ | ✓ | ✓ | — | 同梱 | — |
-| BGI / Ethornell | [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | — | 同梱 | — |
-
-- **✓** はデスクトップ版コアカタログ公開済み、**同梱** は `Manager 0.1.0-beta.8` への静的組み込み（Android 汎用 APK に 8 コア、iOS テストビルドに 6 コア、OpenHarmony 実験用 HAP に Musica）。
-- **プラットフォーム補足：** Android はリリース署名済み汎用 APK（`arm64-v8a` + `x86_64`）、iOS は ad-hoc 署名のテストビルド、OpenHarmony は実験的な SDK テスト署名 HAP（実機起動および市販端末への導入は未検証）です。
+- **✓** は独立ビルド対象、**動的導入**は Android Manager の `android_dynamic` ポリシーで検証・導入される独立 ZIP、**Framework** は iOS Manager に個別署名で同梱される Framework です。OpenHarmony は Musica を含む実験ビルドを提供しています。
 
 </details>
 
@@ -104,25 +105,43 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 |---|---|---|
 | [`rfvp`](docs/ja/cores/rfvp.md) | FVP | HCB バイトコード |
 | [`siglus_rs`](docs/ja/cores/siglus-rs.md) | SiglusEngine | `Scene.pck` シーンパッケージ |
-| [`sena-rs`](docs/ja/cores/sena-rs.md) | SoftPAL | `SCRIPT.SRC` バイトコードと付随する `.DAT` テーブル。対象はオリジナル版と Steam 版の Koikake |
-| [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | BGI / Ethornell | BCS シナリオ、BP システムプログラム、DSC 圧縮のアーカイブエントリ |
-| [`ReMinori`](docs/ja/cores/reminori.md) | Musica | PAZ アーカイブ。eden* を基準に実装 |
-| [`shinki.emu.musica`](docs/ja/cores/shinki-emu-musica.md) | Musica | PAZ アーカイブと SC スクリプト。元の形式と作品フォルダ内の汎用形式のセーブに対応 |
-| [`art3m1s-core`](docs/ja/cores/art3m1s-core.md) | Artemis | `system.ini`、PFS（PF6/PF8）アーカイブ、番号付きパッチボリューム `.pfs.NNN` |
+| [`sena-rs`](docs/ja/cores/sena-rs.md) | SoftPAL | `SCRIPT.SRC` バイトコードと `.DAT` テーブル（オリジナル版・Steam 版 Koikake） |
+| [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | BGI / Ethornell | BCS シナリオ、BP システムプログラム、DSC 圧縮アーカイブ |
+| [`ReMinori`](docs/ja/cores/reminori.md) | Musica | PAZ アーカイブ（eden* を基準に実装） |
+| [`shinki.emu.musica`](docs/ja/cores/shinki-emu-musica.md) | Musica | PAZ アーカイブと SC スクリプト。元形式および汎用セーブ対応 |
+| [`art3m1s-core`](docs/ja/cores/art3m1s-core.md) | Artemis | `system.ini`、PFS（PF6/PF8）アーカイブ、`.pfs.NNN` パッチボリューム |
 | [`renpy`](docs/ja/cores/renpy.md) | Ren'Py | 公式の Ren'Py 8.5.3 ランタイムを実行 |
 | [`shinki.emu.cmvs`](docs/ja/cores/shinki-emu-cmvs.md) | CMVS | CPZ5 アーカイブと PS2A スクリプト |
-| [`cmvs-rs`](docs/ja/cores/cmvs-rs.md) | CMVS / CVNS | [上流に登録された作品](https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/crates/cmvs-core/profiles/games.txt) のみ。独自 CMVS コアと共存 |
+| [`cmvs-rs`](docs/ja/cores/cmvs-rs.md) | CMVS / CVNS | [上流に登録された作品](https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/crates/cmvs-core/profiles/games.txt)のみ。独自 CMVS コアと共存 |
 | [`kirikiroid2-web`](docs/ja/cores/kirikiroid2-web.md) | KiriKiri | XP3 アーカイブと KAG/TJS スクリプト |
 | [`krkr2`](docs/ja/cores/krkr2.md) | KiriKiri | 独立したネイティブ C++ コア、XP3 アーカイブと KAG/TJS スクリプト |
 | [`impacto`](docs/ja/cores/impacto.md) | MAGES. | MAGES. SC3 スクリプトとゲームごとの設定 |
+| [`shinki.emu.adv32`](docs/ja/cores/shinki-emu-adv32.md) | ADV32 | 独自のネイティブ ADV32 エンジン実装 |
 
 外部コアはアップストリームのセーブ場所・形式を維持します。ShinkiEMU 自身がゲームフォルダ内に生成するファイルはすべて `<game>/.shinki/` 以下に格納されます。セーブのバックアップや移行を行う前にゲームを終了してください。
 
-元の形式と汎用形式の違いは [Musica のセーブ仕様](docs/ja/cores/shinki-emu-musica.md#セーブ)をご覧ください。
-
-[ADV32 コア](docs/ja/cores/shinki-emu-adv32.md)は開発中です。
-
 </details>
+
+## エコシステムとアーキテクチャ
+
+ShinkiEMU は **Manager・ツール群** と **各エンジンコア** を分離し、安定した C ABI v3 契約を通じて各コアが独立して開発・リリースできる構成になっています：
+
+```mermaid
+flowchart LR
+  Manager["ShinkiEMU<br/>Manager · Headless · Patch · Metadata"]
+  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"]
+  Cores["独立コアリポジトリ<br/>shinki-emu-* とアダプターフォーク"]
+  Roukaku["RoukakuEngine<br/>共有ランタイム・メディア基盤"]
+
+  Manager <-->|"動的ロード (C ABI v3)"| Cores
+  Manager --> CoreKit
+  Cores --> CoreKit
+  Manager --> Roukaku
+  Cores --> Roukaku
+```
+
+- **UI、ストア連携、メタデータ、パッチ、パッケージングの改善** → **このリポジトリ**（`ShinkiEMU`）へ PR を送ってください。
+- **新規コアの開発やエンジン固有の不具合修正** → [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) または [`Project-Shinkirou`](https://github.com/Project-Shinkirou) 配下の対象コアリポジトリから着手してください。
 
 ## コミュニティと参加方法
 
@@ -160,7 +179,7 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 
 ## 謝辞
 
-外部コアは、以下のオープンソースエンジン実装を利用しています。作者とコントリビューターの皆様に感謝します。`shinki.emu.musica` と `shinki.emu.cmvs` は ShinkiEMU の独自実装です。
+外部コアは、以下のオープンソースエンジン実装を利用しています。作者とコントリビューターの皆様に感謝します。`shinki.emu.musica`、`shinki.emu.cmvs`、`shinki.emu.adv32`、`shinki.emu.lucifen` は ShinkiEMU の独自実装です。
 
 | コア | エンジン系統 | アップストリーム | 作者・組織 | ライセンス |
 |---|---|---|---|---|
@@ -176,10 +195,10 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 | `krkr2` | KiriKiri | [2468785842/krkr2](https://github.com/2468785842/krkr2) | KiriKiri 著作権者 W.Dee and contributors、KrKr2 contributors | [KiriKiri と同梱コンポーネントのライセンス](https://github.com/2468785842/krkr2/blob/dca7264572a63e753c1b07ca7053513d1751ce70/LICENSE) |
 | `impacto` | MAGES. | [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto) | Committee of Zero and contributors（[@CommitteeOfZero](https://github.com/CommitteeOfZero)） | [ISC](https://github.com/CommitteeOfZero/impacto/blob/3706ddd89d4ad4aed0e32e127355c4251f22e574/LICENSE) |
 
-上流の出典は [`build/cores.toml`](build/cores.toml) に、アダプターの正確なコミットは [`Cargo.lock`](Cargo.lock) に記録されています。第三者ライセンスの詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。
+上流の出典は [`build/cores.toml`](build/cores.toml) に、審査済みコアプロデューサーのコミットは [`build/core-producers.toml`](build/core-producers.toml) に記録されています。第三者ライセンスの詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。
 
 ## ライセンスとブランド
 
-プロジェクト独自コードは [MIT](LICENSE-MIT) または [Apache-2.0](LICENSE-APACHE) のデュアルライセンスです。外部コア・依存ライブラリ・素材には元のライセンスが適用され（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [ORIGINS.md](ORIGINS.md)）。配布時は対応ソースや再リンクに関するライセンス条件も満たす必要があります。ブランドアセットとガイドラインは [Assets/Branding/BRANDING.md](Assets/Branding/BRANDING.md) をご覧ください。
+プロジェクト独自コードは [MIT](LICENSE-MIT) または [Apache-2.0](LICENSE-APACHE) のデュアルライセンスです。外部コア・依存ライブラリ・素材には元のライセンスが適用されます（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [ORIGINS.md](ORIGINS.md)）。配布時は対応ソースや再リンクに関するライセンス条件も満たす必要があります。ブランドアセットとガイドラインは [Assets/Branding/BRANDING.md](Assets/Branding/BRANDING.md) をご覧ください。
 
 共有ランタイムライブラリは姉妹プロジェクトの [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine) から提供されています。
