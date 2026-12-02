@@ -36,6 +36,73 @@ local function filepack_version(ctx, input)
         "Expected a supported FilePack archive with a bounded index")
 end
 
+local function feed_checksum(state, bytes)
+    local low, high, first, second = state[1], state[2], state[3], state[4]
+    local function packed_add(a, b)
+        return (a % 65536 + b % 65536) % 65536
+            + (math.floor(a / 65536) + math.floor(b / 65536)) % 65536 * 65536
+    end
+    for offset = 0, buffer.len(bytes) - 8, 8 do
+        first = (first + 0x93a7) % 65536
+        second = (second + 0xa357) % 65536
+        local mask = first + second * 65536
+        low = bit32.lrotate(packed_add(low, bit32.bxor(buffer.readu32(bytes, offset), mask)), 3)
+        high = bit32.lrotate(packed_add(high, bit32.bxor(buffer.readu32(bytes, offset + 4), mask)), 3)
+    end
+    state[1], state[2], state[3], state[4] = low, high, first, second
+end
+
+local function finish_checksum(state)
+    local function signed(value)
+        return (value + 32768) % 65536 - 32768
+    end
+    return (signed(state[1]) * signed(state[2])
+        + signed(math.floor(state[1] / 65536)) * signed(math.floor(state[2] / 65536))) % 4294967296
+end
+
+local function write_index(out, records, index_size, data_end, unicode_names)
+    local trailer = if unicode_names then 1024 else 0
+    local index, at = buffer.create(index_size + trailer + 28), 0
+    local seed = 0
+    if unicode_names then
+        local initial = { 0, 0, 0, 0 }
+        feed_checksum(initial, buffer.create(256))
+        seed = bit32.band(finish_checksum(initial), 0x0fffffff)
+    end
+    for _, record in ipairs(records) do
+        local name = record.name
+        local length = if unicode_names then buffer.len(name) / 2 else #name
+        buffer.writeu16(index, at, length)
+        at += 2
+        if unicode_names then
+            local salt = bit32.band(bit32.bxor(length * length, length, 0x3e13, bit32.rshift(seed, 16), seed), 0xffff)
+            local state = salt
+            for unit = 0, length - 1 do
+                state = (state * 8 + salt + unit) % 65536
+                buffer.writeu16(index, at, bit32.bxor(buffer.readu16(name, unit * 2), state))
+                at += 2
+            end
+        else
+            for offset = 1, length do
+                local key = (bit32.bxor(offset % 256, 250) + offset) % 256
+                buffer.writeu8(index, at, bit32.bxor(string.byte(name, offset), key))
+                at += 1
+            end
+        end
+        buffer.writeu32(index, at, record.offset)
+        buffer.writeu32(index, at + 8, record.size)
+        buffer.writeu32(index, at + 12, record.size)
+        if unicode_names then buffer.writeu32(index, at + 24, record.checksum) end
+        at += if unicode_names then 28 else 24
+    end
+    at += trailer
+    buffer.writestring(index, at, if unicode_names then "FilePackVer3.1\0\0" else "FilePackVer1.0\0\0")
+    buffer.writeu32(index, at + 16, #records)
+    buffer.writeu32(index, at + 20, data_end)
+    out:write(data_end, index)
+    out:close()
+end
+
 local function write_launcher_overlay(ctx, input, destination, gbk_paths)
     ctx.check("QLIE text encoding list", gbk_paths == nil or type(gbk_paths) == "table", "Invalid GBK paths")
     gbk_paths = gbk_paths or {}
@@ -43,7 +110,7 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
         ctx.check("QLIE text encoding path", type(path) == "string" and #path > 0, "Invalid GBK path")
     end
     local reader = ctx.load("common/silvana_vfs.luau")
-    local entries, read = reader.open(ctx, input)
+    local entries, read, unicode_names = reader.open(ctx, input)
     local out = ctx.create(destination)
     local records, position, index_size = {}, 0, 0
     local resources = { s = true, txt = true, dat = true, b = true, png = true, jpg = true, jpeg = true,
@@ -53,6 +120,7 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
         local extension = string.match(path, "%.([a-z0-9]+)$")
         if resources[extension] and not string.match(path, "^savedata/")
             and not string.match(path, "^script/dvdmediacheck/")
+            and not string.match(path, "^script/mediacheck/")
         then
             if string.match(path, "^/") or string.find(path, ":", 1, true) then
                 ctx.fail("PATH", "Absolute member in the launcher")
@@ -73,6 +141,12 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
                 end
             end
             local beginning = position
+            local checksum = { 0, 0, 0, 0 }
+            local function append(block)
+                if unicode_names then feed_checksum(checksum, block) end
+                out:write(position, block)
+                position += buffer.len(block)
+            end
             local text_resource = extension == "s" or extension == "txt" or path == "system/etc/game.dat"
                 or path == "system/voice/voicedata.dat" or path == "system/font/fontdata.dat"
             if convert or text_resource then
@@ -102,41 +176,20 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
                     buffer.copy(text, 2, native)
                     if buffer.len(text) > 16 * 1024 * 1024 then ctx.fail("BOUNDS", "QLIE text resource is too large") end
                 end
-                out:write(position, text)
-                position += buffer.len(text)
+                append(text)
             else
-                read(entry, function(block)
-                    out:write(position, block)
-                    position += buffer.len(block)
-                end)
+                read(entry, append)
             end
             if position >= 1024 * 1024 * 1024 then ctx.fail("BOUNDS", "QLIE overlay exceeds 1 GiB") end
-            records[#records + 1] = { name = entry.raw, offset = beginning, size = position - beginning }
-            index_size += 26 + #entry.raw
+            local name = if unicode_names then ctx.encoding.encode(path, "utf16le") else entry.raw
+            records[#records + 1] = { name = name, offset = beginning,
+                size = position - beginning, checksum = finish_checksum(checksum) }
+            index_size += if unicode_names then 30 + buffer.len(name) else 26 + #name
         end
     end
     ctx.check("QLIE launcher resources", #records > 0 and index_size <= 16 * 1024 * 1024,
         "Launcher has no supported resource archive")
-    local index, at = buffer.create(index_size + 28), 0
-    for _, record in ipairs(records) do
-        local name = record.name
-        buffer.writeu16(index, at, #name)
-        at += 2
-        for offset = 1, #name do
-            local key = (bit32.bxor(offset % 256, 250) + offset) % 256
-            buffer.writeu8(index, at, bit32.bxor(string.byte(name, offset), key))
-            at += 1
-        end
-        buffer.writeu32(index, at, record.offset)
-        buffer.writeu32(index, at + 8, record.size)
-        buffer.writeu32(index, at + 12, record.size)
-        at += 24
-    end
-    buffer.writestring(index, at, "FilePackVer1.0\0\0")
-    buffer.writeu32(index, at + 16, #records)
-    buffer.writeu32(index, at + 20, position)
-    out:write(position, index)
-    out:close()
+    write_index(out, records, index_size, position, unicode_names)
 end
 
 return {

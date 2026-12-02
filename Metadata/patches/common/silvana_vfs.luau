@@ -117,14 +117,19 @@ function vfs.open(ctx, source)
     local key = archive_key(ctx, parsed)
     local directory = ctx.crypto.newdes(file:bytes(start, length), key, true)
     local pool = buffer.readstring(directory, 0, names)
-    local entries, seen = {}, {}
+    local entries, seen, unicode_names = {}, {}, false
     for index = 0, count - 1 do
         local row = names + index * 16
         local name = buffer.readu32(directory, row)
         local last = string.find(pool, "\0", name + 1, true)
         require_layout(ctx, name < names and last ~= nil and last > name + 1, "Invalid Silvana resource name")
         local raw = string.sub(pool, name + 1, last - 1)
-        local path = ctx.encoding.decode(buffer.fromstring(raw), "cp932")
+        local encoded = buffer.fromstring(raw)
+        local cp932, path = pcall(ctx.encoding.decode, encoded, "cp932")
+        if not cp932 then
+            path = ctx.encoding.decode(encoded, "gbk")
+            unicode_names = true
+        end
         path = string.lower(string.gsub(path, "\\", "/"))
         require_layout(ctx, #raw <= 1024 and not seen[path], "Duplicate or oversized Silvana resource name")
         seen[path] = true
@@ -132,9 +137,14 @@ function vfs.open(ctx, source)
             size = buffer.readu32(directory, row + 8), flags = buffer.readu32(directory, row + 12) }
     end
     local function read(entry, consume)
+        if entry.size == 0 then
+            require_layout(ctx, entry.offset >= parsed.overlay and entry.offset <= start,
+                "Invalid empty Silvana resource")
+            return
+        end
         local blocks = math.ceil(entry.size / chunk_size)
         local lengths = entry.offset - blocks * 4
-        require_layout(ctx, entry.flags == 0x33 and entry.size > 0 and entry.size <= 512 * 1024 * 1024
+        require_layout(ctx, entry.flags == 0x33 and entry.size <= 512 * 1024 * 1024
             and lengths >= parsed.overlay and entry.offset <= start, "Unsupported Silvana resource extent")
         local sizes = file:bytes(lengths, blocks * 4)
         local offset = entry.offset
@@ -156,7 +166,7 @@ function vfs.open(ctx, source)
             offset += stored
         end
     end
-    return entries, read
+    return entries, read, unicode_names
 end
 
 return vfs
