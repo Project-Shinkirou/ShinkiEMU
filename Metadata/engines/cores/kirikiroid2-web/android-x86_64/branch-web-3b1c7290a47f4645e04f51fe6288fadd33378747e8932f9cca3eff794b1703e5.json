@@ -1,0 +1,27 @@
+{
+  "abi": "shinki.emu.native.c.v3",
+  "display_name": "KiriKiri2",
+  "family_name": "KiriKiri",
+  "identity": {
+    "adapter": {
+      "branch": "shinki-common63",
+      "commit": "3a773d6abbc20334d2d23c134e245c5cc3607224",
+      "repo": "https://github.com/Project-Shinkirou/kirikiroid2-web"
+    },
+    "release_sequence": 6,
+    "upstream": {
+      "commit": "2028cbccaa91498bd36f270d349ae711d0e8fed3",
+      "ref_kind": "branch",
+      "ref_name": "web",
+      "repo": "https://github.com/fenghengzhi/kirikiroid2-web"
+    }
+  },
+  "license": "(MIT OR Apache-2.0) AND LicenseRef-KiriKiri2",
+  "platform": "android-x86_64",
+  "plugin_id": "kirikiroid2-web",
+  "release_tag": "web-2028cbcc-shinki-6",
+  "sha256": "1d228dbcdf438857d0310de40ae8dd1a04255316cda1d84c36525db8f6150eb3",
+  "size": 97790252,
+  "url": "https://github.com/Project-Shinkirou/kirikiroid2-web/releases/download/web-2028cbcc-shinki-6/shinki-emu-core-kirikiroid2-web-branch-web-3b1c7290a47f4645e04f51fe6288fadd33378747e8932f9cca3eff794b1703e5-android-x86_64.zip",
+  "version": "branch-web-3b1c7290a47f4645e04f51fe6288fadd33378747e8932f9cca3eff794b1703e5"
+}
