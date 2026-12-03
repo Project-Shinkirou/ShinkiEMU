@@ -266,8 +266,10 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
         "shinki.emu.lucifen" => "shinki-emu-lucifen",
         "shinki.emu.musica" => "shinki-emu-musica",
         "whitealbum2-Android" => "shinki-leaf",
-        "art3m1s-core" | "cmvs-rs" | "ethornell-rs" | "impacto" | "kirikiroid2-web" | "krkr2"
-        | "ReMinori" | "renpy" | "rfvp" | "sena-rs" | "siglus_rs" => plugin_id,
+        "art3m1s-core" | "cmvs-rs" | "CrySirror" | "ethornell-rs" | "impacto"
+        | "kirikiroid2-web" | "krkr2" | "ReMinori" | "renpy" | "rfvp" | "sena-rs" | "siglus_rs" => {
+            plugin_id
+        }
         _ => return None,
     })
 }
@@ -359,6 +361,7 @@ mod tests {
             ("whitealbum2-Android", "shinki-leaf"),
             ("art3m1s-core", "art3m1s-core"),
             ("cmvs-rs", "cmvs-rs"),
+            ("CrySirror", "CrySirror"),
             ("ethornell-rs", "ethornell-rs"),
             ("impacto", "impacto"),
             ("kirikiroid2-web", "kirikiroid2-web"),
