@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Local resource-only recipe. release.json binds the original directory, archive
 -- name, and SHA-256. The patch input is translation.pack or a Silvana launcher
 -- named in release.launcher. gbk_paths resolves ambiguous text encodings using

@@ -57,6 +57,17 @@ default. To enable it for a headless session, pass a configuration file containi
 
 The option applies to the recognized QLIE DVD verification script module.
 
+Run the example Luau recipe with a patch input directory containing a
+release manifest and either a Chinese FilePack overlay or a Silvana
+launcher listed in the manifest. The recipe binds the input to the original
+release archive by SHA-256 and writes a new game directory.
+
+```sh
+shinki-emu-manager patch apply --source game --patch translation \
+  --script Source/Tools/shinki-emu-patch/examples/qlie-overlay/qlie-overlay-local.luau \
+  --output game-zh
+```
+
 The QLIE Chinese resource recipe selects the `zh-Hans` system font. When
 importing a Silvana launcher, it also enables resolution of CP932 resource
 names retained in GBK scripts. Pass these settings in a standalone headless

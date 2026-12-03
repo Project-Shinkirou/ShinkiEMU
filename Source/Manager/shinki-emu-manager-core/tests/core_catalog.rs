@@ -35,12 +35,21 @@ fn consume_generated(cores: &toml::Value, targets: &str, target: &str, enabled: 
     // data, using the host compiler. This executes Android data consumption on
     // Windows without pretending to cross-link or run an Android application.
     let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core_catalog.rs");
+    let rows = cores["cores"].as_array().unwrap();
+    let count = rows.len()
+        + rows
+            .iter()
+            .map(|row| {
+                row.get("logical_cores")
+                    .and_then(toml::Value::as_array)
+                    .map_or(0, Vec::len)
+            })
+            .sum::<usize>();
     let mut consumer = format!(
         "#[path = {:?}] mod catalog;\nfn main() {{\nassert!(!std::path::Path::new(\"cores\").exists());\nassert!(catalog::lookup(\"unknown.external.plugin\").is_none());\nassert_eq!(catalog::entries().len(), {});\n",
         module.to_str().unwrap(),
-        cores["cores"].as_array().unwrap().len()
+        count
     );
-    let rows = cores["cores"].as_array().unwrap();
     for core in rows {
         let id = core["id"].as_str().unwrap();
         let family = core["family_id"].as_str().unwrap();
@@ -63,6 +72,16 @@ fn consume_generated(cores: &toml::Value, targets: &str, target: &str, enabled: 
         consumer.push_str(&format!(
             "assert_eq!(entry.android_dynamic.map(|policy| policy.requires_context), {requires_context:?});\n"
         ));
+        consumer.push_str(&format!("assert_eq!(entry.package_id, {id:?});\n"));
+        if let Some(logical) = core.get("logical_cores").and_then(toml::Value::as_array) {
+            for entry in logical {
+                let alias = entry["id"].as_str().unwrap();
+                let family = entry["family_id"].as_str().unwrap();
+                consumer.push_str(&format!(
+                    "let entry = catalog::lookup({alias:?}).unwrap();\nassert_eq!((entry.package_id, entry.family_id, entry.first_party, entry.supported), ({id:?}, {family:?}, {first_party}, {supported}));\nassert_eq!(entry.android_dynamic.map(|policy| policy.requires_context), {requires_context:?});\n"
+                ));
+            }
+        }
     }
     consumer.push_str("}\n");
     let source = root.path().join("consumer.rs");

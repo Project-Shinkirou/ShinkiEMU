@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Offline legacy packaging only; native engine formats use their native readers.
 local binary = {}
 local MAX = 9007199254740991

@@ -72,10 +72,14 @@ pub fn generate(cores: &str, targets: &str, target: &str) -> Result<String, Stri
                 let id = text(logical, "id")?;
                 let family = text(logical, "family_id")?;
                 let name = text(logical, "family_name")?;
-                if !valid_plugin_id(id) || !valid_family_id(family) || name.trim().is_empty()
+                if !valid_plugin_id(id)
+                    || !valid_family_id(family)
+                    || name.trim().is_empty()
                     || !ids.insert(id)
                 {
-                    return Err(format!("invalid or duplicate logical core {id} in {plugin_id}"));
+                    return Err(format!(
+                        "invalid or duplicate logical core {id} in {plugin_id}"
+                    ));
                 }
                 let name = *family_names.entry(family).or_insert(name);
                 writeln!(output,
@@ -92,13 +96,20 @@ pub fn generate(cores: &str, targets: &str, target: &str) -> Result<String, Stri
 }
 
 fn valid_plugin_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128
-        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 fn valid_family_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.as_bytes()[0].is_ascii_lowercase()
-        && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    !id.is_empty()
+        && id.len() <= 64
+        && id.as_bytes()[0].is_ascii_lowercase()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 fn text<'a>(value: &'a toml::Value, key: &str) -> Result<&'a str, String> {

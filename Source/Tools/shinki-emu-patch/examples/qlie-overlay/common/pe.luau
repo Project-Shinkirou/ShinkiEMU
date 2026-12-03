@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 -- Data-only PE inspection for necessary offline legacy packaging.
 local pe = {}
 local contexts = setmetatable({}, { __mode = "k" })

@@ -160,7 +160,8 @@ unsafe fn initialize_android_context(
 }
 
 // The extension table and any API it selects borrow the resident library.
-type SelectCore = unsafe extern "C" fn(abi::Bytes, *mut *const abi::CoreApi, *mut abi::Error) -> abi::Status;
+type SelectCore =
+    unsafe extern "C" fn(abi::Bytes, *mut *const abi::CoreApi, *mut abi::Error) -> abi::Status;
 
 #[derive(Clone, Copy)]
 enum CoreSelection<'a> {
@@ -175,36 +176,57 @@ struct MultiCoreV1 {
     select_plugin: Option<SelectCore>,
 }
 
-unsafe fn select_core_api(api: abi::CoreApi, selection: CoreSelection<'_>) -> Result<abi::CoreApi, FamilyLoadError> {
+unsafe fn select_core_api(
+    api: abi::CoreApi,
+    selection: CoreSelection<'_>,
+) -> Result<abi::CoreApi, FamilyLoadError> {
     let mut extension = std::ptr::null();
     let status = unsafe {
-        api.extension.unwrap()(abi::Bytes::from_static(b"shinki.emu.multi_core"), 1, &mut extension)
+        api.extension.unwrap()(
+            abi::Bytes::from_static(b"shinki.emu.multi_core"),
+            1,
+            &mut extension,
+        )
     };
     if status == abi::UNSUPPORTED && extension.is_null() {
         return Ok(api);
     }
     let extension = extension.cast::<MultiCoreV1>();
-    if status != abi::OK || extension.is_null() || !extension.is_aligned()
+    if status != abi::OK
+        || extension.is_null()
+        || !extension.is_aligned()
         || unsafe { (*extension).size } < std::mem::size_of::<MultiCoreV1>() as u32
     {
         return Err(FamilyLoadError::AbiLayout);
     }
     let (select, identity) = match selection {
-        CoreSelection::Game(game) => (unsafe { (*extension).select_game }, game.to_str().ok_or(FamilyLoadError::InvalidPath)?),
+        CoreSelection::Game(game) => (
+            unsafe { (*extension).select_game },
+            game.to_str().ok_or(FamilyLoadError::InvalidPath)?,
+        ),
         CoreSelection::Plugin(id) => (unsafe { (*extension).select_plugin }, id),
     };
     let select = select.ok_or(FamilyLoadError::AbiLayout)?;
     let mut selected = std::ptr::null();
     let mut error = abi::Error::default();
-    let status = unsafe { select(abi::Bytes::new(identity.as_bytes()), &mut selected, &mut error) };
+    let status = unsafe {
+        select(
+            abi::Bytes::new(identity.as_bytes()),
+            &mut selected,
+            &mut error,
+        )
+    };
     checked("select_core", status, error).map_err(FamilyLoadError::DescriptorError)?;
-    if selected.is_null() || !selected.is_aligned()
+    if selected.is_null()
+        || !selected.is_aligned()
         || !unsafe { (*selected).header }.accepts::<abi::CoreApi>()
     {
         return Err(FamilyLoadError::AbiLayout);
     }
     let selected = unsafe { *selected };
-    selected.validate().map_err(|_| FamilyLoadError::AbiLayout)?;
+    selected
+        .validate()
+        .map_err(|_| FamilyLoadError::AbiLayout)?;
     Ok(selected)
 }
 

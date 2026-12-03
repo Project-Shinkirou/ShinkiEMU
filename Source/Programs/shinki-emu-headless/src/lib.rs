@@ -257,8 +257,8 @@ fn run(arguments: Arguments) -> Result<RunReport> {
     files::copy_game(&arguments.game_dir, &game)?;
     let extracted = private.path().join("core");
     let library = files::library(&PathBuf::from(&arguments.core), &extracted)?;
-    let mut plugin =
-        LoadedFamilyPlugin::load_for_game(library, &game).map_err(|error| Error::Run(error.to_string()))?;
+    let mut plugin = LoadedFamilyPlugin::load_for_game(library, &game)
+        .map_err(|error| Error::Run(error.to_string()))?;
     if let Some(device) = &arguments.audio_device {
         if !plugin.configuration().iter().any(|field| {
             field.id == "headless_audio_device"

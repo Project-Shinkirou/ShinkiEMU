@@ -71,6 +71,18 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 | `mages` | MPK v2 有界完整索引和资源范围 | MPK 证明家族，不代表 Impacto 选定运行 profile 可用 |
 | `renpy` | RPA2/3、RPC2，或旧 zlib-RPYC 中完整 pickle opcode 流声明的序列化 renpy.ast 对象 | 只检查字节，不导入、构造或执行 pickle；通用 zlib/pickle、RPA1、纯源码保持未知 |
 
+CrySirror 的 33 个逻辑核心共用一个动态库。Manager 按下列安装布局识别游戏，所有规则共用目录扫描预算。
+
+| 引擎 | 识别方式 |
+| --- | --- |
+| AVG32、RealLive | Gameexe.ini 配合 PDT 资源或 Seen.txt |
+| CatSystem2、System4、CVNS、ExHibit | 启动配置及其声明的 KIF、AIN、PSS 或 RLD 资源 |
+| Majiro、SugarPot、codeX RScript、N-System、N2System、WillPlus | 资源包索引边界、启动资源包和引擎标记 |
+| System-NNN、Malie | 安装目录中的启动文件，或引擎配置与加密资源包。回调 ABI 和资源包配置由所选核心检查 |
+| CM3D2、COM3D2、AmanatsuLocation、Unity | 播放器数据目录、序列化设置、脚本资源包以及 Mono 或 IL2CPP 布局 |
+| Cocos2d-x、TyranoScript、Flash、Naughty Dog | Lua 或 JavaScript 入口、KAG 脚本、独立 SWF，或 PS3 游戏资源包及清单 |
+
+
 扫描只用限量读取的文件签名、结构和声明路径，不依赖引擎格式库，也不按作品名匹配。游戏库和核心列表使用扫描结果、只含元数据的 `core_catalog` 和已校验的 `core.json`，不会为此查询原生核心。仅有候选证据时不会自动绑定核心。
 
 用户显式准备高级配置、诊断或启动时，owner 才异步激活选定 plugin；诊断不打开游戏。启动使用选定核心的新鲜 probe，并保留 open 前的再次校验。已驻留核心及暂存更新仍遵守重启语义，不自动换用其他实现。未知 plugin 和裸库保留可见诊断，不靠自动 query 补全信息。

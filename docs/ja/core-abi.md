@@ -71,6 +71,18 @@ Select.ini の最初の有効な TAB 区切り append も解決し、範囲外�
 | `mages` | MPK v2 の有界な完全索引とリソース範囲 | family 識別は Impacto の実行 profile 対応を保証しない |
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC の完全な pickle opcode 列が示す renpy.ast オブジェクト | バイトだけを調べ、pickle の import・構築・実行はしない。汎用 zlib/pickle、RPA1、ソースのみは未識別 |
 
+CrySirror パッケージの 33 個の論理コアは、1 つの動的ライブラリを共有します。Manager は次のインストール構成を認識します。各チェックにはディレクトリ走査と共通の上限が適用されます。
+
+| エンジン | 確認するリソース |
+| --- | --- |
+| AVG32、RealLive | Gameexe.ini と PDT リソース、または Seen.txt |
+| CatSystem2、System4、CVNS、ExHibit | 起動設定と、設定が指定する KIF、AIN、PSS、RLD リソース |
+| Majiro、SugarPot、codeX RScript、N-System、N2System、WillPlus | アーカイブ索引の範囲、起動用アーカイブ、エンジン固有のマーカー |
+| System-NNN、Malie | インストール済みの起動ファイル、またはエンジン設定と暗号化アーカイブ。ABI とアーカイブのプロファイルは選択したコアが確認します |
+| CM3D2、COM3D2、AmanatsuLocation、Unity | プレイヤーデータ、シリアライズされた設定、スクリプトアーカイブ、Mono または IL2CPP の構成 |
+| Cocos2d-x、TyranoScript、Flash、Naughty Dog | Lua または JavaScript の起動スクリプト、KAG スクリプト、SWF、PS3 ゲームのアーカイブと一覧 |
+
+
 検出器はサイズを制限したファイル署名、構造と宣言されたパスを使い、エンジン固有の形式ライブラリや作品名には依存しません。Manager のスキャン・ライブラリ・コア一覧は Detector、メタデータだけの `core_catalog`、検証済みの `core.json` を使い、ネイティブ provider を query しません。候補だけではコアを自動選択しません。
 
 高度な設定、診断、起動を明示的に要求した場合だけ、owner が選択した plugin を非同期に有効化します。診断ではゲームを開きません。起動は選択コアだけを新しく probe し、open 前の再検証も維持します。常駐コアの更新には従来どおり再起動が必要で、別実装への自動フォールバックはありません。未知の plugin や単独ライブラリは自動 query せず、診断対象として表示します。

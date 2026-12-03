@@ -25,7 +25,8 @@ pub(super) fn recognize<T: DetectionTree>(
     }
     advdata.inspect(scan, root)?;
 
-    directory.inspect_children(scan, root, &siglus)
+    directory.inspect_children(scan, root, &siglus)?;
+    crysirror::recognize(scan, root, &directory.files, &directory.children)
 }
 
 fn lookahead_child(parent: &Path, name: &OsStr) -> bool {
@@ -63,11 +64,10 @@ impl Directory {
             if kind == EntryKind::File {
                 files.push(relative.join(name));
             } else if kind == EntryKind::Directory {
-                if lookahead_child(relative, &name) {
-                    children.push(relative.join(name));
-                } else {
-                    other_directory(name);
+                if !lookahead_child(relative, &name) {
+                    other_directory(name.clone());
                 }
+                children.push(relative.join(name));
             }
             Ok(())
         })?;
@@ -90,13 +90,13 @@ impl Directory {
     }
 
     fn inspect_children<T: DetectionTree>(
-        self,
+        &self,
         scan: &mut Scan<'_, T>,
         root: &Path,
         siglus: &SelectedRoot,
     ) -> DetectionResult<()> {
-        for path in self.children {
-            inspect_directory(scan, root, &path, siglus)?;
+        for path in self.children.iter().filter(|path| is_lookahead(path)) {
+            inspect_directory(scan, root, path, siglus)?;
         }
         Ok(())
     }

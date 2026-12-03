@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT OR Apache-2.0
 local vfs = {}
 local u32_max = 4294967296
 local chunk_size = 65536
