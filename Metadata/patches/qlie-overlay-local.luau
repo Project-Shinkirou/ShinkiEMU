@@ -111,6 +111,32 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
     end
     local reader = ctx.load("common/silvana_vfs.luau")
     local entries, read, unicode_names = reader.open(ctx, input)
+    local function legacy_marker(value)
+        return ctx.encoding.decode(ctx.encoding.encode(value, "cp932"), "gbk")
+    end
+    local voice, speaker_open, speaker_close, alias = legacy_marker("％"),
+        legacy_marker("【"), legacy_marker("】"), legacy_marker("＠")
+    local function decode_gbk_script(text, is_script)
+        local unicode = ctx.encoding.decode(text, "gbk")
+        if not is_script then return unicode end
+        -- Some launchers encode dialogue in GBK and keep CP932 reader markers.
+        -- Interpret them only at native voice and speaker field boundaries.
+        return (string.gsub(unicode, "[^\r\n]+", function(line)
+            local indent, body = string.match(line, "^([ \t]*)(.*)$")
+            local voice_name = string.sub(body, #voice + 1)
+            if string.sub(body, 1, #voice) == voice and string.match(voice_name, "^[%w_]") then
+                return indent .. "％" .. voice_name
+            end
+            if string.sub(body, 1, #speaker_open) == speaker_open
+                and string.sub(body, -#speaker_close) == speaker_close
+            then
+                local name = string.sub(body, #speaker_open + 1, -#speaker_close - 1)
+                name = string.gsub(name, alias, "＠")
+                return indent .. "【" .. name .. "】"
+            end
+            return line
+        end))
+    end
     local out = ctx.create(destination)
     local records, position, index_size = {}, 0, 0
     local resources = { s = true, txt = true, dat = true, b = true, png = true, jpg = true, jpeg = true,
@@ -159,14 +185,14 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
                 local mark = if used >= 2 then buffer.readu16(text, 0) else 0
                 local unicode
                 if convert then
-                    unicode = ctx.encoding.decode(text, "gbk")
+                    unicode = decode_gbk_script(text, extension == "s")
                 elseif mark ~= 0xfeff then
                     local utf8, decoded = pcall(ctx.encoding.decode, text, "utf8")
                     if utf8 and string.find(decoded, "[\128-\255]") then
                         unicode = if string.sub(decoded, 1, 3) == "\239\187\191"
                             then string.sub(decoded, 4) else decoded
                     elseif not utf8 and not pcall(ctx.encoding.decode, text, "cp932") then
-                        unicode = ctx.encoding.decode(text, "gbk")
+                        unicode = decode_gbk_script(text, extension == "s")
                     end
                 end
                 if unicode ~= nil then
