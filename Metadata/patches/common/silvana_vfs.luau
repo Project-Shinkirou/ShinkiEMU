@@ -52,20 +52,19 @@ local function lzss(ctx, input, first, stored, expected)
 end
 
 local function archive_key(ctx, parsed)
-    local loader, marker
+    local loader
     for _, section in ipairs(parsed.sections) do
         if section.name == ".adata" then loader = section end
-        if section.name == ".Silvana" then marker = section end
     end
-    require_layout(ctx, parsed.machine == 0x14c and marker ~= nil and loader ~= nil,
+    require_layout(ctx, parsed.machine == 0x14c and loader ~= nil,
         "Unsupported Silvana PE32 sections")
     local stub = parsed.entry_rva - 8
     local inside = stub - loader.rva
     require_layout(ctx, inside >= 0 and inside <= loader.size - 0x1340
         and loader.size <= 1024 * 1024, "Unsupported Silvana PE32 loader layout")
     local code = parsed.reader:bytes(loader.offset + inside, loader.size - inside)
-    -- The supported stub has a short entry jump, then a two-call loader
-    -- descriptor. Offsets are relative to the relocated .adata section.
+    -- Releases share the stub even when a separate .Silvana section is absent.
+    -- Validate the short entry jump and two-call descriptor inside .adata.
     require_layout(ctx, buffer.readu16(code, 8) == 0x16eb and buffer.readu8(code, 0x12d8) == 0x60
         and buffer.readu8(code, 0x12d9) == 0xe8 and buffer.readu8(code, 0x132d) == 0xe8,
         "Unsupported Silvana loader entry")
