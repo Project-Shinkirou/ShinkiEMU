@@ -144,8 +144,16 @@ impl Fixture {
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(scripts.join("common")).unwrap();
         fs::write(source.join("public.mys"), &self.bytes).unwrap();
-        fs::write(scripts.join("common/molebox.luau"), metadata_paths::read("patches/common/molebox.luau")).unwrap();
-        fs::write(scripts.join("common/binary.luau"), metadata_paths::read("patches/common/binary.luau")).unwrap();
+        fs::write(
+            scripts.join("common/molebox.luau"),
+            metadata_paths::read("patches/common/molebox.luau"),
+        )
+        .unwrap();
+        fs::write(
+            scripts.join("common/binary.luau"),
+            metadata_paths::read("patches/common/binary.luau"),
+        )
+        .unwrap();
         let script = scripts.join("public.luau");
         fs::write(&script, format!(r#"return {{id="public-mys",version=1,title="Public STELPACK fixture",apply=function(ctx)
             local m = ctx.load("common/molebox.luau")

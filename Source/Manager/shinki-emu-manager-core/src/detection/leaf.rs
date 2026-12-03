@@ -4,12 +4,7 @@ use super::*;
 use std::collections::HashMap;
 
 impl<T: DetectionTree> Scan<'_, T> {
-    pub(super) fn leaf(
-        &mut self,
-        path: &Path,
-        source: &mut Source,
-        head: &[u8],
-    ) -> ScanResult<()> {
+    pub(super) fn leaf(&mut self, path: &Path, source: &mut Source, head: &[u8]) -> ScanResult<()> {
         // The game root directly contains its scenario bank. An archive in a
         // lookahead directory belongs to that candidate, not to its parent.
         require(path.parent() == Some(Path::new("")))?;
@@ -122,7 +117,11 @@ mod tests {
     #[test]
     fn rejects_unpaired_empty_or_out_of_bounds_members() {
         for names in [
-            [(b"alpha.bnr".as_slice(), 1), (b"other.txt".as_slice(), 1), (b"asset", 1)],
+            [
+                (b"alpha.bnr".as_slice(), 1),
+                (b"other.txt".as_slice(), 1),
+                (b"asset", 1),
+            ],
             [(b"alpha.bnr", 1), (b"alpha.txt", 0), (b"asset", 1)],
             [(b"alpha.bnr", 1), (b"alpha.txt", 1), (b"asset", 2)],
         ] {
@@ -147,7 +146,11 @@ mod tests {
         )
         .unwrap();
         let cancel = NativeCancellation::new(1);
-        assert!(detect_game_directory(root.path(), &cancel).unwrap().is_empty());
+        assert!(
+            detect_game_directory(root.path(), &cancel)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(
             detect_game_directory(&child, &cancel).unwrap()[0].family_id,
             "leaf"

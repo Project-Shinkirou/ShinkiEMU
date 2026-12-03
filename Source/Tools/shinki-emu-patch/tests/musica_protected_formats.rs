@@ -7,7 +7,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-
 fn run(
     root: &Path,
     input: &[u8],
@@ -18,7 +17,11 @@ fn run(
     fs::create_dir_all(&source).unwrap();
     fs::create_dir_all(scripts.join("common")).unwrap();
     fs::write(source.join("public.bin"), input).unwrap();
-    fs::write(scripts.join("common/musica_acr.luau"), metadata_paths::read("patches/common/musica_acr.luau")).unwrap();
+    fs::write(
+        scripts.join("common/musica_acr.luau"),
+        metadata_paths::read("patches/common/musica_acr.luau"),
+    )
+    .unwrap();
     let script = scripts.join("public.luau");
     fs::write(&script, format!(r#"return {{ id = "public-musica-legacy", version = 1, title = "Public legacy data fixture", apply = function(ctx)
         local legacy = ctx.load("common/musica_acr.luau")

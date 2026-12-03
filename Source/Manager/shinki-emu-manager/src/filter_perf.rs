@@ -1,13 +1,19 @@
 //! Samples only successful stage draws while the debug window is open.
 use std::{
     collections::VecDeque,
-    sync::{Arc, atomic::{AtomicU8, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use shinki_emu_manager_core::model::FrameIdentity;
 
-use crate::{WgpuFrameContext, effects::{FilterEngine, FilterError, FilterTargets, gpu_checked}};
+use crate::{
+    WgpuFrameContext,
+    effects::{FilterEngine, FilterError, FilterTargets, gpu_checked},
+};
 
 pub const SAMPLE_LIMIT: usize = 120;
 const READBACK_SLOTS: usize = 4;
@@ -68,9 +74,14 @@ impl FilterPerfCapture {
         let period = context.queue.get_timestamp_period();
         let (gpu, gpu_status) = if period.is_finite()
             && period > 0.0
-            && context.device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+            && context
+                .device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY)
         {
-            match gpu_checked(context.device, || Ok(GpuReadback::new(context.device, stages.len(), period))) {
+            match gpu_checked(context.device, || {
+                Ok(GpuReadback::new(context.device, stages.len(), period))
+            }) {
                 Ok(readback) => (Some(readback), GpuTiming::Waiting),
                 Err(error) => {
                     tracing::warn!(event = "shinki.emu.filter.timestamp_setup_failed", %error);
@@ -128,7 +139,8 @@ impl FilterPerfCapture {
             stage.cpu.push(millis(*cpu));
         }
         if new_frame && let Some(previous) = self.previous_frame.replace(now) {
-            self.frame_interval.push(millis(now.duration_since(previous)));
+            self.frame_interval
+                .push(millis(now.duration_since(previous)));
         }
         if let Some(pool) = self.gpu.as_mut().filter(|pool| pool.has_slot()) {
             pool.map_submitted();
@@ -147,15 +159,23 @@ impl FilterPerfCapture {
         let gpu_ready = self.gpu_status == GpuTiming::Ready;
         FilterPerfSnapshot {
             frame_samples: self.host_frame.values.len(),
-            gpu_samples: if gpu_ready { self.stages[0].gpu.values.len() } else { 0 },
+            gpu_samples: if gpu_ready {
+                self.stages[0].gpu.values.len()
+            } else {
+                0
+            },
             host_frame_ms: self.host_frame.mean(),
             frame_interval_ms: self.frame_interval.mean(),
             gpu_status: self.gpu_status,
-            stages: self.stages.iter().map(|stage| FilterStageSample {
-                label: stage.label.clone(),
-                cpu_ms: stage.cpu.mean(),
-                gpu_ms: if gpu_ready { stage.gpu.mean() } else { None },
-            }).collect(),
+            stages: self
+                .stages
+                .iter()
+                .map(|stage| FilterStageSample {
+                    label: stage.label.clone(),
+                    cpu_ms: stage.cpu.mean(),
+                    gpu_ms: if gpu_ready { stage.gpu.mean() } else { None },
+                })
+                .collect(),
         }
     }
 
@@ -189,7 +209,10 @@ struct Samples {
 
 impl Default for Samples {
     fn default() -> Self {
-        Self { values: VecDeque::with_capacity(SAMPLE_LIMIT), sum: 0.0 }
+        Self {
+            values: VecDeque::with_capacity(SAMPLE_LIMIT),
+            sum: 0.0,
+        }
     }
 }
 
@@ -225,12 +248,14 @@ impl GpuReadback {
     fn new(device: &wgpu::Device, stages: usize, period: f32) -> Self {
         let count = stages as u32 * 2;
         let size = u64::from(count) * wgpu::QUERY_SIZE as u64;
-        let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shinki.emu.filter.timing"),
-            size,
-            usage,
-            mapped_at_creation: false,
-        });
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("shinki.emu.filter.timing"),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
         Self {
             queries: device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("shinki.emu.filter.timestamps"),
@@ -271,9 +296,14 @@ impl GpuReadback {
         let slot = self.next_slot();
         slot.status.store(PENDING, Ordering::Relaxed);
         let status = slot.status.clone();
-        slot.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            status.store(if result.is_ok() { READY } else { FAILED }, Ordering::Release);
-        });
+        slot.buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                status.store(
+                    if result.is_ok() { READY } else { FAILED },
+                    Ordering::Release,
+                );
+            });
         self.in_flight += 1;
     }
 
@@ -325,7 +355,10 @@ mod tests {
             samples.push(value as f64);
         }
         assert_eq!(samples.values.len(), SAMPLE_LIMIT);
-        assert_eq!(samples.mean(), Some((3.0 + (SAMPLE_LIMIT + 2) as f64) / 2.0));
+        assert_eq!(
+            samples.mean(),
+            Some((3.0 + (SAMPLE_LIMIT + 2) as f64) / 2.0)
+        );
     }
 
     #[test]

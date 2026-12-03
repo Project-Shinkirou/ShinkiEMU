@@ -374,11 +374,19 @@ impl Format4Filter {
             });
         }
         let groups = &geometry.bindings.as_ref().unwrap().groups;
-        for (index, ((pass, bind), (_, (x, y)))) in self.passes.iter().zip(groups).zip(&geometry.uniforms).enumerate() {
+        for (index, ((pass, bind), (_, (x, y)))) in self
+            .passes
+            .iter()
+            .zip(groups)
+            .zip(&geometry.uniforms)
+            .enumerate()
+        {
             let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("shinki.emu.effect.pass"),
                 timestamp_writes: super::engine::StageTimestamps::for_pass(
-                    timing, index == 0, index + 1 == self.passes.len(),
+                    timing,
+                    index == 0,
+                    index + 1 == self.passes.len(),
                 ),
             });
             compute.set_pipeline(&pass.pipeline);

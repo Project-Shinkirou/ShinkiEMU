@@ -197,7 +197,9 @@ impl Anime4kFilter {
             let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(pass.spec.entry),
                 timestamp_writes: super::engine::StageTimestamps::for_pass(
-                    timing, index == 0, index + 1 == self.passes.len(),
+                    timing,
+                    index == 0,
+                    index + 1 == self.passes.len(),
                 ),
             });
             compute.set_pipeline(&pass.pipeline);
@@ -436,7 +438,9 @@ mod tests {
                         Err(FilterError::TextureDimensions)
                     ));
                 }
-                filter.encode(&device, &mut encoder, input, output, None).unwrap();
+                filter
+                    .encode(&device, &mut encoder, input, output, None)
+                    .unwrap();
                 let actual = readback(&device, &queue, encoder, output);
                 assert_eq!(actual.len(), oracle.len());
                 let (byte, (&a, &b)) = actual

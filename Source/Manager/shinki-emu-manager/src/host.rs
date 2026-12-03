@@ -21,11 +21,15 @@ use crate::gamepad::GameInputPump;
 use crate::platform;
 use wiring::{FieldScope, Wiring};
 
-#[path = "host_filters.rs"]
-mod filters;
-#[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 #[path = "host_filter_perf.rs"]
 mod filter_perf;
+#[path = "host_filters.rs"]
+mod filters;
 #[path = "host_game_callbacks.rs"]
 mod game_callbacks;
 #[path = "host_library_callbacks.rs"]
@@ -725,7 +729,11 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     };
     let wiring = Wiring::new(&adapter, &controller, &gamepad);
     game_callbacks::install(&wiring, &renderer, &runtime_schedule);
-    #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        target_os = "windows",
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     filter_perf::install(adapter.window(), &renderer);
     settings_callbacks::install(&wiring, &restart);
     library_callbacks::install(&wiring);
@@ -1086,9 +1094,17 @@ fn select_wgpu_backend() -> Result<(), HostError> {
         };
     }
     settings.device_required_features |= crate::effects::FilterEngine::format4_features();
-    #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        target_os = "windows",
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     let profiled = filter_perf::timestamp_device(&settings);
-    #[cfg(not(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))))]
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    )))]
     let profiled = None;
     let config = profiled.unwrap_or_else(|| slint::wgpu_30::WGPUConfiguration::Automatic(settings));
     let selector = slint::BackendSelector::new();
@@ -1096,9 +1112,7 @@ fn select_wgpu_backend() -> Result<(), HostError> {
     // selecting there requests the wgpu-30 Skia surface the stage underlay draws into.
     #[cfg(not(target_os = "android"))]
     let selector = selector.backend_name("winit".into());
-    selector
-        .require_wgpu_30(config)
-        .select()?;
+    selector.require_wgpu_30(config).select()?;
     Ok(())
 }
 

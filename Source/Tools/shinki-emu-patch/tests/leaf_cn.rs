@@ -8,8 +8,10 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-const SOURCE_PINS: &[(&str, &[u8])] =
-    &[("script.pak", b"base script"), ("grp.pak", b"base graphics")];
+const SOURCE_PINS: &[(&str, &[u8])] = &[
+    ("script.pak", b"base script"),
+    ("grp.pak", b"base graphics"),
+];
 const PATCH_PINS: &[(&str, &[u8])] = &[
     ("script_cn.pak", b"translated script"),
     ("gcn.pak", b"translated graphics"),
@@ -23,7 +25,10 @@ fn setup(root: &Path) -> PatchRequest {
     let mut recipe = metadata_paths::read("patches/leaf-special-contents-cn.luau");
     // Rebind only size and hash literals; run the shipped recipe and executor
     // without real game or translation payloads.
-    for (kind, dir, inputs) in [("source", &source, SOURCE_PINS), ("patch", &patch, PATCH_PINS)] {
+    for (kind, dir, inputs) in [
+        ("source", &source, SOURCE_PINS),
+        ("patch", &patch, PATCH_PINS),
+    ] {
         fs::create_dir(dir).unwrap();
         for &(file, bytes) in inputs {
             fs::write(dir.join(file), bytes).unwrap();
@@ -32,7 +37,11 @@ fn setup(root: &Path) -> PatchRequest {
             let end = start + recipe[start..].find(')').unwrap();
             recipe.replace_range(
                 start..end,
-                &format!("{}, \"{}\"", bytes.len(), hex::encode(Sha256::digest(bytes))),
+                &format!(
+                    "{}, \"{}\"",
+                    bytes.len(),
+                    hex::encode(Sha256::digest(bytes))
+                ),
             );
         }
     }
@@ -50,7 +59,9 @@ fn setup(root: &Path) -> PatchRequest {
         source,
         script,
         patch,
-        mode: PatchMode::NewDirectory { output: root.join("adapted") },
+        mode: PatchMode::NewDirectory {
+            output: root.join("adapted"),
+        },
     }
 }
 
@@ -78,9 +89,15 @@ fn preserves_base_banks_and_selects_verified_translated_resources() {
 fn rejects_same_size_wrong_translation_before_publishing() {
     let root = tempfile::tempdir().unwrap();
     let request = setup(root.path());
-    fs::write(request.patch.join("fon.pak"), vec![0; PATCH_PINS[2].1.len()]).unwrap();
+    fs::write(
+        request.patch.join("fon.pak"),
+        vec![0; PATCH_PINS[2].1.len()],
+    )
+    .unwrap();
     let source = request.source.clone();
-    let error = apply(request, Arc::new(AtomicBool::new(false)), |_| {}).err().unwrap();
+    let error = apply(request, Arc::new(AtomicBool::new(false)), |_| {})
+        .err()
+        .unwrap();
     assert_eq!(error.kind(), PatchErrorKind::UnsupportedInput);
     assert!(!root.path().join("adapted").exists());
     assert_eq!(fs::read(source.join("fon.pak")).unwrap(), b"old font");

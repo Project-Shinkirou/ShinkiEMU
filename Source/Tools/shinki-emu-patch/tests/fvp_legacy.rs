@@ -48,14 +48,8 @@ fn fixture(root: &std::path::Path, dat: &[u8]) -> PatchRequest {
     fs::write(source.join("public.hcb"), original_hcb()).unwrap();
     fs::write(patch.join("patch.dat"), dat).unwrap();
     for (name, content) in [
-        (
-            "fvp.luau",
-            metadata_paths::read("patches/common/fvp.luau"),
-        ),
-        (
-            "hcb.luau",
-            metadata_paths::read("patches/common/hcb.luau"),
-        ),
+        ("fvp.luau", metadata_paths::read("patches/common/fvp.luau")),
+        ("hcb.luau", metadata_paths::read("patches/common/hcb.luau")),
     ] {
         fs::write(scripts.join("common").join(name), content).unwrap();
     }

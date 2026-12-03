@@ -182,7 +182,9 @@ fn supports_pointer_cancel(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> 
     Ok(true)
 }
 
-fn query_patch_transform(api: &abi::CoreApi) -> Result<Option<abi::PatchTransformV1>, FamilyLoadError> {
+fn query_patch_transform(
+    api: &abi::CoreApi,
+) -> Result<Option<abi::PatchTransformV1>, FamilyLoadError> {
     let mut extension = std::ptr::null();
     let status = unsafe {
         api.extension.unwrap()(
