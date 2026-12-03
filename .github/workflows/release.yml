@@ -92,7 +92,11 @@ jobs:
         with:
           path: .work/vcpkg-binary-cache
           key: vcpkg-${{ matrix.target }}-${{ matrix.component }}-${{ hashFiles('build/dependencies.toml', 'build/vcpkg/**', 'Cargo.lock') }}
-      - run: rustup show
+      # Runner images pre-install an older `stable`; `rustup show` keeps it. Refresh
+      # so every target builds with the MSRV the workspace declares.
+      - run: |
+          rustup update stable --no-self-update
+          rustup show
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -154,6 +158,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Refresh the stable Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup show
       - name: Check out the reviewed private inputs for the same tag
         uses: actions/checkout@v7
         env:
