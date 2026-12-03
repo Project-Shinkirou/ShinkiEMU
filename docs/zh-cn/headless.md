@@ -45,6 +45,33 @@ owner 线程与 Rust 原生工作线程的默认栈预算为 8 MiB；核心调�
 shinki-emu-headless run --core siglus-core.zip --game-dir C:/Games/MyGame --audio-device nullaudiodevice --frames 180 --output artifacts/siglus-null
 ```
 
+### CrySirror QLIE
+
+QLIE 默认执行原版 DVD 检查。没有光盘时，可在核心设置中启用 `skip_disc_check`。无窗口运行时，把以下内容保存为 JSON 文件，再用 `--configuration` 指向该文件。
+
+```json
+[{"id":"skip_disc_check","value":{"Bool":true}}]
+```
+
+可用仓库内的 `Metadata/patches/qlie-overlay-local.luau` 将汉化资源装入新的游戏目录。补丁输入目录需包含 `release.json`。资源可用 `translation.pack` 提供，也可用清单 `launcher` 字段指定的 Silvana 汉化启动器提供。
+
+清单中的 `directory` 填原版资源包所在的 `GameData` 目录名，资源包在游戏根目录时填空字符串。`source_name` 填用于识别版本的原版资源包文件名，`source_sha256` 填其 SHA-256。需要保留原版启动器时，`executable` 填它的文件名。
+
+```sh
+shinki-emu-manager patch apply \
+  --script Metadata/patches/qlie-overlay-local.luau \
+  --source original-game --patch translation-input --output translated-game
+```
+
+Manager 读取补丁结果时会应用中文字体设置。将补丁输出交给无窗口启动器时，可在 `--configuration` 文件中加入以下字段。Silvana 导入需要启用 `mixed_resource_names`，以解析 GBK 剧本中的日文资源名。
+
+```json
+[
+  {"id":"font_locale","value":{"Enum":"zh-Hans"}},
+  {"id":"mixed_resource_names","value":{"Bool":true}}
+]
+```
+
 ## 时间、回放与基线
 
 C ABI v3 由核心持有游戏时钟，没有确定性单步接口。`--frames` 指首帧之后 60 Hz 的宿主呈现采样数，不代表精确推进相同数量的原生 VM 帧。`--duration-ms` 指最短时间线长度；两者取较大值。报告中的 `acquired_frames` 是实际取得的不同完整帧数量，静态标题画面可以在多个采样点重复。精确重放取决于核心本身的时序与状态。
