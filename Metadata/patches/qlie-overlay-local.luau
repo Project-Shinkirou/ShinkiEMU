@@ -103,6 +103,23 @@ local function write_index(out, records, index_size, data_end, unicode_names)
     out:close()
 end
 
+local function has_gbk_as_cp932(text)
+    for line in string.gmatch(text, "[^\r\n]+") do
+        local private_use, run, longest = false, 0, 0
+        for _, point in utf8.codes(line) do
+            if point >= 0xe000 and point <= 0xf8ff then private_use = true end
+            if point >= 0xff61 and point <= 0xff9f then
+                run += 1
+                longest = math.max(longest, run)
+            else
+                run = 0
+            end
+        end
+        if private_use and longest >= 4 then return true end
+    end
+    return false
+end
+
 local function write_launcher_overlay(ctx, input, destination, gbk_paths)
     ctx.check("QLIE text encoding list", gbk_paths == nil or type(gbk_paths) == "table", "Invalid GBK paths")
     gbk_paths = gbk_paths or {}
@@ -191,8 +208,17 @@ local function write_launcher_overlay(ctx, input, destination, gbk_paths)
                     if utf8 and string.find(decoded, "[\128-\255]") then
                         unicode = if string.sub(decoded, 1, 3) == "\239\187\191"
                             then string.sub(decoded, 4) else decoded
-                    elseif not utf8 and not pcall(ctx.encoding.decode, text, "cp932") then
-                        unicode = decode_gbk_script(text, extension == "s")
+                    elseif not utf8 then
+                        local cp932, legacy = pcall(ctx.encoding.decode, text, "cp932")
+                        if not cp932 then
+                            unicode = decode_gbk_script(text, extension == "s")
+                        elseif extension == "s" and has_gbk_as_cp932(legacy) then
+                            -- GBK can pass a strict CP932 decoder. A line of
+                            -- misdecoded dialogue combines private-use glyphs
+                            -- with a long run of half-width kana.
+                            local ok, decoded_gbk = pcall(decode_gbk_script, text, true)
+                            if ok then unicode = decoded_gbk end
+                        end
                     end
                 end
                 if unicode ~= nil then
