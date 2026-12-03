@@ -147,11 +147,7 @@ impl MetadataProvider for NextmoeProvider {
             pairs.append_pair("view", "full");
         }
         let list: NextmoeListResponse<NextmoeWork> = self.get_json(url).await?;
-        Ok(list
-            .items
-            .into_iter()
-            .filter_map(work_to_record)
-            .collect())
+        Ok(list.items.into_iter().filter_map(work_to_record).collect())
     }
 
     async fn fetch_by_id(&self, remote_id: &str) -> Result<MetadataRecord, MetadataError> {
@@ -276,11 +272,7 @@ fn work_to_record(work: NextmoeWork) -> Option<MetadataRecord> {
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .or_else(|| {
-            localized_titles
-                .first()
-                .map(|entry| entry.title.as_str())
-        })?
+        .or_else(|| localized_titles.first().map(|entry| entry.title.as_str()))?
         .to_owned();
 
     alternate_titles.retain(|value| value != &title);

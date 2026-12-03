@@ -15,7 +15,7 @@ ShinkiEMU がゲームディレクトリ内に書き込むファイルは `<game
 
 Manager は [Cargo.toml](../../Cargo.toml) と [Cargo.lock](../../Cargo.lock) で、公開されている [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) の ABI、SDK、共通ライブラリを同じコミットに固定します。コアのランタイムは Manager の Cargo 依存関係に含まれません。[コア定義](../../build/cores.toml)は対応ターゲットと読み込み方針、[コアの供給元](../../build/core-producers.toml)は組織 fork の URL と審査済みコミットを記録します。[Manager の依存関係](../../build/dependencies.toml)と[ターゲット定義](../../build/targets.toml)も参照してください。
 
-`git clone https://github.com/Project-Shinkirou/ShinkiEMU` でクローンします。Git と rustup を導入し、[`rust-toolchain.toml`](../../rust-toolchain.toml) が指定する Rust 1.99.1 を使います。対象の Rust ターゲットと、必要なネイティブコンパイラー、CMake、Ninja、SDK を用意してください。
+`git clone https://github.com/Project-Shinkirou/ShinkiEMU` でクローンします。Git と rustup を導入し、[`rust-toolchain.toml`](../../rust-toolchain.toml) が指定する Rust `stable` を使います。対象の Rust ターゲットと、必要なネイティブコンパイラー、CMake、Ninja、SDK を用意してください。
 
 CoreKit のビルドヘルパーは固定リビジョンの vcpkg を `.work/vcpkg` に用意し、マニフェストと triplet ごとに `.work/vcpkg-installs/<triplet>-<key>/installed/` にインストールします。キャッシュは `.work/vcpkg-downloads/` と `.work/vcpkg-binary-cache/` にあります。固定リビジョンの vcpkg を共有するには `SHINKI_EMU_VCPKG_ROOT` を指定します。ホストのシステムパッケージと SDK は別途導入します。コア固有の依存関係は各コアのビルド手順に従ってください。
 
@@ -137,7 +137,7 @@ hdc -t $device shell aa start -D -a EntryAbility -b org.shinkirou.shinkiemu
 x86_64 の sysroot と `libc++_shared.so` を含む DevEco の OpenHarmony Native SDK API 26 を使います。`OHOS_SDK_NATIVE` とテスト署名用ディレクトリを上記のとおり設定し、`cargo-about` と x86_64 用のリンク済みコア入力を用意します。
 
 ```powershell
-rustup target add --toolchain 1.99.1 x86_64-unknown-linux-ohos
+rustup target add --toolchain stable x86_64-unknown-linux-ohos
 cargo xtask package --target x86_64-unknown-linux-ohos --manager --version 0.1.0-qa.1 --out .work/ohos-x64-qa
 ```
 

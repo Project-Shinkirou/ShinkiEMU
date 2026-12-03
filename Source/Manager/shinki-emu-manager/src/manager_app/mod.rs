@@ -32,7 +32,6 @@ use shinki_emu_metadata::{
 use shinki_emu_translation::{OpenAiApi, SecretResolver, TranslationProfile, TranslationProvider};
 use stage_renderer::{FrameMailbox, ManagerStageRenderer};
 
-const MAX_SCAN_DIRECTORIES: usize = 4_096;
 const MAX_SCAN_DEPTH: usize = 5;
 
 mod background;

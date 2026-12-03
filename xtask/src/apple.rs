@@ -31,7 +31,7 @@ fn checked(command: &mut Command) -> Result<()> {
     Ok(())
 }
 fn image_name(target: &str) -> String {
-    format!("shinkirou/apple-cross:{target}-1.99.1")
+    format!("shinkirou/apple-cross:{target}-stable")
 }
 
 pub fn preflight(target: &str) -> Result<()> {
@@ -80,7 +80,7 @@ pub fn command(root: &Path, target: &str) -> Result<Command> {
     let mut command = if cross_host(target) {
         let mut command = Command::new("cross");
         command
-            .arg("+1.99.1")
+            .arg("+stable")
             .env("CROSS_CONFIG", root.join("Cross.toml"));
         command
     } else {

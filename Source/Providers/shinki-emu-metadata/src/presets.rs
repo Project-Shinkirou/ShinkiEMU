@@ -84,20 +84,24 @@ impl PresetDatabase {
         let mut keys = BTreeSet::new();
         for preset in &self.entries {
             preset.validate()?;
-            if !keys.insert((preset.release_id.as_str(), preset.emulator.as_str())) {
+            if !keys.insert((
+                preset.vn_id.as_str(),
+                preset.release_id.as_str(),
+                preset.emulator.as_str(),
+            )) {
                 return Err(MetadataError::Duplicate(format!(
-                    "{}/{}",
-                    preset.release_id, preset.emulator
+                    "{}/{}/{}",
+                    preset.vn_id, preset.release_id, preset.emulator
                 )));
             }
         }
         Ok(())
     }
 
-    pub fn preset(&self, release_id: &str, emulator: &str) -> Option<&Preset> {
-        self.entries
-            .iter()
-            .find(|preset| preset.release_id == release_id && preset.emulator == emulator)
+    pub fn preset(&self, vn_id: &str, release_id: &str, emulator: &str) -> Option<&Preset> {
+        self.entries.iter().find(|preset| {
+            preset.vn_id == vn_id && preset.release_id == release_id && preset.emulator == emulator
+        })
     }
 }
 
@@ -142,15 +146,20 @@ mod tests {
     }
 
     #[test]
-    fn parsed_database_finds_preset_by_release_and_emulator() {
+    fn parsed_database_finds_preset_by_work_release_and_emulator() {
+        let mut bundled = preset("r1", "shinki.emu.musica");
+        bundled.vn_id = "v28".into();
         let database = database(vec![
             preset("r1", "shinki.emu.musica"),
+            bundled,
             preset("r1", "Example.core"),
         ]);
         let parsed = parse_preset_database(&serde_json::to_vec(&database).unwrap()).unwrap();
-        assert!(parsed.preset("r1", "Example.core").is_some());
-        assert!(parsed.preset("r1", "example.core").is_none());
-        assert!(parsed.preset("r2", "Example.core").is_none());
+        assert!(parsed.preset("v17", "r1", "Example.core").is_some());
+        assert!(parsed.preset("v28", "r1", "shinki.emu.musica").is_some());
+        assert!(parsed.preset("v28", "r1", "Example.core").is_none());
+        assert!(parsed.preset("v17", "r1", "example.core").is_none());
+        assert!(parsed.preset("v17", "r2", "Example.core").is_none());
     }
 
     #[test]
