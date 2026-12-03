@@ -125,7 +125,7 @@ fn compatibility(
         updated_at_unix_ms: timestamp,
     };
     entry.validate()?;
-    inventory.core(&entry.emulator)?;
+    inventory.core_for_plugin(&entry.emulator)?;
     Ok((compat_path(&entry), pretty(&entry)?))
 }
 
@@ -256,7 +256,7 @@ fn patch(
     };
     entry.validate().context("invalid patch catalog entry")?;
     for id in &entry.emulators {
-        inventory.core(id)?;
+        inventory.core_for_plugin(id)?;
     }
     let text = required(fields, "Luau script")?;
     let script = unfence(&text)?;

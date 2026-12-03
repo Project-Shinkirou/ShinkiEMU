@@ -287,7 +287,7 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
     };
     for (path, e) in entries::<CompatibilityEntry>(root, "compatibility/entries")? {
         e.validate()?;
-        inventory.core(&e.emulator)?;
+        inventory.core_for_plugin(&e.emulator)?;
         ensure!(
             path == compat_path(&e),
             "compatibility path/content mismatch: {path}"
@@ -317,7 +317,7 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
     };
     for (path, p) in entries::<Preset>(root, "engines/presets")? {
         p.validate()?;
-        inventory.core(&p.emulator)?;
+        inventory.core_for_plugin(&p.emulator)?;
         ensure!(
             path == format!(
                 "engines/presets/{}/{}/{}.json",
@@ -370,7 +370,7 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
     for (path, p) in entries::<PatchCatalogEntry>(root, "patches/entries")? {
         p.validate()?;
         for id in &p.emulators {
-            inventory.core(id)?;
+            inventory.core_for_plugin(id)?;
         }
         ensure!(
             path == format!("patches/entries/{}.json", p.id),
