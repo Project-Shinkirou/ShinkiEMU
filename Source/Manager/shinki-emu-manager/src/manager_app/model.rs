@@ -529,10 +529,6 @@ impl ShinkiEmuManagerController {
         if pending_profile {
             configuration_state = "unprepared";
         }
-        // A manual pick is loaded only by its launch; no panel offers to prepare it.
-        if self.manual_pick_pending(game_id)? {
-            configuration_state = "manual-pending";
-        }
         Ok(GameSettingsViewModel {
             game_id: game_id.into(),
             title: game.display_title().into(),

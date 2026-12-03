@@ -77,7 +77,10 @@ impl ClassicFilter {
             if let Some(first) = &bound.first {
                 first.encode(encoder, StageTimestamps::for_pass(timing, true, false));
             }
-            bound.last.encode(encoder, StageTimestamps::for_pass(timing, bound.first.is_none(), true));
+            bound.last.encode(
+                encoder,
+                StageTimestamps::for_pass(timing, bound.first.is_none(), true),
+            );
         }
         Ok(())
     }
@@ -254,7 +257,11 @@ struct BoundPass {
 }
 
 impl BoundPass {
-    fn encode(&self, encoder: &mut wgpu::CommandEncoder, timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>) {
+    fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: None,
             timestamp_writes,

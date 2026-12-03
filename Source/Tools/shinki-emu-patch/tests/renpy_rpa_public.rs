@@ -1,5 +1,7 @@
 //! Public pickle/zlib fixtures, including synthetic RPC2 containers.
 //! No commercial source or payload bytes.
+mod metadata_paths;
+
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use serde_pickle::{
     DeOptions, SerOptions,
@@ -70,7 +72,7 @@ fn normalize(
     fs::write(root.join("source/game/public.rpa"), input).unwrap();
     fs::write(
         root.join("scripts/common/renpy_rpa.luau"),
-        include_str!("../../../../Metadata/patches/common/renpy_rpa.luau"),
+        metadata_paths::read("patches/common/renpy_rpa.luau"),
     )
     .unwrap();
     let hash = if wrong_hash {
@@ -511,7 +513,7 @@ fn seed_conversion_recipe(root: &Path, input: &[u8], member: &[u8], wrong_member
     let archive_hash = hex::encode(Sha256::digest(input));
     // Run the shipped recipe with public edition identities substituted only
     // inside this isolated fixture. Production pins and conversion code stay intact.
-    let recipe = include_str!("../../../../Metadata/patches/renpy-himanatsu.luau")
+    let recipe = metadata_paths::read("patches/renpy-himanatsu.luau")
         .lines()
         .map(|line| {
             if let Some(rest) = line.trim().strip_prefix("{ name = \"") {
@@ -543,7 +545,7 @@ fn seed_conversion_recipe(root: &Path, input: &[u8], member: &[u8], wrong_member
     fs::write(root.join("scripts/renpy-himanatsu.luau"), recipe).unwrap();
     fs::write(
         root.join("scripts/common/renpy_rpa.luau"),
-        include_str!("../../../../Metadata/patches/common/renpy_rpa.luau"),
+        metadata_paths::read("patches/common/renpy_rpa.luau"),
     )
     .unwrap();
 }

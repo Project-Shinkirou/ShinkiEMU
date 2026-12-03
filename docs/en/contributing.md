@@ -14,9 +14,9 @@ Welcome to **Project-Shinkirou / ShinkiEMU**! Whether you are a player, translat
 
 | Level | Audience | How you can help |
 |---|---|---|
-| **Level 1 · No code** | Players & testers | Submit a [Compatibility Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml), help answer questions in [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions), or file clear bug reports. |
+| **Level 1 · No code** | Players & testers | Submit a [Compatibility Report](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml) in `shinki-metadata`, help answer questions in [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions), or file clear bug reports. |
 | **Level 2 · Docs & i18n** | Writers & translators | Improve trilingual documentation in `docs/{zh-cn,en,ja}/` or update Manager UI `.po` translations. |
-| **Level 3 · Patches** | Localization & script authors | Write sandboxed Luau patches bound to VNDB release fingerprints and submit via the [Patch Submission](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml) form. |
+| **Level 3 · Patches** | Localization & script authors | Write sandboxed Luau patches bound to VNDB release fingerprints and submit via the [Patch Submission](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml) form in `shinki-metadata`. |
 | **Level 4 · Code & Cores** | Rust / C++ / UI developers | Improve Slint UI, store/metadata providers, SDK utilities, external-core adapters, or in-repo cores. |
 
 ## Repository Architecture
@@ -30,7 +30,7 @@ flowchart LR
   InRepo --> SDK["Source/SDK<br/>shinki-emu-sdk"]
   Build["xtask + build/*.toml"] --> UI
   Build --> ABI
-  Meta["Metadata/"] -. "Snapshot" .-> UI
+  Meta["shinki-metadata"] -. "Snapshot" .-> UI
 ```
 
 ## Quick Local Checks

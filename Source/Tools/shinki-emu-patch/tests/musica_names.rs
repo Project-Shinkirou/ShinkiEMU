@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
@@ -65,17 +67,17 @@ fn request(root: &Path, original: &[u8], patch: &[u8]) -> PatchRequest {
     fs::create_dir(&common).unwrap();
     fs::write(
         common.join("musica.luau"),
-        include_str!("../../../../Metadata/patches/common/musica.luau"),
+        metadata_paths::read("patches/common/musica.luau"),
     )
     .unwrap();
     fs::write(
         common.join("pe.luau"),
-        include_str!("../../../../Metadata/patches/common/pe.luau"),
+        metadata_paths::read("patches/common/pe.luau"),
     )
     .unwrap();
     fs::write(
         common.join("binary.luau"),
-        include_str!("../../../../Metadata/patches/common/binary.luau"),
+        metadata_paths::read("patches/common/binary.luau"),
     )
     .unwrap();
     let script = root.join("names.luau");

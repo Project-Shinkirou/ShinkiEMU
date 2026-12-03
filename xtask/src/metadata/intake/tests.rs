@@ -57,7 +57,7 @@ fn reject(fields: &BTreeMap<String, String>, message: &str) {
     let temp = crate::temporary::directory().unwrap();
     let event = event(temp.path(), fields);
     let out = temp.path().join("review");
-    let error = intake(IntakeKind::Patch, &event, &out).unwrap_err();
+    let error = intake(IntakeKind::Patch, DEFAULT_METADATA_REPO, &event, &out).unwrap_err();
     let error = format!("{error:#}");
     assert!(error.contains(message), "expected {message:?}, got {error}");
     assert!(
@@ -74,9 +74,9 @@ fn valid_luau_submission_generates_entry_script_and_approval_tree() {
     fields.insert("Downloads (JSON)".into(), json!([download]).to_string());
     let event = event(temp.path(), &fields);
     let out = temp.path().join("review");
-    intake(IntakeKind::Patch, &event, &out).unwrap();
+    intake(IntakeKind::Patch, DEFAULT_METADATA_REPO, &event, &out).unwrap();
     let entry: PatchCatalogEntry =
-        decode(&out.join("Metadata/patches/entries/public-test.json")).unwrap();
+        decode(&out.join("files/patches/entries/public-test.json")).unwrap();
     entry.validate().unwrap();
     assert_eq!(entry.releases[0].release_id, "r2");
     assert_eq!(entry.releases[0].vn_id, "v1");
@@ -85,10 +85,14 @@ fn valid_luau_submission_generates_entry_script_and_approval_tree() {
         entry.source_url.as_deref(),
         Some("https://example.org/project")
     );
+    assert_eq!(
+        entry.issue_url.as_deref(),
+        Some("https://github.com/Project-Shinkirou/shinki-metadata/issues/2")
+    );
     assert_eq!(entry.recipe.script, "public-test.luau");
     assert_eq!(serde_json::to_value(&entry.downloads[0]).unwrap(), download);
     assert_eq!(
-        read(&out.join("Metadata/patches/public-test.luau")).unwrap(),
+        read(&out.join("files/patches/public-test.luau")).unwrap(),
         SCRIPT.as_bytes()
     );
     let approval: Value = decode(&out.join("approval.json")).unwrap();
@@ -191,7 +195,13 @@ fn syntax_check_never_executes_submission() {
     );
     let temp = crate::temporary::directory().unwrap();
     let event = event(temp.path(), &fields);
-    intake(IntakeKind::Patch, &event, &temp.path().join("accepted")).unwrap();
+    intake(
+        IntakeKind::Patch,
+        DEFAULT_METADATA_REPO,
+        &event,
+        &temp.path().join("accepted"),
+    )
+    .unwrap();
 }
 
 #[test]

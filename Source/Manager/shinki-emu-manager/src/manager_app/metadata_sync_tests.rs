@@ -144,7 +144,7 @@ fn report_url_carries_release_emulator_and_versions() {
     assert_eq!(
         url,
         format!(
-            "https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml&vid=v17&rid=r1&emulator=sena-rs&platform={platform}&architecture={architecture}&variant={variant}&emulator_version=0.2.0&manager_version={}",
+            "https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml&vid=v17&rid=r1&emulator=sena-rs&platform={platform}&architecture={architecture}&variant={variant}&emulator_version=0.2.0&manager_version={}",
             shinki_emu_manager::version()
         )
     );

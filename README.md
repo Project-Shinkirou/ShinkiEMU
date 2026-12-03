@@ -128,29 +128,32 @@ ShinkiEMU separates the **Manager & tooling** from **engine cores** so each core
 
 ```mermaid
 flowchart LR
-  Manager["ShinkiEMU<br/>Manager · Headless · Patch · Metadata"]
+  Manager["ShinkiEMU<br/>Manager · Headless · Patch Tooling"]
+  Metadata["shinki-metadata<br/>Compatibility · Core Catalog · Patches"]
   CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"]
   Cores["Standalone Core Repos<br/>shinki-emu-* &amp; Adapter Forks"]
   Roukaku["RoukakuEngine<br/>Shared Runtime &amp; Media Crates"]
 
   Manager <-->|"Dynamic Load (C ABI v3)"| Cores
+  Metadata -.->|"Snapshot Sync"| Manager
   Manager --> CoreKit
   Cores --> CoreKit
   Manager --> Roukaku
   Cores --> Roukaku
 ```
 
-- **Want to improve UI, store downloads, metadata, patches, or packaging?** Contribute directly to **this repository** (`ShinkiEMU`).
+- **Want to improve UI, store downloads, patch runner, or packaging?** Contribute directly to **this repository** (`ShinkiEMU`).
+- **Want to report game compatibility or submit Luau patches?** Contribute in [`shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata).
 - **Want to build a new core or fix an engine bug?** Start from [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) or the corresponding core repository under [`Project-Shinkirou`](https://github.com/Project-Shinkirou).
 
 ## Community & How to Contribute
 
 ShinkiEMU grows with its community — and you do **not** need to write Rust or C++ to make a real impact:
 
-- **Report game compatibility** — Tested a title? Submit a [Compatibility Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml) so other players know what works on each platform.
+- **Report game compatibility** — Tested a title? Submit a [Compatibility Report](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml) in `shinki-metadata` so other players know what works on each platform.
 - **Join the conversation** — Ask questions, share tips, or propose ideas in [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions).
 - **Translate & improve docs** — Help polish the English, Simplified Chinese, and Japanese UI (`.po`) or documentation.
-- **Create Luau patches** — Submit reviewed localization/fix recipes via the [Patch Submission](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml) form.
+- **Create Luau patches** — Submit reviewed localization/fix recipes via the [Patch Submission](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml) form in `shinki-metadata`.
 - **Develop Manager or native cores** — Check [CONTRIBUTING.md](CONTRIBUTING.md), the [Core ABI & SDK guide](docs/en/core-abi.md), and the built-in agent workflows in [`.agents/skills/`](.agents/skills/).
 
 > [!NOTE]
@@ -159,7 +162,7 @@ ShinkiEMU grows with its community — and you do **not** need to write Rust or 
 ### Reporting Issues
 
 - Check the [FAQ](https://project-shinkirou.github.io/en/shinkiemu/faq/) and [Troubleshooting](docs/en/troubleshooting.md) first.
-- [Bug Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=bug.yml) · [Compatibility Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml) · [Luau Patch Submission](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml) · [Feature / Engine Request](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml)
+- [Bug Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=bug.yml) · [Compatibility Report (`shinki-metadata`)](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml) · [Luau Patch Submission (`shinki-metadata`)](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml) · [Feature / Engine Request](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml)
 - **Security vulnerabilities:** Report privately via [GitHub Security Advisories](https://github.com/Project-Shinkirou/ShinkiEMU/security/advisories/new) (see [SECURITY.md](SECURITY.md)).
 
 ## Documentation
@@ -194,6 +197,12 @@ External cores adapt existing open-source engine implementations. Thank you to t
 | `kirikiroid2-web` | KiriKiri | [fenghengzhi/kirikiroid2-web](https://github.com/fenghengzhi/kirikiroid2-web), a fork of [2468785842/krkr2](https://github.com/2468785842/krkr2) | [@fenghengzhi](https://github.com/fenghengzhi); KiriKiri2 copyright W.Dee and contributors | [KiriKiri2 license and bundled component licenses](https://github.com/fenghengzhi/kirikiroid2-web/blob/2028cbccaa91498bd36f270d349ae711d0e8fed3/LICENSE) |
 | `krkr2` | KiriKiri | [2468785842/krkr2](https://github.com/2468785842/krkr2) | KiriKiri copyright W.Dee and contributors; KrKr2 contributors | [KiriKiri and bundled component licenses](https://github.com/2468785842/krkr2/blob/dca7264572a63e753c1b07ca7053513d1751ce70/LICENSE) |
 | `impacto` | MAGES. | [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto) | Committee of Zero and contributors ([@CommitteeOfZero](https://github.com/CommitteeOfZero)) | [ISC](https://github.com/CommitteeOfZero/impacto/blob/3706ddd89d4ad4aed0e32e127355c4251f22e574/LICENSE) |
+
+The local Impacto integration for the `sg0-pc`, `sg-pc` and `mo6tw-pc`
+profiles uses the [Tyranor-Next-MAGES patch series](https://github.com/SIRENA-Core/Tyranor-Next-MAGES/tree/309bc46cd3827483a86db47da7d2375f6e2a95cc/engine/impacto/patches).
+The [source project's license notice](https://github.com/SIRENA-Core/Tyranor-Next-MAGES/blob/309bc46cd3827483a86db47da7d2375f6e2a95cc/NOTICE.md)
+lists the patch contributions' license as undecided. The integration remains
+local while redistribution permission is pending.
 
 [`build/cores.toml`](build/cores.toml) records upstream attribution and [`build/core-producers.toml`](build/core-producers.toml) records reviewed core producer commits. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full third-party notices.
 

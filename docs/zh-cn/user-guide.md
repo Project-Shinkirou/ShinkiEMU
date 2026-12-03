@@ -106,7 +106,7 @@ DMM GAMES/FANZA 支持登录，目前不能通过 Manager 下载游戏。
 
 `https://project-shinkirou.github.io/data/shinkiemu/v1/`
 
-设置页提供联网许可和手动同步。损坏或未通过校验的快照不会覆盖有效缓存。查看报告时，应同时匹配 VNDB 发行版 rID、核心、平台、架构及 desktop/device/simulator 变体。其他平台或架构的结论不能套用到当前环境。可通过 [issue 表单](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new/choose)提交可复现的观察。
+设置页提供联网许可和手动同步。损坏或未通过校验的快照不会覆盖有效缓存。查看报告时，应同时匹配 VNDB 发行版 rID、核心、平台、架构及 desktop/device/simulator 变体。其他平台或架构的结论不能套用到当前环境。可通过 [`shinki-metadata` issue 表单](https://github.com/Project-Shinkirou/shinki-metadata/issues/new/choose)提交可复现的观察。
 
 ## 画面滤镜
 

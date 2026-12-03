@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use flate2::{Compression, write::ZlibEncoder};
 use shinki_emu_patch::{PatchRequest, apply};
 use std::{
@@ -46,14 +48,8 @@ fn fixture(root: &std::path::Path, dat: &[u8]) -> PatchRequest {
     fs::write(source.join("public.hcb"), original_hcb()).unwrap();
     fs::write(patch.join("patch.dat"), dat).unwrap();
     for (name, content) in [
-        (
-            "fvp.luau",
-            include_str!("../../../../Metadata/patches/common/fvp.luau"),
-        ),
-        (
-            "hcb.luau",
-            include_str!("../../../../Metadata/patches/common/hcb.luau"),
-        ),
+        ("fvp.luau", metadata_paths::read("patches/common/fvp.luau")),
+        ("hcb.luau", metadata_paths::read("patches/common/hcb.luau")),
     ] {
         fs::write(scripts.join("common").join(name), content).unwrap();
     }
@@ -207,8 +203,7 @@ fn private_sakura_recipe_native_receipt() {
     let output = std::path::PathBuf::from(
         std::env::var_os("SHINKI_SAKURA_OUTPUT").expect("SHINKI_SAKURA_OUTPUT"),
     );
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../Metadata/patches/fvp-sakura-cn.luau")
+    let script = metadata_paths::path("patches/fvp-sakura-cn.luau")
         .canonicalize()
         .unwrap();
     let result = apply(

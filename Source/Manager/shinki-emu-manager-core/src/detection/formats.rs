@@ -279,6 +279,9 @@ impl<T: DetectionTree> Scan<'_, T> {
         Ok(())
     }
     fn mpk(&mut self, source: &mut Source, head: &[u8]) -> ScanResult<()> {
+        if self.matches.iter().any(|m| m.family_id == "mages") {
+            return Ok(());
+        }
         require(head.len() >= 12)?;
         require(&head[4..8] == b"\0\0\x02\0")?;
         let count = u32le(head, 8);

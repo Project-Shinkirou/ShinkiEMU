@@ -219,10 +219,14 @@ impl FilterEngine {
                     begin: index as u32 * 2,
                 });
                 let start = Instant::now();
-                stage.backend.encode(device, encoder, source, target, timestamps)?;
+                stage
+                    .backend
+                    .encode(device, encoder, source, target, timestamps)?;
                 cpu[index] = start.elapsed();
             } else {
-                stage.backend.encode(device, encoder, source, target, None)?;
+                stage
+                    .backend
+                    .encode(device, encoder, source, target, None)?;
             }
             source = target;
         }

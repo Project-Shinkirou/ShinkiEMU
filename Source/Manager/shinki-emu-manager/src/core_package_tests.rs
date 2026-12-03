@@ -424,10 +424,22 @@ fn installs_branch_identity_and_rejects_catalog_receipt_disagreement() {
 #[test]
 fn published_first_party_v1_desktop_shape_remains_installable() {
     // Published Musica entry before product provenance was part of Manager admission.
-    let published: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../Metadata/engines/cores/shinki.emu.musica/windows-x86_64/0.1.0-beta.6.json",
-    ))).unwrap();
+    let published: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(
+        r#"{
+          "abi": "shinki.emu.native.c.v3",
+          "display_name": "Shinki Musica",
+          "family_name": "Musica",
+          "license": "MIT OR Apache-2.0",
+          "platform": "windows-x86_64",
+          "plugin_id": "shinki.emu.musica",
+          "release_tag": "0.1.0-beta.6",
+          "sha256": "856493b914d2de55f65d36ea9217da65ca3f155d535b70fb9d11dc6416ea359f",
+          "size": 44480919,
+          "url": "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/0.1.0-beta.6/shinki-emu-core-shinki-emu-musica-0.1.0-beta.6-windows-x86_64.zip",
+          "version": "0.1.0-beta.6"
+        }"#,
+    )
+    .unwrap();
     let root = tempfile::tempdir().unwrap();
     let archive = root.path().join("legacy.zip");
     let mut files = valid_files();

@@ -53,13 +53,13 @@ QLIE 默认执行原版 DVD 检查。没有光盘时，可在核心设置中启�
 [{"id":"skip_disc_check","value":{"Bool":true}}]
 ```
 
-可用仓库内的 `Metadata/patches/qlie-overlay-local.luau` 将汉化资源装入新的游戏目录。补丁输入目录需包含 `release.json`。资源可用 `translation.pack` 提供，也可用清单 `launcher` 字段指定的 Silvana 汉化启动器提供。
+可用仓库内的 `Source/Tools/shinki-emu-patch/examples/qlie-overlay/qlie-overlay-local.luau` 将汉化资源装入新的游戏目录。补丁输入目录需包含 `release.json`。资源可用 `translation.pack` 提供，也可用清单 `launcher` 字段指定的 Silvana 汉化启动器提供。
 
 清单中的 `directory` 填原版资源包所在的 `GameData` 目录名，资源包在游戏根目录时填空字符串。`source_name` 填用于识别版本的原版资源包文件名，`source_sha256` 填其 SHA-256。需要保留原版启动器时，`executable` 填它的文件名。
 
 ```sh
 shinki-emu-manager patch apply \
-  --script Metadata/patches/qlie-overlay-local.luau \
+  --script Source/Tools/shinki-emu-patch/examples/qlie-overlay/qlie-overlay-local.luau \
   --source original-game --patch translation-input --output translated-game
 ```
 

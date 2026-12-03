@@ -258,10 +258,6 @@ pub(super) fn scan(
             {
                 continue;
             }
-            if visited.len() == MAX_SCAN_DIRECTORIES {
-                report.record_traversal_limit("local_tree");
-                break;
-            }
             visited.insert(path.clone());
             if visited.len() % SCAN_PROGRESS_INTERVAL == 0 {
                 progress(super::owner::PrepareProgress::Scan {
@@ -348,10 +344,6 @@ pub(super) fn scan(
                             report.record_traversal_limit("local_depth");
                             break;
                         }
-                        if children.len() + queue.len() + visited.len() == MAX_SCAN_DIRECTORIES {
-                            report.record_traversal_limit("local_children");
-                            break;
-                        }
                         children.push(child);
                     }
                 }
@@ -409,6 +401,7 @@ fn scan_saf(
     let roots = request.paths.iter().filter_map(|path| path.to_str()).filter(|uri| saf::is_library_uri(uri));
     let saved = known.values().map(|game| (game.location.as_str(), true))
         .filter(|_| request.kind == ScanKind::Full);
+    const MAX_SAF_CHILD_DIRECTORIES: usize = 4_096;
     let mut visited = BTreeSet::new();
     let mut attempted = 0;
     for (uri, saved_only) in roots.map(|uri| (uri, false)).chain(saved) {
@@ -433,10 +426,6 @@ fn scan_saf(
             if shinki_emu_patch::is_staging_path(Path::new(&dir.name)) { continue; }
             let identity = key(&dir.uri);
             if excluded.contains(&identity) || visited.contains(&identity) { continue; }
-            if attempted == MAX_SCAN_DIRECTORIES {
-                report.record_traversal_limit("saf_tree");
-                return Ok(());
-            }
             attempted += 1;
             if attempted % SCAN_PROGRESS_INTERVAL == 0 {
                 progress(super::owner::PrepareProgress::Scan { directories: attempted, games: report.games.len() });
@@ -483,7 +472,7 @@ fn scan_saf(
                 }
             }
             if !matched && !saved_only {
-                let limit = if depth == MAX_SCAN_DEPTH { 0 } else { MAX_SCAN_DIRECTORIES - attempted - pending.len() };
+                let limit = if depth == MAX_SCAN_DEPTH { 0 } else { MAX_SAF_CHILD_DIRECTORIES };
                 match saf::child_directories(&dir.uri, limit) {
                     Ok(mut children) => {
                         children.sort_unstable_by(|left, right| left.name.cmp(&right.name));

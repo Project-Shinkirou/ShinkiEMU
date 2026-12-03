@@ -545,21 +545,10 @@ impl ShinkiEmuManagerController {
         }
     }
 
-    /// A manual pick that has not yet shown a frame. Its settings are not
-    /// prepared; launching is the only step that loads and validates the core.
-    pub(super) fn manual_pick_pending(&self, game_id: &str) -> Result<bool, String> {
-        let Some(candidate) = self.candidates.get(game_id).filter(|_| self.manual_games.contains(game_id)) else {
-            return Ok(false);
-        };
-        Ok(self.verified_manual_core(game_id)?.as_deref() != Some(candidate.plugin_id.as_str()))
-    }
-
-    /// Core whose settings may be prepared. A manual game only offers its
-    /// verified pick; an older saved binding is never used for it.
+    /// Core whose settings may be prepared before attempting a launch.
     pub(super) fn configurable_emulator(&self, game_id: &str) -> Result<String, String> {
         let plugin = if self.manual_games.contains(game_id) {
-            self.verified_manual_core(game_id)?
-                .filter(|id| self.candidates.get(game_id).is_some_and(|candidate| candidate.plugin_id == *id))
+            self.candidates.get(game_id).map(|candidate| candidate.plugin_id.clone())
         } else {
             self.library.game_settings(game_id).map_err(|error| error.to_string())?
                 .and_then(|settings| settings.emulator_id)

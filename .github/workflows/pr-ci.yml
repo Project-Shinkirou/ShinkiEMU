@@ -1,8 +1,8 @@
 name: PR CI
-# Catalog-only changes are validated by metadata-intake.yml; documentation builds nothing.
+# Project-Shinkirou/shinki-metadata owns catalog validation; documentation builds nothing.
 on:
   pull_request:
-    paths-ignore: ['Metadata/**', 'docs/**', '**/*.md']
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,6 +55,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           lfs: true
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/shinki-metadata
+          ref: main
+          path: .work/shinki-metadata
+          persist-credentials: false
       - uses: actions/cache@v5
         with:
           path: .work/vcpkg-binary-cache

@@ -234,7 +234,12 @@ pub(super) fn prepared_stages(
 ) -> Result<Vec<PreparedStage>, FilterError> {
     let mut stages = Vec::with_capacity(settings.stages.len());
     let empty = BTreeMap::new();
-    let format4 = |label: Option<&'static str>, source: &str, strength, params, mode: Option<OutputMode>, format| {
+    let format4 = |label: Option<&'static str>,
+                   source: &str,
+                   strength,
+                   params,
+                   mode: Option<OutputMode>,
+                   format| {
         let effect = PreparedFormat4::new(source, strength, params)?;
         let label = match label {
             Some(label) => Cow::Borrowed(label),
@@ -252,7 +257,9 @@ pub(super) fn prepared_stages(
             backend: PreparedBackend::Format4(effect),
         })
     };
-    let builtin = |label, source, strength, mode, format| format4(Some(label), source, strength, &empty, mode, format);
+    let builtin = |label, source, strength, mode, format| {
+        format4(Some(label), source, strength, &empty, mode, format)
+    };
     for stage in &settings.stages {
         match stage {
             FilterStage::Scale { scale } => stages.push(builtin(
@@ -263,7 +270,13 @@ pub(super) fn prepared_stages(
                 RGBA8,
             )?),
             FilterStage::Sharpen { strength } => {
-                stages.push(builtin(tr!("锐化"), SHARPEN_SOURCE, *strength, None, RGBA8)?);
+                stages.push(builtin(
+                    tr!("锐化"),
+                    SHARPEN_SOURCE,
+                    *strength,
+                    None,
+                    RGBA8,
+                )?);
             }
             FilterStage::LegacyAnime4k => {
                 stages.push(builtin(

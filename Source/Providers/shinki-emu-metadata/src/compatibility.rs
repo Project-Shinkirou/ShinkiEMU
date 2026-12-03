@@ -1,7 +1,7 @@
 //! ShinkiEMU compatibility database (`compatibility.json` in the ShinkiEMU
 //! metadata repository).
 //!
-//! Reports are keyed by release, core, platform, architecture and variant.
+//! Reports are keyed by work, release, core, platform, architecture and variant.
 //! Rust DTOs are the schema source of truth.
 
 use std::collections::BTreeSet;
@@ -161,6 +161,7 @@ impl CompatibilityDatabase {
                 return Err(CompatibilityError::ResponseBounds("emulator_version"));
             }
             if !keys.insert((
+                &entry.vn_id,
                 &entry.release_id,
                 &entry.emulator,
                 &entry.platform,
@@ -168,8 +169,8 @@ impl CompatibilityDatabase {
                 &entry.variant,
             )) {
                 return Err(CompatibilityError::Duplicate(format!(
-                    "{}/{}",
-                    entry.release_id, entry.emulator
+                    "{}/{}/{}",
+                    entry.vn_id, entry.release_id, entry.emulator
                 )));
             }
         }
@@ -178,6 +179,7 @@ impl CompatibilityDatabase {
 
     pub fn entry(
         &self,
+        vn_id: &str,
         release_id: &str,
         emulator: &str,
         platform: &str,
@@ -185,7 +187,8 @@ impl CompatibilityDatabase {
         variant: &str,
     ) -> Option<&CompatibilityEntry> {
         self.entries.iter().find(|entry| {
-            entry.release_id == release_id
+            entry.vn_id == vn_id
+                && entry.release_id == release_id
                 && entry.emulator == emulator
                 && entry.platform == platform
                 && entry.architecture == architecture
@@ -318,6 +321,7 @@ mod tests {
         assert!(
             parsed
                 .entry(
+                    "v17",
                     "r123",
                     "example.core_v2-alpha",
                     "windows",
@@ -377,27 +381,59 @@ mod tests {
     }
 
     #[test]
-    fn platforms_coexist_but_full_key_cannot_repeat() {
+    fn platforms_and_bundled_works_coexist_but_full_key_cannot_repeat() {
         let mut database = sample_database();
         let mut linux = database.entries[0].clone();
         linux.platform = "linux".into();
         database.entries.push(linux.clone());
+        let mut bundled_work = database.entries[0].clone();
+        bundled_work.vn_id = "v28806".into();
+        bundled_work.status = CompatibilityStatus::Completable;
+        database.entries.push(bundled_work);
         database.validate().unwrap();
         assert_eq!(
             database
-                .entry("r123", "sena-rs", "windows", "x86_64", "desktop")
+                .entry("v17", "r123", "sena-rs", "windows", "x86_64", "desktop")
                 .unwrap()
                 .status,
             CompatibilityStatus::Flawed
         );
+        assert_eq!(
+            database
+                .entry(
+                    "v28806",
+                    "r123",
+                    "shinki.emu.musica",
+                    "windows",
+                    "x86_64",
+                    "desktop"
+                )
+                .unwrap()
+                .status,
+            CompatibilityStatus::Completable
+        );
         assert!(
             database
-                .entry("r123", "shinki.emu.musica", "linux", "x86_64", "desktop")
+                .entry(
+                    "v17",
+                    "r123",
+                    "shinki.emu.musica",
+                    "linux",
+                    "x86_64",
+                    "desktop"
+                )
                 .is_some()
         );
         assert!(
             database
-                .entry("r123", "shinki.emu.musica", "macos", "aarch64", "desktop")
+                .entry(
+                    "v17",
+                    "r123",
+                    "shinki.emu.musica",
+                    "macos",
+                    "aarch64",
+                    "desktop"
+                )
                 .is_none()
         );
         database.entries.push(linux);

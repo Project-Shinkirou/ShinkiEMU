@@ -1,11 +1,11 @@
+mod metadata_paths;
+
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
     fs,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
-
-const ACR_MODULE: &str = include_str!("../../../../Metadata/patches/common/musica_acr.luau");
 
 fn run(
     root: &Path,
@@ -17,7 +17,11 @@ fn run(
     fs::create_dir_all(&source).unwrap();
     fs::create_dir_all(scripts.join("common")).unwrap();
     fs::write(source.join("public.bin"), input).unwrap();
-    fs::write(scripts.join("common/musica_acr.luau"), ACR_MODULE).unwrap();
+    fs::write(
+        scripts.join("common/musica_acr.luau"),
+        metadata_paths::read("patches/common/musica_acr.luau"),
+    )
+    .unwrap();
     let script = scripts.join("public.luau");
     fs::write(&script, format!(r#"return {{ id = "public-musica-legacy", version = 1, title = "Public legacy data fixture", apply = function(ctx)
         local legacy = ctx.load("common/musica_acr.luau")

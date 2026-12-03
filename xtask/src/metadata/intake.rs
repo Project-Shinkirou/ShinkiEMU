@@ -165,8 +165,32 @@ fn downloads(fields: &BTreeMap<String, String>) -> Result<Vec<PatchDownload>> {
     Ok(downloads)
 }
 
+fn validate_repo(repo: &str) -> Result<()> {
+    let mut parts = repo.split('/');
+    let Some(owner) = parts.next() else {
+        return Err(anyhow!("invalid repository: {repo}"));
+    };
+    let Some(name) = parts.next() else {
+        return Err(anyhow!("invalid repository: {repo}"));
+    };
+    ensure!(parts.next().is_none(), "invalid repository: {repo}");
+    for part in [owner, name] {
+        ensure!(
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+            "invalid repository: {repo}"
+        );
+    }
+    Ok(())
+}
+
 fn patch(
     fields: &BTreeMap<String, String>,
+    repo: &str,
     number: u64,
     inventory: &Inventory,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
@@ -223,9 +247,7 @@ fn patch(
             ("zh-CN".into(), required(fields, "Summary (zh-CN)")?),
             ("en".into(), required(fields, "Summary (en)")?),
         ]),
-        issue_url: Some(format!(
-            "https://github.com/Project-Shinkirou/ShinkiEMU/issues/{number}"
-        )),
+        issue_url: Some(format!("https://github.com/{repo}/issues/{number}")),
         recipe: PatchRecipe {
             script: format!("{id}.luau"),
         },
@@ -251,7 +273,8 @@ fn patch(
     ]))
 }
 
-pub(super) fn intake(kind: IntakeKind, event: &Path, out: &Path) -> Result<()> {
+pub(super) fn intake(kind: IntakeKind, repo: &str, event: &Path, out: &Path) -> Result<()> {
+    validate_repo(repo)?;
     let event: Value = parse_unique_json(&read(event)?)?;
     let issue = event.get("issue").context("missing issue")?;
     let body = issue["body"].as_str().context("missing body")?;
@@ -270,7 +293,7 @@ pub(super) fn intake(kind: IntakeKind, event: &Path, out: &Path) -> Result<()> {
             (path.clone(), BTreeMap::from([(path, bytes)]))
         }
         IntakeKind::Patch => {
-            let files = patch(&fields, number, &inventory)?;
+            let files = patch(&fields, repo, number, &inventory)?;
             let path = format!("patches/entries/{}.json", required(&fields, "Patch id")?);
             (path, files)
         }
@@ -279,7 +302,7 @@ pub(super) fn intake(kind: IntakeKind, event: &Path, out: &Path) -> Result<()> {
     let binding = json!({"issue":number,"body_sha256":digest(body.as_bytes()),"updated_at":updated,"path":path,"paths":paths});
     let mut files: BTreeMap<_, _> = files
         .into_iter()
-        .map(|(path, bytes)| (format!("Metadata/{path}"), bytes))
+        .map(|(path, bytes)| (format!("files/{path}"), bytes))
         .collect();
     files.insert("approval.json".into(), pretty(&binding)?);
     write_new_tree(out, &files)?;

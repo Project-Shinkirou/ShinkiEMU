@@ -19,11 +19,15 @@ In Manager, download Impacto from the official catalog or install a compatible l
 
 The core uses its own SDL offscreen event queue and an EGL pbuffer on the session worker. Manager keeps ownership of the Android activity, input and lifecycle; the core does not require an SDL activity or the Android context extension. The Android library keeps its private Lua and native dependency symbols out of the process-wide symbol namespace.
 
+## Select a game profile
+
+In the game's engine options, select an Impacto profile shipped with the core package. For example, select `cc-steam` for CHAOS;CHILD on Steam. Starting the game requires a valid profile. Import the directory that contains the data layout expected by that profile. Enable `use_backup_archives` when a Steam patch left usable backup archives.
+
 ## Storage
 
 Set `save_root` to a separate writable directory outside the game data and the core’s `Resources/`. The core uses `<save_root>/userconfig.toml` on desktop and Android. If you already used an isolated root, keep pointing at that directory. The core does not move old configuration automatically.
 
-The current Chaos;Child profile sets `SaveDataType.None` and has no native slot save files. A configuration write or relaunch does not verify native save/load. On Linux, also set `resources_root` to the installed core’s `Resources/` directory.
+The current Chaos;Child profile sets `SaveDataType.None` and has no native slot save files. A configuration write or relaunch does not verify native save/load.
 
 ## Native behavior and limits
 

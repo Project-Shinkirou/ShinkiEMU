@@ -29,7 +29,7 @@ fn write_runtime_icon() {
 }
 
 #[cfg(windows)]
-fn embed_windows_icon() {
+fn embed_windows_icon(version: &str) {
     use ico::{IconDir, IconDirEntry, IconImage, ResourceType};
     use resvg::{tiny_skia, usvg};
     use std::{fs, io::Cursor};
@@ -67,6 +67,8 @@ fn embed_windows_icon() {
         .write(fs::File::create(&icon_path).expect("SHINKI_EMU_MANAGER_ICON_CREATE_FAILED"))
         .expect("SHINKI_EMU_MANAGER_ICON_WRITE_FAILED");
     winresource::WindowsResource::new()
+        .set("FileVersion", version)
+        .set("ProductVersion", version)
         .set_icon(icon_path.to_str().expect("icon path"))
         .compile()
         .expect("SHINKI_EMU_MANAGER_ICON_RESOURCE_FAILED");
@@ -116,7 +118,7 @@ fn main() {
     }
     #[cfg(windows)]
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_windows_icon();
+        embed_windows_icon(&version);
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         link_android_compiler_runtime();

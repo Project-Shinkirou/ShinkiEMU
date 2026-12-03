@@ -232,7 +232,10 @@ impl EventLoopProxy for SoftwareProxy {
     fn quit_event_loop(&self) -> std::result::Result<(), slint::EventLoopError> {
         Ok(())
     }
-    fn invoke_from_event_loop(&self, event: UiJob) -> std::result::Result<(), slint::EventLoopError> {
+    fn invoke_from_event_loop(
+        &self,
+        event: UiJob,
+    ) -> std::result::Result<(), slint::EventLoopError> {
         UI_JOBS.lock().expect("ui job queue").push(event);
         Ok(())
     }
@@ -339,9 +342,13 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
     for (index, game) in data.games.into_iter().enumerate() {
         let id = format!("demo-{index}");
         let ready = game.ready.unwrap_or(false);
-        let problem = game
-            .problem
-            .unwrap_or_else(|| if ready { String::new() } else { "UI demo".into() });
+        let problem = game.problem.unwrap_or_else(|| {
+            if ready {
+                String::new()
+            } else {
+                "UI demo".into()
+            }
+        });
         model.library.games.push(ui::GameCardViewModel {
             id: id.clone(),
             title: game.title.clone(),
@@ -437,7 +444,10 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
         .window()
         .global::<ui::App>()
         .set_settings_category(args.settings_category.into());
-    adapter.window().global::<ui::Library>().set_cover_loading(has_covers);
+    adapter
+        .window()
+        .global::<ui::Library>()
+        .set_cover_loading(has_covers);
     adapter.apply(&model);
     let size = slint::PhysicalSize::new(args.width, args.height);
     software.set_size(size);

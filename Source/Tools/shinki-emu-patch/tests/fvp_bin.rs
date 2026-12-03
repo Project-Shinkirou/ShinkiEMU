@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use shinki_emu_patch::{PatchMode, PatchRequest, apply};
 use std::{
     fs,
@@ -37,7 +39,7 @@ fn run(
     fs::write(root.join("source/graph.bin"), bytes).unwrap();
     fs::write(
         root.join("scripts/common/fvp_bin.luau"),
-        include_str!("../../../../Metadata/patches/common/fvp_bin.luau"),
+        metadata_paths::read("patches/common/fvp_bin.luau"),
     )
     .unwrap();
     let script = root.join("scripts/pack.luau");

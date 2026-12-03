@@ -106,7 +106,7 @@ DMM GAMES / FANZA はサインインに対応していますが、Manager から
 
 `https://project-shinkirou.github.io/data/shinkiemu/v1/`
 
-設定ページでネットワーク接続の許可と手動同期を行えます。破損した、または検証に通らなかったスナップショットが有効なキャッシュを上書きすることはありません。レポートを見るときは、VNDB のリリース rID、コア、プラットフォーム、アーキテクチャ、desktop/device/simulator のバリアントがすべて一致しているかを確認してください。別のプラットフォームやアーキテクチャの結果は、現在の環境には当てはまりません。再現可能な観察結果は [issue フォーム](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new/choose)から報告できます。
+設定ページでネットワーク接続の許可と手動同期を行えます。破損した、または検証に通らなかったスナップショットが有効なキャッシュを上書きすることはありません。レポートを見るときは、VNDB のリリース rID、コア、プラットフォーム、アーキテクチャ、desktop/device/simulator のバリアントがすべて一致しているかを確認してください。別のプラットフォームやアーキテクチャの結果は、現在の環境には当てはまりません。再現可能な観察結果は [`shinki-metadata` issue フォーム](https://github.com/Project-Shinkirou/shinki-metadata/issues/new/choose)から報告できます。
 
 ## 映像フィルター
 

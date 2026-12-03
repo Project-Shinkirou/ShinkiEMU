@@ -19,11 +19,15 @@ impacto 保留 MAGES SC3 VM、原生资源 reader 和游戏专用配置。C++ �
 
 Impacto 在会话线程上用 SDL 离屏事件队列和 EGL pbuffer。Android Activity、输入和应用生命周期仍由 Manager 管理，不需要 SDL Activity 或 Android context 扩展。核心的 Lua 和其他原生依赖符号不对进程中的其他模块公开。
 
+## 选择游戏 profile
+
+在游戏设置的引擎选项中选择 Impacto 随核心包提供的 profile，例如《混沌之子》Steam 版使用 `cc-steam`。启动时没有有效的 profile 会报错。导入的目录应包含该 profile 要求的原版数据布局。Steam 补丁若保留可用的备份归档，可以启用 `use_backup_archives`。
+
 ## 存储
 
 将 `save_root` 设为游戏数据和核心 `Resources/` 以外的独立可写目录。桌面和 Android 都使用 `<save_root>/userconfig.toml`。已使用独立目录的用户继续指向原路径，核心不会自动迁移配置。
 
-当前《混沌之子》配置的 `SaveDataType` 为 `None`，没有原生槽位存档。能写配置或重新打开游戏，不能证明原生存读档通过。在 Linux 上还需将 `resources_root` 指向安装后的核心 `Resources/` 目录。
+当前《混沌之子》配置的 `SaveDataType` 为 `None`，没有原生槽位存档。能写配置或重新打开游戏，不能证明原生存读档通过。
 
 ## 原生行为与限制
 

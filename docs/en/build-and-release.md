@@ -142,7 +142,7 @@ Use the linked x86_64 producer inputs and their reviewed receipt hashes; the ARM
 From a committed checkout and an x64 Visual Studio developer shell:
 
 ```powershell
-rustup target add --toolchain 1.99.1 x86_64-unknown-linux-ohos
+rustup target add --toolchain stable x86_64-unknown-linux-ohos
 cargo xtask package --target x86_64-unknown-linux-ohos --manager --version 0.1.0-qa.1 --out .work/ohos-x64-qa
 ```
 

@@ -13,10 +13,10 @@ description: Use when writing, reviewing, migrating or debugging a ShinkiEMU gam
 
 | 位置 | 内容 |
 |---|---|
-| `Metadata/patches/entries/<id>.json` | v2 条目（schema `shinki.emu.patches.v2`）：标题、版本、核心、来源、许可、摘要、`recipe.script`（`<id>.luau`）、`releases`、`downloads` |
-| `Metadata/patches/<id>.luau` | 入口脚本 |
-| `Metadata/patches/common/*.luau` | 共享模块（如 `fvp.luau`、`renpy_rpa.luau`、`pe.luau`），用 `ctx.load("common/<name>.luau")` 引入 |
-| `Metadata/legacy/` | 冻结的 v1（`patches.json`、`patches/catalog.json` 和旧脚本），只给旧 Manager 用，不再改 |
+| `shinki-metadata/patches/entries/<id>.json` | v2 条目（schema `shinki.emu.patches.v2`）：标题、版本、核心、来源、许可、摘要、`recipe.script`（`<id>.luau`）、`releases`、`downloads` |
+| `shinki-metadata/patches/<id>.luau` | 入口脚本 |
+| `shinki-metadata/patches/common/*.luau` | 共享模块（如 `fvp.luau`、`renpy_rpa.luau`、`pe.luau`），用 `ctx.load("common/<name>.luau")` 引入 |
+| `shinki-metadata/legacy/` | 冻结的 v1（`patches.json`、`patches/catalog.json` 和旧脚本），只给旧 Manager 用，不再改 |
 
 `cargo xtask metadata build --out <新目录>` 生成快照：新 Manager 读 `patches-v2.json`（顶层 `{schema, entries}`），每个配方旁边生成 `patches/<stem>.patch.json`（发行绑定）；旧 Manager 继续读 `patches.json`（v1），旧脚本放在 `patches/legacy/`。新 Manager 不会回退到 v1。
 
@@ -138,15 +138,15 @@ Android 选择输出时只初始化应用私有的 `files/exports` 父目录，�
 2. 能复用 `common/` 模块就复用，例如 `common/fvp.luau` 或 `common/renpy_rpa.luau`。脚本里再核对关键输入的大小和 hash，不一致就用 `ctx.check` 或 `ctx.fail("UNSUPPORTED_INPUT", ...)` 中止。
 3. 优先离线转换成核心原生能读的格式（例如 FVP 的原生 GBK HCB、Musica 的原生 SC 操作数），不要依赖运行时翻译表或注入钩子，也不要改 EXE。核心缺少需要的原生能力时，先给核心加能力位，再在 profile 的 `required_capabilities` 里声明。存档和既读记录要和原版隔离时，在 profile 的 `configuration` 里声明。
 4. 本地试跑：把脚本和 `<stem>.patch.json` 放在一起，用 `patch apply` 输出到新目录，再用 headless runner 打开输出目录确认出帧（见 `shinkiemu-maintenance` §13）。原游戏只读，试跑用副本。
-5. 提交 `Metadata/patches/entries/<id>.json` 和脚本，跑 `cargo xtask metadata validate`。
+5. 在 `shinki-metadata` 提交 `patches/entries/<id>.json` 和脚本，跑 `cargo xtask metadata validate --root ../shinki-metadata`。
 
 不要提交游戏正文、key、商业素材或存档。翻译文本必须有许可。
 
 ## 6. 投稿与审核
 
-- 外部投稿用 GitHub issue 表单 `.github/ISSUE_TEMPLATE/patch.yml`（https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml），说明为中英日三语。字段：补丁 id、中英标题和摘要、脚本版本、核心、发行绑定 JSON（vID、rID、发行标题、edition/版本、指纹）、来源 URL 和许可（都必填）、授权 URL（可选）、下载声明 JSON、完整 Luau 脚本。
-- 维护者给 issue 打上 `patch:accepted` 后，`metadata-intake.yml` 运行 `cargo xtask metadata intake --kind patch --event intake-event.json --out .work/intake`（实现在 `xtask/src/metadata/intake.rs`）。它只做这些：必填字段非空；rID 为 `r` 加 1–63 位数字、vID 为 `v` 加 1–63 位数字；发行绑定和指纹走 DTO 校验；下载声明严格解析为 `PatchDownload`，要求 HTTPS、64 位小写 sha256、非负整数 size，URL 不能重复；拒绝重复的表单段落、重复的 JSON key 和不安全的 id；脚本去掉 Markdown 代码块外壳后，直接调用 Luau 编译器检查语法。它不执行脚本、不访问下载 URL、不构造合成游戏输入。任何一项失败都不会写出文件。
-- 通过后生成 `Metadata/patches/entries/<id>.json`（`recipe.script = "<id>.luau"`，下载声明写进 `downloads`）和 `Metadata/patches/<id>.luau`，再开一个普通 review PR，不会自动合并。issue 正文改动会撤销已有的接受标签，需要维护者重新确认。
+- 外部投稿用 `Project-Shinkirou/shinki-metadata` 的 GitHub issue 表单 `.github/ISSUE_TEMPLATE/patch.yml`（https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml），说明为中英日三语。字段：补丁 id、中英标题和摘要、脚本版本、核心、发行绑定 JSON（vID、rID、发行标题、edition/版本、指纹）、来源 URL 和许可（都必填）、授权 URL（可选）、下载声明 JSON、完整 Luau 脚本。
+- 维护者给 issue 打上 `patch:accepted` 后，`shinki-metadata` 的 `metadata-intake.yml` 调用 `ShinkiEMU` 的 `cargo xtask metadata intake --kind patch --repo Project-Shinkirou/shinki-metadata --event intake-event.json --out .work/intake`（实现在 `xtask/src/metadata/intake.rs`）。它只做这些：必填字段非空；rID 为 `r` 加 1–63 位数字、vID 为 `v` 加 1–63 位数字；发行绑定和指纹走 DTO 校验；下载声明严格解析为 `PatchDownload`，要求 HTTPS、64 位小写 sha256、非负整数 size，URL 不能重复；拒绝重复的表单段落、重复的 JSON key 和不安全的 id；脚本去掉 Markdown 代码块外壳后，直接调用 Luau 编译器检查语法。它不执行脚本、不访问下载 URL、不构造合成游戏输入。任何一项失败都不会写出文件。
+- 通过后在 `shinki-metadata` 生成 `patches/entries/<id>.json`（`recipe.script = "<id>.luau"`，下载声明写进 `downloads`）和 `patches/<id>.luau`，再开一个普通 review PR，不会自动合并。issue 正文改动会撤销已有的接受标签，需要维护者重新确认。
 
 ## 完成检查
 

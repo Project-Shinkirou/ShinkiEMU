@@ -36,7 +36,7 @@ ShinkiEMU リポジトリ内の自社コアで、独立した外部 fork はあ�
 
 自動 probe はゲームにある既定の `key.toml` を使い、マウント後に解析できる SC コマンドを確認します。暗号化 PAZ に共通マジックはないため、ファイル名だけでは識別しません。既定の鍵がなければ自動一致せず、外部 `profile_file` の明示選択では同じ検証を使います。probe は鍵をインストールしません。CLI インポートの宣言済み役割は既定で `required=true`、keys.v1/profile.v1 の明示的な `required=false` は保持します。GARbro に任意フラグはないため、出力された私有 key.toml を明示的に編集します。必須ファイルの欠落は役割名と期待パスを報告します。
 
-descriptor は中国語ラベル付きで `frontend`（JSON 文字列、既定は空）、`voice_characters`（JSON 文字列、既定は `[]`）、既存のキャンバス/起動設定を宣言します。リリース設定は `Metadata/engines/presets/<rid>/shinki.emu.musica.json` の `shinki.emu.presets.v1` に置きます。`configuration.frontend` は次のオブジェクトを文字列に符号化したものです。
+descriptor は中国語ラベル付きで `frontend`（JSON 文字列、既定は空）、`voice_characters`（JSON 文字列、既定は `[]`）、既存のキャンバス/起動設定を宣言します。リリース設定は `shinki-metadata` の `engines/presets/<vid>/<rid>/shinki.emu.musica.json`（`shinki.emu.presets.v1`）に置きます。`configuration.frontend` は次のオブジェクトを文字列に符号化したものです。
 
 ```json
 {
@@ -89,7 +89,7 @@ Musica は exe 名や作品名ではなく、オリジナル版のファイル�
 | `<prefix><number>.sav` | 解析または設定された命名規則によるメッセージ位置と履歴 |
 | 同名の `.png` | 不透明 RGB の領域平均サムネイル：基本形式 128×80、拡張形式 106×60 |
 
-元ファイルだけで形式が決まらない場合、リリースに紐付いた Metadata preset（`Metadata/engines/presets/<rid>/<plugin_id>.json`、`shinki.emu.presets.v1`）の `configuration.native_save` に JSON **文字列**で記述を指定します。デコード後の例：
+元ファイルだけで形式が決まらない場合、リリースに紐付いた `shinki-metadata` preset（`engines/presets/<vid>/<rid>/<plugin_id>.json`、`shinki.emu.presets.v1`）の `configuration.native_save` に JSON **文字列**で記述を指定します。デコード後の例：
 
 ```json
 {

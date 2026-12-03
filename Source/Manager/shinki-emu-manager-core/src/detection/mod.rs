@@ -40,8 +40,8 @@ mod tests;
 pub const CACHE_VERSION: u32 = 8;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
-const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_FILE_READ_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineDetection {

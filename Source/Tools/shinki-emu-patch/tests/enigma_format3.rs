@@ -1,5 +1,7 @@
 //! Public, independently encoded format-3 directory/aPLib fixtures.
 //! CRCs below are fixture expectations, not invented Enigma wire fields.
+mod metadata_paths;
+
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
 use std::{
     fs,
@@ -142,14 +144,13 @@ impl Fixture {
         fs::write(source.join("container.bin"), input).unwrap();
         fs::write(
             scripts.join("common/enigma_vfs.luau"),
-            include_str!("../../../../Metadata/patches/common/enigma_vfs.luau"),
+            metadata_paths::read("patches/common/enigma_vfs.luau"),
         )
         .unwrap();
         // Main owns the shared bounded reader. Use its production implementation,
         // never a test-only replacement of the binary or codec APIs.
         fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../Metadata/patches/common/binary.luau"),
+            metadata_paths::path("patches/common/binary.luau"),
             scripts.join("common/binary.luau"),
         )
         .unwrap();
