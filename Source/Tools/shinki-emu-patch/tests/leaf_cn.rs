@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchMode, PatchRequest, apply};
 use std::{
@@ -6,8 +8,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-const RECIPE: &str =
-    include_str!("../../../../Metadata/patches/leaf-special-contents-cn.luau");
 const SOURCE_PINS: &[(&str, &[u8])] =
     &[("script.pak", b"base script"), ("grp.pak", b"base graphics")];
 const PATCH_PINS: &[(&str, &[u8])] = &[
@@ -20,7 +20,7 @@ fn setup(root: &Path) -> PatchRequest {
     let source = root.join("game");
     let patch = root.join("authorized-inputs");
     let script = root.join("recipe.luau");
-    let mut recipe = RECIPE.to_owned();
+    let mut recipe = metadata_paths::read("patches/leaf-special-contents-cn.luau");
     // Rebind only size and hash literals; run the shipped recipe and executor
     // without real game or translation payloads.
     for (kind, dir, inputs) in [("source", &source, SOURCE_PINS), ("patch", &patch, PATCH_PINS)] {

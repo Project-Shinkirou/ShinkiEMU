@@ -128,29 +128,32 @@ ShinkiEMU separates the **Manager & tooling** from **engine cores** so each core
 
 ```mermaid
 flowchart LR
-  Manager["ShinkiEMU<br/>Manager · Headless · Patch · Metadata"]
+  Manager["ShinkiEMU<br/>Manager · Headless · Patch Tooling"]
+  Metadata["shinki-metadata<br/>Compatibility · Core Catalog · Patches"]
   CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"]
   Cores["Standalone Core Repos<br/>shinki-emu-* &amp; Adapter Forks"]
   Roukaku["RoukakuEngine<br/>Shared Runtime &amp; Media Crates"]
 
   Manager <-->|"Dynamic Load (C ABI v3)"| Cores
+  Metadata -.->|"Snapshot Sync"| Manager
   Manager --> CoreKit
   Cores --> CoreKit
   Manager --> Roukaku
   Cores --> Roukaku
 ```
 
-- **Want to improve UI, store downloads, metadata, patches, or packaging?** Contribute directly to **this repository** (`ShinkiEMU`).
+- **Want to improve UI, store downloads, patch runner, or packaging?** Contribute directly to **this repository** (`ShinkiEMU`).
+- **Want to report game compatibility or submit Luau patches?** Contribute in [`shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata).
 - **Want to build a new core or fix an engine bug?** Start from [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) or the corresponding core repository under [`Project-Shinkirou`](https://github.com/Project-Shinkirou).
 
 ## Community & How to Contribute
 
 ShinkiEMU grows with its community — and you do **not** need to write Rust or C++ to make a real impact:
 
-- **Report game compatibility** — Tested a title? Submit a [Compatibility Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml) so other players know what works on each platform.
+- **Report game compatibility** — Tested a title? Submit a [Compatibility Report](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml) in `shinki-metadata` so other players know what works on each platform.
 - **Join the conversation** — Ask questions, share tips, or propose ideas in [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions).
 - **Translate & improve docs** — Help polish the English, Simplified Chinese, and Japanese UI (`.po`) or documentation.
-- **Create Luau patches** — Submit reviewed localization/fix recipes via the [Patch Submission](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml) form.
+- **Create Luau patches** — Submit reviewed localization/fix recipes via the [Patch Submission](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml) form in `shinki-metadata`.
 - **Develop Manager or native cores** — Check [CONTRIBUTING.md](CONTRIBUTING.md), the [Core ABI & SDK guide](docs/en/core-abi.md), and the built-in agent workflows in [`.agents/skills/`](.agents/skills/).
 
 > [!NOTE]
@@ -159,7 +162,7 @@ ShinkiEMU grows with its community — and you do **not** need to write Rust or 
 ### Reporting Issues
 
 - Check the [FAQ](https://project-shinkirou.github.io/en/shinkiemu/faq/) and [Troubleshooting](docs/en/troubleshooting.md) first.
-- [Bug Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=bug.yml) · [Compatibility Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml) · [Luau Patch Submission](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml) · [Feature / Engine Request](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml)
+- [Bug Report](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=bug.yml) · [Compatibility Report (`shinki-metadata`)](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml) · [Luau Patch Submission (`shinki-metadata`)](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml) · [Feature / Engine Request](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml)
 - **Security vulnerabilities:** Report privately via [GitHub Security Advisories](https://github.com/Project-Shinkirou/ShinkiEMU/security/advisories/new) (see [SECURITY.md](SECURITY.md)).
 
 ## Documentation

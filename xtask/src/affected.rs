@@ -44,7 +44,6 @@ fn is_build_input(path: &str) -> bool {
         && !path.ends_with(".md")
         && !path.starts_with("Docs/")
         && !path.starts_with("docs/")
-        && !path.starts_with("Metadata/")
 }
 
 #[cfg(test)]
@@ -61,12 +60,7 @@ mod tests {
         ] {
             assert!(is_build_input(path), "{path}");
         }
-        for path in [
-            "",
-            "README.md",
-            "Docs/en/core-abi.html",
-            "Metadata/baseline.json",
-        ] {
+        for path in ["", "README.md", "Docs/en/core-abi.html"] {
             assert!(!is_build_input(path), "{path}");
         }
     }

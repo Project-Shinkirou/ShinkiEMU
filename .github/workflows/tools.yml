@@ -21,6 +21,12 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           lfs: true
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/shinki-metadata
+          ref: main
+          path: .work/shinki-metadata
+          persist-credentials: false
       - run: rustup show
       - uses: ilammy/msvc-dev-cmd@v1
       - run: cargo fmt --check
@@ -28,4 +34,4 @@ jobs:
       - run: cargo clippy --locked -p xtask --all-targets -- -D warnings
         if: inputs.lint
       - run: cargo test --locked -p xtask
-      - run: cargo xtask metadata validate
+      - run: cargo xtask metadata validate --root .work/shinki-metadata

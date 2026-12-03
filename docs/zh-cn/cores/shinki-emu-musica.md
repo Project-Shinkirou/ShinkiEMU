@@ -36,7 +36,7 @@ description: Musica 的格式、原生行为与限制。
 
 自动 probe 读取游戏已有的默认 `key.toml`，挂载后验证脚本归档中有可解析的 SC 命令。加密 PAZ 没有通用魔数，不能只靠文件名识别；没有默认密钥便不自动匹配。显式选择外部 `profile_file` 后仍走同一挂载校验，probe 不安装密钥。CLI 导入默认每个已声明角色 `required=true`，保留 keys.v1/profile.v1 输入的显式 `required=false`；GARbro 没有可选标志，需要修改导入后的私有 key.toml。缺必需归档时，错误列出角色与期望路径。
 
-descriptor 声明了中文标签与默认值：`frontend` 是 JSON 字符串（默认空），`voice_characters` 是 JSON 字符串（默认 `[]`），另有既有画布与启动字段。发行版值写在 `Metadata/engines/presets/<rid>/shinki.emu.musica.json`，使用 `shinki.emu.presets.v1`；`configuration.frontend` 为下列对象编码后的字符串：
+descriptor 声明了中文标签与默认值：`frontend` 是 JSON 字符串（默认空），`voice_characters` 是 JSON 字符串（默认 `[]`），另有既有画布与启动字段。发行版值写在 `shinki-metadata` 的 `engines/presets/<vid>/<rid>/shinki.emu.musica.json`，使用 `shinki.emu.presets.v1`；`configuration.frontend` 为下列对象编码后的字符串：
 
 ```json
 {
@@ -89,7 +89,7 @@ Musica 从原版文件解析存档身份，不按 exe 文件名或作品名选�
 | `<prefix><number>.sav` | 按解析或配置的命名模板保存消息检查点与历史 |
 | 同名 `.png` | 不透明 RGB 区域均值缩略图：基础布局 128×80，扩展布局 106×60 |
 
-原版文件不足以确定格式时，由发行版本绑定的 Metadata preset（`Metadata/engines/presets/<rid>/<plugin_id>.json`，`shinki.emu.presets.v1`）提供 `configuration.native_save`，值为 JSON **字符串**。解码后的描述如下：
+原版文件不足以确定格式时，由发行版本绑定的 `shinki-metadata` preset（`engines/presets/<vid>/<rid>/<plugin_id>.json`，`shinki.emu.presets.v1`）提供 `configuration.native_save`，值为 JSON **字符串**。解码后的描述如下：
 
 ```json
 {

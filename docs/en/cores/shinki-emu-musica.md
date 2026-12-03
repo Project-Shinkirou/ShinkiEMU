@@ -36,7 +36,7 @@ Data comes from original resources first, then release-bound Metadata configurat
 
 Automatic probe reads the game's existing default `key.toml` and verifies a parseable SC command in the mounted script archive. Encrypted PAZ has no universal magic, so archive names alone are insufficient. No default key means no automatic match; an explicitly selected external `profile_file` still opens through the same mount validation. Probe does not install keys. Legacy CLI imports default every declared role to `required=true`; `required=false` in keys.v1/profile.v1 input is preserved. GARbro has no optional-role flag: edit the resulting private key.toml explicitly. Missing required archives report the role and expected path.
 
-The descriptor declares `frontend` (JSON string, default empty), `voice_characters` (JSON string, default `[]`) and the existing canvas/startup fields, with Chinese presentation labels. Put release values in `Metadata/engines/presets/<rid>/shinki.emu.musica.json` using `shinki.emu.presets.v1`; its `configuration.frontend` is the string encoding of this example:
+The descriptor declares `frontend` (JSON string, default empty), `voice_characters` (JSON string, default `[]`) and the existing canvas/startup fields, with Chinese presentation labels. Put release values in `shinki-metadata` at `engines/presets/<vid>/<rid>/shinki.emu.musica.json` using `shinki.emu.presets.v1`; its `configuration.frontend` is the string encoding of this example:
 
 ```json
 {
@@ -103,7 +103,7 @@ Musica resolves save identity from original files, not executable or title names
 | `<prefix><number>.sav` | Message checkpoint and history, using the parsed/configured naming template |
 | Matching `.png` | Opaque RGB box-average thumbnail: basic layout 128×80, extended layout 106×60 |
 
-When source files do not establish the format, a release-bound Metadata preset (`Metadata/engines/presets/<rid>/<plugin_id>.json`, `shinki.emu.presets.v1`) supplies `configuration.native_save` as a JSON **string**. The decoded descriptor has this shape:
+When source files do not establish the format, a release-bound `shinki-metadata` preset (`engines/presets/<vid>/<rid>/<plugin_id>.json`, `shinki.emu.presets.v1`) supplies `configuration.native_save` as a JSON **string**. The decoded descriptor has this shape:
 
 ```json
 {

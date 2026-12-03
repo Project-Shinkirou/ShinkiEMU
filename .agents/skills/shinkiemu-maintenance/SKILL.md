@@ -161,7 +161,7 @@ CI 默认只上传构建报告。确认分发权利后可手动指定 `upload_pa
    cargo xtask release --component manager --version <semver> --scope all --publish
    ```
    外部核心发布用 `cargo xtask release --component <id> --publish`，不传版本。只发 Windows/Android 时，各步骤用同一个 `--scope windows-android`。
-4. 核心公开后，xtask 把每个平台的 catalog 条目提交到 `metadata/release-<tag>` 并开 PR 到 main（`Metadata/engines/cores/<plugin_id>/<platform>/<version>.json`）。这个目录 PR 由既有的 GitHub Actions bot 按批准流程自动 squash 合入，这是唯一允许 squash 的地方，不要改它的自动策略。"不 squash、不 rebase"约束的是被 pin 的产品源码和 fork 历史。
+4. 核心公开后，xtask 把每个平台的 catalog 条目提交到 `Project-Shinkirou/shinki-metadata` 的 `metadata/release-<tag>` 并开 PR 到 main（`engines/cores/<plugin_id>/<platform>/<version>.json`）。这个目录 PR 由既有的 GitHub Actions bot 按批准流程自动合并，不要改它的自动策略。"不 squash、不 rebase"约束的是被 pin 的产品源码和 fork 历史。
 5. 公开后匿名 HEAD 每个资产，确认 HTTP 200，并核对 API digest/size 与本地记录一致。不需要重复整包下载。
 
 签名边界要在 release 说明里如实写明：Windows 包未签名；macOS/iOS 用 ad-hoc 签名，iOS 是测试产物；OHOS HAP 用 SDK 的 debug test PKI；Android 必须是 c415 发布证书。

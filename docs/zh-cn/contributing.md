@@ -14,9 +14,9 @@ description: 从兼容性报告、翻译、Luau 补丁到核心开发，全面�
 
 | 阶梯 | 适合人群 | 可以做什么 |
 |---|---|---|
-| **Level 1 · 零代码参与** | 所有玩家 | 实测你拥有的游戏并提交[兼容性报告](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml)；在 [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions) 交流与解答新人问题；反馈清晰的 Bug 复现步骤。 |
+| **Level 1 · 零代码参与** | 所有玩家 | 实测你拥有的游戏并在 `shinki-metadata` 提交[兼容性报告](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml)；在 [GitHub Discussions](https://github.com/Project-Shinkirou/ShinkiEMU/discussions) 交流与解答新人问题；反馈清晰的 Bug 复现步骤。 |
 | **Level 2 · 文档与翻译** | 语言与文档爱好者 | 润色 `docs/{zh-cn,en,ja}/` 三语文档；补充 Manager 的英/日文界面翻译（`.po`）。 |
-| **Level 3 · 补丁生态** | 汉化与脚本作者 | 编写绑定 VNDB 发行指纹的沙箱 Luau 补丁，并通过[补丁投稿表单](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=patch.yml)提交审核。 |
+| **Level 3 · 补丁生态** | 汉化与脚本作者 | 编写绑定 VNDB 发行指纹的沙箱 Luau 补丁，并在 `shinki-metadata` 通过[补丁投稿表单](https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=patch.yml)提交审核。 |
 | **Level 4 · 代码与核心** | Rust / C++ / UI 开发者 | 改进 Manager UI（Slint）、完善商店/元数据 Provider、修复 SDK 问题、维护外部核心适配或开发新原生核心。 |
 
 ## 仓库架构速览
@@ -30,7 +30,7 @@ flowchart LR
   InRepo --> SDK["Source/SDK<br/>shinki-emu-sdk"]
   Build["xtask + build/*.toml"] --> UI
   Build --> ABI
-  Meta["Metadata/"] -. "快照同步" .-> UI
+  Meta["shinki-metadata"] -. "快照同步" .-> UI
 ```
 
 ## 快速本地开发检查

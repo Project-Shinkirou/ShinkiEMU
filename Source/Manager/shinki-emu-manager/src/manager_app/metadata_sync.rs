@@ -10,7 +10,7 @@ use shinki_emu_manager_ui_slint::tr;
 
 pub(super) const METADATA_SYNC_KEY: &str = "metadata.sync";
 const REPORT_URL: &str =
-    "https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=compatibility.yml";
+    "https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml";
 
 fn host_compatibility_target() -> (&'static str, &'static str, &'static str) {
     let platform = if cfg!(target_env = "ohos") { "ohos" } else { std::env::consts::OS };
@@ -106,7 +106,11 @@ impl ShinkiEmuManagerController {
         match self
             .metadata_catalog
             .as_ref()
-            .and_then(|catalog| catalog.compatibility.entry(&release_id, emulator, platform, architecture, variant))
+            .and_then(|catalog| {
+                catalog
+                    .compatibility
+                    .entry(vn_id, &release_id, emulator, platform, architecture, variant)
+            })
         {
             Some(entry) => CompatibilityMatch::Found(entry),
             None => CompatibilityMatch::NoRecord { release_id },
@@ -207,7 +211,7 @@ impl ShinkiEmuManagerController {
         Ok(self
             .metadata_catalog
             .as_ref()
-            .and_then(|catalog| catalog.presets.preset(&release_id, emulator)))
+            .and_then(|catalog| catalog.presets.preset(vn_id, &release_id, emulator)))
     }
 
     /// Write every preset entry as a game override. Any invalid entry restores

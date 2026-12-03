@@ -27,10 +27,8 @@ pub fn metadata_json_schemas() -> std::collections::BTreeMap<String, serde_json:
     std::collections::BTreeMap::from([
         (
             "compatibility.v4.schema.json".into(),
-            serde_json::from_str(include_str!(
-                "../../../../Metadata/schema/compatibility.v4.schema.json"
-            ))
-            .expect("legacy schema"),
+            serde_json::from_str(include_str!("../schemas/compatibility.v4.schema.json"))
+                .expect("legacy schema"),
         ),
         (
             "compatibility.v5.schema.json".into(),
@@ -42,17 +40,13 @@ pub fn metadata_json_schemas() -> std::collections::BTreeMap<String, serde_json:
         ),
         (
             "cores.v2.schema.json".into(),
-            serde_json::from_str(include_str!(
-                "../../../../Metadata/schema/cores.v2.schema.json"
-            ))
-            .expect("legacy schema"),
+            serde_json::from_str(include_str!("../schemas/cores.v2.schema.json"))
+                .expect("legacy schema"),
         ),
         (
             "cores.v1.schema.json".into(),
-            serde_json::from_str(include_str!(
-                "../../../../Metadata/schema/cores.v1.schema.json"
-            ))
-            .expect("legacy schema"),
+            serde_json::from_str(include_str!("../schemas/cores.v1.schema.json"))
+                .expect("legacy schema"),
         ),
         (
             "presets.v1.schema.json".into(),
@@ -64,10 +58,8 @@ pub fn metadata_json_schemas() -> std::collections::BTreeMap<String, serde_json:
         ),
         (
             "patches.v1.schema.json".into(),
-            serde_json::from_str(include_str!(
-                "../../../../Metadata/schema/patches.v1.schema.json"
-            ))
-            .expect("legacy schema"),
+            serde_json::from_str(include_str!("../schemas/patches.v1.schema.json"))
+                .expect("legacy schema"),
         ),
         (
             "patches.v2.schema.json".into(),

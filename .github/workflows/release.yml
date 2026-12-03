@@ -19,6 +19,7 @@ jobs:
       version: ${{ steps.select.outputs.version }}
       release_tag: ${{ steps.select.outputs.release_tag }}
       source_commit: ${{ steps.select.outputs.source_commit }}
+      metadata_commit: ${{ steps.select.outputs.metadata_commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,12 +53,17 @@ jobs:
           if ($rows.Count -ne 4 -or $actual -cne (($identity.targets | Sort-Object) -join ',')) {
             throw 'Release plan must include all four desktop and three mobile build rows.'
           }
+          $metadataCommit = ((git ls-remote https://github.com/Project-Shinkirou/shinki-metadata.git refs/heads/main) -split '\s+')[0]
+          if ($metadataCommit -notmatch '^[0-9a-f]{40}$') {
+            throw "Failed to resolve shinki-metadata main commit: $metadataCommit"
+          }
           "source_commit=$sourceCommit" >> $env:GITHUB_OUTPUT
+          "metadata_commit=$metadataCommit" >> $env:GITHUB_OUTPUT
           "mobile=$(@{include=$mobile} | ConvertTo-Json -Compress -Depth 8)" >> $env:GITHUB_OUTPUT
           "matrix=$(@{include=$rows} | ConvertTo-Json -Compress -Depth 8)" >> $env:GITHUB_OUTPUT
           "version=$($identity.version)" >> $env:GITHUB_OUTPUT
           "release_tag=$($identity.release_tag)" >> $env:GITHUB_OUTPUT
-          "Manager release $($identity.release_tag) from $sourceCommit" >> $env:GITHUB_STEP_SUMMARY
+          "Manager release $($identity.release_tag) from $sourceCommit (metadata $metadataCommit)" >> $env:GITHUB_STEP_SUMMARY
   build:
     needs: select
     strategy:
@@ -75,6 +81,12 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.source_commit }}
           lfs: true
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/shinki-metadata
+          ref: ${{ needs.select.outputs.metadata_commit }}
+          path: .work/shinki-metadata
           persist-credentials: false
       - uses: actions/cache@v5
         with:
@@ -132,6 +144,12 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.source_commit }}
           lfs: true
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/shinki-metadata
+          ref: ${{ needs.select.outputs.metadata_commit }}
+          path: .work/shinki-metadata
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:

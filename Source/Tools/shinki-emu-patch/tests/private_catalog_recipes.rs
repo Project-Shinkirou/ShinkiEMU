@@ -1,4 +1,6 @@
 //! Opt-in acceptance against private user-supplied input copies. No game starts.
+mod metadata_paths;
+
 use shinki_emu_patch::{PatchMode, PatchRequest, apply, apply_bound};
 use std::{
     collections::BTreeMap,
@@ -75,7 +77,7 @@ fn convert_game_copy(id: &str) {
         PathBuf::from(std::env::var_os("SHINKI_PATCH_PRIVATE_INPUTS").expect("private input map"));
     let inputs: BTreeMap<String, PathBuf> =
         serde_json::from_slice(&fs::read(input).unwrap()).unwrap();
-    let metadata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Metadata");
+    let metadata = metadata_paths::metadata_root();
     let fixture = tempfile::tempdir().unwrap();
     let entry: shinki_emu_metadata::PatchCatalogEntry = serde_json::from_slice(
         &fs::read(metadata.join(format!("patches/entries/{id}.json"))).unwrap(),

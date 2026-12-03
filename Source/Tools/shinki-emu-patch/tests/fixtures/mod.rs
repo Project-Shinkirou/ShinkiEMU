@@ -1,3 +1,6 @@
+#[path = "../metadata_paths/mod.rs"]
+mod metadata_paths;
+
 use flate2::{Compression, write::ZlibEncoder};
 use sha2::{Digest, Sha256};
 use std::{
@@ -54,12 +57,12 @@ impl PublicOverlay {
         fs::create_dir(root.join("common")).unwrap();
         fs::write(
             root.join("common/binary.luau"),
-            include_str!("../../../../../Metadata/patches/common/binary.luau"),
+            metadata_paths::read("patches/common/binary.luau"),
         )
         .unwrap();
         fs::write(
             root.join("common/pe.luau"),
-            include_str!("../../../../../Metadata/patches/common/pe.luau"),
+            metadata_paths::read("patches/common/pe.luau"),
         )
         .unwrap();
         let mut original = b"PUBLIC_ASSETS_V1".to_vec();

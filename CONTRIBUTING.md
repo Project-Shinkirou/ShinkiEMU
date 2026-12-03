@@ -6,9 +6,9 @@
 
 ## 仓库范围 / Repository Scope
 
-本仓库维护 **ShinkiEMU Manager、Headless 运行器、Patch 工具、元数据 Providers、Metadata 注册表与示例核心**（`Source/Examples/shinki-emu-tilefix`）。各游戏引擎核心（含自研核心与第三方引擎适配）在各自独立仓库中开发、构建与打包，本仓库通过 [`build/cores.toml`](build/cores.toml) 与 [`build/core-producers.toml`](build/core-producers.toml) 登记其元数据和来源提交。
+本仓库维护 **ShinkiEMU Manager、Headless 运行器、Patch 工具、元数据 Providers、元数据校验构建工具（`xtask metadata`）与示例核心**（`Source/Examples/shinki-emu-tilefix`）。兼容性列表、核心发布目录、预设与 Luau 补丁数据独立维护在 [`Project-Shinkirou/shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata)。各游戏引擎核心（含自研核心与第三方引擎适配）在各自独立仓库中开发、构建与打包，本仓库通过 [`build/cores.toml`](build/cores.toml) 与 [`build/core-producers.toml`](build/core-producers.toml) 登记其元数据和来源提交。
 
-This repository contains **ShinkiEMU Manager, the Headless runner, Patch tooling, metadata Providers, the Metadata registry, and the example core** (`Source/Examples/shinki-emu-tilefix`). Native engine cores (both first-party and third-party adapters) are developed, built, and packaged in their own repositories; this repository tracks their inventory and reviewed producer commits in [`build/cores.toml`](build/cores.toml) and [`build/core-producers.toml`](build/core-producers.toml).
+This repository contains **ShinkiEMU Manager, the Headless runner, Patch tooling, metadata Providers, metadata validation/build tooling (`xtask metadata`), and the example core** (`Source/Examples/shinki-emu-tilefix`). Compatibility reports, the core catalog, presets, and Luau patch recipes are maintained separately in [`Project-Shinkirou/shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata). Native engine cores (both first-party and third-party adapters) are developed, built, and packaged in their own repositories; this repository tracks their inventory and reviewed producer commits in [`build/cores.toml`](build/cores.toml) and [`build/core-producers.toml`](build/core-producers.toml).
 
 ---
 
@@ -51,11 +51,12 @@ cargo build --locked --release -p shinki-emu-patch
 cargo build --locked --release -p shinki-emu-tilefix --features dynamic-plugin-export
 cargo test --locked -p shinki-emu-tilefix
 
-# 打包 Manager / Package Manager (requires cargo-about 0.9.3)
+# 打包 Manager（需要同级 ../shinki-metadata 目录或设置 SHINKI_EMU_METADATA_DIR，以及 cargo-about 0.9.3）
+# Package Manager (requires sibling ../shinki-metadata or SHINKI_EMU_METADATA_DIR, plus cargo-about 0.9.3)
 cargo xtask package --target <triple> --manager --version <semver> --out <new-directory>
 
 # 校验元数据与预览发布 / Validate metadata and preview release
-cargo xtask metadata validate
+cargo xtask metadata validate --root ../shinki-metadata
 cargo xtask release --component shinki-emu-manager --dry-run
 ```
 

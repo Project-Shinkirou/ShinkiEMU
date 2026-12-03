@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use sha2::{Digest, Sha256};
 use shinki_emu_patch::{PatchErrorKind, PatchMode, PatchRequest, apply};
 use std::{
@@ -183,21 +185,15 @@ fn gallery_recipe_extracts_native_order_and_rejects_unrecognized_layouts() {
     fs::create_dir(&source).unwrap();
     fs::create_dir(&common).unwrap();
     for (name, code) in [
-        (
-            "binary",
-            include_str!("../../../../Metadata/patches/common/binary.luau"),
-        ),
-        (
-            "pe",
-            include_str!("../../../../Metadata/patches/common/pe.luau"),
-        ),
+        ("binary", metadata_paths::read("patches/common/binary.luau")),
+        ("pe", metadata_paths::read("patches/common/pe.luau")),
         (
             "musica_gallery_table",
-            include_str!("../../../../Metadata/patches/common/musica_gallery_table.luau"),
+            metadata_paths::read("patches/common/musica_gallery_table.luau"),
         ),
         (
             "perseus_gallery",
-            include_str!("../../../../Metadata/patches/common/perseus_gallery.luau"),
+            metadata_paths::read("patches/common/perseus_gallery.luau"),
         ),
     ] {
         fs::write(common.join(format!("{name}.luau")), code).unwrap();

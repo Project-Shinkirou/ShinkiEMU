@@ -1,3 +1,5 @@
+mod metadata_paths;
+
 use flate2::{Compression, write::ZlibEncoder};
 use md5::{Digest, Md5};
 use shinki_emu_patch::{PatchErrorKind, PatchRequest, apply};
@@ -7,8 +9,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-const MODULE: &str = include_str!("../../../../Metadata/patches/common/molebox.luau");
-const BINARY: &str = include_str!("../../../../Metadata/patches/common/binary.luau");
 const SEED: &[u8; 16] = b"public-seed-1234";
 const SCHEDULE: [usize; 60] = [
     11, 12, 13, 14, 8, 9, 10, 4, 5, 6, 7, 1, 2, 3, 12, 13, 14, 0, 9, 10, 11, 5, 6, 7, 8, 2, 3, 4,
@@ -144,8 +144,8 @@ impl Fixture {
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(scripts.join("common")).unwrap();
         fs::write(source.join("public.mys"), &self.bytes).unwrap();
-        fs::write(scripts.join("common/molebox.luau"), MODULE).unwrap();
-        fs::write(scripts.join("common/binary.luau"), BINARY).unwrap();
+        fs::write(scripts.join("common/molebox.luau"), metadata_paths::read("patches/common/molebox.luau")).unwrap();
+        fs::write(scripts.join("common/binary.luau"), metadata_paths::read("patches/common/binary.luau")).unwrap();
         let script = scripts.join("public.luau");
         fs::write(&script, format!(r#"return {{id="public-mys",version=1,title="Public STELPACK fixture",apply=function(ctx)
             local m = ctx.load("common/molebox.luau")

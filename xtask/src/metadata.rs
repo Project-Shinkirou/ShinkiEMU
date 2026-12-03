@@ -13,21 +13,49 @@ use std::{
     process::Command,
 };
 
+pub const DEFAULT_METADATA_REPO: &str = "Project-Shinkirou/shinki-metadata";
+pub const METADATA_DIR_ENV: &str = "SHINKI_EMU_METADATA_DIR";
+
+pub fn resolve_metadata_root(explicit: Option<&Path>) -> Result<PathBuf> {
+    if let Some(root) = explicit {
+        return Ok(root.to_path_buf());
+    }
+    if let Some(env_dir) = std::env::var_os(METADATA_DIR_ENV)
+        && !env_dir.is_empty()
+    {
+        return Ok(PathBuf::from(env_dir));
+    }
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask repository root");
+    for candidate in [
+        repo_root.join("../shinki-metadata"),
+        repo_root.join(".work/shinki-metadata"),
+    ] {
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+    Err(anyhow!(
+        "metadata repository not found; pass --root <path>, set {METADATA_DIR_ENV}, or clone https://github.com/{DEFAULT_METADATA_REPO} alongside ShinkiEMU"
+    ))
+}
+
 #[derive(Debug, Subcommand)]
 pub enum MetadataCommand {
     Schema {
-        #[arg(long, default_value = "Metadata/schema")]
-        out: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     Validate {
-        #[arg(long, default_value = "Metadata")]
-        root: PathBuf,
+        #[arg(long)]
+        root: Option<PathBuf>,
     },
     Build {
         #[arg(long)]
         out: PathBuf,
-        #[arg(long, default_value = "Metadata")]
-        root: PathBuf,
+        #[arg(long)]
+        root: Option<PathBuf>,
     },
     /// Resolve an installable published core without downloading or publishing it.
     ResolveCore {
@@ -37,12 +65,14 @@ pub enum MetadataCommand {
         platform: String,
         #[arg(long)]
         abi: String,
-        #[arg(long, default_value = "Metadata")]
-        root: PathBuf,
+        #[arg(long)]
+        root: Option<PathBuf>,
     },
     Intake {
         #[arg(long, value_enum)]
         kind: IntakeKind,
+        #[arg(long, default_value = DEFAULT_METADATA_REPO)]
+        repo: String,
         #[arg(long)]
         event: PathBuf,
         #[arg(long)]
@@ -57,6 +87,10 @@ pub enum IntakeKind {
 pub fn run(cmd: MetadataCommand) -> Result<()> {
     match cmd {
         MetadataCommand::Schema { out } => {
+            let out = match out {
+                Some(path) => path,
+                None => resolve_metadata_root(None)?.join("schema"),
+            };
             fs::create_dir_all(&out)?;
             for (name, schema) in metadata_json_schemas() {
                 fs::write(out.join(name), pretty(&schema)?)?;
@@ -64,6 +98,7 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             Ok(())
         }
         MetadataCommand::Validate { root } => {
+            let root = resolve_metadata_root(root.as_deref())?;
             collect(&root, 0, true)?;
             Ok(())
         }
@@ -73,6 +108,7 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             abi,
             root,
         } => {
+            let root = resolve_metadata_root(root.as_deref())?;
             let files = collect(&root, 0, true)?;
             let catalog = parse_core_catalog(
                 files
@@ -86,6 +122,7 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             Ok(())
         }
         MetadataCommand::Build { out, root } => {
+            let root = resolve_metadata_root(root.as_deref())?;
             let (commit, timestamp) = revision(&root)?;
             let mut files = collect(&root, timestamp, true)?;
             let index = MetadataIndex {
@@ -105,7 +142,12 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             files.insert("index.json".into(), pretty(&index)?);
             write_new_tree(&out, &files)
         }
-        MetadataCommand::Intake { kind, event, out } => intake(kind, &event, &out),
+        MetadataCommand::Intake {
+            kind,
+            repo,
+            event,
+            out,
+        } => intake(kind, &repo, &event, &out),
     }
 }
 fn pretty(value: &impl Serialize) -> Result<Vec<u8>> {
@@ -277,26 +319,15 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         p.validate()?;
         inventory.core(&p.emulator)?;
         ensure!(
-            path == format!("engines/presets/{}/{}.json", p.release_id, p.emulator),
+            path == format!(
+                "engines/presets/{}/{}/{}.json",
+                p.vn_id, p.release_id, p.emulator
+            ),
             "preset path/content mismatch: {path}"
         );
         presets.entries.push(p);
     }
     presets.validate()?;
-    let mut release_works = BTreeMap::new();
-    for (release, work) in compatibility
-        .entries
-        .iter()
-        .map(|e| (&e.release_id, &e.vn_id))
-        .chain(presets.entries.iter().map(|e| (&e.release_id, &e.vn_id)))
-    {
-        if let Some(previous) = release_works.insert(release, work) {
-            ensure!(
-                previous == work,
-                "release assigned to different works: {release}"
-            );
-        }
-    }
     let mut cores = CoreCatalog {
         schema: CORE_CATALOG_SCHEMA_VERSION.into(),
         entries: Vec::new(),
@@ -540,10 +571,10 @@ mod tests {
         for platform in ["windows", "linux"] {
             event(&ev, platform, "ReMinori");
             let out = t.path().join(platform);
-            intake(IntakeKind::Compatibility, &ev, &out).unwrap();
+            intake(IntakeKind::Compatibility, DEFAULT_METADATA_REPO, &ev, &out).unwrap();
             let p = format!("compatibility/entries/v1/r2/ReMinori/{platform}-x86_64-desktop.json");
             fs::create_dir_all(r.join(&p).parent().unwrap()).unwrap();
-            fs::copy(out.join("Metadata").join(&p), r.join(&p)).unwrap();
+            fs::copy(out.join("files").join(&p), r.join(&p)).unwrap();
         }
         let files = collect(&r, 0, true).unwrap();
         let db = parse_compatibility_database(&files["compatibility.json"]).unwrap();
@@ -559,14 +590,20 @@ mod tests {
     #[test]
     fn split_snapshot_keeps_legacy_catalogs_usable_and_resolves_designated_releases() {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let published = collect(&repository.join("Metadata"), 0, false).unwrap();
-        let existing = parse_core_catalog(&published["cores.json"]).unwrap();
-        let old = existing
-            .entries
-            .iter()
-            .find(|entry| entry.plugin_id == "rfvp")
-            .expect("published RFVP")
-            .clone();
+        let old = CoreCatalogEntry {
+            plugin_id: "rfvp".into(),
+            display_name: "RFVP".into(),
+            family_name: "FVP".into(),
+            version: "0.1.0-beta.1".into(),
+            abi: "shinki.emu.native.c.v3".into(),
+            platform: "windows-x86_64".into(),
+            url: format!("{LEGACY_CORE_RELEASE_URL_PREFIX}core-rfvp-0.1.0-beta.1/core.zip"),
+            sha256: digest(b"rfvp-old"),
+            size: 8,
+            license: "MPL-2.0".into(),
+            release_tag: "core-rfvp-0.1.0-beta.1".into(),
+            identity: None,
+        };
         let inventory = crate::cores::Inventory::load(repository).unwrap();
         let identity = inventory
             .core("rfvp")
@@ -587,26 +624,26 @@ mod tests {
         );
         new.identity = Some(identity);
         let mut monorepo = new.clone();
-        monorepo.platform = if old.platform == "windows-x86_64" {
-            "linux-x86_64"
-        } else {
-            "windows-x86_64"
-        }
-        .into();
+        monorepo.platform = "linux-x86_64".into();
         monorepo.release_tag = format!("core-rfvp-{}", new.version);
         monorepo.url = format!(
             "{LEGACY_CORE_RELEASE_URL_PREFIX}{}/core.zip",
             monorepo.release_tag
         );
-        let mut first_party = existing
-            .entries
-            .iter()
-            .find(|entry| entry.plugin_id == "shinki.emu.musica")
-            .expect("published Musica")
-            .clone();
-        first_party.version = "0.9.0".into();
-        first_party.release_tag = "0.9.0".into();
-        first_party.url = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/0.9.0/core.zip".into();
+        let first_party = CoreCatalogEntry {
+            plugin_id: "shinki.emu.musica".into(),
+            display_name: "Shinki Musica".into(),
+            family_name: "Musica".into(),
+            version: "0.9.0".into(),
+            abi: "shinki.emu.native.c.v3".into(),
+            platform: "windows-x86_64".into(),
+            url: "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/0.9.0/core.zip".into(),
+            sha256: digest(b"musica-new"),
+            size: 10,
+            license: "MIT OR Apache-2.0".into(),
+            release_tag: "0.9.0".into(),
+            identity: None,
+        };
         let temp = crate::temporary::directory().unwrap();
         root(temp.path());
         for entry in [&old, &new, &monorepo, &first_party] {
@@ -693,12 +730,12 @@ mod tests {
         let second = t.path().join("snapshot-b");
         run(MetadataCommand::Build {
             out: first.clone(),
-            root: r.clone(),
+            root: Some(r.clone()),
         })
         .unwrap();
         run(MetadataCommand::Build {
             out: second.clone(),
-            root: r.clone(),
+            root: Some(r.clone()),
         })
         .unwrap();
         let mut paths = Vec::new();
@@ -727,12 +764,38 @@ mod tests {
             assert_eq!(bytes.len() as u64, f.size);
         }
 
-        let data = publication_inventory().unwrap().root.join("Metadata");
-        let mut core: Value =
-            decode(&data.join("engines/cores/ReMinori/windows-x86_64/0.1.0-beta.3.json")).unwrap();
-        let mut patch: Value = decode(&data.join("patches/entries/fvp-sakura-cn.json")).unwrap();
-        core["plugin_id"] = "unregistered.example".into();
-        patch["emulators"] = json!(["rfvp", "unregistered.example"]);
+        let core = json!({
+            "plugin_id": "unregistered.example",
+            "display_name": "Unregistered",
+            "family_name": "Minori",
+            "version": "0.1.0-beta.3",
+            "abi": "shinki.emu.native.c.v3",
+            "platform": "windows-x86_64",
+            "url": format!("{LEGACY_CORE_RELEASE_URL_PREFIX}core-reminori-0.1.0-beta.3/core.zip"),
+            "sha256": digest(b"unregistered"),
+            "size": 12,
+            "license": "MIT",
+            "release_tag": "core-reminori-0.1.0-beta.3"
+        });
+        let patch = json!({
+            "id": "fvp-sakura-cn",
+            "title": { "zh-CN": "测试补丁", "en": "Test patch" },
+            "version": "1.0.0",
+            "emulators": ["rfvp", "unregistered.example"],
+            "source_url": "https://example.org/patch",
+            "license": "MIT",
+            "summary": { "zh-CN": "摘要", "en": "Summary" },
+            "recipe": { "script": "fvp-sakura-cn.luau" },
+            "releases": [{
+                "release_id": "r2",
+                "vn_id": "v1",
+                "title": { "zh-CN": "盒装版", "en": "Boxed" },
+                "edition": "boxed",
+                "game_version": null,
+                "fingerprints": [{ "path": "game.dat", "size": 1, "sha256": digest(b"x") }]
+            }],
+            "downloads": []
+        });
         let rejected = t.path().join("rejected");
         for (path, value) in [
             (
@@ -744,7 +807,7 @@ mod tests {
                 }),
             ),
             (
-                "engines/presets/r2/unregistered.example.json",
+                "engines/presets/v1/r2/unregistered.example.json",
                 json!({
                     "vn_id":"v1","release_id":"r2","emulator":"unregistered.example",
                     "summary":"A preset","configuration":{}
@@ -761,7 +824,7 @@ mod tests {
             fs::write(&path, pretty(&value).unwrap()).unwrap();
             let err = run(MetadataCommand::Build {
                 out: rejected.clone(),
-                root: r.clone(),
+                root: Some(r.clone()),
             })
             .unwrap_err();
             assert!(
@@ -775,6 +838,74 @@ mod tests {
         }
     }
     #[test]
+    fn bundled_release_supports_multiple_works_by_vid_rid_pair() {
+        let t = crate::temporary::directory().unwrap();
+        let r = t.path().join("root");
+        root(&r);
+        for (vn_id, emulator) in [("v3144", "ethornell-rs"), ("v28806", "art3m1s-core")] {
+            let entry: CompatibilityEntry = serde_json::from_value(json!({
+                "vn_id": vn_id,
+                "release_id": "r133624",
+                "emulator": emulator,
+                "status": "completable",
+                "platform": "windows",
+                "architecture": "x86_64",
+                "variant": "desktop",
+                "updated_at_unix_ms": 1
+            }))
+            .unwrap();
+            let path = r.join(compat_path(&entry));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, pretty(&entry).unwrap()).unwrap();
+            let preset: Preset = serde_json::from_value(json!({
+                "vn_id": vn_id,
+                "release_id": "r133624",
+                "emulator": emulator,
+                "summary": "Bundled work preset",
+                "configuration": {}
+            }))
+            .unwrap();
+            let preset_path = r.join(format!("engines/presets/{vn_id}/r133624/{emulator}.json"));
+            fs::create_dir_all(preset_path.parent().unwrap()).unwrap();
+            fs::write(preset_path, pretty(&preset).unwrap()).unwrap();
+        }
+        let files = collect(&r, 0, true).unwrap();
+        let compat = parse_compatibility_database(&files["compatibility-v5.json"]).unwrap();
+        assert_eq!(compat.entries.len(), 2);
+        assert!(
+            compat
+                .entry(
+                    "v3144",
+                    "r133624",
+                    "ethornell-rs",
+                    "windows",
+                    "x86_64",
+                    "desktop"
+                )
+                .is_some()
+        );
+        assert!(
+            compat
+                .entry(
+                    "v28806",
+                    "r133624",
+                    "art3m1s-core",
+                    "windows",
+                    "x86_64",
+                    "desktop"
+                )
+                .is_some()
+        );
+        let presets = parse_preset_database(&files["presets.json"]).unwrap();
+        assert_eq!(presets.entries.len(), 2);
+        assert!(presets.preset("v3144", "r133624", "ethornell-rs").is_some());
+        assert!(
+            presets
+                .preset("v28806", "r133624", "art3m1s-core")
+                .is_some()
+        );
+    }
+    #[test]
     fn invalid_or_unregistered_core_in_intake_publishes_nothing() {
         let t = crate::temporary::directory().unwrap();
         let ev = t.path().join("event.json");
@@ -782,7 +913,7 @@ mod tests {
         for core in ["../shell", "reminori", "unregistered.example"] {
             event(&ev, "windows", core);
             assert!(
-                intake(IntakeKind::Compatibility, &ev, &out).is_err(),
+                intake(IntakeKind::Compatibility, DEFAULT_METADATA_REPO, &ev, &out).is_err(),
                 "{core}"
             );
             assert!(!out.exists());

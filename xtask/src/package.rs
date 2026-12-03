@@ -500,12 +500,12 @@ pub(crate) fn licenses(
     entries.extend(crate::rust_licenses::entries(inv, result, scratch)?);
     Ok(entries)
 }
-pub(crate) fn metadata_entries(inv: &Inventory, stage: &Path) -> Result<Vec<(PathBuf, String)>> {
+pub(crate) fn metadata_entries(_inv: &Inventory, stage: &Path) -> Result<Vec<(PathBuf, String)>> {
     let out = stage.join("snapshot");
     // Use the same metadata command as the online snapshot, with a new private output.
     crate::metadata::run(crate::metadata::MetadataCommand::Build {
         out: out.clone(),
-        root: inv.root.join("Metadata"),
+        root: None,
     })?;
     let root = if out.join("v1/index.json").is_file() {
         out.join("v1")

@@ -102,21 +102,71 @@ mod android_policy_tests {
     use core_catalog::AndroidMinimumRelease::{Semver, Sequence};
 
     fn older_siglus_release() -> shinki_emu_metadata::CoreCatalogEntry {
-        serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../Metadata/engines/cores/siglus_rs/android-x86_64/",
-            "tag-1-0-0-b04428ddf18becb4fc62b310bfbf8566eb009891e08c10ecfe75887a30ca1498.json"
-        ))).unwrap()
+        serde_json::from_str(
+            r#"{
+              "abi": "shinki.emu.native.c.v3",
+              "display_name": "siglus-rs",
+              "family_name": "SiglusEngine",
+              "identity": {
+                "adapter": {
+                  "branch": "shinki-cjk-glyph-fallback",
+                  "commit": "a53d6626472bb5872595e5e757a3abb15ebe8634",
+                  "repo": "https://github.com/Project-Shinkirou/siglus_rs"
+                },
+                "release_sequence": 6,
+                "upstream": {
+                  "commit": "5f358ef1360b0439e92aed2b749e8f25d8721954",
+                  "ref_kind": "tag",
+                  "ref_name": "1.0.0",
+                  "repo": "https://github.com/xmoezzz/siglus_rs"
+                }
+              },
+              "license": "MPL-2.0",
+              "platform": "android-x86_64",
+              "plugin_id": "siglus_rs",
+              "release_tag": "1.0.0-shinki-6",
+              "sha256": "c0b3b04673e1e7c4675a855bfad811283bcbcc7984683e6b86fa4a860a5e3a71",
+              "size": 25927740,
+              "url": "https://github.com/Project-Shinkirou/siglus_rs/releases/download/1.0.0-shinki-6/shinki-emu-core-siglus-rs-tag-1-0-0-b04428ddf18becb4fc62b310bfbf8566eb009891e08c10ecfe75887a30ca1498-android-x86_64.zip",
+              "version": "tag-1-0-0-b04428ddf18becb4fc62b310bfbf8566eb009891e08c10ecfe75887a30ca1498"
+            }"#,
+        )
+        .unwrap()
     }
 
     #[test]
     fn android_adapter_release_must_meet_the_sequence_floor() {
         let siglus = older_siglus_release();
-        let artemis: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../Metadata/engines/cores/art3m1s-core/android-x86_64/",
-            "tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f.json"
-        ))).unwrap();
+        let artemis: shinki_emu_metadata::CoreCatalogEntry = serde_json::from_str(
+            r#"{
+              "abi": "shinki.emu.native.c.v3",
+              "display_name": "Art3m1s",
+              "family_name": "Artemis",
+              "identity": {
+                "adapter": {
+                  "branch": "shinki-android-isolation",
+                  "commit": "48b802f50c2665fc4fb32f60269e9320c8f7a532",
+                  "repo": "https://github.com/Project-Shinkirou/art3m1s-core"
+                },
+                "release_sequence": 11,
+                "upstream": {
+                  "commit": "13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a",
+                  "ref_kind": "tag",
+                  "ref_name": "v0.4.0-fix.1",
+                  "repo": "https://github.com/Alphaly2K/art3m1s-core"
+                }
+              },
+              "license": "MPL-2.0",
+              "platform": "android-x86_64",
+              "plugin_id": "art3m1s-core",
+              "release_tag": "0.4.0-fix.1-shinki-11",
+              "sha256": "405f8c1c56b88d88240554cd00c43fff245c45e20a1d6d54778dc1eeb038512c",
+              "size": 19703746,
+              "url": "https://github.com/Project-Shinkirou/art3m1s-core/releases/download/0.4.0-fix.1-shinki-11/shinki-emu-core-art3m1s-core-tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f-android-x86_64.zip",
+              "version": "tag-v0-4-0-fix-1-c87b7b6ea11825d58a4ecf85678acef808a3c03ddcc9e7518d8bbd1bece5722f"
+            }"#,
+        )
+        .unwrap();
         for release in [siglus, artemis] {
             release.validate().unwrap();
             let old = release.identity.as_ref().unwrap();
