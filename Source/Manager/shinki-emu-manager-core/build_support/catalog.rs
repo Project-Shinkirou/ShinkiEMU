@@ -33,21 +33,10 @@ pub fn generate(cores: &str, targets: &str, target: &str) -> Result<String, Stri
         let family_id = text(core, "family_id")?;
         let family_name = text(core, "family_name")?;
         let display_name = text(core, "display_name")?;
-        if plugin_id.is_empty()
-            || plugin_id.len() > 128
-            || !plugin_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
-            || !ids.insert(plugin_id)
-        {
+        if !valid_plugin_id(plugin_id) || !ids.insert(plugin_id) {
             return Err(format!("invalid or duplicate plugin id: {plugin_id}"));
         }
-        if family_id.is_empty()
-            || family_id.len() > 64
-            || !family_id
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-            || !family_id.as_bytes()[0].is_ascii_lowercase()
+        if !valid_family_id(family_id)
             || family_name.trim().is_empty()
             || display_name.trim().is_empty()
         {
@@ -76,14 +65,51 @@ pub fn generate(cores: &str, targets: &str, target: &str) -> Result<String, Stri
         };
         let android_dynamic = android_dynamic.as_deref().unwrap_or("None");
         writeln!(output,
-            "    CoreCatalogEntry {{ plugin_id: {plugin_id:?}, family_id: {family_id:?}, family_name: {family_name:?}, display_name: {display_name:?}, first_party: {first_party}, supported: {supported}, android_dynamic: {android_dynamic} }},"
+            "    CoreCatalogEntry {{ plugin_id: {plugin_id:?}, package_id: {plugin_id:?}, family_id: {family_id:?}, family_name: {family_name:?}, display_name: {display_name:?}, first_party: {first_party}, supported: {supported}, android_dynamic: {android_dynamic} }},"
         ).expect("String write");
+        if core.get("logical_cores").is_some() {
+            for logical in array(core, "logical_cores")? {
+                let id = text(logical, "id")?;
+                let family = text(logical, "family_id")?;
+                let name = text(logical, "family_name")?;
+                if !valid_plugin_id(id)
+                    || !valid_family_id(family)
+                    || name.trim().is_empty()
+                    || !ids.insert(id)
+                {
+                    return Err(format!(
+                        "invalid or duplicate logical core {id} in {plugin_id}"
+                    ));
+                }
+                let name = *family_names.entry(family).or_insert(name);
+                writeln!(output,
+                    "    CoreCatalogEntry {{ plugin_id: {id:?}, package_id: {plugin_id:?}, family_id: {family:?}, family_name: {name:?}, display_name: {display_name:?}, first_party: {first_party}, supported: {supported}, android_dynamic: {android_dynamic} }},"
+                ).expect("String write");
+            }
+        }
     }
     if ids.is_empty() {
         return Err("empty core inventory".into());
     }
     output.push_str("];\n");
     Ok(output)
+}
+
+fn valid_plugin_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+fn valid_family_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.as_bytes()[0].is_ascii_lowercase()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 fn text<'a>(value: &'a toml::Value, key: &str) -> Result<&'a str, String> {

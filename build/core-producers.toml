@@ -49,3 +49,7 @@ host_commit = "ac4c4bbcf116297d839445313b6fe74622596de7"
 [whitealbum2-Android]
 repo = "https://github.com/Project-Shinkirou/shinki-leaf"
 commit = "6328dcd208307c50550ccd046a3d560f2ea733de"
+
+[CrySirror]
+repo = "https://github.com/Project-Shinkirou/CrySirror"
+commit = "e4135200018c4aa788c9fd412f3b157a8dbd1fae"

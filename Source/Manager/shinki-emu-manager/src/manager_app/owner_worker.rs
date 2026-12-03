@@ -477,7 +477,7 @@ fn activate(
         }
         #[cfg(all(target_os = "ios", any(target_abi = "sim", target_arch = "x86_64")))]
         crate::core_package::verify_bundled_executable(&core.manifest, &core.library)?;
-        shinki_emu_manager_core::LoadedFamilyPlugin::load(&core.library)
+        shinki_emu_manager_core::LoadedFamilyPlugin::load_for_plugin(&core.library, plugin_id)
             .map_err(|error| error.to_string())?
     };
     #[cfg(target_env = "ohos")]

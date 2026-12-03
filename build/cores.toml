@@ -481,3 +481,79 @@ reason = "No signed iOS Manager Framework."
 [[cores.blocked]]
 target = "aarch64-unknown-linux-ohos"
 reason = "No signed OpenHarmony Manager core."
+
+[[cores]]
+id = "CrySirror"
+family_id = "crysirror"
+display_name = "CrySirror"
+family_name = "CrySirror"
+license = "MPL-2.0"
+resources = []
+adapter_licenses = ["LICENSE", "crates/crysirror-shinkiemu/MODIFICATIONS.md", "crates/crysirror-formats-arc/LICENSE.md"]
+supported_targets = ["x86_64-pc-windows-msvc"]
+logical_cores = [
+    { id = "crysirror-qlie", family_id = "qlie", family_name = "QLIE" },
+    { id = "crysirror-avg32", family_id = "avg32", family_name = "AVG32" },
+    { id = "crysirror-reallive", family_id = "reallive", family_name = "RealLive" },
+    { id = "crysirror-krkr", family_id = "krkr", family_name = "KiriKiri" },
+    { id = "crysirror-siglus", family_id = "siglus", family_name = "Siglus" },
+    { id = "crysirror-ethornell", family_id = "ethornell", family_name = "BGI" },
+    { id = "crysirror-softpal", family_id = "softpal", family_name = "SoftPAL" },
+    { id = "crysirror-fvp", family_id = "fvp", family_name = "RFVP" },
+    { id = "crysirror-onscripter", family_id = "onscripter", family_name = "NScripter" },
+    { id = "crysirror-adv32", family_id = "adv32", family_name = "CIRCUS" },
+    { id = "crysirror-catsystem2", family_id = "catsystem2", family_name = "CatSystem2" },
+    { id = "crysirror-majiro", family_id = "majiro", family_name = "Majiro" },
+    { id = "crysirror-system4", family_id = "system4", family_name = "System4" },
+    { id = "crysirror-system-nnn", family_id = "system-nnn", family_name = "System-NNN" },
+    { id = "crysirror-sugarpot", family_id = "sugarpot", family_name = "SugarPot" },
+    { id = "crysirror-rscript", family_id = "rscript", family_name = "codeX RScript" },
+    { id = "crysirror-n-system", family_id = "n-system", family_name = "N-System" },
+    { id = "crysirror-n2system", family_id = "n2system", family_name = "N2System" },
+    { id = "crysirror-malie", family_id = "malie", family_name = "Malie" },
+    { id = "crysirror-willplus", family_id = "willplus", family_name = "WillPlus" },
+    { id = "crysirror-cmvs", family_id = "cmvs", family_name = "CMVS" },
+    { id = "crysirror-cvns", family_id = "cvns", family_name = "CVNS" },
+    { id = "crysirror-exhibit", family_id = "exhibit", family_name = "ExHibit" },
+    { id = "crysirror-musica", family_id = "musica", family_name = "minori" },
+    { id = "crysirror-cm3d2", family_id = "cm3d2", family_name = "CM3D2" },
+    { id = "crysirror-com3d2", family_id = "com3d2", family_name = "COM3D2" },
+    { id = "crysirror-amanatsu", family_id = "amanatsu", family_name = "AmanatsuLocation" },
+    { id = "crysirror-renpy", family_id = "renpy", family_name = "Ren'Py" },
+    { id = "crysirror-cocos2d-x", family_id = "cocos2d-x", family_name = "Cocos2d-x" },
+    { id = "crysirror-tyranoscript", family_id = "tyranoscript", family_name = "TyranoScript" },
+    { id = "crysirror-unity", family_id = "unity", family_name = "Unity" },
+    { id = "crysirror-flash", family_id = "flash", family_name = "Flash" },
+    { id = "crysirror-naughty-dog", family_id = "naughty-dog", family_name = "Naughty Dog (Uncharted 2)" },
+]
+[cores.attribution]
+adapter_branch = "codex/shinkiemu-all-engines"
+release_sequence = 1
+upstream_identity = { repo = "https://github.com/xmoezzz/CrySirror", ref_kind = "branch", ref_name = "main", commit = "f15fe4f1d84a921350b6ede15b718c940c54f922" }
+[[cores.blocked]]
+target = "x86_64-unknown-linux-gnu"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "x86_64-apple-darwin"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "aarch64-apple-darwin"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "aarch64-linux-android"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "x86_64-linux-android"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "aarch64-apple-ios"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "aarch64-apple-ios-sim"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "x86_64-apple-ios"
+reason = "Standalone CrySirror package is currently built for Windows x64."
+[[cores.blocked]]
+target = "aarch64-unknown-linux-ohos"
+reason = "Standalone CrySirror package is currently built for Windows x64."

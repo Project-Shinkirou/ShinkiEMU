@@ -17,6 +17,7 @@ use thiserror::Error;
 
 mod adv32;
 mod builtin;
+mod crysirror;
 mod declared;
 pub use declared::{DeclaredMatch, DeclaredRules};
 #[cfg(test)]
@@ -37,7 +38,7 @@ mod tests;
 
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 7;
+pub const CACHE_VERSION: u32 = 9;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
@@ -56,7 +57,14 @@ impl EngineDetection {
     /// A layout suggests a core without establishing the resource format.
     /// The caller may offer it as a choice, but must not automatically bind it.
     pub fn is_candidate(&self) -> bool {
-        self.family_id == "musica" && self.format == musica::LAYOUT_EVIDENCE
+        matches!(
+            (self.family_id.as_str(), self.format.as_str()),
+            ("musica", musica::LAYOUT_EVIDENCE)
+                | ("avg32", "avg32.executable-layout")
+                | ("system-nnn", "system-nnn.installed")
+                | ("malie", "malie.encrypted")
+                | ("system4", "system4.encrypted-ain")
+        )
     }
 }
 

@@ -165,6 +165,35 @@ fn detect(root: &Path) -> DetectionResult<Vec<EngineDetection>> {
     detect_game_directory(root, &NativeCancellation::new(1))
 }
 #[test]
+fn recognizes_qlie_filepack_footers_in_supported_layouts() {
+    let game = tempfile::tempdir().unwrap();
+    let data = game.path().join("gAmEdAtA");
+    fs::create_dir(&data).unwrap();
+    for (directory, extension, version) in [
+        (game.path(), "PAC", "1.0"),
+        (game.path(), "pac", "2.0"),
+        (data.as_path(), "pack", "3.0"),
+        (data.as_path(), "PACK", "3.1"),
+    ] {
+        let path = directory.join(format!("data0.{extension}"));
+        let mut bytes = vec![0; 64];
+        bytes.extend_from_slice(format!("FilePackVer{version}\0\0").as_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&16u64.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        let matches = detect(game.path()).unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].family_id, "qlie");
+        assert_eq!(matches[0].format, format!("filepack-{version}"));
+
+        bytes[84..92].copy_from_slice(&64u64.to_le_bytes());
+        fs::write(&path, bytes).unwrap();
+        assert!(detect(game.path()).unwrap().is_empty());
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn recognizes_only_an_adv32_root_with_a_structural_bootstrap() {
     let collection = tempfile::tempdir().unwrap();
     let game = collection.path().join("Arbitrary Folder");

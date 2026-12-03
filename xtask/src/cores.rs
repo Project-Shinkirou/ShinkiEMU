@@ -23,6 +23,8 @@ pub struct Core {
     pub family_id: String,
     pub display_name: String,
     pub supported_targets: Vec<String>,
+    #[serde(default)]
+    logical_cores: Vec<LogicalCore>,
     /// The shared catalog parser validates this policy at inventory load.
     pub(crate) android_dynamic: Option<toml::Table>,
     #[serde(default)]
@@ -31,6 +33,11 @@ pub struct Core {
     pub(crate) ohos_hap: Option<HapCore>,
     pub blocked: Vec<Blocked>,
     pub attribution: Option<Attribution>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct LogicalCore {
+    id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -311,6 +318,12 @@ impl Inventory {
         self.cores
             .iter()
             .find(|c| c.id == id)
+            .with_context(|| format!("unknown core {id}"))
+    }
+    pub(crate) fn core_for_plugin(&self, id: &str) -> Result<&Core> {
+        self.cores
+            .iter()
+            .find(|core| core.id == id || core.logical_cores.iter().any(|logical| logical.id == id))
             .with_context(|| format!("unknown core {id}"))
     }
     pub fn target(&self, triple: &str) -> Result<&Target> {

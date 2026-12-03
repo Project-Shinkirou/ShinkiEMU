@@ -74,6 +74,18 @@ The registered families from `build/cores.toml` use these checks:
 | `mages` | MPK v2 complete bounded index and resource ranges | MPK alone identifies the family, not Impacto's selected runtime profile |
 | `renpy` | RPA2/3 header/index, RPC2 slots, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized renpy.ast object | Pickle is inspected as bytes, never imported/constructed/executed. Generic zlib/pickle, RPA1 and source-only layouts remain unidentified |
 
+The CrySirror package shares one dynamic library across its 33 logical engines. Additional recognition uses the installed bootstrap layouts below. Each check shares the directory scan budget.
+
+| Families | Resource checks |
+| --- | --- |
+| AVG32, RealLive | Gameexe.ini with PDT resources or Seen.txt |
+| CatSystem2, System4, CVNS, ExHibit | Startup configuration with its declared KIF, AIN, PSS or RLD resource |
+| Majiro, SugarPot, codeX RScript, N-System, N2System, WillPlus | Archive index bounds, startup banks and engine-specific markers |
+| System-NNN, Malie | Installed boot paths or engine configuration and encrypted banks. The selected core checks the callback ABI or archive profile |
+| CM3D2, COM3D2, AmanatsuLocation, Unity | Scoped player data, serialized settings, script banks and Mono or IL2CPP layout |
+| Cocos2d-x, TyranoScript, Flash, Naughty Dog | Lua or JavaScript bootstrap, KAG scripts, standalone SWF, or the PS3 game archive and manifest |
+
+
 The detector uses bounded file signatures, structural checks and declared paths, not engine format libraries or game titles. Scans and library/core lists use the detector, the data-only `core_catalog` and validated `core.json` identities without querying native providers. A tentative match does not automatically bind a core.
 
 The deferred owner activates one selected plugin for explicit advanced configuration, diagnosis, or launch. Activation completion is asynchronous; diagnosis does not open a game. Launch obtains a fresh selected probe and retains the existing open-time recheck. Resident packages and pending updates still require restart; there is no automatic alternate-core fallback. Unknown plugins/bare libraries remain visible without discovery queries.
@@ -108,6 +120,23 @@ The OpenHarmony host supplies the Ability's `cacheDir` and `filesDir` in `OpenRe
 Ordinary ABI calls are serialized on the host's owner thread. The core's native owner drives its own VM, render/audio scheduling and resource lifetimes. Manager supplies input, control and host services; there is no host advance callback. Cancellation and epoch checks reject late results from obsolete sessions or output generations.
 
 The shared Rust diagnostic bridge forwards each original event once. If a host callback emits tracing events into the same statically linked subscriber, those nested events are not forwarded back through the ABI. A thread-local guard covers formatting and the callback, resets on return or unwind, and leaves other threads and subsequent events independent. This applies to every core using `shinki-emu-abi/diagnostic-bridge`, without changing log levels or worker stack budgets.
+
+## Multiple logical cores in one library
+
+The optional `shinki.emu.multi_core` version 1 extension returns an immutable,
+library-lifetime C table. Its fields, in order, are `uint32_t size` and two
+callbacks with the signature
+`Status(Bytes selector, const CoreApi **out, Error *error)`. The first callback accepts an
+installed game directory and the second accepts a logical plugin ID.
+Both return an ordinary ABI v3 `CoreApi` for the selected logical core. An
+unrecognized selector returns `NO_MATCH` with a null output. Selection may inspect
+game resources read-only. It happens before initialization and creates no session.
+
+The selected table owns its ordinary descriptor, capability negotiation,
+initialization and session operations. Headless selects by game directory.
+Manager activation selects by the catalog plugin ID and compares the returned
+descriptor to that ID and its family. Libraries without the extension use the
+normal ABI v3 entry point.
 
 ## Optional GPU scene service
 

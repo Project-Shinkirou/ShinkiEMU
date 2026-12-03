@@ -159,6 +159,77 @@ unsafe fn initialize_android_context(
     checked("android_context.initialize", status, error).map_err(FamilyLoadError::ProviderError)
 }
 
+// The extension table and any API it selects borrow the resident library.
+type SelectCore =
+    unsafe extern "C" fn(abi::Bytes, *mut *const abi::CoreApi, *mut abi::Error) -> abi::Status;
+
+#[derive(Clone, Copy)]
+enum CoreSelection<'a> {
+    Game(&'a Path),
+    Plugin(&'a str),
+}
+
+#[repr(C)]
+struct MultiCoreV1 {
+    size: u32,
+    select_game: Option<SelectCore>,
+    select_plugin: Option<SelectCore>,
+}
+
+unsafe fn select_core_api(
+    api: abi::CoreApi,
+    selection: CoreSelection<'_>,
+) -> Result<abi::CoreApi, FamilyLoadError> {
+    let mut extension = std::ptr::null();
+    let status = unsafe {
+        api.extension.unwrap()(
+            abi::Bytes::from_static(b"shinki.emu.multi_core"),
+            1,
+            &mut extension,
+        )
+    };
+    if status == abi::UNSUPPORTED && extension.is_null() {
+        return Ok(api);
+    }
+    let extension = extension.cast::<MultiCoreV1>();
+    if status != abi::OK
+        || extension.is_null()
+        || !extension.is_aligned()
+        || unsafe { (*extension).size } < std::mem::size_of::<MultiCoreV1>() as u32
+    {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let (select, identity) = match selection {
+        CoreSelection::Game(game) => (
+            unsafe { (*extension).select_game },
+            game.to_str().ok_or(FamilyLoadError::InvalidPath)?,
+        ),
+        CoreSelection::Plugin(id) => (unsafe { (*extension).select_plugin }, id),
+    };
+    let select = select.ok_or(FamilyLoadError::AbiLayout)?;
+    let mut selected = std::ptr::null();
+    let mut error = abi::Error::default();
+    let status = unsafe {
+        select(
+            abi::Bytes::new(identity.as_bytes()),
+            &mut selected,
+            &mut error,
+        )
+    };
+    checked("select_core", status, error).map_err(FamilyLoadError::DescriptorError)?;
+    if selected.is_null()
+        || !selected.is_aligned()
+        || !unsafe { (*selected).header }.accepts::<abi::CoreApi>()
+    {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let selected = unsafe { *selected };
+    selected
+        .validate()
+        .map_err(|_| FamilyLoadError::AbiLayout)?;
+    Ok(selected)
+}
+
 fn supports_pointer_cancel(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> {
     let mut header = std::ptr::null();
     let status = unsafe {
@@ -259,7 +330,7 @@ pub struct LoadedFamilyPlugin {
 }
 impl LoadedFamilyPlugin {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, FamilyLoadError> {
-        Self::load_with(path.as_ref(), |_| Ok(()))
+        Self::load_with(path.as_ref(), None, |_| Ok(()))
     }
 
     /// Load a signed HAP core from its installed path. Verify the resolved query
@@ -313,13 +384,24 @@ impl LoadedFamilyPlugin {
         if !path.is_absolute() {
             return Err(FamilyLoadError::InvalidPath);
         }
-        Self::load_with(path, |api| unsafe {
+        Self::load_with(path, None, |api| unsafe {
             initialize_android_context(api, vm, application, requires_context)
         })
     }
 
+    /// Select the logical core for a game when the library exports multiple cores.
+    pub fn load_for_game(path: impl AsRef<Path>, game: &Path) -> Result<Self, FamilyLoadError> {
+        Self::load_with(path.as_ref(), Some(CoreSelection::Game(game)), |_| Ok(()))
+    }
+
+    /// Select a registered logical plugin by its package catalog identity.
+    pub fn load_for_plugin(path: impl AsRef<Path>, id: &str) -> Result<Self, FamilyLoadError> {
+        Self::load_with(path.as_ref(), Some(CoreSelection::Plugin(id)), |_| Ok(()))
+    }
+
     fn load_with(
         path: &Path,
+        selection: Option<CoreSelection<'_>>,
         setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
     ) -> Result<Self, FamilyLoadError> {
         if !path.is_file() {
@@ -347,7 +429,7 @@ impl LoadedFamilyPlugin {
         let library = ManuallyDrop::new(loaded.map_err(|_| FamilyLoadError::Library)?);
         let query = unsafe { library.get::<abi::Query>(abi::QUERY_SYMBOL) }
             .map_err(|_| FamilyLoadError::AbiLayout)?;
-        let mut core = unsafe { Self::from_query_with(*query, setup) }?;
+        let mut core = unsafe { Self::from_query_for_game(*query, selection, setup) }?;
         core.location = path.to_owned();
         Ok(core)
     }
@@ -360,8 +442,17 @@ impl LoadedFamilyPlugin {
         unsafe { Self::from_query_with(query, |_| Ok(())) }
     }
 
+    #[cfg(any(test, feature = "test-fixtures", target_env = "ohos"))]
     unsafe fn from_query_with(
         query: abi::Query,
+        setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
+    ) -> Result<Self, FamilyLoadError> {
+        unsafe { Self::from_query_for_game(query, None, setup) }
+    }
+
+    unsafe fn from_query_for_game(
+        query: abi::Query,
+        selection: Option<CoreSelection<'_>>,
         setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
     ) -> Result<Self, FamilyLoadError> {
         let mut table = std::ptr::null();
@@ -375,8 +466,11 @@ impl LoadedFamilyPlugin {
         if !unsafe { (*table).header }.accepts::<abi::CoreApi>() {
             return Err(FamilyLoadError::AbiLayout);
         }
-        let api = unsafe { *table };
+        let mut api = unsafe { *table };
         api.validate().map_err(|_| FamilyLoadError::AbiLayout)?;
+        if let Some(selection) = selection {
+            api = unsafe { select_core_api(api, selection) }?;
+        }
         setup(&api)?;
         let mut error = abi::Error::default();
         checked(

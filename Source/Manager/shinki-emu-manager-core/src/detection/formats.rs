@@ -73,6 +73,12 @@ impl<T: DetectionTree> Scan<'_, T> {
         siglus: &SelectedRoot,
     ) -> ScanResult<()> {
         self.checkpoint()?;
+        if head.starts_with(b"MajiroArcV") {
+            require(path.parent() == Some(Path::new("")) && extension(path, "arc"))?;
+            require(crysirror::majiro_archive(head, source.length))?;
+            self.matched("majiro", "majiro.arc")?;
+            return Ok(());
+        }
         if head.starts_with(b"KCAP") || head.starts_with(b"LAC\0") {
             return self.leaf(path, source, head);
         }
