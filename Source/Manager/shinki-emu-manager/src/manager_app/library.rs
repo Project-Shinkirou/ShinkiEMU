@@ -571,13 +571,8 @@ impl ShinkiEmuManagerController {
 
     /// Core whose settings may be prepared before attempting a launch.
     pub(super) fn configurable_emulator(&self, game_id: &str) -> Result<String, String> {
-        let plugin = if self.manual_games.contains(game_id) {
-            self.candidates.get(game_id).map(|candidate| candidate.plugin_id.clone())
-        } else {
-            self.library.game_settings(game_id).map_err(|error| error.to_string())?
-                .and_then(|settings| settings.emulator_id)
-        };
-        plugin.ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_REQUIRED".into())
+        self.selected_emulator(game_id)?
+            .ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_REQUIRED".into())
     }
 
     /// Remember a manual core only after the session it opened published a

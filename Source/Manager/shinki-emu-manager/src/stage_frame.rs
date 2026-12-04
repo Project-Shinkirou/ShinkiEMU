@@ -89,6 +89,7 @@ struct FrameMailboxState {
     scene_output: bool,
     frame: Option<StageFrame>,
     displayed: Option<(FrameIdentity, FrameInfo)>,
+    displayed_count: u64,
 }
 
 impl FrameMailboxState {
@@ -220,7 +221,11 @@ impl FrameMailbox {
             if state.session_epoch != Some(identity.session_epoch) {
                 return Ok(());
             }
-            state.displayed.replace((identity, info)).is_none()
+            let previous = state.displayed.replace((identity, info));
+            if previous.is_none_or(|(previous, _)| previous != identity) {
+                state.displayed_count = state.displayed_count.wrapping_add(1);
+            }
+            previous.is_none()
         };
         if first {
             // This is the renderer's acceptance boundary, not a Slint or
@@ -243,6 +248,10 @@ impl FrameMailbox {
             .lock()
             .map_err(|_| "SHINKI_EMU_HOST_FRAME_LOCK".to_owned())
             .map(|state| state.displayed.map(|v| v.0))
+    }
+
+    pub(crate) fn displayed_count(&self) -> Option<u64> {
+        self.inner.state.lock().ok().map(|state| state.displayed_count)
     }
     pub(crate) fn displayed(
         &self,

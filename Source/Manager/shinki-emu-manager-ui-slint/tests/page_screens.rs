@@ -58,7 +58,9 @@ fn run_jobs() {
 
 struct SoftwarePlatform {
     window: Rc<MinimalSoftwareWindow>,
-    start: Instant,
+    start: Option<Instant>,
+    clock_offset: Rc<Cell<Duration>>,
+    cover_jobs: bool,
     opened_urls: Rc<RefCell<Vec<String>>>,
 }
 
@@ -67,10 +69,10 @@ impl Platform for SoftwarePlatform {
         Ok(self.window.clone())
     }
     fn duration_since_start(&self) -> Duration {
-        self.start.elapsed()
+        self.start.map_or(Duration::ZERO, |start| start.elapsed()) + self.clock_offset.get()
     }
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
-        Some(Box::new(Proxy))
+        self.cover_jobs.then(|| Box::new(Proxy) as Box<dyn EventLoopProxy>)
     }
     fn open_url(&self, url: &str) -> Result<(), slint::PlatformError> {
         self.opened_urls.borrow_mut().push(url.to_owned());
@@ -853,8 +855,9 @@ fn reset(a: &SlintManagerAdapter) {
     w.global::<Library>().set_detail_open(false);
     w.global::<Store>().set_detail_open(false);
     w.global::<Patch>().set_step(1);
-    w.global::<shinki_emu_manager_ui_slint::Cores>()
-        .set_engine_filter("".into());
+    let cores = w.global::<shinki_emu_manager_ui_slint::Cores>();
+    cores.set_engine_filter("".into());
+    cores.set_detail_open(false);
     w.global::<App>().set_page("library".into());
 }
 
@@ -864,7 +867,9 @@ fn every_page_renders_stable_frames() {
     let opened_urls = Rc::new(RefCell::new(Vec::new()));
     slint::platform::set_platform(Box::new(SoftwarePlatform {
         window: software.clone(),
-        start: Instant::now(),
+        start: Some(Instant::now()),
+        clock_offset: Rc::default(),
+        cover_jobs: true,
         opened_urls: opened_urls.clone(),
     }))
     .expect("software platform");
@@ -953,7 +958,7 @@ fn every_page_renders_stable_frames() {
             if width < 600
                 && (only.is_empty() || only.iter().any(|p| "cores/touch-scroll".starts_with(p)))
             {
-                exercise_core_touch_scroll(&adapter, &software);
+                exercise_core_touch_scroll(&adapter, &software, save);
             }
             if only.is_empty() || only.iter().any(|p| "cores/list".starts_with(p)) {
                 exercise_core_list(&adapter, &software, (width, height), save);
@@ -1039,6 +1044,14 @@ fn matching_label(
     software: &MinimalSoftwareWindow,
     matches: impl Fn(&str, &ItemRc) -> bool,
 ) -> Option<ItemRc> {
+    matching_label_with_visibility(software, matches, true)
+}
+
+fn matching_label_with_visibility(
+    software: &MinimalSoftwareWindow,
+    matches: impl Fn(&str, &ItemRc) -> bool,
+    visible_only: bool,
+) -> Option<ItemRc> {
     let window = WindowInner::from_pub(software.window());
     let mut stack = vec![window.window_item_rc()?];
     stack.extend(
@@ -1052,7 +1065,7 @@ fn matching_label(
             item.first_child(),
             ItemRc::next_sibling,
         ));
-        if item.is_visible()
+        if (!visible_only || item.is_visible())
             && item
                 .accessible_string_property(AccessibleStringProperty::Label)
                 .is_some_and(|label| matches(label.as_str(), &item))
@@ -1084,6 +1097,200 @@ fn click_at(software: &MinimalSoftwareWindow, position: LogicalPosition) -> Logi
         position: LogicalPosition::new(0.0, 0.0),
     });
     position
+}
+
+#[test]
+fn library_detail_slides_in_and_out_at_each_width() {
+    let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let time = Rc::new(Cell::new(Duration::ZERO));
+    slint::platform::set_platform(Box::new(SoftwarePlatform {
+        window: software.clone(),
+        start: None,
+        clock_offset: time.clone(),
+        cover_jobs: false,
+        opened_urls: Rc::default(),
+    }))
+    .unwrap();
+    let adapter = SlintManagerAdapter::new().unwrap();
+    let window = adapter.window();
+    let library = window.global::<Library>();
+    window.show().unwrap();
+    let mut model = base_empty();
+    model.library.selected_id = "motion-sample".into();
+    model.library.games = vec![GameCardViewModel {
+        id: model.library.selected_id.clone(),
+        title: "Sample card".into(),
+        ..Default::default()
+    }];
+    model.selection.game.id = model.library.selected_id.clone();
+    model.selection.game.title = "Motion detail".into();
+    let mut pixels = Vec::new();
+    for (width, height) in [(360, 780), (960, 750), (1400, 800)] {
+        software.set_size(slint::PhysicalSize::new(width, height));
+        software.dispatch_event(WindowEvent::Resized {
+            size: slint::LogicalSize::new(width as f32, height as f32),
+        });
+        pixels.resize(
+            (width * height) as usize,
+            slint::Rgb8Pixel { r: 0, g: 0, b: 0 },
+        );
+        let mut frame = |milliseconds| {
+            time.set(time.get() + Duration::from_millis(milliseconds));
+            slint::platform::update_timers_and_animations();
+            software.request_redraw();
+            software.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, width as usize);
+            });
+        };
+        let position = || {
+            matching_label_with_visibility(&software, |text, _| text == "Motion detail", false).map(|item| {
+                let center = item.map_to_native_window(item.geometry().center());
+                if width < 600 { center.y } else { center.x }
+            })
+        };
+        model.app.appearance.reduce_motion = false;
+        adapter.apply(&model);
+        frame(300);
+        assert!(position().is_none());
+        assert_eq!(library.get_selected_id().as_str(), "motion-sample");
+        library.set_detail_open(true);
+        frame(0);
+        let initial = position().expect("opening should mount the panel");
+        frame(80);
+        let entering = position().unwrap_or_else(|| {
+            panic!("the panel did not enter the window at width {width}")
+        });
+        frame(250);
+        let opened = position().unwrap();
+        let extent = if width < 600 { height } else { width } as f32;
+        assert!(
+            (0.0..extent).contains(&opened),
+            "the panel is off screen at width {width}"
+        );
+        assert!(labeled_item(&software, is_close_label).is_some());
+        assert!(
+            entering < initial - 1.0 && entering > opened + 1.0,
+            "the panel jumped into place at width {width}"
+        );
+
+        library.set_detail_open(false);
+        frame(0);
+        frame(60);
+        let leaving = position().expect("outgoing panel should stay visible during its animation");
+        assert!(
+            leaving > opened + 1.0,
+            "the panel did not move out at width {width}"
+        );
+        library.set_detail_open(true);
+        frame(0);
+        frame(80);
+        assert!(position().unwrap() < leaving, "reopening should reverse the exit");
+        frame(250);
+        assert_eq!(position(), Some(opened));
+        library.set_detail_open(false);
+        frame(0);
+        frame(200);
+        assert!(position().is_none());
+
+        model.app.appearance.reduce_motion = true;
+        adapter.apply(&model);
+        library.set_detail_open(true);
+        frame(0);
+        assert_eq!(position(), Some(opened));
+        library.set_detail_open(false);
+        frame(0);
+        assert!(position().is_none());
+    }
+}
+
+fn is_close_label(label: &str) -> bool {
+    matches!(label, "关闭" | "Close" | "閉じる")
+}
+
+#[test]
+fn snackbar_closes_and_game_parameter_can_be_edited() {
+    use shinki_emu_manager_ui_slint::{GameSettings, Notices};
+
+    let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock_offset = Rc::new(Cell::new(Duration::ZERO));
+    slint::platform::set_platform(Box::new(SoftwarePlatform {
+        window: software.clone(),
+        start: Some(Instant::now()),
+        clock_offset: clock_offset.clone(),
+        cover_jobs: false,
+        opened_urls: Rc::default(),
+    }))
+    .unwrap();
+    let adapter = SlintManagerAdapter::new().unwrap();
+    let mut model = base_empty();
+    let mut encoding = field(
+        "text_encoding",
+        "Text encoding",
+        "enum",
+        "Auto",
+        &["Auto", "GBK"],
+    );
+    encoding.value = "auto".into();
+    encoding.option_values = vec!["auto".into(), "gbk".into()];
+    model.game_settings = GameSettingsViewModel {
+        game_id: "snackbar-settings".into(),
+        title: "Sample game".into(),
+        emulator_id: "ethornell-rs".into(),
+        configuration_state: "ready".into(),
+        fields: vec![encoding],
+        ..Default::default()
+    };
+    let window = adapter.window();
+    window.show().unwrap();
+    let settings = window.global::<GameSettings>();
+    let edits = Rc::new(RefCell::new(Vec::new()));
+    let recorded = edits.clone();
+    settings.on_field_changed(move |key, value| recorded.borrow_mut().push((key, value)));
+    page(&adapter, "game-settings");
+    let notices = window.global::<Notices>();
+    let frame = || render(&software, 360, 780);
+
+    model.notices.snackbar.serial = 1;
+    model.notices.snackbar.text = "Game finished".into();
+    adapter.apply(&model);
+    frame();
+    clock_offset.set(Duration::from_secs(1));
+    frame();
+    let close = labeled_item(&software, is_close_label).expect("visible snackbar close button");
+    let center = close.map_to_native_window(close.geometry().center());
+    click_at(&software, LogicalPosition::new(center.x, center.y));
+    assert!(notices.get_snackbar_text().is_empty());
+    adapter.apply(&model);
+    assert!(
+        notices.get_snackbar_text().is_empty(),
+        "a model refresh reopened the snackbar"
+    );
+
+    model.notices.snackbar.serial = 2;
+    adapter.apply(&model);
+    frame();
+    assert_eq!(notices.get_snackbar_text().as_str(), "Game finished");
+    clock_offset.set(Duration::from_secs(6));
+    frame();
+    assert!(
+        notices.get_snackbar_text().is_empty(),
+        "the next snackbar did not time out"
+    );
+
+    click_label(&software, "Text encoding");
+    frame();
+    let option = labeled_item(&software, |label| label == "GBK").expect("visible GBK option");
+    let option_position = option.map_to_native_window(option.geometry().center());
+    click_at(&software, LogicalPosition::new(option_position.x, option_position.y));
+    assert!(
+        WindowInner::from_pub(software.window()).active_popups().is_empty(),
+        "the option menu stayed open after selecting at {option_position:?}"
+    );
+    assert_eq!(
+        *edits.borrow(),
+        [("text_encoding".into(), "gbk".into())],
+        "the option at {option_position:?} was not committed"
+    );
 }
 
 fn press(software: &MinimalSoftwareWindow, key: impl Into<SharedString>) {
@@ -1286,7 +1493,11 @@ fn exercise_metadata_releases(
     reset(adapter);
 }
 
-fn exercise_core_touch_scroll(adapter: &SlintManagerAdapter, software: &MinimalSoftwareWindow) {
+fn exercise_core_touch_scroll(
+    adapter: &SlintManagerAdapter,
+    software: &MinimalSoftwareWindow,
+    save: impl Fn(&str, Vec<u8>),
+) {
     use shinki_emu_manager_ui_slint::{CoreViewModel, Cores, MaterialWindowAdapter};
 
     reset(adapter);
@@ -1318,12 +1529,16 @@ fn exercise_core_touch_scroll(adapter: &SlintManagerAdapter, software: &MinimalS
 
     frame();
     let first = row_position(0).expect("initial core title");
-    swipe(software, 280.0, 600.0, -110.0, -240.0);
+    let before_scroll = row_position(3).expect("core title before a short drag");
+    swipe(software, 280.0, 600.0, -110.0, -200.0);
     frame();
-    let scrolled = row_position(0).expect("first core after a short drag");
-    assert_eq!(scrolled.x, first.x, "core list does not pan horizontally");
+    let scrolled = row_position(3).expect("core title after a short drag");
+    assert_eq!(
+        scrolled.x, before_scroll.x,
+        "core list does not pan horizontally"
+    );
     assert!(
-        scrolled.y < first.y - 100.0,
+        scrolled.y < before_scroll.y - 100.0,
         "vertical drag scrolls the list"
     );
 
@@ -1347,12 +1562,21 @@ fn exercise_core_touch_scroll(adapter: &SlintManagerAdapter, software: &MinimalS
     let installed = Rc::new(RefCell::new(SharedString::default()));
     let requested = installed.clone();
     cores.on_install_online(move |id| *requested.borrow_mut() = id);
+    let center = row_position(0).expect("core to open");
+    let pos = LogicalPosition::new(center.x, center.y);
+    touch(software, pos, TouchPhase::Started);
+    touch(software, pos, TouchPhase::Ended);
+    assert!(cores.get_detail_open());
+    save("cores/touch-details", frame());
+    assert!(cores.get_detail_open(), "detail panel stays open after layout");
     let install = labeled_item(software, |text| text == tr!("安装")).expect("install button");
     let center = install.map_to_native_window(install.geometry().center());
     let pos = LogicalPosition::new(center.x, center.y);
     touch(software, pos, TouchPhase::Started);
     touch(software, pos, TouchPhase::Ended);
     assert_eq!(installed.borrow().as_str(), "core-0");
+    press(software, Key::Back);
+    assert!(!cores.get_detail_open());
     cores.on_install_online(|_| {});
     material.set_touch(false);
     reset(adapter);
@@ -2096,17 +2320,18 @@ fn exercise_core_list(
     choose_engine("KiriKiri Z");
     assert_eq!(cores.get_engine_filter(), "krkr");
     let update_display = format!("→ {update}");
-    let version_line = labeled_item(software, |text| {
-        text.contains(long_version) && text.contains(&update_display)
-    })
-    .expect("full current and update versions are accessible together");
-    if width >= 840 {
-        assert!(
-            version_line.geometry().size.height < 32.0,
-            "desktop version text is a single line"
-        );
-    }
+    assert!(labeled_item(software, |text| text.contains(long_version)).is_none());
     save("cores/installed-list", frame());
+    invoke(LONG_EN);
+    assert!(cores.get_detail_open());
+    save("cores/details", frame());
+    assert!(
+        labeled_item(software, |text| {
+            text.contains(long_version) && text.contains(&update_display)
+        })
+        .is_some(),
+        "the details expose both full versions"
+    );
     invoke(tr!("默认设置"));
     assert_eq!(cores.get_default_plugin(), "long");
     save("cores/defaults-expanded", frame());
@@ -2135,10 +2360,17 @@ fn exercise_core_list(
     cores.on_cancel_download(move |id| *response.borrow_mut() = id);
     click_label(software, tr!("取消"));
     assert_eq!(cancelled.borrow().as_str(), "long");
+    press(software, Key::Escape);
+    assert!(!cores.get_detail_open());
+    frame();
     choose_engine("Artemis");
     save("cores/available-list", frame());
+    invoke("Aurora VN Runtime");
+    frame();
     click_label(software, tr!("安装"));
     assert_eq!(clicked.borrow()[1], "online");
+    press(software, Key::Back);
+    assert!(!cores.get_detail_open());
 
     // `no-core-download`: the same installed and bundled cores stay listed with
     // their defaults, diagnosis and local install; online routes are gone.
@@ -2151,6 +2383,8 @@ fn exercise_core_list(
     assert_eq!(cores.get_engine_filter(), "artemis");
     assert!(labeled_item(software, |text| text == tr!("没有匹配此引擎的核心。")).is_some());
     choose_engine("KiriKiri Z");
+    invoke(LONG_EN);
+    frame();
     assert!(labeled_item(software, |text| text == tr!("默认设置")).is_some());
     save("cores/no-core-download", frame());
     let update_all = tr!("全部更新（{}）").replace("{}", "1");
@@ -2166,15 +2400,12 @@ fn exercise_core_list(
         );
     }
     assert!(labeled_item(software, |text| text.contains(&update_display)).is_none());
+    press(software, Key::Escape);
+    frame();
     let local = Rc::new(RefCell::new(0));
     let picks = local.clone();
     cores.on_install_local(move || *picks.borrow_mut() += 1);
     let local_label = tr!("从本地安装…");
-    assert!(
-        labeled_item(software, |text| text
-            == tr!("此版本使用内置或本地安装的核心。"))
-        .is_some()
-    );
     click_label(software, local_label);
     assert_eq!(*local.borrow(), 1, "local official packages stay reachable");
     assert_eq!(clicked.borrow().len(), 2, "no online install was requested");

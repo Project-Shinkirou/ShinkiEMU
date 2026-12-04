@@ -39,21 +39,66 @@ pub(super) fn system_theme(_window: &slint::Window) -> Result<bool, String> {
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(super) fn current_window_state(window: &slint::Window) -> Result<WindowState, String> {
+    static MISSING_VISIBILITY: std::sync::Once = std::sync::Once::new();
     window
         .with_winit_window(|window| {
             let size = window.inner_size();
-            Ok(WindowState {
+            let visible = window.is_visible().unwrap_or_else(|| {
+                MISSING_VISIBILITY.call_once(|| {
+                    super::window_commands::warn_ignored(
+                        "query_visibility",
+                        "the window backend does not report visibility; using window lifecycle events",
+                    );
+                });
+                true
+            });
+            WindowState {
                 width: size.width,
                 height: size.height,
                 scale_factor: window.scale_factor(),
                 focused: window.has_focus(),
-                visible: window
-                    .is_visible()
-                    .ok_or("SHINKI_EMU_WINDOW_VISIBILITY_UNAVAILABLE")?,
+                visible,
                 suspended: window.is_minimized() == Some(true),
-            })
+            }
         })
-        .ok_or_else(|| "SHINKI_EMU_WINDOW_UNAVAILABLE".to_owned())?
+        .ok_or_else(|| "SHINKI_EMU_WINDOW_UNAVAILABLE".to_owned())
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(super) fn android_resize_cover(
+    native: slint::PhysicalSize,
+    layout: slint::LogicalSize,
+    scale: f32,
+) -> Option<slint::LogicalSize> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Some(layout);
+    }
+    let ready = native.width > 0
+        && native.height > 0
+        && (layout.width * scale - native.width as f32).abs() <= 1.0
+        && (layout.height * scale - native.height as f32).abs() <= 1.0;
+    let native = native.to_logical(scale);
+    (!ready).then_some(slint::LogicalSize::new(
+        layout.width.max(native.width),
+        layout.height.max(native.height),
+    ))
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn prepare_android_frame(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> bool {
+    let cover = android_resize_cover(
+        window.window().size(),
+        slint::LogicalSize::new(window.get_layout_width(), window.get_layout_height()),
+        window.window().scale_factor(),
+    );
+    let (width, height) = cover.map_or((0.0, 0.0), |size| (size.width, size.height));
+    if window.get_android_resize_cover_width() != width {
+        window.set_android_resize_cover_width(width);
+    }
+    if window.get_android_resize_cover_height() != height {
+        window.set_android_resize_cover_height(height);
+    }
+    cover.is_none()
 }
 
 /// The activity surface is never hidden by the Manager, so it stays visible;

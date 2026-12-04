@@ -118,25 +118,29 @@ export component SnackbarHost {
     property <string> text;
     property <string> action;
 
+    function dismiss() {
+        root.shown = false;
+        timer.running = false;
+        Notices.snackbar-text = "";
+        Notices.snackbar-action = "";
+    }
+
     changed serial => {
-        root.action = Notices.snackbar-action;
         if Notices.snackbar-text != "" {
+            root.action = Notices.snackbar-action;
             root.text = Notices.snackbar-text;
             root.shown = true;
+            timer.running = true;
             timer.restart();
         } else {
-            root.shown = false;
-            timer.running = false;
+            root.dismiss();
         }
     }
 
     timer := Timer {
         interval: 4s;
         running: false;
-        triggered => {
-            self.running = false;
-            root.shown = false;
-        }
+        triggered => { root.dismiss(); }
     }
 
     bar := Rectangle {
@@ -158,7 +162,7 @@ export component SnackbarHost {
             easing: Theme.motion-easing;
         }
 
-        TouchArea { }
+        TouchArea { enabled: root.shown; }
 
         layout := HorizontalLayout {
             padding-left: 16px;
@@ -184,8 +188,7 @@ export component SnackbarHost {
                 inverse: true;
                 enabled: root.shown;
                 clicked => {
-                    root.shown = false;
-                    timer.running = false;
+                    root.dismiss();
                     Notices.snackbar-action-clicked();
                 }
             }
@@ -195,10 +198,8 @@ export component SnackbarHost {
                 icon: Icons.close;
                 inverse: true;
                 tooltip: @tr("关闭");
-                clicked => {
-                    root.shown = false;
-                    timer.running = false;
-                }
+                enabled: root.shown;
+                clicked => { root.dismiss(); }
             }
         }
     }

@@ -11,7 +11,7 @@ use std::{
 
 pub(super) use shinki_emu_manager_ui_slint::{
     App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Network, Notices,
-    Onboarding, Patch, Selection, Session, Settings, SlintManagerAdapter, describe_error,
+    Onboarding, Patch, Performance, Selection, Session, Settings, SlintManagerAdapter, describe_error,
     report_error,
 };
 use slint::ComponentHandle;
@@ -21,11 +21,6 @@ use crate::gamepad::GameInputPump;
 use crate::platform;
 use wiring::{FieldScope, Wiring};
 
-#[cfg(any(
-    target_os = "windows",
-    target_os = "macos",
-    all(target_os = "linux", not(target_env = "ohos"))
-))]
 #[path = "host_filter_perf.rs"]
 mod filter_perf;
 #[path = "host_filters.rs"]
@@ -100,6 +95,9 @@ pub trait ShinkiUnderlayRenderer: 'static {
     }
     fn supports_filter_perf(&self) -> bool {
         false
+    }
+    fn displayed_frame_count(&self) -> Option<u64> {
+        None
     }
     fn set_filter_perf_enabled(&mut self, _enabled: bool) {}
     fn filter_perf_snapshot(&mut self) -> Option<crate::filter_perf::FilterPerfSnapshot> {
@@ -729,11 +727,6 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     };
     let wiring = Wiring::new(&adapter, &controller, &gamepad);
     game_callbacks::install(&wiring, &renderer, &runtime_schedule);
-    #[cfg(any(
-        target_os = "windows",
-        target_os = "macos",
-        all(target_os = "linux", not(target_env = "ohos"))
-    ))]
     filter_perf::install(adapter.window(), &renderer);
     settings_callbacks::install(&wiring, &restart);
     library_callbacks::install(&wiring);
@@ -977,6 +970,14 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                     move || service(),
                                 );
                             }
+                            #[cfg(target_os = "android")]
+                            if let Some(window) = window_weak.upgrade()
+                                && !window_events::prepare_android_frame(&window)
+                            {
+                                // Slint presents the resize cover in this buffer. Leave the
+                                // last complete game frame in place until layout catches up.
+                                return Ok(());
+                            }
                             let mut renderer = renderer_callback.borrow_mut();
                             renderer.render(context)?;
                             if let Some(update) = renderer.take_stage_texture_update()? {
@@ -1052,7 +1053,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     adapter.window().show()?;
     crate::startup::mark("window_show_returned");
     let run_result = adapter.window().run();
-    adapter.window().global::<Filters>().invoke_close_profiler();
+    adapter.window().global::<Performance>().invoke_set_visible(false);
     runtime_timer.stop();
     runtime_schedule.borrow_mut().take();
     let shutdown_result = controller.borrow_mut().leave_game();
@@ -1142,7 +1143,6 @@ fn apply_stage_image(
     content: Viewport2D,
 ) {
     let session = window.global::<Session>();
-    session.set_frame(image);
     session.set_output_aspect(raster.0 as f32 / raster.1 as f32);
     session.set_native_width(logical.0 as f32);
     session.set_native_height(logical.1 as f32);
@@ -1152,6 +1152,7 @@ fn apply_stage_image(
     session.set_content_y(content.y as f32);
     session.set_content_width(content.width as f32);
     session.set_content_height(content.height as f32);
+    session.set_frame(image);
 }
 
 fn renderer_failed(slot: &std::cell::RefCell<Option<String>>, error: String) {
@@ -1225,6 +1226,7 @@ fn session_input_open(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> bo
     let session = window.global::<Session>();
     let dialogs = window.global::<Dialogs>();
     session.get_active()
+        && window.get_android_resize_cover_width() == 0.0
         && !session.get_menu_open()
         && !dialogs.get_fatal_active()
         && !dialogs.get_modal_active()
@@ -1267,7 +1269,11 @@ fn clear_game_view(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> Resul
 }
 
 fn clear_game_surface(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> Result<(), String> {
-    window.global::<Filters>().invoke_close_profiler();
+    let dialogs = window.global::<Dialogs>();
+    if dialogs.get_modal_active() {
+        modals::dismiss(&dialogs);
+    }
+    window.global::<Performance>().invoke_set_visible(false);
     let icon_result = window_commands::set_icon(window.window(), None);
     let session = window.global::<Session>();
     session.set_active(false);

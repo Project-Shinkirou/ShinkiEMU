@@ -3,6 +3,7 @@ import { ConfigField } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { OptionSelect, SupportingText } from "./select.slint";
 import { RangeSlider } from "./range-slider.slint";
+import { OverlayMotion } from "./motion.slint";
 
 component FieldText {
     in property <string> label;
@@ -232,6 +233,7 @@ export component ConfigFieldList {
     callback pick(key: string);
 
     property <int> advanced-count: round(counter.preferred-height / 1px);
+    advanced-motion := OverlayMotion { open: root.advanced-open && root.advanced-count > 0; }
 
     counter := VerticalLayout {
         x: 0px;
@@ -274,16 +276,22 @@ export component ConfigFieldList {
             }
         }
 
-        if root.advanced-open : VerticalLayout {
-            spacing: 0px;
-            for field in root.fields : VerticalLayout {
-                padding-bottom: field.advanced ? 12px : 0px;
-                if field.advanced : ConfigFieldRow {
-                    field: field;
-                    enabled: root.enabled;
-                    changed(key, value) => { root.changed(key, value); }
-                    reset(key) => { root.reset(key); }
-                    pick(key) => { root.pick(key); }
+        if advanced-motion.present : Rectangle {
+            height: advanced.preferred-height * advanced-motion.progress;
+            clip: true;
+            advanced := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 0px;
+                for field in root.fields : VerticalLayout {
+                    padding-bottom: field.advanced ? 12px : 0px;
+                    if field.advanced : ConfigFieldRow {
+                        field: field;
+                        enabled: root.enabled && root.advanced-open;
+                        changed(key, value) => { root.changed(key, value); }
+                        reset(key) => { root.reset(key); }
+                        pick(key) => { root.pick(key); }
+                    }
                 }
             }
         }

@@ -4,6 +4,7 @@ import { Network, Settings, TranslationForm, TranslationProvider, ProviderEditor
 import { Icons } from "../../icons.slint";
 import { ChoiceSelect } from "../../components/select.slint";
 import { Scrim, DialogSurface } from "../../components/dialogs.slint";
+import { FadeIn, OverlayMotion } from "../../components/motion.slint";
 import { PageScroll, SettingGroup, SwitchRow, FieldBlock, FormField, SliderField, RowText, StatusChip } from "./common.slint";
 import { Segments } from "../../components/segments.slint";
 import { ListSelect } from "./list-select.slint";
@@ -387,7 +388,11 @@ component PresetGroup {
 }
 
 // Add/edit sheet: a preset list for new cards, then the endpoint form.
-component ProviderEditorSheet {
+component ProviderEditorSheet inherits Rectangle {
+    in property <bool> active;
+    in property <float> progress;
+    clip: true;
+    opacity: root.progress;
     property <bool> wide: root.width >= 600px;
     property <TranslationProvider> source: ProviderEditor.source;
     property <bool> is-new: root.source.id == "";
@@ -433,7 +438,7 @@ component ProviderEditorSheet {
         context-chars: root.context-chars,
     };
     property <bool> dirty: !root.choosing && (root.name != root.source.name || root.preset != root.source.preset || root.form != root.source.form || root.secret != "");
-    changed dirty => { ProviderEditor.dirty = root.dirty; }
+    changed dirty => { if root.active { ProviderEditor.dirty = root.dirty; } }
     property <bool> narrow: sheet.width < 480px;
     property <bool> can-fetch: root.base-url != "" && (root.secret != "" || !root.is-new);
 
@@ -484,7 +489,11 @@ component ProviderEditorSheet {
 
     init => {
         root.load();
-        sheet.focus();
+        if root.active { sheet.focus(); }
+    }
+    changed active => {
+        if root.active { sheet.focus(); }
+        else { root.secret = ""; }
     }
     changed source => { root.load(); }
     // A successful save changes Settings.translation-saved; the sheet is done.
@@ -510,7 +519,7 @@ component ProviderEditorSheet {
 
     sheet := Rectangle {
         x: root.wide ? (root.width - self.width) / 2 : 0px;
-        y: root.wide ? (root.height - self.height) / 2 : 0px;
+        y: root.wide ? (root.height - self.height) / 2 + 12px * (1 - root.progress) : root.height * (1 - root.progress);
         width: root.wide ? min(640px, root.width - 48px) : root.width;
         height: root.wide ? min(760px, root.height - 48px) : root.height;
         border-radius: root.wide ? 28px : 0px;
@@ -525,6 +534,7 @@ component ProviderEditorSheet {
         TouchArea { }
 
         keys := FocusScope {
+            enabled: root.active;
             key-pressed(event) => {
                 if event.text == Key.Escape || event.text == Key.Back {
                     ProviderEditor.request-close();
@@ -897,40 +907,42 @@ component ProviderEditorSheet {
         }
     }
 
-    if ProviderEditor.confirm-discard : Scrim {
-        width: 100%;
-        height: 100%;
-    }
-    if ProviderEditor.confirm-discard : DialogSurface {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        width-limit: root.width - 32px;
-        height-limit: root.height - 32px;
-        surface-max-width: 400px;
-        title: @tr("放弃未保存的修改？");
-        escape => { ProviderEditor.confirm-discard = false; }
-        init => { self.focus(); }
+    if ProviderEditor.confirm-discard : FadeIn {
+        width: root.width;
+        height: root.height;
+        Scrim { }
+        DialogSurface {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width-limit: root.width - 32px;
+            height-limit: root.height - 32px;
+            surface-max-width: 400px;
+            title: @tr("放弃未保存的修改？");
+            escape => { ProviderEditor.confirm-discard = false; }
+            init => { self.focus(); }
 
-        MaterialText {
-            text: @tr("离开后，这次编辑的内容不会保存。");
-            style: MaterialTypography.body-medium;
-            color: MaterialPalette.on-surface-variant;
-            wrap: word-wrap;
-            overflow: clip;
-        }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            TextButton {
-                text: @tr("继续编辑");
-                clicked => { ProviderEditor.confirm-discard = false; }
+            MaterialText {
+                text: @tr("离开后，这次编辑的内容不会保存。");
+                style: MaterialTypography.body-medium;
+                color: MaterialPalette.on-surface-variant;
+                wrap: word-wrap;
+                overflow: clip;
             }
-            FilledButton {
-                text: @tr("放弃");
-                clicked => { ProviderEditor.discard(); }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                TextButton {
+                    text: @tr("继续编辑");
+                    clicked => { ProviderEditor.confirm-discard = false; }
+                }
+                FilledButton {
+                    text: @tr("放弃");
+                    clicked => { ProviderEditor.discard(); }
+                }
             }
         }
     }
+    if !root.active : TouchArea { }
 }
 
 component DeleteProviderDialog {
@@ -976,12 +988,16 @@ component DeleteProviderDialog {
 
 // Window-level layer for the provider editor and the delete confirmation.
 export component TranslationOverlays {
-    if ProviderEditor.open : ProviderEditorSheet {
+    editor-motion := OverlayMotion { open: ProviderEditor.open; }
+    if editor-motion.present : ProviderEditorSheet {
         width: root.width;
         height: root.height;
+        active: ProviderEditor.open;
+        progress: editor-motion.progress;
     }
-    if ProviderEditor.confirm-delete.id != "" : DeleteProviderDialog {
+    if ProviderEditor.confirm-delete.id != "" : FadeIn {
         width: root.width;
         height: root.height;
+        DeleteProviderDialog { width: parent.width; height: parent.height; }
     }
 }

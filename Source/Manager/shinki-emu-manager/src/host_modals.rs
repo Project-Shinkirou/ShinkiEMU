@@ -5,6 +5,15 @@ use std::{cell::RefCell, rc::Rc};
 
 pub(super) type ModalUiState = Rc<RefCell<Option<ModalPresentation>>>;
 
+pub(super) fn dismiss(dialogs: &Dialogs<'_>) {
+    dialogs.set_modal_active(false);
+    dialogs.set_modal_caption(Default::default());
+    dialogs.set_modal_message(Default::default());
+    dialogs.set_modal_buttons(Default::default());
+    dialogs.set_modal_has_input(false);
+    dialogs.set_modal_text(Default::default());
+}
+
 pub(super) fn install<C: ManagerController>(
     adapter: &Rc<SlintManagerAdapter>,
     controller: &Rc<RefCell<C>>,
@@ -38,7 +47,7 @@ pub(super) fn install<C: ManagerController>(
             ) {
                 Ok(()) => {
                     selected.borrow_mut().take();
-                    window.global::<Dialogs>().set_modal_active(false);
+                    dismiss(&window.global::<Dialogs>());
                 }
                 Err(error) => report_error(&window, &error),
             }
@@ -57,7 +66,7 @@ pub(super) fn install<C: ManagerController>(
                 .borrow_mut()
                 .respond_modal(presentation.id, ModalResponse::Cancelled);
             if let Some(window) = weak.upgrade() {
-                window.global::<Dialogs>().set_modal_active(false);
+                dismiss(&window.global::<Dialogs>());
                 if let Err(error) = result {
                     report_error(&window, &error);
                 }
@@ -100,7 +109,7 @@ pub(super) fn service<C: ManagerController>(
                     .is_some_and(|presentation| presentation.id == id)
                 {
                     state.borrow_mut().take();
-                    dialogs.set_modal_active(false);
+                    dismiss(&dialogs);
                 }
             }
             None => break,

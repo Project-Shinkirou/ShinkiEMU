@@ -406,17 +406,20 @@ impl ShinkiEmuManagerController {
         Ok(CoresViewModel {
             items,
             engines: core_engine_choices(),
-            restart_required: if cfg!(target_os = "android") {
-                pending.keys().any(|stem| !self.plugin_errors.contains_key(stem))
-            } else {
-                !pending.is_empty() && self.cores_started()
-            },
+            restart_required: self.staged_cores_need_restart()
+                && pending.keys().any(|stem| {
+                    !cfg!(target_os = "android") || !self.plugin_errors.contains_key(stem)
+                }),
             updates_available: i32::try_from(updates_available).unwrap_or(i32::MAX),
             update_all_count: i32::try_from(update_all_count).unwrap_or(i32::MAX),
             online_downloads: online_core_downloads(),
             batch: self.batch_view(),
             ..CoresViewModel::default()
         })
+    }
+
+    fn staged_cores_need_restart(&self) -> bool {
+        cfg!(target_os = "android") || self.cores_started()
     }
 
     /// Stage a user-selected core ZIP independently of the download catalog.
@@ -650,6 +653,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn poll_core_downloads(&mut self) -> bool {
         let finished = self.core_downloads.finished();
         let changed = !finished.is_empty() || !self.core_downloads.is_idle();
+        let restart_required = self.staged_cores_need_restart();
         for done in finished {
             let batch = self
                 .core_batch
@@ -670,10 +674,11 @@ impl ShinkiEmuManagerController {
                         Some(batch) => {
                             batch.succeeded.insert(done.plugin_id);
                         }
-                        None => self.show_snackbar(
+                        None if restart_required => self.show_snackbar(
                             tr!("核心已下载，重启后生效"),
                             Some(snackbar::SnackbarAction::Restart),
                         ),
+                        None => self.show_snackbar(tr!("核心已下载"), None),
                     }
                 }
                 Err(error) => {
@@ -1363,7 +1368,7 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "no-core-download"))]
-    fn download_shows_byte_progress_then_stages_with_one_restart_prompt() {
+    fn download_shows_byte_progress_then_stages_with_the_correct_restart_prompt() {
         let root = tempfile::tempdir().unwrap();
         let (mut app, packages) = online_app(root.path());
         let (id, stem) = PLUGINS[0];
@@ -1394,8 +1399,13 @@ mod tests {
         assert_eq!(staged.download.phase, "");
         assert!(root.path().join("cores").join(core_package::PENDING).join(stem).is_dir());
         let snackbar = app.snackbar.view();
-        assert_eq!(snackbar.text, tr!("核心已下载，重启后生效"));
-        assert_eq!(snackbar.action, tr!("立即重启"));
+        if app.staged_cores_need_restart() {
+            assert_eq!(snackbar.text, tr!("核心已下载，重启后生效"));
+            assert_eq!(snackbar.action, tr!("立即重启"));
+        } else {
+            assert_eq!(snackbar.text, tr!("核心已下载"));
+            assert!(snackbar.action.is_empty());
+        }
     }
 
     #[test]

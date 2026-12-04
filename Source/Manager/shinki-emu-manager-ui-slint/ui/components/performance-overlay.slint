@@ -1,0 +1,118 @@
+import { MaterialText, MaterialTypography } from "@material";
+import { Performance } from "../globals.slint";
+
+component MetricLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+
+    MaterialText {
+        text: root.label;
+        style: MaterialTypography.label-small;
+        color: #c5d1e2;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    MaterialText {
+        text: root.value;
+        style: MaterialTypography.label-small;
+        color: #f2f6fd;
+        horizontal-stretch: 0;
+    }
+}
+
+component StageLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> cpu;
+    in property <string> gpu;
+    height: 18px;
+    spacing: 6px;
+
+    MaterialText {
+        text: root.label;
+        style: MaterialTypography.label-small;
+        color: #c5d1e2;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    MaterialText {
+        text: root.cpu;
+        width: 48px;
+        style: MaterialTypography.label-small;
+        color: #f2f6fd;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    MaterialText {
+        text: root.gpu;
+        width: 48px;
+        style: MaterialTypography.label-small;
+        color: #f2f6fd;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Passive HUD: only paint content, leaving pointer and keyboard input to the game.
+export component PerformanceOverlay inherits Rectangle {
+    in property <length> available-height;
+    property <int> row-limit: clamp(floor((root.available-height - 104px) / 18px), 0, 6);
+    property <bool> show-filter: root.available-height >= 88px && Performance.stats.stages.length > 0;
+
+    height: body.preferred-height;
+    border-radius: 8px;
+    background: #111b2cd1;
+    accessible-role: groupbox;
+    accessible-label: @tr("性能叠加");
+
+    body := VerticalLayout {
+        padding: 8px;
+        spacing: 3px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            MaterialText {
+                text: @tr("性能叠加");
+                style: MaterialTypography.label-medium;
+                color: #c5d1e2;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            MaterialText {
+                text: Performance.stats.game-fps == "" ? "— FPS" : Performance.stats.game-fps;
+                style: MaterialTypography.title-small;
+                color: #f2f6fd;
+                horizontal-stretch: 0;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+
+        if root.show-filter : MetricLine {
+            label: @tr("滤镜输出帧率");
+            value: Performance.stats.filter-fps;
+        }
+        if root.show-filter : MetricLine {
+            label: @tr("主机帧处理");
+            value: Performance.stats.host-time;
+        }
+        if root.show-filter && root.row-limit > 0 : StageLine {
+            label: @tr("滤镜阶段");
+            cpu: "CPU ms";
+            gpu: "GPU ms";
+        }
+        for index in (root.show-filter ? min(root.row-limit, Performance.stats.stages.length) : 0) : StageLine {
+            label: Performance.stats.stages[index].label;
+            cpu: Performance.stats.stages[index].cpu;
+            gpu: Performance.stats.stages[index].gpu;
+        }
+        if root.show-filter && root.row-limit > 0 && Performance.stats.stages.length > root.row-limit : MaterialText {
+            text: "+" + (Performance.stats.stages.length - root.row-limit);
+            style: MaterialTypography.label-small;
+            color: #c5d1e2;
+            horizontal-alignment: right;
+        }
+    }
+}

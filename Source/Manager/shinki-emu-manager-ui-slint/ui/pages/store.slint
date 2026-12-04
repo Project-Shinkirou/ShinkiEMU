@@ -6,6 +6,7 @@ import { StoreLogin, StoreWebArea } from "./store/login.slint";
 import { StoreDetail } from "./store/detail.slint";
 import { StoreGameRow, StateMessage, ErrorBanner, TransferPanel } from "./store/parts.slint";
 import { ChoiceSelect } from "../components/select.slint";
+import { SlideLayer } from "../components/motion.slint";
 
 // Owned-games list with search, account row and the running transfer.
 component StoreLibrary {
@@ -266,12 +267,19 @@ export component StorePage {
         body: @tr("选择内容仓库、语言和分支后即可下载。");
     }
 
-    if root.sheet-open : StoreDetail {
+    detail-layer := SlideLayer {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
-        sheet: true;
-        close => { Store.detail-open = false; }
+        open: root.sheet-open;
+        from-bottom: true;
+        if detail-layer.present && root.signed-in && !root.two-pane : StoreDetail {
+            width: detail-layer.surface-width;
+            height: detail-layer.surface-height;
+            active: root.sheet-open;
+            sheet: true;
+            close => { Store.detail-open = false; }
+        }
     }
 }

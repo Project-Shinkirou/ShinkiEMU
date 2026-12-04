@@ -1,4 +1,4 @@
-//! Samples only successful stage draws while the debug window is open.
+//! Samples successful stage draws while the performance overlay is enabled.
 use std::{
     collections::VecDeque,
     sync::{

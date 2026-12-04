@@ -1,12 +1,13 @@
 import { Palette } from "std-widgets.slint";
 import { MaterialWindow, MaterialWindowAdapter, MaterialPalette, NavigationRail, NavigationBar, NavigationItem } from "@material";
 import { Theme } from "./theme.slint";
+import { FadeIn, OverlayMotion } from "./components/motion.slint";
 import { Icons } from "./icons.slint";
 import {
     AdapterSource, Appearance, Choice, App, Network, SelfUpdate, GameCard, Library, SelectedGame, CompatInfo, PlaySession,
     MatchReview, BangumiProgress, Selection, ConfigField, GamepadBinding, Recipe, PatchState,
     PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreBatch, Logs,
-    Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, EngineAction, Session, Onboarding,
+    Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, Performance, PerformanceStats, FilterPerfRow, EngineAction, Session, Onboarding,
     StoreGame, StoreDepot, StoreTransfer, Store,
 } from "./globals.slint";
 import { NoticeStack, SnackbarHost } from "./components/notices.slint";
@@ -25,14 +26,13 @@ import { TranslationOverlays } from "./pages/settings/translation.slint";
 import { OnboardingPage } from "./pages/onboarding.slint";
 import { GameView } from "./pages/game-view.slint";
 import { StorePage } from "./pages/store.slint";
-export { FilterPerfWindow, FilterPerfRow, FilterGpuTiming } from "./components/filter-perf.slint";
 
 export {
     MaterialWindowAdapter,
     AdapterSource, Appearance, Choice, App, Network, SelfUpdate, GameCard, Library, SelectedGame, CompatInfo, PlaySession,
     MatchReview, BangumiProgress, Selection, ConfigField, GamepadBinding, Recipe, PatchState,
     PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreBatch, Logs,
-    Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, EngineAction, Session, Onboarding,
+    Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, Performance, PerformanceStats, FilterPerfRow, EngineAction, Session, Onboarding,
     StoreGame, StoreDepot, StoreTransfer, Store,
 }
 
@@ -43,6 +43,12 @@ export component ManagerWindow inherits MaterialWindow {
     min-height: 360px;
     preferred-width: 1280px;
     preferred-height: 800px;
+
+    // Android may resize the native buffer before Slint's layout event arrives.
+    out property <length> layout-width: root.width;
+    out property <length> layout-height: root.height;
+    in property <length> android-resize-cover-width;
+    in property <length> android-resize-cover-height;
 
     property <length> usable-x: root.safe-area-insets.left;
     property <length> usable-y: root.safe-area-insets.top;
@@ -87,12 +93,15 @@ export component ManagerWindow inherits MaterialWindow {
     // `banner-inset` while it shows so no control is covered.
     property <bool> banner-shown: SelfUpdate.banner-visible && !Session.active && !root.onboarding;
     property <length> banner-margin: root.compact ? 8px : 12px;
-    property <length> banner-inset: root.banner-shown ? banner.preferred-height + root.banner-margin : 0px;
+    property <length> banner-inset: Session.active || root.onboarding ? 0px : (banner.preferred-height + root.banner-margin) * banner-motion.progress;
     property <length> content-x: root.usable-x + (root.show-rail ? root.rail-width : 0px);
     property <length> content-width: root.usable-width - (root.show-rail ? root.rail-width : 0px);
     // Set by the navigation widgets so a page switch they caused keeps focus on
     // the activated item instead of moving it to the root key scope.
     property <bool> nav-driven;
+
+    banner-motion := OverlayMotion { open: root.banner-shown; }
+    logs-motion := OverlayMotion { open: Logs.open; }
 
     function apply-theme() {
         Palette.color-scheme = App.dark ? ColorScheme.dark : ColorScheme.light;
@@ -192,6 +201,9 @@ export component ManagerWindow inherits MaterialWindow {
             keys.focus();
         }
         root.nav-driven = false;
+        if App.page != "cores" {
+            Cores.detail-open = false;
+        }
         Settings.cancel-capture();
         GameSettings.cancel-capture();
         root.covers-changed();
@@ -234,6 +246,12 @@ export component ManagerWindow inherits MaterialWindow {
                     return accept;
                 }
                 App.page = "library";
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Back)
+                && App.page == "cores" && Cores.detail-open
+                && !Logs.open && !Dialogs.modal-active && !Dialogs.fatal-active && !Session.active {
+                Cores.detail-open = false;
                 return accept;
             }
             if event.text != Key.Back {
@@ -311,12 +329,14 @@ export component ManagerWindow inherits MaterialWindow {
             index-changed(index) => { root.navigate(index); }
         }
 
-        pages := Rectangle {
+        pages := FadeIn {
             x: root.content-x;
             y: root.usable-y + root.banner-inset;
             width: root.content-width;
             height: root.usable-height - root.banner-inset - root.nav-bottom;
             clip: true;
+            on-mount: false;
+            transition-key: App.page;
 
             if App.page == "library" || App.page == "library-search" || App.page == "store" : LibraryPage {
                 x: 0px;
@@ -415,16 +435,23 @@ export component ManagerWindow inherits MaterialWindow {
         }
 
         banner := UpdateBanner {
-            visible: root.banner-shown;
+            visible: !Session.active && !root.onboarding && banner-motion.present;
+            opacity: banner-motion.progress;
             x: root.content-x + root.banner-margin;
-            y: root.usable-y + root.banner-margin;
+            y: root.usable-y + root.banner-margin - 12px * (1 - banner-motion.progress);
             width: root.content-width - 2 * root.banner-margin;
             height: self.preferred-height;
+        }
+        if !root.banner-shown && banner.visible : TouchArea {
+            x: banner.x;
+            y: banner.y;
+            width: banner.width;
+            height: banner.height;
         }
 
         // Translation provider editor: modal over the whole window so no
         // navigation can drop an unsaved draft.
-        if !Session.active && (ProviderEditor.open || ProviderEditor.confirm-delete.id != "") : TranslationOverlays {
+        if !Session.active : TranslationOverlays {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
@@ -446,41 +473,59 @@ export component ManagerWindow inherits MaterialWindow {
             bottom-inset: root.compact && Notices.snackbar-text != "" ? 88px : 16px;
         }
 
-        if root.show-import-dialog : LibraryImportDialog {
+        if root.show-import-dialog : FadeIn {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
             height: root.usable-height;
-            can-cancel: Library.can-cancel-prepare && !root.import-cancel-requested;
-            cancel => { root.cancel-import(); }
+            LibraryImportDialog {
+                width: parent.width;
+                height: parent.height;
+                can-cancel: Library.can-cancel-prepare && !root.import-cancel-requested;
+                cancel => { root.cancel-import(); }
+            }
         }
 
-        if root.optical-open : OpticalDiscDialog {
+        if root.optical-open : FadeIn {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
             height: root.usable-height;
+            OpticalDiscDialog { width: parent.width; height: parent.height; }
         }
 
-        if Logs.open : LogsOverlay {
+        if logs-motion.present : LogsOverlay {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
             height: root.usable-height;
+            active: Logs.open;
+            progress: logs-motion.progress;
         }
 
-        if Dialogs.modal-active : EngineModal {
+        if Dialogs.modal-active : FadeIn {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
             height: root.usable-height;
+            EngineModal { width: parent.width; height: parent.height; }
         }
 
-        if Dialogs.fatal-active : FatalOverlay {
+        if Dialogs.fatal-active : FadeIn {
             x: root.usable-x;
             y: root.usable-y;
             width: root.usable-width;
             height: root.usable-height;
+            FatalOverlay { width: parent.width; height: parent.height; }
         }
+    }
+
+    if root.android-resize-cover-width > 0px && root.android-resize-cover-height > 0px : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.android-resize-cover-width;
+        height: root.android-resize-cover-height;
+        background: #000000;
+        TouchArea { }
     }
 }

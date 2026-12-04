@@ -5,6 +5,50 @@ use slint::winit_030::WinitWindowAccessor;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::window_service::{WindowCommand, WindowOutcome};
+use shinki_emu_abi as abi;
+
+pub(super) fn warn_ignored(operation: &'static str, reason: &str) {
+    tracing::warn!(
+        event = "shinki.emu.host.window_operation_ignored",
+        platform = env!("SHINKI_EMU_TARGET"),
+        operation,
+        reason,
+        "Window request ignored"
+    );
+}
+
+// Mutating calls expect feedback for the requested property. On a surface
+// without that observable state, report the host surface defaults. A plain
+// QUERY_STATE still reports only the fields the backend can observe.
+fn acknowledge_window_command(
+    command: &WindowCommand,
+    mut outcome: WindowOutcome,
+    surface_visible: bool,
+) -> WindowOutcome {
+    match command {
+        WindowCommand::Position { .. }
+            if outcome.valid_fields & abi::WINDOW_RESULT_POSITION == 0 =>
+        {
+            outcome.valid_fields |= abi::WINDOW_RESULT_POSITION;
+            outcome.x = 0;
+            outcome.y = 0;
+        }
+        WindowCommand::Visibility(_)
+            if outcome.valid_fields & abi::WINDOW_RESULT_VISIBILITY == 0 =>
+        {
+            outcome.valid_fields |= abi::WINDOW_RESULT_VISIBILITY;
+            outcome.visible = u32::from(surface_visible);
+        }
+        WindowCommand::Minimized(_) if outcome.valid_fields & abi::WINDOW_RESULT_MINIMIZED == 0 => {
+            outcome.valid_fields |= abi::WINDOW_RESULT_MINIMIZED;
+            outcome.minimized = 0;
+        }
+        _ => {}
+    }
+    outcome
+}
+
 /// Let the window manager fit the initial window when the preferred UI size
 /// exceeds the current display, including its native decorations, then bring
 /// the newly created window to the foreground.
@@ -38,7 +82,7 @@ pub(super) fn fit_initial_window(window: &slint::Window) {
     });
 }
 
-/// None restores the Manager application icon on desktop platforms.
+/// None restores the Manager icon on platforms with per-window icons.
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(super) fn set_icon(
     window: &slint::Window,
@@ -53,31 +97,25 @@ pub(super) fn set_icon(
             rgba: include_bytes!(concat!(env!("OUT_DIR"), "/window-icon.rgba")).to_vec(),
         })
     });
-    let icon = icon
-        .map(|icon| {
-            icon.validate().map_err(|error| error.to_string())?;
-            winit::window::Icon::from_rgba(icon.rgba, icon.width, icon.height)
-                .map_err(|_| "SHINKI_EMU_HOST_WINDOW_ICON_INVALID".to_owned())
-        })
-        .transpose()?;
+    let Some(icon) = icon else {
+        return Ok(());
+    };
+    icon.validate().map_err(|error| error.to_string())?;
+    let icon = winit::window::Icon::from_rgba(icon.rgba, icon.width, icon.height)
+        .map_err(|_| "SHINKI_EMU_HOST_WINDOW_ICON_INVALID".to_owned())?;
     window
         .with_winit_window(|native| {
-            if icon.is_some() {
-                let handle = native
-                    .window_handle()
-                    .map_err(|_| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE")?;
-                if !matches!(
-                    handle.as_raw(),
-                    RawWindowHandle::Win32(_) | RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
-                ) {
-                    return if custom {
-                        Err("SHINKI_EMU_HOST_WINDOW_ICON_UNAVAILABLE".to_owned())
-                    } else {
-                        Ok(())
-                    };
-                }
+            let handle = native
+                .window_handle()
+                .map_err(|error| format!("SHINKI_EMU_HOST_WINDOW_UNAVAILABLE: {error}"))?;
+            if matches!(
+                handle.as_raw(),
+                RawWindowHandle::Win32(_) | RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
+            ) {
+                native.set_window_icon(Some(icon));
+            } else if custom {
+                warn_ignored("icon", "the window backend has no per-window icon");
             }
-            native.set_window_icon(icon);
             Ok(())
         })
         .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())?
@@ -89,12 +127,46 @@ pub(super) fn set_icon(
     _window: &slint::Window,
     icon: Option<FamilyWindowIcon>,
 ) -> Result<(), String> {
-    match icon {
-        None => Ok(()),
-        Some(icon) => {
-            icon.validate().map_err(|error| error.to_string())?;
-            Err("SHINKI_EMU_HOST_WINDOW_ICON_UNAVAILABLE".to_owned())
+    if let Some(icon) = icon {
+        icon.validate().map_err(|error| error.to_string())?;
+        warn_ignored("icon", "the app surface has no per-window icon");
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+fn unsupported_winit_operation(
+    handle: Option<RawWindowHandle>,
+    command: &WindowCommand,
+) -> Option<(&'static str, &'static str)> {
+    match (handle, command) {
+        (Some(RawWindowHandle::Wayland(_)), WindowCommand::Position { .. }) => {
+            Some(("position", "Wayland manages window placement"))
         }
+        (Some(RawWindowHandle::Wayland(_)), WindowCommand::Visibility(_)) => {
+            Some(("visibility", "Wayland manages window visibility"))
+        }
+        (Some(RawWindowHandle::Wayland(_)), WindowCommand::Minimized(false)) => Some((
+            "restore",
+            "Wayland clients cannot restore a minimized window",
+        )),
+        (
+            Some(RawWindowHandle::Wayland(_)),
+            WindowCommand::Fullscreen {
+                mode: abi::FULLSCREEN_EXCLUSIVE,
+                ..
+            },
+        ) => Some((
+            "exclusive_fullscreen",
+            "Wayland supports borderless fullscreen only",
+        )),
+        (Some(RawWindowHandle::UiKit(_)), WindowCommand::Size { .. }) => {
+            Some(("size", "UIKit owns the window size"))
+        }
+        (Some(RawWindowHandle::UiKit(_)), WindowCommand::Minimized(_)) => {
+            Some(("minimize", "UIKit does not provide window minimization"))
+        }
+        _ => None,
     }
 }
 
@@ -103,9 +175,7 @@ pub(super) fn execute(
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
     pointer: &std::rc::Rc<std::cell::RefCell<super::pointer::HostPointer>>,
     command: &crate::window_service::WindowCommand,
-) -> Result<crate::window_service::WindowOutcome, String> {
-    use crate::window_service::{WindowCommand, WindowOutcome};
-    use shinki_emu_abi as abi;
+) -> Result<WindowOutcome, String> {
     use slint::ComponentHandle;
     match command {
         WindowCommand::Icon(icon) => set_icon(window.window(), Some(icon.clone()))?,
@@ -117,53 +187,72 @@ pub(super) fn execute(
     window
         .window()
         .with_winit_window(|native| {
-            match command {
-                WindowCommand::Title(title) => {
-                    native.set_title(title);
-                    window.global::<Session>().set_title(title.as_str().into());
-                }
-                WindowCommand::Fullscreen {
-                    mode,
-                    width,
-                    height,
-                } => {
-                    let fullscreen = match *mode {
-                        abi::FULLSCREEN_WINDOWED => None,
-                        abi::FULLSCREEN_BORDERLESS => Some(winit::window::Fullscreen::Borderless(
-                            native.current_monitor(),
-                        )),
-                        abi::FULLSCREEN_EXCLUSIVE => {
-                            let monitor = native
-                                .current_monitor()
-                                .ok_or("SHINKI_EMU_WINDOW_MONITOR")?;
-                            let mode = monitor
-                                .video_modes()
-                                .filter(|mode| {
-                                    mode.size() == winit::dpi::PhysicalSize::new(*width, *height)
-                                })
-                                .max_by_key(|mode| {
-                                    (mode.refresh_rate_millihertz(), mode.bit_depth())
-                                })
-                                .ok_or("SHINKI_EMU_WINDOW_DISPLAY_MODE")?;
-                            Some(winit::window::Fullscreen::Exclusive(mode))
+            let handle = native.window_handle().ok().map(|handle| handle.as_raw());
+            if let Some((operation, reason)) = unsupported_winit_operation(handle, command) {
+                warn_ignored(operation, reason);
+            } else {
+                match command {
+                    WindowCommand::Title(title) => {
+                        if matches!(handle, Some(RawWindowHandle::UiKit(_))) {
+                            warn_ignored("title", "UIKit windows have no title bar");
+                        } else {
+                            native.set_title(title);
                         }
-                        _ => return Err("SHINKI_EMU_WINDOW_FULLSCREEN".into()),
-                    };
-                    window
-                        .global::<Session>()
-                        .set_fullscreen(fullscreen.is_some());
-                    native.set_fullscreen(fullscreen);
+                        window.global::<Session>().set_title(title.as_str().into());
+                    }
+                    WindowCommand::Fullscreen {
+                        mode,
+                        width,
+                        height,
+                    } => {
+                        let fullscreen = match *mode {
+                            abi::FULLSCREEN_WINDOWED => Some(None),
+                            abi::FULLSCREEN_BORDERLESS => Some(Some(
+                                winit::window::Fullscreen::Borderless(native.current_monitor()),
+                            )),
+                            abi::FULLSCREEN_EXCLUSIVE => {
+                                native.current_monitor().and_then(|monitor| {
+                                    monitor
+                                        .video_modes()
+                                        .filter(|mode| {
+                                            mode.size()
+                                                == winit::dpi::PhysicalSize::new(*width, *height)
+                                        })
+                                        .max_by_key(|mode| {
+                                            (mode.refresh_rate_millihertz(), mode.bit_depth())
+                                        })
+                                        .map(|mode| {
+                                            Some(winit::window::Fullscreen::Exclusive(mode))
+                                        })
+                                })
+                            }
+                            _ => return Err("SHINKI_EMU_WINDOW_FULLSCREEN".into()),
+                        };
+                        if let Some(fullscreen) = fullscreen {
+                            window
+                                .global::<Session>()
+                                .set_fullscreen(fullscreen.is_some());
+                            native.set_fullscreen(fullscreen);
+                        } else {
+                            warn_ignored(
+                                "exclusive_fullscreen",
+                                "the current monitor has no matching display mode",
+                            );
+                        }
+                    }
+                    WindowCommand::Size { width, height } => {
+                        let _ = native
+                            .request_inner_size(winit::dpi::PhysicalSize::new(*width, *height));
+                    }
+                    WindowCommand::Position { x, y } => {
+                        native.set_outer_position(winit::dpi::PhysicalPosition::new(*x, *y))
+                    }
+                    WindowCommand::Visibility(value) => native.set_visible(*value),
+                    WindowCommand::Minimized(value) => native.set_minimized(*value),
+                    WindowCommand::QueryState
+                    | WindowCommand::Icon(_)
+                    | WindowCommand::Pointer(_) => {}
                 }
-                WindowCommand::Size { width, height } => {
-                    let _ =
-                        native.request_inner_size(winit::dpi::PhysicalSize::new(*width, *height));
-                }
-                WindowCommand::Position { x, y } => {
-                    native.set_outer_position(winit::dpi::PhysicalPosition::new(*x, *y))
-                }
-                WindowCommand::Visibility(value) => native.set_visible(*value),
-                WindowCommand::Minimized(value) => native.set_minimized(*value),
-                WindowCommand::QueryState | WindowCommand::Icon(_) | WindowCommand::Pointer(_) => {}
             }
             let size = native.inner_size();
             let mut result = WindowOutcome {
@@ -190,7 +279,7 @@ pub(super) fn execute(
                 result.valid_fields |= abi::WINDOW_RESULT_MINIMIZED;
                 result.minimized = u32::from(minimized);
             }
-            Ok(result)
+            Ok(acknowledge_window_command(command, result, true))
         })
         .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())?
 }
@@ -207,50 +296,49 @@ pub(super) fn set_game_fullscreen(
     Ok(())
 }
 
-/// The activity surface is always full-window: only the fullscreen flag and
-/// minimizing are under host control.
 #[cfg(any(target_os = "android", target_env = "ohos"))]
-pub(super) fn execute(
+pub(super) use execute_activity as execute;
+
+/// The OS owns the activity window. Keep reporting the host's actual surface and mode.
+#[cfg(any(test, target_os = "android", target_env = "ohos"))]
+pub(super) fn execute_activity(
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
     pointer: &std::rc::Rc<std::cell::RefCell<super::pointer::HostPointer>>,
     command: &crate::window_service::WindowCommand,
-) -> Result<crate::window_service::WindowOutcome, String> {
-    use crate::window_service::{WindowCommand, WindowOutcome};
-    use shinki_emu_abi as abi;
+) -> Result<WindowOutcome, String> {
     use slint::ComponentHandle;
     let native = window.window();
     match command {
-        // Android owns the Activity icon and surface size. Valid hints are
-        // accepted without mutating either; return the actual state below.
-        #[cfg(target_os = "android")]
-        WindowCommand::Icon | WindowCommand::Size { .. } => {}
-        #[cfg(target_env = "ohos")]
-        WindowCommand::Icon(icon) => set_icon(native, Some(icon.clone()))?,
+        WindowCommand::Icon(_) => warn_ignored("icon", "the app surface has no per-window icon"),
+        WindowCommand::Size { .. } => warn_ignored("size", "the system owns the app surface size"),
+        WindowCommand::Position { .. } => {
+            warn_ignored("position", "the system positions the app surface")
+        }
+        WindowCommand::Visibility(_) => {
+            warn_ignored("visibility", "the activity lifecycle controls visibility")
+        }
+        WindowCommand::Minimized(_) => {
+            warn_ignored("minimize", "the activity lifecycle controls minimization")
+        }
         WindowCommand::Pointer(request) => {
             super::pointer::HostPointer::apply(pointer, window, request.clone())?
         }
         WindowCommand::Title(title) => {
             window.global::<Session>().set_title(title.as_str().into());
         }
-        WindowCommand::Fullscreen { mode, .. } => {
-            let fullscreen = match *mode {
-                abi::FULLSCREEN_WINDOWED => false,
-                abi::FULLSCREEN_BORDERLESS => true,
-                abi::FULLSCREEN_EXCLUSIVE => return Err("SHINKI_EMU_WINDOW_DISPLAY_MODE".into()),
-                _ => return Err("SHINKI_EMU_WINDOW_FULLSCREEN".into()),
-            };
-            set_game_fullscreen(window, fullscreen)?;
-        }
-        #[cfg(target_env = "ohos")]
-        WindowCommand::Size { .. } => return Err("SHINKI_EMU_WINDOW_COMMAND_UNSUPPORTED".into()),
-        WindowCommand::Position { .. } | WindowCommand::Visibility(_) => {
-            return Err("SHINKI_EMU_WINDOW_COMMAND_UNSUPPORTED".into());
-        }
-        WindowCommand::Minimized(value) => native.set_minimized(*value),
+        WindowCommand::Fullscreen { mode, .. } => match *mode {
+            abi::FULLSCREEN_WINDOWED => set_game_fullscreen(window, false)?,
+            abi::FULLSCREEN_BORDERLESS => set_game_fullscreen(window, true)?,
+            abi::FULLSCREEN_EXCLUSIVE => warn_ignored(
+                "exclusive_fullscreen",
+                "the app surface has no exclusive fullscreen mode",
+            ),
+            _ => return Err("SHINKI_EMU_WINDOW_FULLSCREEN".into()),
+        },
         WindowCommand::QueryState => {}
     }
     let size = native.size();
-    Ok(WindowOutcome {
+    let result = WindowOutcome {
         valid_fields: abi::WINDOW_RESULT_SIZE
             | abi::WINDOW_RESULT_MODE
             | abi::WINDOW_RESULT_MINIMIZED,
@@ -263,11 +351,16 @@ pub(super) fn execute(
         },
         minimized: u32::from(native.is_minimized()),
         ..WindowOutcome::default()
-    })
+    };
+    #[cfg(target_env = "ohos")]
+    let surface_visible = crate::platform::ohos::lifecycle_state().1;
+    #[cfg(not(target_env = "ohos"))]
+    let surface_visible = true;
+    Ok(acknowledge_window_command(command, result, surface_visible))
 }
 
-#[cfg(all(test, target_os = "android"))]
-mod android_tests {
+#[cfg(test)]
+mod tests {
     use super::*;
     use crate::{
         HostWake,
@@ -324,6 +417,9 @@ mod android_tests {
                 width: result.width,
                 height: result.height,
                 fullscreen: result.fullscreen,
+                x: result.x,
+                y: result.y,
+                visible: result.visible,
                 minimized: result.minimized,
                 ..WindowOutcome::default()
             },
@@ -331,7 +427,14 @@ mod android_tests {
     }
 
     #[test]
-    fn decorations_and_size_are_advisory_without_weakening_window_service() {
+    fn unsupported_activity_requests_keep_actual_window_state() {
+        let _logging = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_test_writer()
+                .with_max_level(tracing::Level::WARN)
+                .without_time()
+                .finish(),
+        );
         let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         slint::platform::set_platform(Box::new(SoftwarePlatform(software.clone()))).unwrap();
         let adapter = Rc::new(SlintManagerAdapter::new().unwrap());
@@ -345,7 +448,7 @@ mod android_tests {
             let _ = sender.send(());
         });
         let bridge = WindowBridge::new(1, ModalBridge::new(1, wake.clone()).unwrap(), wake);
-        let dispatch = |kind, expected_error: Option<&str>| {
+        let dispatch = |kind| {
             let worker_bridge = bridge.clone();
             let worker = std::thread::spawn(move || {
                 let mut request = raw(kind);
@@ -357,34 +460,54 @@ mod android_tests {
                     request.width = 320;
                     request.height = 240;
                 }
+                request.flags = match kind {
+                    abi::WINDOW_FULLSCREEN => abi::FULLSCREEN_EXCLUSIVE,
+                    abi::WINDOW_MINIMIZED => 1,
+                    _ => 0,
+                };
+                request.x = 80;
+                request.y = 40;
                 call(&worker_bridge, &request)
             });
             wakes.recv_timeout(Duration::from_secs(5)).unwrap();
             let presentation = bridge.take().unwrap();
-            let response = execute(window, &pointer, &presentation.command);
-            assert_eq!(response.as_ref().err().map(String::as_str), expected_error);
+            let response = execute_activity(window, &pointer, &presentation.command);
             bridge.respond(&presentation, response).unwrap();
             worker.join().unwrap()
         };
 
-        let (status, before) = dispatch(abi::WINDOW_QUERY_STATE, None);
+        let (status, before) = dispatch(abi::WINDOW_QUERY_STATE);
         assert_eq!(status, abi::OK);
-        for kind in [abi::WINDOW_ICON, abi::WINDOW_SIZE] {
-            let (status, after) = dispatch(kind, None);
+        assert_eq!(
+            before.valid_fields,
+            abi::WINDOW_RESULT_SIZE | abi::WINDOW_RESULT_MODE | abi::WINDOW_RESULT_MINIMIZED,
+        );
+        for kind in [
+            abi::WINDOW_ICON,
+            abi::WINDOW_SIZE,
+            abi::WINDOW_POSITION,
+            abi::WINDOW_VISIBILITY,
+            abi::WINDOW_MINIMIZED,
+            abi::WINDOW_FULLSCREEN,
+        ] {
+            let (status, after) = dispatch(kind);
             assert_eq!(status, abi::OK);
             assert_eq!(window.window().size(), actual);
             assert_eq!((after.width, after.height), (actual.width, actual.height));
-            assert_eq!(
-                after.valid_fields,
-                abi::WINDOW_RESULT_SIZE | abi::WINDOW_RESULT_MODE | abi::WINDOW_RESULT_MINIMIZED
-            );
+            let expected_fields = before.valid_fields
+                | match kind {
+                    abi::WINDOW_POSITION => abi::WINDOW_RESULT_POSITION,
+                    abi::WINDOW_VISIBILITY => abi::WINDOW_RESULT_VISIBILITY,
+                    _ => 0,
+                };
+            assert_eq!(after.valid_fields, expected_fields);
+            assert_eq!((after.x, after.y), (0, 0));
+            if kind == abi::WINDOW_VISIBILITY {
+                #[cfg(not(target_env = "ohos"))]
+                assert_eq!(after.visible, 1);
+            }
             assert_eq!(after.fullscreen, before.fullscreen);
             assert_eq!(after.minimized, before.minimized);
-        }
-        for kind in [abi::WINDOW_POSITION, abi::WINDOW_VISIBILITY] {
-            let (status, outcome) = dispatch(kind, Some("SHINKI_EMU_WINDOW_COMMAND_UNSUPPORTED"));
-            assert_eq!(status, abi::CORE_ERROR);
-            assert_eq!(outcome.valid_fields, 0);
         }
 
         let mut invalid_icon = raw(abi::WINDOW_ICON);
@@ -411,5 +534,64 @@ mod android_tests {
         assert!(bridge.respond(&presentation, Ok(before)).is_err());
         assert_eq!(window.window().size(), actual);
         bridge.close();
+    }
+
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+    #[test]
+    fn wayland_only_ignores_actions_the_compositor_does_not_allow() {
+        use std::ptr::NonNull;
+        use winit::raw_window_handle::WaylandWindowHandle;
+
+        let handle = Some(RawWindowHandle::Wayland(WaylandWindowHandle::new(
+            NonNull::dangling(),
+        )));
+        for command in [
+            WindowCommand::Position { x: 5, y: 5 },
+            WindowCommand::Visibility(false),
+            WindowCommand::Minimized(false),
+            WindowCommand::Fullscreen {
+                mode: abi::FULLSCREEN_EXCLUSIVE,
+                width: 800,
+                height: 600,
+            },
+        ] {
+            assert!(unsupported_winit_operation(handle, &command).is_some());
+        }
+        for command in [
+            WindowCommand::QueryState,
+            WindowCommand::Minimized(true),
+            WindowCommand::Size {
+                width: 800,
+                height: 600,
+            },
+            WindowCommand::Fullscreen {
+                mode: abi::FULLSCREEN_BORDERLESS,
+                width: 0,
+                height: 0,
+            },
+        ] {
+            assert_eq!(unsupported_winit_operation(handle, &command), None);
+        }
+    }
+
+    #[test]
+    fn mutating_command_defaults_never_replace_observed_state() {
+        let command = WindowCommand::Position { x: 80, y: 40 };
+        let observed = WindowOutcome {
+            valid_fields: abi::WINDOW_RESULT_POSITION,
+            x: 7,
+            y: 9,
+            ..WindowOutcome::default()
+        };
+        let response = acknowledge_window_command(&command, observed, true);
+        assert_eq!((response.x, response.y), (7, 9));
+
+        let response = acknowledge_window_command(
+            &WindowCommand::Minimized(true),
+            WindowOutcome::default(),
+            true,
+        );
+        assert_eq!(response.valid_fields, abi::WINDOW_RESULT_MINIMIZED);
+        assert_eq!(response.minimized, 0);
     }
 }

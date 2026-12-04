@@ -2982,50 +2982,17 @@ msgstr "すべてのエンジン"
 msgid "没有匹配此引擎的核心。"
 msgstr "このエンジンに一致するコアはありません。"
 
-msgid "滤镜性能"
-msgstr "フィルター性能"
-
-msgid "出帧与滤镜耗时"
-msgstr "フレームとフィルターの計測"
-
-msgid "显示最近最多 {0} 个样本的平均值。"
-msgstr "直近の最大 {0} サンプルの平均値を表示します。"
+msgid "性能叠加"
+msgstr "パフォーマンスオーバーレイ"
 
 msgid "滤镜输出帧率"
 msgstr "出力フレームレート"
-
-msgid "出帧间隔"
-msgstr "フレーム出力間隔"
 
 msgid "主机帧处理"
 msgstr "ホストのフレーム処理"
 
 msgid "滤镜阶段"
 msgstr "フィルターステージ"
-
-msgid "CPU 编码 (ms)"
-msgstr "CPU 記録 (ms)"
-
-msgid "GPU 执行 (ms)"
-msgstr "GPU 実行 (ms)"
-
-msgid "启用滤镜后，新提交的画面才会产生样本。"
-msgstr "フィルターを有効にし、新しいフレームが出力されると計測を始めます。"
-
-msgid "帧样本：{0} · 当前设备不支持 GPU 计时"
-msgstr "フレーム：{0} · このデバイスでは GPU 時間を計測できません"
-
-msgid "帧样本：{0} · GPU 计时读取失败"
-msgstr "フレーム：{0} · GPU データを読み取れませんでした"
-
-msgid "帧样本：{0} · 正在等待 GPU 样本"
-msgstr "フレーム：{0} · GPU データを待っています"
-
-msgid "帧样本：{0} · GPU 样本：{1}"
-msgstr "フレーム：{0} · GPU サンプル：{1}"
-
-msgid "无法打开滤镜性能窗口。"
-msgstr "フィルター性能ウィンドウを開けませんでした。"
 
 msgid "开启后才会访问 NextMoe / VNDB 资料与封面、Bangumi、ShinkiEMU 元数据与核心更新，以及实时翻译服务。关闭时 ShinkiEMU 不发出任何网络请求。"
 msgstr "有効にすると NextMoe / VNDB の作品情報・カバー、Bangumi、ShinkiEMU メタデータ・コア更新、リアルタイム翻訳にアクセスします。無効時は一切通信しません。"
@@ -3173,3 +3140,18 @@ msgstr "ポインターキャンセル入力"
 
 msgid "Android 上下文"
 msgstr "Android コンテキスト"
+
+msgid "核心详情"
+msgstr "コアの詳細"
+
+msgid "待安装"
+msgstr "導入待ち"
+
+msgid "待更新"
+msgstr "更新待ち"
+
+msgid "待移除"
+msgstr "削除待ち"
+
+msgid "核心已下载"
+msgstr "コアをダウンロードしました"

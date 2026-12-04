@@ -333,10 +333,11 @@ export component OptionSelect {
             text: text;
             selected: root.values[index] == root.value;
             clicked => {
-                menu.close();
-                if root.values[index] != root.value {
-                    root.selected(root.values[index]);
+                let value = root.values[index];
+                if value != root.value {
+                    root.selected(value);
                 }
+                menu.close();
             }
         }
     }

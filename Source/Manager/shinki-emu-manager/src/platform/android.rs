@@ -249,6 +249,7 @@ pub fn on_poll_event(event: &PollEvent<'_>) {
         MainEvent::Pause => LifecycleEvent::Resumed(false),
         MainEvent::ConfigChanged { .. } => LifecycleEvent::ConfigChanged,
         MainEvent::InitWindow { .. }
+        | MainEvent::TerminateWindow { .. }
         | MainEvent::WindowResized { .. }
         | MainEvent::ContentRectChanged { .. } => LifecycleEvent::SurfaceResized,
         _ => return,

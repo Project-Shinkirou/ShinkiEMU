@@ -29,6 +29,27 @@ fn lease(pixels: Vec<u8>, info: FrameInfo, epoch: u64, generation: u64) -> Frame
 }
 
 #[test]
+fn performance_frame_count_excludes_repaints_and_stale_sessions() {
+    let mailbox = FrameMailbox::new();
+    let info = info(16, 9, 64, FrameAlpha::Opaque);
+    let frame = |epoch, generation| FrameIdentity {
+        session_epoch: epoch,
+        output_epoch: 0,
+        generation,
+    };
+    mailbox.activate(7).unwrap();
+    mailbox.presented(frame(7, 1), info).unwrap();
+    mailbox.presented(frame(7, 1), info).unwrap();
+    assert_eq!(mailbox.displayed_count(), Some(1));
+    mailbox.presented(frame(7, 4), info).unwrap();
+    assert_eq!(mailbox.displayed_count(), Some(2));
+    mailbox.activate(8).unwrap();
+    mailbox.presented(frame(7, 5), info).unwrap();
+    mailbox.presented(frame(8, 1), info).unwrap();
+    assert_eq!(mailbox.displayed_count(), Some(3));
+}
+
+#[test]
 fn old_frame_and_shutdown_cannot_replace_or_clear_a_new_session_baseline() {
     let mailbox = FrameMailbox::new();
     mailbox.activate(1).unwrap();
@@ -606,7 +627,7 @@ fn filter_perf_tracks_real_passes_and_resets() {
         publish(7, 1);
         renderer.render(context()).unwrap();
         assert!(matches!(renderer.take_filter_event(), Some(FilterEvent::Activated)));
-        assert!(renderer.filter_perf_snapshot().is_none(), "closed window does not sample");
+        assert!(renderer.filter_perf_snapshot().is_none(), "a disabled overlay does not sample");
 
         renderer.set_filter_perf_enabled(true);
         for generation in 2..=3 {

@@ -1,10 +1,11 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, Icon, SmallAppBar, LinearProgressIndicator, CircularProgressIndicator } from "@material";
+import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator } from "@material";
 import { App, Cores, CoreInfo } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { ConfigFieldList } from "../components/config-field.slint";
 import { RenderPicker } from "../components/render-picker.slint";
 import { Segments } from "../components/segments.slint";
 import { ChoiceSelect } from "../components/select.slint";
+import { SlideLayer } from "../components/motion.slint";
 import { PageScroll, SettingGroup, StatusChip } from "./settings/common.slint";
 
 export global CoreText {
@@ -12,9 +13,9 @@ export global CoreText {
         return core.state == "loaded" ? (self.has-update(core) ? @tr("可更新") : @tr("已加载"))
             : core.state == "installed" ? (self.has-update(core) ? @tr("可更新") : @tr("已安装"))
             : core.state == "failed" ? @tr("加载失败")
-            : core.state == "pending-install" ? @tr("重启后安装")
-            : core.state == "pending-update" ? @tr("重启后更新")
-            : core.state == "pending-removal" ? @tr("重启后移除")
+            : core.state == "pending-install" ? (Cores.restart-required ? @tr("重启后安装") : @tr("待安装"))
+            : core.state == "pending-update" ? (Cores.restart-required ? @tr("重启后更新") : @tr("待更新"))
+            : core.state == "pending-removal" ? (Cores.restart-required ? @tr("重启后移除") : @tr("待移除"))
             : core.state == "available" ? @tr("可安装")
             : core.state;
     }
@@ -57,6 +58,14 @@ export global CoreText {
             : core.download-phase == "failed" ? @tr("下载失败")
             : "";
     }
+
+    public pure function name(core: CoreInfo) -> string {
+        return core.name != "" ? core.name : core.id;
+    }
+
+    public pure function matches-detail(core: CoreInfo, id: string, stem: string) -> bool {
+        return id != "" ? core.id == id : core.id == "" && stem != "" && core.stem == stem;
+    }
 }
 
 component CoreStateBadge inherits StatusChip {
@@ -80,10 +89,47 @@ component CoreStateBadge inherits StatusChip {
         : MaterialPalette.on-primary-container;
 }
 
-component CoreRow {
+component CoreListRow {
+    in property <CoreInfo> core;
+    callback open();
+
+    min-height: body.min-height;
+    preferred-height: body.preferred-height;
+    accessible-role: button;
+    accessible-label: CoreText.name(root.core);
+    accessible-description: root.core.engine;
+    accessible-action-default => { root.open(); }
+
+    body := VerticalLayout {
+        ListTile {
+            text: CoreText.name(root.core);
+            supporting-text: root.core.engine;
+            clicked => { root.open(); }
+
+            VerticalLayout {
+                alignment: center;
+                CoreStateBadge { core: root.core; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 20px;
+                    source: Icons.chevron-right;
+                    colorize: MaterialPalette.on-surface-variant;
+                }
+            }
+        }
+        if CoreText.is-downloading(root.core) : LinearProgressIndicator {
+            indeterminate: root.core.download-phase != "downloading" || root.core.download-progress < 0;
+            progress: max(0, root.core.download-progress);
+            accessible-label: CoreText.download-label(root.core);
+        }
+    }
+}
+
+component CoreDetails {
     in property <CoreInfo> core;
     in property <bool> editing;
-    in property <bool> compact;
     callback edit-defaults();
 
     property <bool> failed: root.core.state == "failed";
@@ -105,11 +151,7 @@ component CoreRow {
     preferred-height: l.preferred-height;
 
     l := VerticalLayout {
-        padding-left: root.compact ? 14px : 18px;
-        padding-right: root.compact ? 14px : 18px;
-        padding-top: 14px;
-        padding-bottom: 14px;
-        spacing: 8px;
+        spacing: 12px;
 
         HorizontalLayout {
             spacing: 14px;
@@ -143,25 +185,15 @@ component CoreRow {
                 horizontal-stretch: 1;
                 spacing: 4px;
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    MaterialText {
-                        min-width: 0px;
-                        horizontal-stretch: 1;
-                        text: root.core.name != "" ? root.core.name : root.core.id;
-                        style: MaterialTypography.title-medium;
-                        color: MaterialPalette.on-surface;
-                        wrap: root.compact ? word-wrap : no-wrap;
-                        overflow: root.compact ? clip : elide;
-                        vertical-alignment: center;
-                        accessible-role: AccessibleRole.text;
-                        accessible-label: self.text;
-                    }
-                    if !root.compact : VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 0;
-                        CoreStateBadge { core: root.core; }
-                    }
+                MaterialText {
+                    min-width: 0px;
+                    text: CoreText.name(root.core);
+                    style: MaterialTypography.title-medium;
+                    color: MaterialPalette.on-surface;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
                 }
 
                 MaterialText {
@@ -169,8 +201,8 @@ component CoreRow {
                     text: root.meta-line;
                     style: MaterialTypography.body-small;
                     color: MaterialPalette.on-surface-variant;
-                    wrap: root.compact ? word-wrap : no-wrap;
-                    overflow: root.compact ? clip : elide;
+                    wrap: word-wrap;
+                    overflow: clip;
                     accessible-role: AccessibleRole.text;
                     accessible-label: self.text;
                 }
@@ -183,7 +215,7 @@ component CoreRow {
                     overflow: elide;
                 }
 
-                if root.compact : HorizontalLayout {
+                HorizontalLayout {
                     alignment: start;
                     padding-top: 2px;
                     CoreStateBadge { core: root.core; }
@@ -192,7 +224,6 @@ component CoreRow {
         }
 
         if root.core.message != "" : HorizontalLayout {
-            padding-left: root.compact ? 0px : 54px;
             MaterialText {
                 text: root.core.message;
                 style: MaterialTypography.body-small;
@@ -203,7 +234,6 @@ component CoreRow {
         }
 
         if root.downloading : VerticalLayout {
-            padding-left: root.compact ? 0px : 54px;
             spacing: 6px;
             HorizontalLayout {
                 spacing: 8px;
@@ -214,7 +244,7 @@ component CoreRow {
                             + (root.core.download-speed != "" ? " · " + root.core.download-speed : "")
                         : root.core.download-phase == "queued" ? @tr("等待其他核心下载完成")
                         : root.core.download-phase == "verifying" ? @tr("正在核对文件大小和 SHA-256")
-                        : @tr("正在写入待安装区，重启后生效");
+                        : @tr("正在安装");
                     style: MaterialTypography.body-small;
                     color: MaterialPalette.on-surface-variant;
                     wrap: word-wrap;
@@ -235,7 +265,6 @@ component CoreRow {
         }
 
         if root.download-failed : HorizontalLayout {
-            padding-left: root.compact ? 0px : 54px;
             MaterialText {
                 text: root.core.download-error;
                 style: MaterialTypography.body-small;
@@ -246,7 +275,6 @@ component CoreRow {
         }
 
         if root.core.capabilities.length > 0 : HorizontalLayout {
-            padding-left: root.compact ? 0px : 54px;
             FlexboxLayout {
                 spacing: 6px;
                 for cap in root.core.capabilities : StatusChip {
@@ -258,7 +286,6 @@ component CoreRow {
         }
 
         if root.core.extensions.length > 0 : HorizontalLayout {
-            padding-left: root.compact ? 0px : 54px;
             spacing: 6px;
             MaterialText {
                 text: @tr("扩展");
@@ -279,7 +306,6 @@ component CoreRow {
         }
 
         HorizontalLayout {
-            padding-left: root.compact ? 0px : 54px;
             FlexboxLayout {
                 horizontal-stretch: 1;
                 spacing: 6px;
@@ -454,9 +480,10 @@ component DefaultsEditor {
 
 component CoreStats {
     in property <int> status-tab;
+    in property <string> detail-id;
+    in property <string> detail-stem;
     out property <int> visible-count: round(vis.preferred-height / 1px);
-    out property <int> installed-count: round(inst.preferred-height / 1px);
-    out property <int> available-count: round(avail.preferred-height / 1px);
+    out property <bool> detail-present: details.preferred-height > 0px;
 
     x: 0px;
     y: 0px;
@@ -469,38 +496,9 @@ component CoreStats {
             height: CoreText.matches-filter(core, root.status-tab) ? 1px : 0px;
         }
     }
-    inst := VerticalLayout {
+    details := VerticalLayout {
         for core in Cores.items : Rectangle {
-            height: CoreText.is-installed-group(core) ? 1px : 0px;
-        }
-    }
-    avail := VerticalLayout {
-        for core in Cores.items : Rectangle {
-            height: Cores.online-downloads && core.state == "available" ? 1px : 0px;
-        }
-    }
-}
-
-component CoreEntry {
-    in property <CoreInfo> core;
-    in property <bool> compact;
-    property <bool> editing: Cores.default-plugin == root.core.id;
-
-    VerticalLayout {
-        min-height: 0px;
-        CoreRow {
-            core: root.core;
-            compact: root.compact;
-            editing: root.editing;
-            edit-defaults => {
-                Cores.default-plugin = root.editing ? "" : root.core.id;
-                Cores.default-configuration-state = "unprepared";
-            }
-        }
-        if root.editing && root.core.state == "loaded" : DefaultsEditor { }
-        Rectangle {
-            height: 1px;
-            background: MaterialPalette.outline-variant;
+            height: CoreText.matches-detail(core, root.detail-id, root.detail-stem) ? 1px : 0px;
         }
     }
 }
@@ -608,17 +606,37 @@ component BatchCard {
     }
 }
 
-// Top-level 核心 page: Clear Sky Mirage overview card, quick filters, and core list.
-export component CoresPage {
+export component CoresPage inherits FocusScope {
     in property <bool> compact;
+    focus-on-tab-navigation: false;
     property <length> bar-height: 64px;
     property <bool> narrow: root.width < 680px;
     property <int> status-tab: 0;
-    property <string> header-text: !Cores.online-downloads
-        ? @tr("此版本使用内置或本地安装的核心。")
-        : @tr("按需在线安装或更新原生引擎核心，变更将在重启后生效。");
+    property <string> detail-id;
+    property <string> detail-stem;
+    property <bool> detail-present: stats.detail-present;
+    changed detail-present => {
+        if Cores.detail-open && !root.detail-present {
+            root.close-detail();
+        }
+    }
 
-    stats := CoreStats { status-tab: root.status-tab; }
+    function show-detail(core: CoreInfo) {
+        root.detail-id = core.id;
+        root.detail-stem = core.stem;
+        Cores.detail-open = true;
+    }
+
+    function close-detail() {
+        Cores.detail-open = false;
+        root.focus();
+    }
+
+    stats := CoreStats {
+        status-tab: root.status-tab;
+        detail-id: root.detail-id;
+        detail-stem: root.detail-stem;
+    }
 
     Rectangle {
         background: MaterialPalette.surface;
@@ -690,79 +708,7 @@ export component CoresPage {
 
         if Cores.online-downloads && Cores.batch.state != "" : BatchCard { }
 
-        // Clear Sky Mirage brand summary hero card.
-        Rectangle {
-            border-radius: 16px;
-            background: @linear-gradient(135deg, MaterialPalette.primary-container 0%, MaterialPalette.surface-container-low 100%);
-            border-width: 1px;
-            border-color: MaterialPalette.outline-variant;
-
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-
-                if !root.narrow : HorizontalLayout {
-                    spacing: 16px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 6px;
-                        MaterialText {
-                            text: @tr("引擎核心目录");
-                            style: MaterialTypography.title-medium;
-                            color: MaterialPalette.on-surface;
-                        }
-                        MaterialText {
-                            text: root.header-text;
-                            style: MaterialTypography.body-medium;
-                            color: MaterialPalette.on-surface-variant;
-                            wrap: word-wrap;
-                            overflow: clip;
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 0;
-                        HeaderActions { }
-                    }
-                }
-
-                if root.narrow : VerticalLayout {
-                    spacing: 10px;
-                    MaterialText {
-                        text: @tr("引擎核心目录");
-                        style: MaterialTypography.title-medium;
-                        color: MaterialPalette.on-surface;
-                    }
-                    MaterialText {
-                        text: root.header-text;
-                        style: MaterialTypography.body-medium;
-                        color: MaterialPalette.on-surface-variant;
-                        wrap: word-wrap;
-                        overflow: clip;
-                    }
-                    HeaderActions { }
-                }
-
-                FlexboxLayout {
-                    spacing: 8px;
-                    StatusChip {
-                        text: @tr("已安装 {}", stats.installed-count);
-                        background: MaterialPalette.surface-container-lowest;
-                        foreground: MaterialPalette.on-surface;
-                    }
-                    if Cores.online-downloads : StatusChip {
-                        text: @tr("可安装 {}", stats.available-count);
-                        background: MaterialPalette.surface-container-lowest;
-                        foreground: MaterialPalette.on-surface-variant;
-                    }
-                    if Cores.online-downloads && Cores.update-all-count > 0 : StatusChip {
-                        text: @tr("可更新 {}", Cores.update-all-count);
-                        background: MaterialPalette.tertiary-container;
-                        foreground: MaterialPalette.on-tertiary-container;
-                    }
-                }
-            }
-        }
+        HeaderActions { }
 
         // Filter bar: status tabs + engine family selector.
         if !root.narrow : HorizontalLayout {
@@ -829,9 +775,87 @@ export component CoresPage {
             border-color: MaterialPalette.outline-variant;
             VerticalLayout {
                 for core in Cores.items : VerticalLayout {
-                    if CoreText.matches-filter(core, root.status-tab) : CoreEntry {
-                        core: core;
-                        compact: root.narrow;
+                    if CoreText.matches-filter(core, root.status-tab) : VerticalLayout {
+                        CoreListRow {
+                            core: core;
+                            open => { root.show-detail(core); }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: MaterialPalette.outline-variant;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    detail-layer := SlideLayer {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        open: Cores.detail-open;
+        from-bottom: root.narrow;
+        surface-width: root.narrow ? root.width : min(root.width, 520px);
+        dim: 0.32;
+        dismiss => { root.close-detail(); }
+
+        if detail-layer.present : FocusScope {
+            width: detail-layer.surface-width;
+            height: detail-layer.surface-height;
+            enabled: Cores.detail-open;
+            property <bool> active: Cores.detail-open;
+            init => { if self.active { self.focus(); } }
+            changed active => { if self.active { self.focus(); } }
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Back {
+                    root.close-detail();
+                    return accept;
+                }
+                reject
+            }
+
+            panel := Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: MaterialPalette.surface;
+                border-top-left-radius: root.narrow ? 0px : 16px;
+                border-bottom-left-radius: root.narrow ? 0px : 16px;
+                clip: true;
+                accessible-role: groupbox;
+                accessible-label: @tr("核心详情");
+
+                TouchArea { }
+                SmallAppBar {
+                    x: 0px;
+                    y: 0px;
+                    width: panel.width;
+                    height: root.bar-height;
+                    title: @tr("核心详情");
+                    leading-button: { icon: Icons.arrow-back, tooltip: @tr("关闭"), enabled: true };
+                    leading-button-clicked => { root.close-detail(); }
+                }
+
+                for item in Cores.items : Rectangle {
+                    x: 0px;
+                    y: root.bar-height;
+                    width: panel.width;
+                    height: panel.height - root.bar-height;
+                    if CoreText.matches-detail(item, root.detail-id, root.detail-stem) : PageScroll {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        CoreDetails {
+                            core: item;
+                            editing: Cores.default-plugin == item.id;
+                            edit-defaults => {
+                                Cores.default-plugin = self.editing ? "" : item.id;
+                                Cores.default-configuration-state = "unprepared";
+                            }
+                        }
+                        if item.state == "loaded" && Cores.default-plugin == item.id : DefaultsEditor { }
                     }
                 }
             }

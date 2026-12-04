@@ -2986,50 +2986,17 @@ msgstr "All engines"
 msgid "没有匹配此引擎的核心。"
 msgstr "No cores match this engine."
 
-msgid "滤镜性能"
-msgstr "Filter Performance"
-
-msgid "出帧与滤镜耗时"
-msgstr "Frame and Filter Timings"
-
-msgid "显示最近最多 {0} 个样本的平均值。"
-msgstr "Averages over up to {0} recent samples."
+msgid "性能叠加"
+msgstr "Performance overlay"
 
 msgid "滤镜输出帧率"
 msgstr "Filtered frame rate"
-
-msgid "出帧间隔"
-msgstr "Output frame interval"
 
 msgid "主机帧处理"
 msgstr "Host frame processing"
 
 msgid "滤镜阶段"
 msgstr "Filter stage"
-
-msgid "CPU 编码 (ms)"
-msgstr "CPU encode (ms)"
-
-msgid "GPU 执行 (ms)"
-msgstr "GPU execution (ms)"
-
-msgid "启用滤镜后，新提交的画面才会产生样本。"
-msgstr "Enable a filter and wait for new frames to collect samples."
-
-msgid "帧样本：{0} · 当前设备不支持 GPU 计时"
-msgstr "Frame samples: {0} · GPU timing is unavailable on this device"
-
-msgid "帧样本：{0} · GPU 计时读取失败"
-msgstr "Frame samples: {0} · GPU timing readback failed"
-
-msgid "帧样本：{0} · 正在等待 GPU 样本"
-msgstr "Frame samples: {0} · Waiting for GPU samples"
-
-msgid "帧样本：{0} · GPU 样本：{1}"
-msgstr "Frame samples: {0} · GPU samples: {1}"
-
-msgid "无法打开滤镜性能窗口。"
-msgstr "Could not open the filter performance window."
 
 msgid "开启后才会访问 NextMoe / VNDB 资料与封面、Bangumi、ShinkiEMU 元数据与核心更新，以及实时翻译服务。关闭时 ShinkiEMU 不发出任何网络请求。"
 msgstr "Allow access to NextMoe / VNDB metadata and covers, Bangumi, ShinkiEMU metadata and core updates, and live translation. When off, ShinkiEMU makes no network requests."
@@ -3177,3 +3144,18 @@ msgstr "Pointer cancel input"
 
 msgid "Android 上下文"
 msgstr "Android context"
+
+msgid "核心详情"
+msgstr "Core details"
+
+msgid "待安装"
+msgstr "Pending installation"
+
+msgid "待更新"
+msgstr "Pending update"
+
+msgid "待移除"
+msgstr "Pending removal"
+
+msgid "核心已下载"
+msgstr "Core downloaded"

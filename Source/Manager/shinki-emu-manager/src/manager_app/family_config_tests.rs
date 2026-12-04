@@ -67,13 +67,10 @@ pub(in crate::manager_app) fn configured_controller(
         })
         .unwrap();
     controller.selected_case_id = Some("game".into());
-    let candidate = configuration_candidate();
-    controller
-        .candidates
-        .insert("game".into(), candidate.clone());
     controller
         .probe_choices
-        .insert("game".into(), vec![candidate]);
+        .insert("game".into(), vec![configuration_candidate()]);
+    controller.install_probe_choice("game", PLUGIN).unwrap();
     controller
 }
 
@@ -185,9 +182,13 @@ fn deferred_enum_profile_reaches_native_open_and_is_consumed_only_once() {
 }
 
 #[test]
-fn game_config_stores_only_the_changed_override_and_reset_removes_it() {
+fn game_config_uses_saved_selection_without_a_cached_candidate() {
     let root = tempfile::tempdir().unwrap();
     let mut controller = configuration_controller(root.path());
+    controller.clear_probe_state("game").unwrap();
+    let settings = controller.model().unwrap().game_settings;
+    assert_eq!(settings.configuration_state, "ready");
+    assert_eq!(field(&settings.fields, "launch_mode").value, "direct");
     let model = controller.set_game_config("game", "launch_mode", "title").unwrap();
     assert_eq!(
         overrides(&controller, "game"),

@@ -44,10 +44,7 @@ impl ShinkiEmuManagerController {
 
     fn game_plugin(&self, game_id: &str) -> Result<String, String> {
         self.game(game_id)?;
-        self.candidates
-            .get(game_id)
-            .map(|candidate| candidate.plugin_id.clone())
-            .ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_REQUIRED".into())
+        self.configurable_emulator(game_id)
     }
 
     fn schema_field(&self, plugin_id: &str, field_id: &str) -> Result<(Vec<ConfigField>, usize), String> {
@@ -300,11 +297,7 @@ impl ShinkiEmuManagerController {
         &mut self,
         game_id: &str,
     ) -> Result<Vec<ConfigFieldViewModel>, String> {
-        let Some(plugin) = self
-            .candidates
-            .get(game_id)
-            .map(|candidate| candidate.plugin_id.clone())
-        else {
+        let Some(plugin) = self.selected_emulator(game_id)? else {
             return Ok(Vec::new());
         };
         let mut fields = self.scope_fields(&plugin, game_id)?;

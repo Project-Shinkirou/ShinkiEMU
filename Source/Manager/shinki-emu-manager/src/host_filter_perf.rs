@@ -1,183 +1,148 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use shinki_emu_manager_ui_slint::{
-    App, FilterGpuTiming, FilterPerfRow, FilterPerfWindow, Filters, ManagerWindow, Session,
-    report_error, tr,
+    FilterPerfRow, ManagerWindow, Performance, PerformanceStats, Session,
 };
-use slint::{
-    ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel,
-    winit_030::WinitWindowAccessor,
-};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::ShinkiUnderlayRenderer;
-use crate::filter_perf::{FilterPerfSnapshot, GpuTiming, SAMPLE_LIMIT};
+use crate::filter_perf::FilterPerfSnapshot;
 
 pub(super) fn install<R: ShinkiUnderlayRenderer>(
     manager: &ManagerWindow,
     renderer: &Rc<RefCell<R>>,
 ) {
-    if !renderer.borrow().supports_filter_perf() {
-        return;
-    }
-    let profiler = Rc::new(Profiler {
+    let overlay = Rc::new(Overlay {
         manager: manager.as_weak(),
         renderer: renderer.clone(),
-        window: RefCell::new(None),
-        open: Cell::new(false),
+        cadence: FrameCadence::default(),
         timer: Timer::default(),
     });
-    let filters = manager.global::<Filters>();
-    filters.set_profiler_available(true);
-    let show = profiler.clone();
-    filters.on_open_profiler(move || {
-        let Some(manager) = show.manager.upgrade() else {
-            return;
-        };
-        let session = manager.global::<Session>();
-        if !session.get_active() || session.get_phase() == "opening" {
-            return;
-        }
-        match show.show(manager.global::<App>().get_dark()) {
-            Ok(()) => {
-                session.set_menu_open(false);
-                session.set_menu_page("main".into());
+    manager
+        .global::<Performance>()
+        .on_set_visible(move |visible| {
+            if visible {
+                overlay.show();
+            } else {
+                overlay.close();
             }
-            Err(error) => {
-                tracing::warn!(event = "shinki.emu.filter.profiler_window_failed", %error);
-                report_error(&manager, tr!("无法打开滤镜性能窗口。"));
-            }
-        }
-    });
-    filters.on_close_profiler(move || profiler.close());
+        });
 }
 
-struct Profiler<R> {
+struct Overlay<R> {
     manager: slint::Weak<ManagerWindow>,
     renderer: Rc<RefCell<R>>,
-    window: RefCell<Option<FilterPerfWindow>>,
-    open: Cell<bool>,
+    cadence: FrameCadence,
     timer: Timer,
 }
 
-impl<R: ShinkiUnderlayRenderer> Profiler<R> {
-    fn show(self: &Rc<Self>, dark: bool) -> Result<(), slint::PlatformError> {
-        let mut window = self.window.borrow_mut();
-        if window.is_none() {
-            let ui = FilterPerfWindow::new()?;
-            ui.set_sample_limit(SAMPLE_LIMIT as i32);
-            let state = Rc::downgrade(self);
-            ui.on_close_profiler(move || {
-                if let Some(state) = state.upgrade() {
-                    state.close();
-                }
-            });
-            let state = Rc::downgrade(self);
-            ui.window().on_close_requested(move || {
-                if let Some(state) = state.upgrade() {
-                    state.stop();
-                }
-                slint::CloseRequestResponse::HideWindow
-            });
-            *window = Some(ui);
+impl<R: ShinkiUnderlayRenderer> Overlay<R> {
+    fn show(self: &Rc<Self>) {
+        let Some(manager) = self.manager.upgrade() else {
+            return;
+        };
+        let session = manager.global::<Session>();
+        let performance = manager.global::<Performance>();
+        if !session.get_active() || session.get_phase() == "opening" || performance.get_visible() {
+            return;
         }
-        let ui = window.as_ref().unwrap();
-        if self.open.get() {
-            ui.window()
-                .with_winit_window(|window| window.focus_window());
-            return Ok(());
-        }
-        ui.set_dark(dark);
-        ui.show()?;
-        self.open.set(true);
-        self.renderer.borrow_mut().set_filter_perf_enabled(true);
+
+        let mut renderer = self.renderer.borrow_mut();
+        renderer.set_filter_perf_enabled(true);
+        self.cadence
+            .sample(renderer.displayed_frame_count(), Instant::now());
+        drop(renderer);
+        performance.set_visible(true);
+
         let state = Rc::downgrade(self);
         self.timer
-            .start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            .start(TimerMode::Repeated, Duration::from_millis(500), move || {
                 if let Some(state) = state.upgrade() {
                     state.refresh();
                 }
             });
-        Ok(())
     }
 
     fn refresh(&self) {
-        if !self
-            .manager
-            .upgrade()
-            .is_some_and(|manager| manager.global::<Session>().get_active())
-        {
+        let Some(manager) = self.manager.upgrade() else {
+            self.close();
+            return;
+        };
+        if !manager.global::<Session>().get_active() {
             self.close();
             return;
         }
-        let snapshot = self.renderer.borrow_mut().filter_perf_snapshot();
-        if let Some(ui) = self.window.borrow().as_ref() {
-            apply_snapshot(ui, snapshot);
-        }
-    }
-
-    fn stop(&self) -> bool {
-        if !self.open.replace(false) {
-            return false;
-        }
-        self.timer.stop();
-        self.renderer.borrow_mut().set_filter_perf_enabled(false);
-        if let Some(ui) = self.window.borrow().as_ref() {
-            apply_snapshot(ui, None);
-        }
-        true
+        let mut renderer = self.renderer.borrow_mut();
+        let game_fps = self
+            .cadence
+            .sample(renderer.displayed_frame_count(), Instant::now());
+        let snapshot = renderer.filter_perf_snapshot();
+        drop(renderer);
+        manager
+            .global::<Performance>()
+            .set_stats(stats(game_fps, snapshot));
     }
 
     fn close(&self) {
-        if self.stop()
-            && let Some(ui) = self.window.borrow().as_ref()
-            && let Err(error) = ui.hide()
-        {
-            tracing::warn!(event = "shinki.emu.filter.profiler_hide_failed", %error);
+        if self.timer.running() {
+            self.timer.stop();
+            self.renderer.borrow_mut().set_filter_perf_enabled(false);
+            self.cadence.0.set(None);
+        }
+        if let Some(manager) = self.manager.upgrade() {
+            let performance = manager.global::<Performance>();
+            performance.set_visible(false);
+            performance.set_stats(PerformanceStats::default());
         }
     }
 }
 
-fn apply_snapshot(ui: &FilterPerfWindow, snapshot: Option<FilterPerfSnapshot>) {
-    let mut frame_samples = 0;
-    let mut gpu_samples = 0;
-    let mut gpu_status = FilterGpuTiming::Waiting;
-    let mut rate = None;
-    let mut interval = None;
-    let mut host = None;
-    let mut rows = Vec::new();
-    if let Some(snapshot) = snapshot {
-        frame_samples = snapshot.frame_samples as i32;
-        gpu_samples = snapshot.gpu_samples as i32;
-        gpu_status = match snapshot.gpu_status {
-            GpuTiming::Unsupported => FilterGpuTiming::Unsupported,
-            GpuTiming::Waiting => FilterGpuTiming::Waiting,
-            GpuTiming::Ready => FilterGpuTiming::Ready,
-            GpuTiming::Failed => FilterGpuTiming::Failed,
-        };
-        interval = snapshot.frame_interval_ms;
-        rate = interval.filter(|ms| *ms > 0.0).map(|ms| 1000.0 / ms);
-        host = snapshot.host_frame_ms;
-        rows = snapshot
-            .stages
-            .into_iter()
-            .map(|stage| FilterPerfRow {
-                label: stage.label,
-                cpu: metric(stage.cpu_ms, 3, ""),
-                gpu: metric(stage.gpu_ms, 3, ""),
-            })
-            .collect();
+/// Counts distinct game frames accepted by the stage renderer over real time.
+#[derive(Default)]
+struct FrameCadence(Cell<Option<(Instant, u64)>>);
+
+impl FrameCadence {
+    fn sample(&self, count: Option<u64>, now: Instant) -> Option<f64> {
+        let previous = self.0.replace(count.map(|count| (now, count)));
+        let count = count?;
+        let (time, previous) = previous?;
+        let elapsed = now.duration_since(time).as_secs_f64();
+        (elapsed > 0.0).then(|| count.wrapping_sub(previous) as f64 / elapsed)
     }
-    ui.set_frame_samples(frame_samples);
-    ui.set_gpu_samples(gpu_samples);
-    ui.set_gpu_status(gpu_status);
-    ui.set_frame_rate(metric(rate, 1, " fps"));
-    ui.set_frame_interval(metric(interval, 2, " ms"));
-    ui.set_host_frame(metric(host, 2, " ms"));
-    ui.set_stages(ModelRc::new(VecModel::from(rows)));
+}
+
+fn stats(game_fps: Option<f64>, snapshot: Option<FilterPerfSnapshot>) -> PerformanceStats {
+    let mut stats = PerformanceStats {
+        game_fps: game_fps.map_or_else(|| "— FPS".into(), |fps| metric(Some(fps), 1, " FPS")),
+        ..PerformanceStats::default()
+    };
+    if let Some(snapshot) = snapshot {
+        let filter_fps = snapshot.frame_interval_ms.filter(|ms| *ms > 0.0).map(|ms| {
+            if game_fps == Some(0.0) {
+                0.0
+            } else {
+                1000.0 / ms
+            }
+        });
+        stats.filter_fps = metric(filter_fps, 1, " FPS");
+        stats.host_time = metric(snapshot.host_frame_ms, 2, " ms");
+        stats.stages = ModelRc::new(VecModel::from(
+            snapshot
+                .stages
+                .into_iter()
+                .map(|stage| FilterPerfRow {
+                    label: stage.label,
+                    cpu: metric(stage.cpu_ms, 3, ""),
+                    gpu: metric(stage.gpu_ms, 3, ""),
+                })
+                .collect::<Vec<_>>(),
+        ));
+    }
+    stats
 }
 
 fn metric(value: Option<f64>, decimals: usize, unit: &str) -> SharedString {
@@ -190,6 +155,11 @@ fn metric(value: Option<f64>, decimals: usize, unit: &str) -> SharedString {
 /// Slint 1.18's automatic setup accepts required features only. Supply a
 /// device with timestamps when available; leave unsupported adapters on the
 /// original surface-aware device selection path.
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 pub(super) fn timestamp_device(
     settings: &slint::wgpu_30::WGPUSettings,
 ) -> Option<slint::wgpu_30::WGPUConfiguration> {
@@ -254,62 +224,23 @@ pub(super) fn timestamp_device(
     })
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "opens native Windows windows on a timestamp-capable GPU"]
-    fn filter_perf_native_window_smoke() {
-        super::super::select_wgpu_backend().unwrap();
-        let manager = ManagerWindow::new().unwrap();
-        shinki_emu_manager_ui_slint::i18n::apply("en");
-        let ui = FilterPerfWindow::new().unwrap();
-        ui.set_sample_limit(SAMPLE_LIMIT as i32);
-        let timestamps = Rc::new(Cell::new(false));
-        let observed = timestamps.clone();
-        ui.window()
-            .set_rendering_notifier(move |state, graphics| {
-                if matches!(state, slint::RenderingState::RenderingSetup)
-                    && let slint::GraphicsAPI::WGPU30 { device, .. } = graphics
-                {
-                    observed.set(device.features().contains(wgpu::Features::TIMESTAMP_QUERY));
-                }
-            })
-            .unwrap();
-        manager.show().unwrap();
-        ui.show().unwrap();
-
-        let shot = Rc::new(RefCell::new(None));
-        let output = shot.clone();
-        let manager_weak = manager.as_weak();
-        let ui_weak = ui.as_weak();
-        Timer::single_shot(Duration::from_millis(400), move || {
-            if let (Some(manager), Some(ui)) = (manager_weak.upgrade(), ui_weak.upgrade()) {
-                let id = |window: &slint::Window| window.with_winit_window(|native| native.id());
-                let manager_id = id(manager.window());
-                let separate = manager_id.is_some() && manager_id != id(ui.window());
-                *output.borrow_mut() = Some((separate, ui.window().take_snapshot()));
-            }
-            let _ = slint::quit_event_loop();
-        });
-        slint::run_event_loop().unwrap();
-        let (separate, pixels) = shot.take().expect("native screenshot callback");
-        let pixels = pixels.unwrap();
-        assert!(separate, "profiler has its own Winit window");
-        assert!(timestamps.get(), "Slint's device enabled timestamp queries");
-        assert!(pixels.width() >= 540 && pixels.height() >= 390);
-        if let Some(dir) = std::env::var_os("SHINKI_UI_SCREENSHOT_DIR") {
-            let dir = std::path::PathBuf::from(dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            let mut ppm = format!("P6\n{} {}\n255\n", pixels.width(), pixels.height()).into_bytes();
-            ppm.extend(
-                pixels
-                    .as_bytes()
-                    .chunks_exact(4)
-                    .flat_map(|pixel| pixel[..3].iter().copied()),
-            );
-            std::fs::write(dir.join("filter-perf-native-windows.ppm"), ppm).unwrap();
-        }
+    fn performance_overlay_counts_frames_over_elapsed_time_even_without_filter_samples() {
+        let clock = Instant::now();
+        let cadence = FrameCadence::default();
+        assert_eq!(cadence.sample(Some(24), clock), None);
+        let half_second = Duration::from_millis(500);
+        let fps = cadence.sample(Some(54), clock + half_second);
+        assert_eq!(fps, Some(60.0));
+        let display = stats(fps, None);
+        assert_eq!(display.game_fps.as_str(), "60.0 FPS");
+        assert!(display.filter_fps.is_empty());
+        assert_eq!(cadence.sample(Some(54), clock + half_second * 2), Some(0.0));
+        assert_eq!(cadence.sample(None, clock + half_second * 3), None);
+        assert_eq!(cadence.sample(Some(120), clock + half_second * 4), None);
     }
 }

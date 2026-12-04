@@ -67,7 +67,7 @@ Settings removed by a core update are removed from saved configuration automatic
 
 ### Installing and updating cores
 
-In the core management page, refresh the catalog, filter by status or engine, and install or update the desired core for your platform. The catalog supplies the version, ABI, download URL and hash. Complete the session and restart Manager when an update requires replacing a loaded library. Keep the whole core directory, including `core.json`, dependencies, `Resources/` when present and licenses; a DLL copied alone is not an installation.
+Filter by status or engine on the core management page. Open a core to view versions, capabilities, and default settings, or to install, update, or diagnose it. The catalog supplies the version, ABI, download URL, and hash. On Android, restart Manager after installing, updating, or removing a core. On desktop, restart when prompted if Manager has already read the core inventory. Changes staged before the first inventory read take effect during that read. A complete installation includes `core.json`, dependencies, optional `Resources/`, and licenses alongside the core library.
 
 The core page lists the engine families supported on your platform, even offline. Choose an engine to filter the core list, or clear the filter to see every package, including packages whose engine is unknown. Recognition, installation, and gameplay compatibility are separate.
 

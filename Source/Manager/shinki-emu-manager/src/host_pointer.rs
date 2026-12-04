@@ -1,8 +1,7 @@
 //! Window-thread cursor ownership. Slint owns cursor shapes; this module owns
 //! visibility and reapplies it after Slint handles each native pointer event.
 //! Warping and input use the same letterbox and DPI geometry.
-//! Android has no warpable cursor: visibility goes through the activity's
-//! pointer icon and position requests are rejected.
+//! Activity backends handle visibility through their native app shells.
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -17,7 +16,9 @@ use slint::winit_030::WinitWindowAccessor;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-use winit::{dpi::PhysicalPosition, event::WindowEvent};
+use winit::{dpi::PhysicalPosition, error::ExternalError, event::WindowEvent};
+
+use super::window_commands::warn_ignored;
 
 pub(super) struct HostPointer {
     visibility: PointerVisibility,
@@ -133,30 +134,34 @@ impl HostPointer {
     pub(super) fn apply(
         pointer: &Rc<RefCell<Self>>,
         window: &ManagerWindow,
-        request: FamilyPointerRequest,
+        mut request: FamilyPointerRequest,
     ) -> Result<(), String> {
-        window
-            .window()
-            .with_winit_window(|native| {
-                let handle = native
-                    .window_handle()
-                    .map_err(|error| format!("SHINKI_EMU_HOST_WINDOW_UNAVAILABLE: {error}"))?;
-                if !matches!(
-                    handle.as_raw(),
-                    RawWindowHandle::Win32(_)
-                        | RawWindowHandle::Xlib(_)
-                        | RawWindowHandle::Xcb(_)
-                        | RawWindowHandle::Wayland(_)
-                        | RawWindowHandle::AppKit(_)
-                ) {
-                    return Err("SHINKI_EMU_HOST_POINTER_UNAVAILABLE".to_owned());
-                }
-                Ok(())
-            })
-            .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())??;
         let autohide = request.autohide_ms.map(Duration::from_millis);
         if autohide.is_some_and(|duration| Instant::now().checked_add(duration).is_none()) {
             return Err("SHINKI_EMU_HOST_POINTER_DURATION".into());
+        }
+        let handle = window
+            .window()
+            .with_winit_window(|native| {
+                native
+                    .window_handle()
+                    .map(|handle| handle.as_raw())
+                    .map_err(|error| format!("SHINKI_EMU_HOST_WINDOW_UNAVAILABLE: {error}"))
+            })
+            .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())??;
+        if !matches!(
+            handle,
+            RawWindowHandle::Win32(_)
+                | RawWindowHandle::Xlib(_)
+                | RawWindowHandle::Xcb(_)
+                | RawWindowHandle::Wayland(_)
+                | RawWindowHandle::AppKit(_)
+        ) {
+            warn_ignored(
+                "pointer",
+                "the window backend does not support pointer control",
+            );
+            return Ok(());
         }
         let x = request.logical_x;
         let y = request.logical_y;
@@ -176,14 +181,36 @@ impl HostPointer {
             let position = window
                 .window()
                 .with_winit_window(|native| {
-                    let position = map_position(x, y, current, rect, stage, native.scale_factor())?;
-                    native.set_cursor_position(position).map_err(|error| {
-                        format!("SHINKI_EMU_HOST_POINTER_POSITION_UNAVAILABLE: {error}")
-                    })?;
-                    Ok::<_, String>(position)
+                    if matches!(handle, RawWindowHandle::Wayland(_)) {
+                        warn_ignored("pointer_position", "Wayland requires a locked pointer");
+                        return Ok(None);
+                    }
+                    let position =
+                        match map_position(x, y, current, rect, stage, native.scale_factor()) {
+                            Ok(position) => position,
+                            Err(reason) => {
+                                warn_ignored("pointer_position", reason);
+                                return Ok(None);
+                            }
+                        };
+                    match native.set_cursor_position(position) {
+                        Ok(()) => Ok(Some(position)),
+                        Err(error @ (ExternalError::NotSupported(_) | ExternalError::Ignored)) => {
+                            warn_ignored("pointer_position", &error.to_string());
+                            Ok(None)
+                        }
+                        Err(error) => Err(format!(
+                            "SHINKI_EMU_HOST_POINTER_POSITION_UNAVAILABLE: {error}"
+                        )),
+                    }
                 })
                 .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())??;
-            pointer.borrow_mut().position = Some(position);
+            if let Some(position) = position {
+                pointer.borrow_mut().position = Some(position);
+            } else {
+                request.logical_x = None;
+                request.logical_y = None;
+            }
         }
         pointer
             .borrow_mut()
@@ -197,14 +224,19 @@ impl HostPointer {
     pub(super) fn apply(
         pointer: &Rc<RefCell<Self>>,
         window: &ManagerWindow,
-        request: FamilyPointerRequest,
+        mut request: FamilyPointerRequest,
     ) -> Result<(), String> {
         let autohide = request.autohide_ms.map(Duration::from_millis);
         if autohide.is_some_and(|duration| Instant::now().checked_add(duration).is_none()) {
             return Err("SHINKI_EMU_HOST_POINTER_DURATION".into());
         }
         if request.logical_x.is_some() || request.logical_y.is_some() {
-            return Err("SHINKI_EMU_HOST_POINTER_POSITION_UNAVAILABLE".into());
+            warn_ignored(
+                "pointer_position",
+                "the app surface does not support moving the pointer",
+            );
+            request.logical_x = None;
+            request.logical_y = None;
         }
         pointer
             .borrow_mut()
@@ -353,7 +385,7 @@ fn map_position(
     rect: [f64; 4],
     stage: [f64; 2],
     scale: f64,
-) -> Result<PhysicalPosition<f64>, String> {
+) -> Result<PhysicalPosition<f64>, &'static str> {
     if !rect
         .into_iter()
         .chain(stage)
@@ -365,16 +397,16 @@ fn map_position(
         || stage[1] <= 0.0
         || scale <= 0.0
     {
-        return Err("SHINKI_EMU_HOST_POINTER_VIEWPORT_UNAVAILABLE".into());
+        return Err("the game viewport is unavailable");
     }
-    let missing = || "SHINKI_EMU_HOST_POINTER_POSITION_UNAVAILABLE".to_owned();
+    let missing = "the current pointer position is unknown";
     let x = match x {
         Some(x) => (rect[0] + x as f64 / stage[0] * rect[2]) * scale,
-        None => current.ok_or_else(missing)?.x,
+        None => current.ok_or(missing)?.x,
     };
     let y = match y {
         Some(y) => (rect[1] + y as f64 / stage[1] * rect[3]) * scale,
-        None => current.ok_or_else(missing)?.y,
+        None => current.ok_or(missing)?.y,
     };
     Ok(PhysicalPosition::new(x, y))
 }

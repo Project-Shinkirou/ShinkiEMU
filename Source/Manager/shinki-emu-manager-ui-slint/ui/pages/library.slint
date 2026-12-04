@@ -4,7 +4,7 @@ import {
 import { App, Library, Store } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
-import { Scrim } from "../components/dialogs.slint";
+import { SlideLayer, OverlayMotion } from "../components/motion.slint";
 import { CoverCard, GameListRow, GameMenu } from "../components/cover-card.slint";
 import { LibraryScanStatus } from "../components/library-scan.slint";
 import { DetailPanel } from "./detail.slint";
@@ -87,7 +87,7 @@ export component LibraryPage {
     property <string> panel-mode: root.width >= 1100px ? "docked" : root.width >= 600px ? "overlay" : "sheet";
     property <bool> detail-shown: root.shown && Library.detail-open && Library.selected-id != "";
     property <length> docked-width: 400px;
-    property <length> content-w: root.detail-shown && root.panel-mode == "docked" ? root.width - root.docked-width : root.width;
+    property <length> content-w: root.panel-mode == "docked" ? root.width - root.docked-width * detail-layer.progress : root.width;
     property <bool> narrow: root.content-w < 720px;
     property <bool> grid-mode: App.appearance.view-mode != "list";
     property <length> gap: root.compact ? 16px : Theme.space-xl;
@@ -106,10 +106,7 @@ export component LibraryPage {
     property <length> time-col: root.last-col > 0px && root.list-room >= 356px ? 96px : 0px;
     property <length> engine-col: root.time-col > 0px && root.list-room >= 528px ? 160px : 0px;
 
-    animate content-w {
-        duration: Theme.motion-medium;
-        easing: Theme.motion-easing;
-    }
+    filter-motion := OverlayMotion { open: root.searching && root.filters-open; }
 
     function open-search() {
         Library.detail-open = false;
@@ -305,8 +302,15 @@ export component LibraryPage {
                     }
                 }
 
-                if root.searching && root.filters-open : LibrarySearchFilters {
-                    compact: root.compact;
+                if root.searching && filter-motion.present : Rectangle {
+                    height: search-filters.preferred-height * filter-motion.progress;
+                    clip: true;
+                    search-filters := LibrarySearchFilters {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        compact: root.compact;
+                    }
+                    if !root.filters-open : TouchArea { }
                 }
 
                 if Library.prepare-state == "loading-cores" || Library.prepare-state == "scanning"
@@ -509,21 +513,24 @@ export component LibraryPage {
 
     }
 
-    if root.detail-shown && root.panel-mode != "docked" : Scrim {
+    detail-layer := SlideLayer {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
+        open: root.detail-shown;
+        from-bottom: root.panel-mode == "sheet";
+        surface-width: root.panel-mode == "docked" ? root.docked-width : root.panel-mode == "overlay" ? min(440px, root.width - 56px) : root.width;
+        surface-height: root.panel-mode == "sheet" ? root.height - max(24px, root.height * 0.12) : root.height;
+        dim: root.panel-mode == "docked" ? 0 : 0.4;
         dismiss => { root.close-detail(); }
-    }
-
-    if root.detail-shown : DetailPanel {
-        x: root.panel-mode == "sheet" ? 0px : root.width - self.width;
-        y: root.panel-mode == "sheet" ? max(24px, root.height * 0.12) : 0px;
-        width: root.panel-mode == "docked" ? root.docked-width : root.panel-mode == "overlay" ? min(440px, root.width - 56px) : root.width;
-        height: root.height - self.y;
-        mode: root.panel-mode;
-        close => { root.close-detail(); }
+        if detail-layer.present : DetailPanel {
+            width: detail-layer.surface-width;
+            height: detail-layer.surface-height;
+            active: root.detail-shown;
+            mode: root.panel-mode;
+            close => { root.close-detail(); }
+        }
     }
 
     menu := GameMenu {

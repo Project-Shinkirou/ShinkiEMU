@@ -74,8 +74,12 @@ export component DialogSurface inherits Rectangle {
     }
 }
 
-export component LogsOverlay {
+export component LogsOverlay inherits Rectangle {
+    in property <bool> active: true;
+    in property <float> progress: 1;
     property <bool> wide: root.width >= 760px;
+    clip: true;
+    opacity: root.progress;
 
     Scrim {
         width: 100%;
@@ -85,7 +89,7 @@ export component LogsOverlay {
 
     panel := Rectangle {
         x: root.wide ? (root.width - self.width) / 2 : 0px;
-        y: root.wide ? (root.height - self.height) / 2 : 0px;
+        y: root.wide ? (root.height - self.height) / 2 + 12px * (1 - root.progress) : root.height * (1 - root.progress);
         width: root.wide ? min(900px, root.width - 64px) : root.width;
         height: root.wide ? min(680px, root.height - 64px) : root.height;
         border-radius: root.wide ? 28px : 0px;
@@ -98,6 +102,7 @@ export component LogsOverlay {
         TouchArea { }
 
         keys := FocusScope {
+            enabled: root.active;
             key-pressed(event) => {
                 if event.text == Key.Escape || event.text == Key.Back {
                     Logs.open = false;
@@ -186,7 +191,10 @@ export component LogsOverlay {
         }
     }
 
-    init => { keys.focus(); }
+    if !root.active : TouchArea { }
+
+    init => { if root.active { keys.focus(); } }
+    changed active => { if root.active { keys.focus(); } }
 }
 
 export component EngineModal {

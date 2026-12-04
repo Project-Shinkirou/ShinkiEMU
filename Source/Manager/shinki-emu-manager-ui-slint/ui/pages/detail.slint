@@ -59,6 +59,7 @@ component Card {
 // Selected-game panel. `mode`: "docked" (right column), "overlay" (right sheet over a scrim) or "sheet" (bottom sheet).
 export component DetailPanel {
     in property <string> mode: "docked";
+    in property <bool> active: true;
     callback close();
 
     property <bool> sheet: root.mode == "sheet";
@@ -79,7 +80,8 @@ export component DetailPanel {
         return index == 0 ? "wish" : index == 1 ? "doing" : index == 2 ? "collect" : index == 3 ? "on_hold" : "dropped";
     }
 
-    init => { keys.focus(); }
+    init => { if root.active { keys.focus(); } }
+    changed active => { if root.active { keys.focus(); } }
 
     // Swallow pointer events so the scrim under the panel never sees them.
     TouchArea { }
@@ -96,6 +98,7 @@ export component DetailPanel {
     keys := FocusScope {
         width: 100%;
         height: 100%;
+        enabled: root.active;
         key-pressed(event) => {
             if event.text == Key.Escape || event.text == Key.Back {
                 root.close();

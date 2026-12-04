@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn android_game_window_centers_a_wide_frame_without_stretch() {
+    fn android_game_window_masks_a_mismatched_rotation_frame() {
         use slint::platform::WindowEvent;
 
         const WIDTH: usize = 800;
@@ -457,5 +457,64 @@ mod tests {
             assert!(line[80..720].iter().all(|pixel| *pixel == GAME));
             assert!(line[720..].iter().all(|pixel| *pixel == BLACK));
         }
+
+        let buffer = slint::PhysicalSize::new(HEIGHT as u32, WIDTH as u32);
+        let layout = slint::LogicalSize::new(window.get_layout_width(), window.get_layout_height());
+        let cover = window_events::android_resize_cover(buffer, layout, 1.0).unwrap();
+        assert_eq!((cover.width, cover.height), (WIDTH as f32, WIDTH as f32));
+        window.set_android_resize_cover_width(cover.width);
+        window.set_android_resize_cover_height(cover.height);
+        assert!(!session_input_open(window));
+        software.request_redraw();
+        assert!(software.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, WIDTH);
+        }));
+        assert!(pixels.iter().all(|pixel| *pixel == BLACK));
+
+        software.set_size(buffer);
+        software.dispatch_event(WindowEvent::Resized {
+            size: buffer.to_logical(1.0),
+        });
+        let layout = slint::LogicalSize::new(window.get_layout_width(), window.get_layout_height());
+        assert!(window_events::android_resize_cover(buffer, layout, 1.0).is_none());
+        window.set_android_resize_cover_width(0.0);
+        window.set_android_resize_cover_height(0.0);
+        assert!(session_input_open(window));
+        slint::platform::update_timers_and_animations();
+        software.request_redraw();
+        assert!(software.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, HEIGHT);
+        }));
+        let mut game_rows = pixels
+            .chunks_exact(HEIGHT)
+            .enumerate()
+            .filter_map(|(y, row)| row.contains(&GAME).then_some(y));
+        let top = game_rows.next().expect("portrait frame has no game pixels");
+        let bottom = game_rows.last().unwrap_or(top);
+        // A 360-pixel-wide 16:9 texture occupies about 203 centered rows.
+        assert!((297..=300).contains(&top), "unexpected top row: {top}");
+        assert!((499..=502).contains(&bottom), "unexpected bottom row: {bottom}");
+        let middle = &pixels[HEIGHT * 400..HEIGHT * 401];
+        let game_pixels = middle.iter().filter(|pixel| **pixel == GAME).count();
+        assert_eq!(middle[HEIGHT / 2], GAME);
+        assert!(
+            game_pixels >= HEIGHT - 2,
+            "the portrait frame should fit the width, found {game_pixels} game pixels"
+        );
+    }
+
+    #[test]
+    fn android_resize_cover_accepts_fractional_dpi_and_rejects_a_missing_surface() {
+        use slint::{LogicalSize, PhysicalSize};
+
+        let layout = LogicalSize::new(411.4, 915.5);
+        assert!(
+            window_events::android_resize_cover(PhysicalSize::new(1080, 2403), layout, 2.625)
+                .is_none()
+        );
+        assert_eq!(
+            window_events::android_resize_cover(PhysicalSize::new(0, 0), layout, 2.625),
+            Some(layout)
+        );
     }
 }

@@ -612,6 +612,7 @@ export global Cores {
     in-out property <[CoreInfo]> items;
     in-out property <[Choice]> engines;
     in-out property <string> engine-filter;
+    in-out property <bool> detail-open;
     in-out property <bool> restart-required;
     in-out property <int> updates-available;
     in-out property <int> update-all-count;
@@ -706,9 +707,6 @@ export global Filters {
     in-out property <int> selected-stage: -1;
     in-out property <[FilterStageItem]> choices;
     in-out property <string> source-unavailable-reason;
-    in property <bool> profiler-available;
-    callback open-profiler();
-    callback close-profiler();
     callback select-stage(int);
     callback add-stage(string);
     callback remove-stage(int);
@@ -717,6 +715,25 @@ export global Filters {
     callback field-changed(string, string);
     callback reset-parameters();
     callback load-source();
+}
+
+export struct FilterPerfRow {
+    label: string,
+    cpu: string,
+    gpu: string,
+}
+
+export struct PerformanceStats {
+    game-fps: string,
+    filter-fps: string,
+    host-time: string,
+    stages: [FilterPerfRow],
+}
+
+export global Performance {
+    in property <bool> visible;
+    in property <PerformanceStats> stats;
+    callback set-visible(bool);
 }
 
 export struct EngineAction {

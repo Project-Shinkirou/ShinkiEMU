@@ -193,8 +193,14 @@ impl ShinkiEmuManagerController {
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
         if let Some(pref) = &pref {
-            match self.candidates.get(game_id) {
-                Some(candidate) => validate_for(self.registry.descriptor(&candidate.plugin_id).ok_or("SHINKI_EMU_CORE_CONFIGURATION_REQUIRED")?.render.as_ref(), pref)?,
+            match self.selected_emulator(game_id)? {
+                Some(plugin_id) => {
+                    let descriptor = self
+                        .registry
+                        .descriptor(&plugin_id)
+                        .ok_or("SHINKI_EMU_CORE_CONFIGURATION_REQUIRED")?;
+                    validate_for(descriptor.render.as_ref(), pref)?;
+                }
                 None => pref.validate()?,
             }
         }
@@ -234,9 +240,8 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?
             .unwrap_or_default();
         let support = self
-            .candidates
-            .get(game_id)
-            .and_then(|candidate| self.registry.descriptor(&candidate.plugin_id))
+            .selected_emulator(game_id)?
+            .and_then(|plugin_id| self.registry.descriptor(&plugin_id))
             .and_then(|descriptor| descriptor.render.as_ref());
         Ok(render_view(
             support,

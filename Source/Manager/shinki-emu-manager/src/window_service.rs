@@ -15,25 +15,12 @@ use std::{
 pub enum WindowCommand {
     QueryState,
     Title(String),
-    Fullscreen {
-        mode: u32,
-        width: u32,
-        height: u32,
-    },
-    Size {
-        width: u32,
-        height: u32,
-    },
-    Position {
-        x: i32,
-        y: i32,
-    },
+    Fullscreen { mode: u32, width: u32, height: u32 },
+    Size { width: u32, height: u32 },
+    Position { x: i32, y: i32 },
     Visibility(bool),
     Minimized(bool),
-    #[cfg(not(target_os = "android"))]
     Icon(FamilyWindowIcon),
-    #[cfg(target_os = "android")]
-    Icon,
     Pointer(FamilyPointerRequest),
 }
 #[derive(Debug, Clone)]
@@ -295,18 +282,11 @@ unsafe fn execute(
             let bytes = unsafe { raw.pixels.as_slice(256 * 256 * 4) }.map_err(|_| invalid())?;
             FamilyWindowIcon::validate_rgba8(raw.width, raw.height, bytes.len())
                 .map_err(|_| invalid())?;
-            #[cfg(target_os = "android")]
-            {
-                WindowCommand::Icon
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                WindowCommand::Icon(FamilyWindowIcon {
-                    width: raw.width,
-                    height: raw.height,
-                    rgba: bytes.to_vec(),
-                })
-            }
+            WindowCommand::Icon(FamilyWindowIcon {
+                width: raw.width,
+                height: raw.height,
+                rgba: bytes.to_vec(),
+            })
         }
         abi::WINDOW_POINTER
             if raw.flags & !63 == 0

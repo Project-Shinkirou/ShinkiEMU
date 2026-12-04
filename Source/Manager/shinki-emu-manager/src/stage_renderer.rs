@@ -347,7 +347,11 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     }
 
     fn supports_filter_perf(&self) -> bool {
-        cfg!(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))
+        !cfg!(target_env = "ohos")
+    }
+
+    fn displayed_frame_count(&self) -> Option<u64> {
+        self.mailbox.displayed_count()
     }
 
     fn set_filter_perf_enabled(&mut self, enabled: bool) {

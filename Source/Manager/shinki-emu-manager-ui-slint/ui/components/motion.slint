@@ -1,0 +1,88 @@
+import { MaterialPalette } from "@material";
+import { App } from "../globals.slint";
+import { Theme } from "../theme.slint";
+
+export component OverlayMotion {
+    in property <bool> open;
+    out property <float> progress: root.open ? 1 : 0;
+    // Mount content for entry and keep it alive until the exit has finished.
+    out property <bool> present: root.progress > 0 || root.open;
+
+    animate progress {
+        duration: root.open ? Theme.motion-medium : Theme.motion-short;
+        easing: root.open ? ease-out : ease-in;
+    }
+}
+
+export component SlideLayer inherits Rectangle {
+    in property <bool> open;
+    in property <bool> from-bottom;
+    in property <length> surface-width: root.width;
+    in property <length> surface-height: root.height;
+    in property <float> dim;
+    out property <float> progress: motion.progress;
+    out property <bool> present: motion.present;
+    callback dismiss();
+
+    clip: true;
+    visible: root.present;
+    motion := OverlayMotion { open: root.open; }
+
+    if root.dim > 0 : Rectangle {
+        background: MaterialPalette.scrim.with-alpha(root.dim * motion.progress);
+        TouchArea {
+            clicked => { if root.open { root.dismiss(); } }
+        }
+    }
+
+    surface := Rectangle {
+        x: root.from-bottom ? 0px : root.width - self.width * motion.progress;
+        y: root.from-bottom ? root.height - self.height * motion.progress : 0px;
+        width: root.surface-width;
+        height: root.surface-height;
+
+        @children
+
+        // Keep the outgoing controls visible, but consume taps until they leave.
+        if !root.open : TouchArea { }
+    }
+}
+
+// The outgoing page or transient dialog may release its data immediately.
+// Reveal the new content on the next frame without retaining the outgoing view.
+export component EntranceMotion {
+    in property <string> key;
+    in property <bool> on-mount: true;
+    out property <float> progress: 1;
+
+    changed key => {
+        if !App.appearance.reduce-motion {
+            next-frame.running = true;
+            next-frame.restart();
+        }
+    }
+
+    next-frame := Timer {
+        interval: 16ms;
+        running: root.on-mount && !App.appearance.reduce-motion;
+        triggered => { self.running = false; }
+    }
+
+    states [
+        waiting when next-frame.running && !App.appearance.reduce-motion: {
+            root.progress: 0;
+            out {
+                animate root.progress { duration: Theme.motion-short; easing: ease-out; }
+            }
+        }
+    ]
+}
+
+export component FadeIn inherits Rectangle {
+    in property <string> transition-key;
+    in property <bool> on-mount: true;
+
+    opacity: reveal.progress;
+    reveal := EntranceMotion { key: root.transition-key; on-mount: root.on-mount; }
+    @children
+}
