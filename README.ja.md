@@ -91,7 +91,7 @@ ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel�
 | SoftPAL | [`sena-rs`](docs/ja/cores/sena-rs.md) | ✓ | ✓ | ✓ | — | Framework |
 | BGI / Ethornell | [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | 動的導入 | Framework |
 | ADV32 | [`shinki.emu.adv32`](docs/ja/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | — | — |
-| Lucifen | `shinki.emu.lucifen` | ✓ | — | — | — | — |
+| Lucifen | `shinki.emu.lucifen` | ✓ | ✓ | ✓ | 動的導入 | — |
 | Leaf | `whitealbum2-Android` | ✓ | ✓ | ✓ | ✓ | — |
 
 - **✓** は独立ビルド対象、**動的導入**は Android Manager の `android_dynamic` ポリシーで検証・導入される独立 ZIP、**Framework** は iOS Manager に個別署名で同梱される Framework です。OpenHarmony は Musica を含む実験ビルドを提供しています。

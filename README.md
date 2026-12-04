@@ -91,7 +91,7 @@ ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Inte
 | SoftPAL | [`sena-rs`](docs/en/cores/sena-rs.md) | ✓ | ✓ | ✓ | — | Framework |
 | BGI / Ethornell | [`ethornell-rs`](docs/en/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | Dynamic | Framework |
 | ADV32 | [`shinki.emu.adv32`](docs/en/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | — | — |
-| Lucifen | `shinki.emu.lucifen` | ✓ | — | — | — | — |
+| Lucifen | `shinki.emu.lucifen` | ✓ | ✓ | ✓ | Dynamic | — |
 | Leaf | `whitealbum2-Android` | ✓ | ✓ | ✓ | ✓ | — |
 
 - **✓** = standalone desktop/Android build target; **Dynamic** = verified dynamic core ZIP admitted by Android Manager (`android_dynamic`); **Framework** = independently signed iOS Framework bundled with Manager. OpenHarmony ships experimental builds with Musica.
