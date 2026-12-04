@@ -1,6 +1,6 @@
 ---
 name: shinkiemu-integrate-existing-core
-description: Use when porting an existing third-party engine implementation (a Rust crate or a C/C++ project) into ShinkiEMU as an external core, or when changing an existing fork adapter, its probe/open gates, its Cargo pin, upstream_identity or release_sequence, its save/config behaviour, static Manager embedding or licenses. Covers the engine-adapter rules (adapters never narrow upstream; no per-work whitelists or enums; honest coverage when upstream supports one work), personal and organization forks, GitHub upstream pins, Cargo path patches and entry crates, the thin adapter crate or vendored C header, worker/frame-lease mapping, vcpkg dependencies and overlay ports, merging per-platform fork lines, license obligations and the GPL/AGPL static-embedding review, the contributor build/package PR gate, ABI query probes and headless acceptance. Not for a new in-repo SDK core; use shinkiemu-new-core.
+description: Use when porting a third-party Rust or C/C++ engine into ShinkiEMU, or when changing an external core's adapter, probe/open, saves, configuration, fork pin, packaging or licensing. Audit original behaviour and coverage before a new port or capability, then implement portable behaviour through the ShinkiEMU ABI and SDK, extending shared services when needed. Covers per-target acceptance, upstream forks, native dependencies and release gates. For a new core written from scratch, use shinkiemu-new-core.
 ---
 
 # 把第三方引擎移植进 ShinkiEMU
@@ -10,6 +10,14 @@ description: Use when porting an existing third-party engine implementation (a R
 先确认该走移植路径：上游能跑，许可证允许再分发且我们能履行义务。否则用 `shinkiemu-new-core` 基于 SDK 自研（决策表在那里的 §0）。
 
 契约文档：[Core ABI](../../../docs/en/core-abi.md)、[Build and release](../../../docs/en/build-and-release.md)、[ThirdParty/README](../../../ThirdParty/README.md)、[THIRD_PARTY_NOTICES](../../../THIRD_PARTY_NOTICES.md)、[ORIGINS](../../../ORIGINS.md)。运行模型（worker、帧、生命周期、boundary）见 `shinkiemu-new-core` §3–§4，构建/CI/发布流程见 `shinkiemu-maintenance`。
+
+## 0. 先审计完整度，再实现
+
+首次移植或给现有核心新增能力时，先完整审计本次适用的原版行为。首次移植从原版的全部入口查起，新增能力查清该能力从所有入口进入、运行和退出的路径，以及涉及的共用逻辑。常规修复只审计受影响的路径和调用方。确定原版版本、样本和目标平台后，先读上游源码、原版可执行文件、脚本与资源中可取得的材料，再对照当前核心、宿主和 SDK。静态审计结束后开始实现，运行验证用于确认行为和补查静态分析无法判定的路径。
+
+- 从启动、识别和资源挂载查到退出。梳理标题、剧情选择与结局、设置、原生存读档、历史记录、鉴赏、输入、音视频，以及原版的解锁、取消和错误分支。按原版实际功能取舍，追踪可达路径、共用库、动态跳转和原生调用的有效参数组合。静态无法确定的路径标为待确认，不能视为已覆盖。
+- 用可达功能项和分支列出当前实现、缺失行为、平台依赖与预期结果。用这个范围确定实现顺序和验收项。若需要报覆盖率，写清分子和分母。找到调用编号、存在分派分支、打开游戏或通过编译，都只能说明各自对应的检查结果。原版的返回值、副作用、状态转换和失败路径达到预期，才能把相应功能标为完成。
+- 从 `build/cores.toml` 确认核心声明支持的全部目标，纳入对应的独立包或随 Manager 分发路径。逐平台区分构建、打包、ABI 加载、headless 回放和实机验证，并说明阻塞。审计结果在对话或既有交付位置简述。临时反汇编、转储、截图和日志用完清理。
 
 ## 引擎适配器，不是作品播放器
 
@@ -96,7 +104,7 @@ upstream_identity = { repo = "https://github.com/<原作者>/<repo>", ref_kind =
 - Manager 从独立二进制加载未修饰名 `shinki_emu_query`。独立入口或专用 feature（如 RFVP 的 `dynamic-plugin-export`）负责导出；不在 Manager 中新增静态入口。
 - `query` 先把输出置空，版本不是 `ABI_VERSION` 时返回 `UNSUPPORTED`，不创建任何原生状态。
 
-## 3. 把上游主循环改成会话
+## 3. 跨平台会话与 ABI、SDK 扩展
 
 多数引擎自带 `loop { poll events; update; render; present }` 和一个窗口。adapter 要把它改成会话：
 
@@ -106,6 +114,10 @@ upstream_identity = { repo = "https://github.com/<原作者>/<repo>", ref_kind =
 - **panic 和异常** 不跨 ABI。每个导出和 worker 主体用 `catch_unwind`（Rust）或 `try/catch`（C++）包住，转成带消息的 `SESSION_FAILED`，`close` 仍要 join 并释放所有资源。
 - **窗口和模态框** 走宿主的 window/modal 服务，引擎不能自己开。
 - 保留上游的 VM、调度、合成、混音、菜单和存档代码，adapter 只做转换。上游需要钩子时（离屏目标、可取消的等待），加最小的通用钩子并尝试提交上游（§9）。
+
+共享运行能力优先用 `shinki-emu-sdk`，模块选择见 `shinkiemu-new-core` §5。窗口、全屏、模态框、指针和平台目录等宿主职责走 ShinkiEMU ABI 服务。文本、输入转换、帧租约、音频输出与影片解码复用 SDK 已有模块。脚本语义、媒体时序、混音规则和原生存档格式由核心负责，桌面和移动端共用实现。平台 API 和条件编译集中在宿主或 SDK 后端。C/C++ adapter 使用同一份 C ABI 契约，需要复用 Rust SDK 时用窄的 C 接口桥接。
+
+现有 ABI 和 SDK 表达不了原版所需的通用能力时，先在它们的归属仓库补齐宿主实现和 SDK 封装，再接入核心。按 [Core ABI](../../../docs/en/core-abi.md#lifecycle) 选择宿主服务或命名、版本化的扩展，明确定义能力协商、版本与表大小、线程和内存所有权、取消及错误语义，使支持目标能走同一个调用契约。能力缺失时走契约规定的等价实现或返回明确的 `UNSUPPORTED`，在验收结果中记录受影响的平台和行为。
 
 ## 4. 存档、key、配置：最小改动
 
@@ -154,7 +166,7 @@ upstream_identity = { repo = "https://github.com/<原作者>/<repo>", ref_kind =
 
 ## 10. PR 门禁与验收
 
-贡献者 PR 的门禁与 `shinkiemu-new-core` §11 相同：核心在 Windows x64 和 Android ARM64 中声明支持的目标都跑通 Cargo release 构建和 `package`。Cargo 测试、ABI 探针、headless 回放可选；把实际命令和结果写在 PR 里，不提交截图、日志、hash 或运行产物。
+贡献者 PR 的构建打包门禁与 `shinkiemu-new-core` §11 相同。核心在 Windows x64 和 Android ARM64 中声明支持的目标都跑通 Cargo release 构建和 `package`。针对审计发现的缺口增量验证原版行为，通过正常入口跑受影响的流程。无窗口回放能覆盖脚本、渲染和数据流程，涉及系统窗口、设备或权限的路径在对应平台验证。对核心声明支持的全部目标逐一说明实际通过的层级和阻塞。PR 概述实际命令和结果，运行产物在本地清理。
 
 发布前由维护者验证：所有支持目标在同一 commit 上通过 CI；独立进程可通过 ABI query 探针；许可随包，锁定的公开源码可获取；使用合法持有的游戏以 headless runner 打开并出帧。
 
@@ -162,6 +174,8 @@ ABI 探针要在独立原生进程里加载打包后的库，不要用 Python ct
 
 ## 完成检查
 
+- [ ] 实现前已按 §0 审计适用的原版路径并确定覆盖范围。覆盖率和待确认路径按实际结果报告。
+- [ ] 共用能力使用 ShinkiEMU ABI 和 SDK，所需扩展已在宿主与 SDK 接通。全部声明目标均有实际验收结果或具体阻塞。
 - [ ] adapter 从个人 fork 开发，由维护者更新组织 fork。保留上游历史，设好 `upstream` remote，记录 base commit 与真实 `adapter_branch`。
 - [ ] 根 `Cargo.toml` 和 `Cargo.lock` 固定组织 fork 的完整 SHA，`Source/Cores/<id>` 继承依赖。`[cores.attribution]` 记录 GitHub 上游身份与序号；`release --dry-run` 列出的版本、标签与目标符合预期。
 - [ ] GPL/AGPL 核心已通过分发和对应源码审查；Manager 不链接新的静态核心入口。
