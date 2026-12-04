@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     env, fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -17,6 +18,7 @@ const DOMAIN: &str = "shinki-emu-manager-ui-slint";
 
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
+    check_bundled_fonts(&manifest);
     write_adapter_links(&manifest);
     let translations = manifest.join("translations");
     let (catalog, plurals) = load_catalog(&translations);
@@ -30,6 +32,22 @@ fn main() {
         .with_bundled_translations(translations)
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/main.slint", config).expect("SHINKI_EMU_SLINT_COMPILE");
+}
+
+fn check_bundled_fonts(manifest: &Path) {
+    for font in ["NotoSansSC-Variable.ttf", "NotoSansJP-Variable.ttf"] {
+        let path = manifest.join("../../../Assets/Fonts").join(font);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let mut signature = [0; 4];
+        let has_truetype_header = fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut signature))
+            .is_ok()
+            && signature == [0, 1, 0, 0];
+        assert!(
+            has_truetype_header,
+            "SHINKI_EMU_BUNDLED_FONT: Assets/Fonts/{font} is missing or not a TrueType file. Run git lfs pull --include='Assets/Fonts/*.ttf' from the repository root."
+        );
+    }
 }
 
 fn write_adapter_links(manifest: &Path) {

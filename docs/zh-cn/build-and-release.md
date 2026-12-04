@@ -17,6 +17,8 @@ Manager 的 [Cargo.toml](../../Cargo.toml) 和 [Cargo.lock](../../Cargo.lock) �
 
 用 `git clone https://github.com/Project-Shinkirou/ShinkiEMU` 克隆。安装 Git 和 rustup，由 [`rust-toolchain.toml`](../../rust-toolchain.toml) 选用 Rust `stable`。按需安装 Rust 目标和对应的原生编译器、CMake、Ninja、SDK。
 
+安装 Git LFS，在仓库根目录运行 `git lfs pull --include='Assets/Fonts/*.ttf'`，获取 Manager 内置的中文和日文回退字体。
+
 CoreKit 构建工具会在 `.work/vcpkg` 准备固定版本的 vcpkg，按清单和 triplet 安装到 `.work/vcpkg-installs/<triplet>-<key>/installed/`。下载和二进制缓存分别在 `.work/vcpkg-downloads/`、`.work/vcpkg-binary-cache/`。如需共用一份固定版本的 vcpkg，设置 `SHINKI_EMU_VCPKG_ROOT`。系统包和 SDK 要单独安装。核心专用依赖按各核心仓库的构建说明准备。
 
 打包、运行 `ci` 或准备发布前，先安装固定版本的许可证工具：

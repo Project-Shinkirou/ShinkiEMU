@@ -17,6 +17,8 @@ Manager は [Cargo.toml](../../Cargo.toml) と [Cargo.lock](../../Cargo.lock) �
 
 `git clone https://github.com/Project-Shinkirou/ShinkiEMU` でクローンします。Git と rustup を導入し、[`rust-toolchain.toml`](../../rust-toolchain.toml) が指定する Rust `stable` を使います。対象の Rust ターゲットと、必要なネイティブコンパイラー、CMake、Ninja、SDK を用意してください。
 
+Git LFS を導入し、リポジトリのルートで `git lfs pull --include='Assets/Fonts/*.ttf'` を実行して、Manager 同梱の中国語・日本語のフォールバックフォントを取得してください。
+
 CoreKit のビルドヘルパーは固定リビジョンの vcpkg を `.work/vcpkg` に用意し、マニフェストと triplet ごとに `.work/vcpkg-installs/<triplet>-<key>/installed/` にインストールします。キャッシュは `.work/vcpkg-downloads/` と `.work/vcpkg-binary-cache/` にあります。固定リビジョンの vcpkg を共有するには `SHINKI_EMU_VCPKG_ROOT` を指定します。ホストのシステムパッケージと SDK は別途導入します。コア固有の依存関係は各コアのビルド手順に従ってください。
 
 パッケージング、`ci` の実行、リリースの準備に先立ち、ホストにライセンス収集ツールを導入します。

@@ -17,6 +17,8 @@ ShinkiEMU writes its own files inside game directories under `<game>/.shinki/`. 
 
 Clone with `git clone https://github.com/Project-Shinkirou/ShinkiEMU`. Install Git and rustup; [`rust-toolchain.toml`](../../rust-toolchain.toml) selects the toolchain. Add the Rust target and install the native compiler, CMake, Ninja and SDK needed for your target.
 
+Install Git LFS and run `git lfs pull --include='Assets/Fonts/*.ttf'` from the repository root before building Manager. This fetches the bundled Chinese and Japanese fallback fonts.
+
 Native build scripts bootstrap the pinned vcpkg checkout under `.work/vcpkg`, install per manifest and triplet under `.work/vcpkg-installs/<triplet>-<key>/installed/`, and cache downloads and binaries under `.work/vcpkg-downloads/` and `.work/vcpkg-binary-cache/`. Set `SHINKI_EMU_VCPKG_ROOT` to use a shared checkout at the pinned revision. Install host system packages and SDKs separately. Install any core-specific build tools in the producer checkout.
 
 Install the pinned host license tool before packaging, running `ci`, or preparing a release:
