@@ -279,12 +279,12 @@ pub(super) fn has_adopted_build(core: &core_catalog::CoreCatalogEntry) -> bool {
     #[cfg(target_env = "ohos")]
     {
         shinki_emu_manager::platform::ohos::bundled::configured_cores()
-            .iter().any(|&(id, _)| id == core.plugin_id)
+            .iter().any(|&(id, _)| id == core.package_id)
     }
     #[cfg(target_os = "android")]
     { core.android_dynamic.is_some() }
     #[cfg(target_os = "ios")]
-    { shinki_emu_manager::platform::bundled_core_ids().contains(&core.plugin_id) }
+    { shinki_emu_manager::platform::bundled_core_ids().contains(&core.package_id) }
     #[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]
     { core.supported }
 }

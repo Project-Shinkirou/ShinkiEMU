@@ -457,10 +457,19 @@ fn activate(
         // Package dependencies use Bionic's DT_RUNPATH ($ORIGIN).
         // Packaged cores locate their own resources beside the library.
         let (vm, application) = crate::platform::android::core_application_context()?;
+        let directory = |path: PathBuf| {
+            if !path.is_absolute() {
+                return Err("SHINKI_EMU_ANDROID_CORE_DIRECTORY");
+            }
+            path.into_os_string().into_string().map(Arc::<str>::from)
+                .map_err(|_| "SHINKI_EMU_ANDROID_CORE_DIRECTORY")
+        };
+        let cache = directory(tempfile::env::temp_dir())?;
+        let data = directory(shinki_emu_manager::platform::default_data_dir()?)?;
         // SAFETY: the host holds these handles for the process lifetime.
         unsafe {
             shinki_emu_manager_core::LoadedFamilyPlugin::load_android(
-                &core.library, vm, application, policy.requires_context,
+                &core.library, plugin_id, vm, application, policy.requires_context, cache, data,
             )
         }.map_err(|error| error.to_string())?
     };
@@ -470,7 +479,7 @@ fn activate(
         // app-bundled image and let iOS enforce its executable signature.
         #[cfg(all(target_os = "ios", not(any(target_abi = "sim", target_arch = "x86_64"))))]
         if !core.bundled
-            || shinki_emu_manager::platform::bundled_core_library(plugin_id).as_deref()
+            || shinki_emu_manager::platform::bundled_core_library(catalog.package_id).as_deref()
                 != Some(core.library.as_path())
         {
             return Err("SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE".into());
@@ -485,7 +494,7 @@ fn activate(
         if !core.bundled {
             return Err("SHINKI_EMU_CORE_UNSUPPORTED_TARGET".into());
         }
-        crate::platform::ohos::bundled::load(plugin_id)?
+        crate::platform::ohos::bundled::load(catalog.package_id, plugin_id)?
     };
     let descriptor = provider.manager_descriptor();
     if descriptor.plugin_id != plugin_id || catalog.family_id != descriptor.family_id {

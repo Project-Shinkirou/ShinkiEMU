@@ -338,6 +338,7 @@ impl LoadedFamilyPlugin {
     #[cfg(target_env = "ohos")]
     pub fn load_ohos_bundled(
         path: &Path,
+        plugin_id: &str,
         cache: Arc<str>,
         data: Arc<str>,
         query_from_bundle: impl FnOnce(*const std::ffi::c_void) -> bool,
@@ -361,15 +362,18 @@ impl LoadedFamilyPlugin {
             return Err(invalid.into());
         }
         let query = unsafe { std::mem::transmute::<*mut c_void, abi::Query>(address) };
-        let mut core = unsafe { Self::from_query_with(query, |_| Ok(())) }
-            .map_err(|error| error.to_string())?;
+        let mut core = unsafe {
+            Self::from_query_for_game(query, Some(CoreSelection::Plugin(plugin_id)), |_| Ok(()))
+        }
+        .map_err(|error| error.to_string())?;
         core.location = path.to_owned();
         core.directories = Some(HostDirectories { cache, data });
         Ok(core)
     }
 
-    /// Load an installed Android core and supply its private native module
-    /// with the host process's Java context before ABI initialization.
+    /// Select an installed Android core by logical ID and supply its private
+    /// native module with the Java context before ABI initialization.
+    /// `cache` and `data` are the application's private directories.
     ///
     /// # Safety
     /// `vm` is the process's JavaVM, and `application` is a JNI global
@@ -377,16 +381,22 @@ impl LoadedFamilyPlugin {
     #[cfg(target_os = "android")]
     pub unsafe fn load_android(
         path: &Path,
+        plugin_id: &str,
         vm: *mut std::ffi::c_void,
         application: *mut std::ffi::c_void,
         requires_context: bool,
+        cache: Arc<str>,
+        data: Arc<str>,
     ) -> Result<Self, FamilyLoadError> {
         if !path.is_absolute() {
             return Err(FamilyLoadError::InvalidPath);
         }
-        Self::load_with(path, None, |api| unsafe {
-            initialize_android_context(api, vm, application, requires_context)
-        })
+        let mut core =
+            Self::load_with(path, Some(CoreSelection::Plugin(plugin_id)), |api| unsafe {
+                initialize_android_context(api, vm, application, requires_context)
+            })?;
+        core.directories = Some(HostDirectories { cache, data });
+        Ok(core)
     }
 
     /// Select the logical core for a game when the library exports multiple cores.
@@ -442,7 +452,7 @@ impl LoadedFamilyPlugin {
         unsafe { Self::from_query_with(query, |_| Ok(())) }
     }
 
-    #[cfg(any(test, feature = "test-fixtures", target_env = "ohos"))]
+    #[cfg(any(test, feature = "test-fixtures"))]
     unsafe fn from_query_with(
         query: abi::Query,
         setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
@@ -1142,6 +1152,71 @@ mod android_context_tests {
         let core = load(false).unwrap();
         assert_eq!(core.manager_descriptor().plugin_id, "fixture");
         assert!(calls.lock().iter().any(|call| call.name == "initialize"));
+    }
+
+    #[test]
+    fn selects_logical_core_before_android_context_negotiation() {
+        use crate::test_native::{Fixture, prepare_query};
+        use std::{ffi::c_void, ptr};
+
+        unsafe extern "C" fn select(
+            id: abi::Bytes,
+            out: *mut *const abi::CoreApi,
+            _: *mut abi::Error,
+        ) -> abi::Status {
+            if unsafe { id.as_slice(32) } != Ok(b"logical".as_slice()) {
+                return abi::INVALID_ARGUMENT;
+            }
+            let query = prepare_query(1, Fixture::new("logical", "logical", "fixture"));
+            unsafe { query(abi::ABI_VERSION, out) }
+        }
+
+        unsafe extern "C" fn extension(
+            id: abi::Bytes,
+            version: u32,
+            out: *mut *const c_void,
+        ) -> abi::Status {
+            static MULTI: MultiCoreV1 = MultiCoreV1 {
+                size: size_of::<MultiCoreV1>() as u32,
+                select_game: None,
+                select_plugin: Some(select),
+            };
+            if version == 1 && unsafe { id.as_slice(64) } == Ok(b"shinki.emu.multi_core".as_slice())
+            {
+                unsafe { out.write(ptr::from_ref(&MULTI).cast()) };
+                abi::OK
+            } else {
+                // The package router itself cannot supply an Android context.
+                abi::CORE_ERROR
+            }
+        }
+
+        unsafe extern "C" fn query(version: u32, out: *mut *const abi::CoreApi) -> abi::Status {
+            thread_local! {
+                static ROUTER: abi::CoreApi = {
+                    let mut raw = ptr::null();
+                    let query = prepare_query(0, Fixture::new("package", "package", "fixture"));
+                    unsafe { query(abi::ABI_VERSION, &mut raw) };
+                    abi::CoreApi { extension: Some(extension), ..unsafe { *raw } }
+                };
+            }
+            if version != abi::ABI_VERSION {
+                unsafe { out.write(ptr::null()) };
+                return abi::UNSUPPORTED;
+            }
+            ROUTER.with(|api| unsafe { out.write(ptr::from_ref(api)) });
+            abi::OK
+        }
+
+        let core = unsafe {
+            LoadedFamilyPlugin::from_query_for_game(
+                query,
+                Some(CoreSelection::Plugin("logical")),
+                |api| initialize_android_context(api, ptr::null_mut(), ptr::null_mut(), false),
+            )
+        }
+        .unwrap();
+        assert_eq!(core.manager_descriptor().plugin_id, "logical");
     }
 }
 

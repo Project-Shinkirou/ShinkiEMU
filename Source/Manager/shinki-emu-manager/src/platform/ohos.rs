@@ -746,11 +746,11 @@ pub mod bundled {
         ohos_bundle_path::resolve(Path::new(BUNDLE_CODE), &manager, ARCHIVE_LIBS, basename)
     }
 
-    pub fn load(plugin_id: &str) -> Result<LoadedFamilyPlugin, String> {
+    pub fn load(package_id: &str, plugin_id: &str) -> Result<LoadedFamilyPlugin, String> {
         let directories = super::DIRECTORIES
             .get()
             .ok_or("SHINKI_EMU_OHOS_CONTEXT_MISSING")?;
-        let path = library(plugin_id).ok_or("SHINKI_EMU_OHOS_BUNDLED_CORE_ORIGIN")?;
+        let path = library(package_id).ok_or("SHINKI_EMU_OHOS_BUNDLED_CORE_ORIGIN")?;
         // An absolute installed path skips basename search (env, RPATH and
         // inherited namespaces). The caller's existing namespace still applies.
         // OpenHarmony resolves DT_NEEDED in that namespace; package verification
@@ -758,6 +758,7 @@ pub mod bundled {
         tracing::info!(event = "shinki.emu.ohos.core_open", plugin_id, path = %path.display());
         let provider = LoadedFamilyPlugin::load_ohos_bundled(
             &path,
+            plugin_id,
             directories.cache.clone(),
             directories.files.clone(),
             |address| image_path(address).as_deref() == Some(path.as_path()),
