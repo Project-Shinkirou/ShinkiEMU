@@ -18,6 +18,7 @@ jobs:
       mobile: ${{ steps.select.outputs.mobile }}
       version: ${{ steps.select.outputs.version }}
       release_tag: ${{ steps.select.outputs.release_tag }}
+      release_scope: ${{ steps.select.outputs.release_scope }}
       source_commit: ${{ steps.select.outputs.source_commit }}
       metadata_commit: ${{ steps.select.outputs.metadata_commit }}
     steps:
@@ -36,7 +37,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $sourceCommit = (git rev-parse HEAD).Trim()
           $version = $env:RELEASE_TAG
-          $identity = cargo xtask release --component manager --dry-run --version $version | ConvertFrom-Json
+          $scope = (git for-each-ref --format='%(contents:trailers:key=Release-Scope,valueonly)' "refs/tags/$version" | Out-String).Trim()
+          if (!$scope) { $scope = 'all' }
+          if ($scope -cnotin @('all', 'no-ios')) { throw 'Unknown release scope in the tag annotation.' }
+          $identity = cargo xtask release --component manager --dry-run --version $version --scope $scope | ConvertFrom-Json
           if ($identity.release_tag -cne $env:RELEASE_TAG -or $identity.source_commit -cne $sourceCommit) {
             throw 'Invalid Manager tag or source commit.'
           }
@@ -44,14 +48,14 @@ jobs:
             $_.component -ceq 'manager' -and $_.target -cin $identity.targets -and
               $_.platform -cin @('windows', 'linux', 'macos')
           })
-          $mobile = @(
+          $mobile = @(@(
             @{target='aarch64-linux-android'; runner='ubuntu-24.04'; bundle='android-universal.zip'},
             @{target='aarch64-apple-ios'; runner='macos-15'; bundle='ios-arm64-device.zip'},
             @{target='aarch64-unknown-linux-ohos'; runner='windows-2025'; bundle='ohos-arm64.zip'}
-          )
+          ) | Where-Object { $_.target -cin $identity.targets })
           $actual = ((@($rows.target) + @($mobile.target)) | Sort-Object) -join ','
           if ($rows.Count -ne 4 -or $actual -cne (($identity.targets | Sort-Object) -join ',')) {
-            throw 'Release plan must include all four desktop and three mobile build rows.'
+            throw 'Release plan and desktop/mobile build rows disagree.'
           }
           $metadataCommit = ((git ls-remote https://github.com/Project-Shinkirou/shinki-metadata.git refs/heads/main) -split '\s+')[0]
           if ($metadataCommit -notmatch '^[0-9a-f]{40}$') {
@@ -63,6 +67,7 @@ jobs:
           "matrix=$(@{include=$rows} | ConvertTo-Json -Compress -Depth 8)" >> $env:GITHUB_OUTPUT
           "version=$($identity.version)" >> $env:GITHUB_OUTPUT
           "release_tag=$($identity.release_tag)" >> $env:GITHUB_OUTPUT
+          "release_scope=$scope" >> $env:GITHUB_OUTPUT
           "Manager release $($identity.release_tag) from $sourceCommit (metadata $metadataCommit)" >> $env:GITHUB_STEP_SUMMARY
   build:
     needs: select
@@ -73,6 +78,7 @@ jobs:
     timeout-minutes: 360
     env:
       VERSION: ${{ needs.select.outputs.version }}
+      RELEASE_SCOPE: ${{ needs.select.outputs.release_scope }}
     defaults:
       run:
         shell: pwsh
@@ -120,7 +126,7 @@ jobs:
       - name: Prepare release files
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo xtask release --component manager --target $env:TARGET --version $env:VERSION
+        run: cargo xtask release --component manager --target $env:TARGET --version $env:VERSION --scope $env:RELEASE_SCOPE
       - uses: actions/upload-artifact@v7
         with:
           name: release-files-manager@${{ matrix.target }}
@@ -138,6 +144,7 @@ jobs:
       VERSION: ${{ needs.select.outputs.version }}
       TARGET: ${{ matrix.target }}
       RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+      RELEASE_SCOPE: ${{ needs.select.outputs.release_scope }}
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
       INPUT_BUNDLE: ${{ matrix.bundle }}
     defaults:
@@ -177,7 +184,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           git -C private-release-inputs lfs pull --include="$env:INPUT_BUNDLE" --exclude=""
           python -B .github/scripts/mobile-release-inputs.py --store private-release-inputs `
-            --tag $env:RELEASE_TAG --commit $env:SOURCE_COMMIT --target $env:TARGET `
+            --tag $env:RELEASE_TAG --commit $env:SOURCE_COMMIT --target $env:TARGET --scope $env:RELEASE_SCOPE `
             --output (Join-Path $env:RUNNER_TEMP 'manager-release-inputs') --env $env:GITHUB_ENV
       - uses: actions/setup-java@v6
         if: matrix.target == 'aarch64-linux-android'
@@ -234,7 +241,7 @@ jobs:
           }
           rustup target add $env:TARGET
           if ($env:TARGET -eq 'aarch64-linux-android') { rustup target add x86_64-linux-android }
-          cargo xtask release --component manager --target $env:TARGET --version $env:VERSION
+          cargo xtask release --component manager --target $env:TARGET --version $env:VERSION --scope $env:RELEASE_SCOPE
           $receipt = Get-Content -Raw -LiteralPath ".work/release/$env:RELEASE_TAG/$env:TARGET/release.json" | ConvertFrom-Json
           if ($env:TARGET -eq 'aarch64-linux-android' -and $receipt.android_signing -cne 'release') {
             throw 'Public Android builds require the configured production signing key.'
@@ -279,6 +286,7 @@ jobs:
     env:
       VERSION: ${{ needs.select.outputs.version }}
       RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+      RELEASE_SCOPE: ${{ needs.select.outputs.release_scope }}
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
     steps:
       - uses: actions/checkout@v7
@@ -297,7 +305,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo xtask release --component manager --version "$VERSION" --dry-run > release-plan.json
+          cargo xtask release --component manager --version "$VERSION" --scope "$RELEASE_SCOPE" --dry-run > release-plan.json
           jq -e --arg commit "$SOURCE_COMMIT" --arg tag "$RELEASE_TAG" \
             '.source_commit == $commit and .release_tag == $tag' release-plan.json
           root=".work/release/$RELEASE_TAG"
@@ -305,7 +313,7 @@ jobs:
           while IFS= read -r target; do
             mv "prepared/release-files-manager@$target" "$root/$target"
           done < <(jq -r '.targets[]' release-plan.json)
-          cargo xtask release --component manager --version "$VERSION" --verify
+          cargo xtask release --component manager --version "$VERSION" --scope "$RELEASE_SCOPE" --verify
       - name: Publish the verified Manager binaries
         env:
           GH_TOKEN: ${{ github.token }}

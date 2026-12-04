@@ -30,12 +30,13 @@ def bounded_json(path):
     return json.loads(data)
 
 
-def manifest(store, tag, commit, target):
+def manifest(store, tag, commit, target, scope):
     data = bounded_json(store / 'mobile-inputs.json')
     if set(data) != {'tag', 'source_commit', 'targets', 'android_version_code'} or (data['tag'], data['source_commit']) != (tag, commit):
         raise ValueError('private input manifest describes a different tag or source commit')
-    if not re.fullmatch(r'[a-f0-9]{40}', commit) or set(data['targets']) != TARGETS.keys():
-        raise ValueError('private input manifest must identify all three mobile targets')
+    expected = TARGETS.keys() - ({'aarch64-apple-ios'} if scope == 'no-ios' else set())
+    if not re.fullmatch(r'[a-f0-9]{40}', commit) or set(data['targets']) != expected or target not in expected:
+        raise ValueError('private input manifest does not match the selected mobile targets')
     record = data['targets'][target]
     if (set(record) != {'size', 'sha256'} or type(record['size']) is not int or not 0 < record['size'] < MAX_FILE
             or not re.fullmatch(r'[a-f0-9]{64}', record['sha256'])):
@@ -81,8 +82,8 @@ def allowed_members(archive):
     return result
 
 
-def install(store, tag, commit, target, output, env_file):
-    record, code = manifest(store, tag, commit, target)
+def install(store, tag, commit, target, scope, output, env_file):
+    record, code = manifest(store, tag, commit, target, scope)
     bundle = store / TARGETS[target]
     if bundle.stat().st_size != record['size']:
         raise ValueError(f'wrong input bundle size for {target}; fetch its exact Git LFS object')
@@ -122,7 +123,8 @@ if __name__ == '__main__':
     parser.add_argument('--tag', required=True)
     parser.add_argument('--commit', required=True)
     parser.add_argument('--target', choices=TARGETS, required=True)
+    parser.add_argument('--scope', choices=('all', 'no-ios'), default='all')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--env', type=Path, required=True)
     args = parser.parse_args()
-    install(args.store, args.tag, args.commit, args.target, args.output, args.env)
+    install(args.store, args.tag, args.commit, args.target, args.scope, args.output, args.env)

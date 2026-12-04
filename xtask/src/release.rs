@@ -14,6 +14,7 @@ const ANDROID_SECONDARY: &str = "x86_64-linux-android";
 pub enum Scope {
     #[default]
     All,
+    NoIos,
     WindowsAndroid,
 }
 
@@ -21,12 +22,17 @@ impl Scope {
     fn name(self) -> &'static str {
         match self {
             Self::All => "all",
+            Self::NoIos => "no-ios",
             Self::WindowsAndroid => "windows-android",
         }
     }
 
     pub fn includes(self, platform: &str) -> bool {
-        self == Self::All || matches!(platform, "windows" | "android")
+        match self {
+            Self::All => true,
+            Self::NoIos => platform != "ios",
+            Self::WindowsAndroid => matches!(platform, "windows" | "android"),
+        }
     }
 
     fn release_row(self, target: &Target) -> bool {
@@ -346,6 +352,13 @@ mod tests {
         assert!(!scope.local_manager(&inv));
         assert!(Scope::default().local_manager(&inv));
         assert!(targets(Scope::default()).contains(&"aarch64-unknown-linux-ohos"));
+        assert_eq!(
+            targets(Scope::NoIos),
+            targets(Scope::All)
+                .into_iter()
+                .filter(|target| !target.ends_with("apple-ios"))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

@@ -19,13 +19,18 @@ MAC_TARGETS = {'x86_64-apple-darwin', 'aarch64-apple-darwin'}
 
 def package_paths(root, dmg, plan):
     version, commit = plan['version'], plan['source_commit']
-    if set(plan['targets']) != PLATFORMS.keys() | MAC_TARGETS:
+    expected = PLATFORMS.keys() | MAC_TARGETS
+    if plan['release_scope'] == 'no-ios':
+        expected -= {'aarch64-apple-ios'}
+    if set(plan['targets']) != expected:
         raise ValueError('Manager release platform set changed')
     prefix = f'ShinkiEMU-Manager-{version}-'
     if dmg.name != prefix + 'macos-universal.dmg' or not dmg.is_file():
         raise ValueError('Universal DMG is missing or misnamed')
     paths = [dmg]
     for target, suffix in PLATFORMS.items():
+        if target not in expected:
+            continue
         row = root / target
         record = json.loads((row / 'release.json').read_bytes())
         filename = prefix + suffix
@@ -65,11 +70,15 @@ def publish(repo, plan, paths):
             raise ValueError('remote tag no longer points to the verified commit')
     check_tag()
     name = f'ShinkiEMU Manager {plan["version"]}'
-    notes = f'''[Source at the tagged Manager commit](https://github.com/{repo}/tree/{commit}).
+    ios = ('- iOS: re-sign the app and its Frameworks with your own identity and profile before sideloading.'
+           if 'aarch64-apple-ios' in plan['targets'] else '- iOS: no build in this release.')
+    notes_path = Path(f"docs/en/releases/manager-{plan['version']}.md")
+    release_notes = f'\n\n[Release notes](https://github.com/{repo}/blob/{commit}/{notes_path}).' if notes_path.is_file() else ''
+    notes = f'''[Source at the tagged Manager commit](https://github.com/{repo}/tree/{commit}).{release_notes}
 
 - macOS: Universal DMG, ad hoc signed, not notarized.
 - Android 9+ (API 28): back up before replacing an installation signed with the old key; it cannot be upgraded in place.
-- iOS: re-sign the app and its Frameworks with your own identity and profile before sideloading.
+{ios}
 - OpenHarmony: experimental HAP signed with the SDK test PKI.
 '''
     pages = gh('api', '--paginate', '--slurp', f'{base}/releases?per_page=100')
@@ -99,7 +108,7 @@ def publish(repo, plan, paths):
 if __name__ == '__main__':
     _, repo, expected_tag, plan_file, root, dmg = sys.argv
     plan = json.loads(Path(plan_file).read_bytes())
-    if plan['release_tag'] != expected_tag or plan['release_scope'] != 'all' or plan['component'] != 'manager':
+    if plan['release_tag'] != expected_tag or plan['release_scope'] not in {'all', 'no-ios'} or plan['component'] != 'manager':
         raise ValueError('release plan does not match the event tag')
     paths = package_paths(Path(root), Path(dmg), plan)
     publish(repo, plan, paths)
