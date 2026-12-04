@@ -50,13 +50,17 @@ For desktop testing, take the selected core ZIP from its producer. Run `shinki-e
 
 Vcpkg uses `.work/vcpkg-downloads/` for downloads, `.work/vcpkg-binary-cache/` for binary packages, and `.work/vcpkg-installs/<triplet>-<key>/installed/` for each manifest install. `SHINKI_EMU_VCPKG_ROOT` can point to a shared pinned vcpkg checkout. Keep independent worktree build and install outputs separate; on Windows use `CARGO_TARGET_DIR` with a short path if needed.
 
-`package` builds and stages to a new output directory. On Windows run it in an x64 Visual Studio developer shell for redistributables. `package --manager` builds the universal Android APK; without release signing inputs it uses the local debug key. Public APKs use `SHINKI_EMU_ANDROID_KEYSTORE` (path) or `SHINKI_EMU_ANDROID_KEYSTORE_BASE64`, plus `SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD`, `SHINKI_EMU_ANDROID_KEY_ALIAS` and `SHINKI_EMU_ANDROID_KEY_PASSWORD`. Partial configuration fails.
-
-Android release packaging checks the production certificate, package ID, `versionName`, `versionCode` and `minSdk` 28. Set `SHINKI_EMU_ANDROID_VERSION_CODE` to the reviewed next value, strictly higher than the previous published APK.
+`package` builds and stages to a new output directory. On Windows run it in an x64 Visual Studio developer shell for redistributables.
 
 `release --dry-run` prints the Manager tag and build targets. `release --target` prepares the selected package and its receipt under `.work/release/<tag>/<target>/`. `release --verify` checks every receipt, package hash, iOS Framework manifest and the Android production-signing record. Use `--scope windows-android` only for local planning and preparation; the tag workflow always requires all public targets.
 
 The tag CI combines both verified macOS app archives into a Universal ad hoc-signed DMG. iOS Simulator remains a test/package target but is excluded from Manager releases.
+
+### Android signing
+
+The universal Android APK requires production signing for both test and public builds. Set `SHINKI_EMU_ANDROID_KEYSTORE` (path) or `SHINKI_EMU_ANDROID_KEYSTORE_BASE64`, plus `SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD`, `SHINKI_EMU_ANDROID_KEY_ALIAS` and `SHINKI_EMU_ANDROID_KEY_PASSWORD`. Without these credentials, build the native Manager library with cargo-ndk.
+
+Android packaging checks the pinned [production certificate](../Platforms/Android/production-certificate.sha256), package ID, `versionName`, `versionCode` and `minSdk` 28. Set `SHINKI_EMU_ANDROID_VERSION_CODE` to a value strictly higher than the previous published APK's code.
 
 ### Private mobile build inputs
 

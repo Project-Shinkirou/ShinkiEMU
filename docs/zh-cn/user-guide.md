@@ -11,7 +11,7 @@ description: 全面了解 ShinkiEMU Manager 的游戏库管理、核心更新、
 
 从 [ShinkiEMU Releases](https://github.com/Project-Shinkirou/ShinkiEMU/releases) 下载符合平台和架构的 Manager 产物。桌面包完整解压到可写目录后，运行 `shinki-emu-manager`（Windows 为 `.exe`）。保留同包依赖、许可证和资源。桌面命令 `shinki-emu-manager --help` 显示帮助；不带子命令启动图形界面。
 
-只下载 Release 中实际存在的附件。构建情况见[核心目录](https://project-shinkirou.github.io/zh-cn/shinkiemu/cores/)。Android 的 debug 签名 CI APK 是测试包；iOS 真机和模拟器产物需要区分，库文件也不是可安装的 IPA。
+只下载 Release 中实际存在的附件。构建情况见[核心目录](https://project-shinkirou.github.io/zh-cn/shinkiemu/cores/)。Android Manager 测试包与发行包均使用生产证书签名。iOS 真机和模拟器产物需要区分，库文件也不是可安装的 IPA。
 
 首次启动时，可以添加游戏文件夹，选择是否联网以及界面外观，也可以跳过。联网默认关闭。ShinkiEMU 免费开源，请从官网或 GitHub Releases 下载。许可证见“设置 → 关于”。
 

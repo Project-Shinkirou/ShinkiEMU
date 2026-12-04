@@ -1,4 +1,7 @@
 import java.nio.file.Files
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.HexFormat
 
 plugins {
     id("com.android.application")
@@ -18,6 +21,9 @@ val releaseSigning: Map<String, String> = releaseSigningVariables
     }
     .toMap()
 val missingReleaseSigning = releaseSigningVariables.filterNot(releaseSigning::containsKey)
+val productionCertificate = providers.fileContents(
+    rootProject.layout.projectDirectory.file("production-certificate.sha256")
+).asText.map { it.trim() }
 
 val generatedRoot = layout.projectDirectory.dir(
     providers.environmentVariable("SHINKI_EMU_ANDROID_GENERATED_ROOT")
@@ -57,11 +63,6 @@ android {
         }
     }
 
-    signingConfigs.getByName("debug") {
-        // Keep the generated test key beside the Gradle cache, not in ~/.android.
-        storeFile = gradle.gradleUserHomeDir.resolve("shinkiemu-debug.keystore")
-    }
-
     if (missingReleaseSigning.isEmpty()) {
         signingConfigs {
             create("release") {
@@ -78,9 +79,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            isDebuggable = true
-        }
         release {
             isMinifyEnabled = false
             isDebuggable = false
@@ -119,25 +117,36 @@ android {
     }
 }
 
-// APKs are named ShinkiEMU-<versionName>-<buildType>.apk.
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) { it.enable = false }
+}
+
 base {
     archivesName = "ShinkiEMU-${android.defaultConfig.versionName}"
 }
 
-// Without the release key the release variant would package an unsigned APK. Refuse
-// to schedule any release APK/AAB packaging task instead, so no such file is ever produced.
 val releasePackagingTasks = setOf("packageRelease", "packageReleaseBundle", "signReleaseBundle")
 gradle.taskGraph.whenReady {
-    val releasePackaging = allTasks.filter { task ->
+    val releasePackaging = allTasks.any { task ->
         task.project == project && task.name in releasePackagingTasks
     }
-    if (missingReleaseSigning.isEmpty()) return@whenReady
-    if (releasePackaging.isNotEmpty()) {
+    if (!releasePackaging) return@whenReady
+    if (missingReleaseSigning.isNotEmpty()) {
         throw GradleException(
-            "ShinkiEMU release packaging (${releasePackaging.joinToString { it.path }}) needs the " +
-                "release signing key; missing or empty: ${missingReleaseSigning.joinToString()}. " +
-                "Use :app:assembleDebug for a debug-signed APK."
+            "ShinkiEMU Android packaging requires production signing. " +
+                "Set ${missingReleaseSigning.joinToString()}."
         )
+    }
+
+    val keystore = KeyStore.getInstance(
+        file(releaseSigning.getValue("SHINKI_EMU_ANDROID_KEYSTORE")),
+        releaseSigning.getValue("SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD").toCharArray(),
+    )
+    val certificate = keystore.getCertificate(releaseSigning.getValue("SHINKI_EMU_ANDROID_KEY_ALIAS"))
+        ?: throw GradleException("The Android signing alias has no certificate in the keystore.")
+    val fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.encoded))
+    if (fingerprint != productionCertificate.get()) {
+        throw GradleException("The Android signing key must use the ShinkiEMU production certificate.")
     }
 }
 

@@ -21,16 +21,16 @@ cargo xtask package --target x86_64-unknown-linux-gnu --manager --version 0.1.0-
 
 测试构建使用不同的 SemVer，例如 `0.1.0-qa.1`。Gradle 首次同步成功后，可设置 `SHINKI_EMU_GRADLE_OFFLINE=1` 离线打包。
 
-常规 Android Manager 打包会将两个 ABI 放进同一个通用 APK。设置 `GRADLE_USER_HOME` 存放调试密钥。不提供发布签名材料时，生成调试签名的测试 APK。APK 随附 KiriKiri 的 Java 宿主。动态核心作为独立 ZIP 交付，不需要 Gradle 签名。
+Android Manager 通用 APK 包含两个 ABI。测试包与发行包均使用生产证书签名。缺少签名材料时，可用 cargo-ndk 编译 Manager 原生库。APK 随附 KiriKiri 的 Java 宿主，动态核心作为独立 ZIP 交付。
 
-调试版和正式版使用同一套安装规则：从官方目录下载核心，或导入兼容的本地核心 ZIP。本地 ZIP 不必收录到官方目录。安装后重启 Manager。
+从官方目录下载核心，或导入兼容的本地核心 ZIP。安装后重启 Manager。
 
 两个 KiriKiri fork 分别生成 Java、AIDL、JAR 和许可文件。Manager 打包前从 `SHINKI_EMU_CORE_INPUTS` 读取输入，用 `SHINKI_EMU_CORE_INPUT_LOCK` 核对回执和文件哈希，再核对 `build/core-producers.toml` 中各自的 `host_commit`。
 APK 通过随包适配器转发生命周期事件。核心专用 JNI 留在适配器内，原生核心在启用时仍通过现有 `AndroidContextV1` 获取进程级上下文。
 
 分仓切换先发布 Manager；确认 Manager 发布可访问，再由各核心仓库发布已验收的目标包。在目录中新增对应组织仓库的公开 URL、大小和 SHA-256。不要覆盖旧标签、资产或已有序号。
 
-制作正式 APK 时，`cargo xtask package` 核对正式签名证书、包名 `org.shinkirou.shinkiemu`、指定的 `versionName` 和 `versionCode`，以及 `minSdk` 28。私有签名构建须用 `SHINKI_EMU_ANDROID_VERSION_CODE` 指定高于上一公开版本的值，否则已安装的用户无法升级。
+打包 APK 时，`cargo xtask package` 核对[生产证书](../../Platforms/Android/production-certificate.sha256)、包名 `org.shinkirou.shinkiemu`、指定的 `versionName` 和 `versionCode`，以及 `minSdk` 28。用 `SHINKI_EMU_ANDROID_VERSION_CODE` 指定高于上一公开 APK 的值。密钥库和密码通过[签名环境变量](../../xtask/README.md#android-signing)提供。
 
 macOS 产出 `.app`。iOS 模拟器 `.app` 和真机 `*-device-sideload.ipa` 使用 ad hoc 签名。真机 IPA 不内置描述文件，接收方用自己的签名身份和描述文件重签应用与内置 Framework 后侧载。Manager 只消费各核心仓库的已链接输入，分别核对宿主提交、核心来源和文件哈希。
 
@@ -75,7 +75,7 @@ git push origin "refs/tags/$VERSION"
 | iOS | 三个测试包：aarch64 device-test、aarch64 simulator-test、x86_64 simulator-test。每包内嵌 6 核：RFVP、Siglus、Musica、Sena、Ethornell、ReMinori。 |
 | OHOS aarch64 | 实验性 debug-test 签名 HAP，内嵌 1 核 Musica，使用 OpenHarmony SDK 测试 PKI。设备/模拟器启动和零售设备安装性仍未验证。 |
 
-Android 正式发行证书 SHA256 仍为 `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`。发行资产清单和该源码提交的 [`build/cores.toml`](https://github.com/Project-Shinkirou/ShinkiEMU/blob/051a05bceff139e60ef6f973781ffa1f093fb2fc/build/cores.toml) 记录交付目标与内嵌核心；Android 的两个 ABI 共用一个 APK。新 Musica 补丁需要 Musica 核心 `0.1.0-beta.5` 或更高版本。**Manager beta.7 及更早的公开 tag 和资产保持不变。**
+该版本的 Android 证书 SHA-256 为 `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`。发行资产清单和该源码提交的 [`build/cores.toml`](https://github.com/Project-Shinkirou/ShinkiEMU/blob/051a05bceff139e60ef6f973781ffa1f093fb2fc/build/cores.toml) 记录交付目标与内嵌核心；Android 的两个 ABI 共用一个 APK。新 Musica 补丁需要 Musica 核心 `0.1.0-beta.5` 或更高版本。**Manager beta.7 及更早的公开 tag 和资产保持不变。**
 
 **历史发行版：Manager [0.1.0-beta.7](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.7)。** 本版从 `fd9c78a4cabf1d80430744e4bb5d140c2a837bb9` 公开九个目标。Android 内嵌七核；iOS 的三个设备/模拟器测试包内嵌六核；OHOS 使用 SDK debug-test-PKI 测试签名。官方 Windows 二进制内部自报 `0.1.0-beta.6`。后续源码功能和核心 pin 更新不改变这些历史下载包。
 

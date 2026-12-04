@@ -70,7 +70,9 @@ sdkmanager --sdk_root="$ANDROID_HOME" --channel=0 "platforms;android-37.2" "buil
 
 `xtask package` 把 NDK 的 CMake 工具链传给 Cargo，ABI 与 API 28 均沿用 cargo-ndk 的目标设置。shaderc 等从 Cargo 构建脚本调用 CMake 的依赖也使用同一套配置。
 
-打包 APK 前，按[移动端打包输入](#移动端打包输入)准备两套 KiriKiri 宿主文件。APK 不含原生核心。[Impacto](https://github.com/Project-Shinkirou/impacto)、[Ren’Py](https://github.com/Project-Shinkirou/renpy) 等核心由各自的仓库分别生成 `aarch64-linux-android` 和 `x86_64-linux-android` 的独立 ZIP。使用与进程 ABI 一致的 ZIP。Gradle 签名只用于 APK。
+打包 APK 前，按[移动端打包输入](#移动端打包输入)准备两套 KiriKiri 宿主文件。APK 不含原生核心。[Impacto](https://github.com/Project-Shinkirou/impacto)、[Ren’Py](https://github.com/Project-Shinkirou/renpy) 等核心由各自的仓库分别生成 `aarch64-linux-android` 和 `x86_64-linux-android` 的独立 ZIP。使用与进程 ABI 一致的 ZIP。
+
+Manager 测试 APK 与发行 APK 均使用[生产签名](../../xtask/README.md#android-signing)。缺少签名材料时，可用 cargo-ndk 编译 Manager 原生库。
 
 ### Apple
 

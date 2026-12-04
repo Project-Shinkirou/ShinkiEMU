@@ -11,7 +11,7 @@ description: ShinkiEMU Manager のライブラリ管理、コア更新、スト�
 
 [ShinkiEMU Releases](https://github.com/Project-Shinkirou/ShinkiEMU/releases) から、お使いのプラットフォームとアーキテクチャに合った Manager の成果物をダウンロードします。デスクトップ版のパッケージは書き込み可能なディレクトリにすべて展開し、`shinki-emu-manager`（Windows では `.exe`）を実行します。同梱の依存ファイル、ライセンス、リソースはそのまま残してください。デスクトップでは `shinki-emu-manager --help` でヘルプを表示でき、サブコマンドなしで起動すると GUI が開きます。
 
-ダウンロードするのは Release に実際に添付されているファイルだけにしてください。ビルド状況は[コア一覧](https://project-shinkirou.github.io/ja/shinkiemu/cores/)で確認できます。Android の debug 署名付き CI APK はテスト用パッケージです。iOS は実機向けとシミュレーター向けの成果物を区別する必要があり、ライブラリファイルはインストール可能な IPA ではありません。
+ダウンロードするのは Release に実際に添付されているファイルだけにしてください。ビルド状況は[コア一覧](https://project-shinkirou.github.io/ja/shinkiemu/cores/)で確認できます。Android Manager のテスト用 APK と公開用 APK はどちらも本番証明書で署名します。iOS は実機向けとシミュレーター向けの成果物を区別する必要があり、ライブラリファイルはインストール可能な IPA ではありません。
 
 初回起動時に、ゲームフォルダーの追加、ネットワーク接続、外観を設定できます。設定はスキップでき、ネットワーク接続は初期状態ではオフです。ShinkiEMU は無料のオープンソースソフトウェアです。公式サイトや GitHub Releases から入手してください。ライセンスは「設定 → 情報」で確認できます。
 

@@ -22,16 +22,16 @@ cargo xtask package --target x86_64-unknown-linux-gnu --manager --version 0.1.0-
 
 Use a distinct SemVer such as `0.1.0-qa.1` for a test build. After the first Gradle sync, set `SHINKI_EMU_GRADLE_OFFLINE=1` to package offline.
 
-The normal Android Manager package builds both ABIs into one universal APK. Set `GRADLE_USER_HOME` for the debug key. Without release signing inputs, the APK is debug-signed for testing. The APK stages the KiriKiri Java hosts; dynamic cores ship as separate ZIPs and do not need Gradle signing.
+The Android Manager universal APK includes both ABIs. Test and public APKs use the production certificate. Without signing credentials, build the native Manager library with cargo-ndk. The APK includes the KiriKiri Java hosts. Dynamic cores ship as separate ZIPs.
 
 The two KiriKiri producers supply Java, AIDL, JAR and license files under `android-host/<core>/`, with a `host.json` receipt for each. Set `SHINKI_EMU_CORE_INPUTS` to the private staging root and `SHINKI_EMU_CORE_INPUT_LOCK` to the path of a separately reviewed JSON document with schema `shinki.emu.core-input-lock.v1`. In its `receipts` object, map each `android-host/<core>/host.json` path to its SHA-256. Before Gradle runs, Manager checks the receipt, adapter class, each file hash and the `host_commit` listed in [`build/core-producers.toml`](../../build/core-producers.toml).
 The APK dispatches Activity lifecycle callbacks through the packaged adapters. Core-specific JNI stays in the adapters, and the native core still receives the existing process-scoped `AndroidContextV1` on activation.
 
 For the repository cutover, publish Manager first. Once that release is public, publish verified standalone core packages from their owning repositories, then add the public asset records to the catalog. Do not overwrite historical tags, assets or release sequences.
 
-For both debug and release builds, download cores from the official catalog or import a compatible local core ZIP. Local imports do not require a catalog entry. Restart Manager to apply the installation.
+Download cores from the official catalog or import a compatible local core ZIP. Restart Manager to apply the installation.
 
-For a release APK, `cargo xtask package` checks the official signing certificate, package ID `org.shinkirou.shinkiemu`, expected `versionName` and `versionCode`, and `minSdk` 28. On the private signing builder, set `SHINKI_EMU_ANDROID_VERSION_CODE` strictly higher than the last published APK's code so installed copies can update. See [Android signing inputs](../../xtask/README.md) for the production keystore configuration.
+`cargo xtask package` checks the [production certificate](../../Platforms/Android/production-certificate.sha256), package ID `org.shinkirou.shinkiemu`, expected `versionName` and `versionCode`, and `minSdk` 28. Set `SHINKI_EMU_ANDROID_VERSION_CODE` strictly higher than the last published APK's code. See [Android signing inputs](../../xtask/README.md#android-signing) for the keystore configuration.
 
 The APK metadata check accepts `minSdkVersion` from current Android Build Tools
 and `sdkVersion` from older badging output; both must indicate API 28.
@@ -81,7 +81,7 @@ Release notes: [beta.4](releases/manager-0.1.0-beta.4.md), [beta.5](releases/man
 | iOS | Three test packages: aarch64 device-test, aarch64 simulator-test and x86_64 simulator-test. Each embeds 6 cores: RFVP, Siglus, Musica, Sena, Ethornell and ReMinori. |
 | OHOS aarch64 | Experimental debug-test-signed HAP with 1 embedded core, Musica; signed with the OpenHarmony SDK test PKI. Device/emulator launch and retail-device installability remain unverified. |
 
-The Android release-certificate SHA256 remains `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`. The release asset list and the source commit's [`build/cores.toml`](https://github.com/Project-Shinkirou/ShinkiEMU/blob/051a05bceff139e60ef6f973781ffa1f093fb2fc/build/cores.toml) describe the delivered targets and embedded inventories; Android's two ABI rows share the single APK. New Musica patches require Musica core `0.1.0-beta.5` or later. **Manager beta.7 and all earlier public tags and assets remain immutable.**
+This release used Android certificate SHA-256 `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`. The release asset list and the source commit's [`build/cores.toml`](https://github.com/Project-Shinkirou/ShinkiEMU/blob/051a05bceff139e60ef6f973781ffa1f093fb2fc/build/cores.toml) describe the delivered targets and embedded inventories; Android's two ABI rows share the single APK. New Musica patches require Musica core `0.1.0-beta.5` or later. **Manager beta.7 and all earlier public tags and assets remain immutable.**
 
 **Historical release: Manager [0.1.0-beta.7](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.7).** It was published from `fd9c78a4cabf1d80430744e4bb5d140c2a837bb9` with all nine targets. Android embedded seven cores; the three iOS device/simulator test packages embedded six cores. OHOS used SDK debug-test-PKI signing. Its official Windows binary self-reports `0.1.0-beta.6`. Later source features and core pin updates do not change these historical downloads.
 

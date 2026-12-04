@@ -122,10 +122,10 @@ upstream_identity = { repo = "https://github.com/<原作者>/<repo>", ref_kind =
 
 Manager 只加载动态核心；桌面和 Android 安装独立核心，iOS 和 OHOS 从签名应用包加载。
 
-Android 发布签名仍须符合以下要求：
+Android Manager 的测试 APK 和发行 APK 统一使用生产签名。
 
-- Android 正式安装包必须用发布证书签名，证书 SHA256 为 `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`。签名材料从 `SHINKI_EMU_ANDROID_KEYSTORE`（或 `_KEYSTORE_BASE64`）、`_KEYSTORE_PASSWORD`、`_KEY_ALIAS`、`_KEY_PASSWORD` 读取，CI 从 secrets 注入。没有这些时产物是 `*-debug-signed.apk`，只能当 CI 测试包。
-- `release.yml` 用 `github.run_number` 设置 `SHINKI_EMU_ANDROID_VERSION_CODE`。不要重建、改名或替换工作流文件，否则编号可能从 1 重来，已安装的用户无法升级。`package` 核对正式签名证书、包名 `org.shinkirou.shinkiemu`、`versionName`、`versionCode` 和 `minSdk` 28；公开 APK 的 `versionCode` 必须高于上一版。
+- 证书指纹见 [`production-certificate.sha256`](../../../Platforms/Android/production-certificate.sha256)。`xtask package` 从 `SHINKI_EMU_ANDROID_KEYSTORE` 或 `SHINKI_EMU_ANDROID_KEYSTORE_BASE64` 读取密钥库，并要求 `SHINKI_EMU_ANDROID_KEYSTORE_PASSWORD`、`SHINKI_EMU_ANDROID_KEY_ALIAS` 和 `SHINKI_EMU_ANDROID_KEY_PASSWORD`。托管发布从 `manager-mobile-release` 环境 secrets 注入签名材料。缺少生产签名时，可编译 Manager 原生库，打包 APK 会报错。
+- `release.yml` 使用私有移动端输入清单的 `android_version_code`。本地打包用 `SHINKI_EMU_ANDROID_VERSION_CODE` 指定高于上一公开 APK 的值。`package` 核对生产证书、包名 `org.shinkirou.shinkiemu`、`versionName`、`versionCode` 和 `minSdk` 28。
 
 ## 8. 公开源码与许可证
 

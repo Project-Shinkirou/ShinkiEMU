@@ -61,6 +61,8 @@ For Android `xtask package`, Cargo uses the NDK's CMake toolchain with the same 
 
 To package the universal APK, stage the two reviewed KiriKiri Java hosts and set `SHINKI_EMU_CORE_INPUTS` and `SHINKI_EMU_CORE_INPUT_LOCK` as described in the [release runbook](release-runbook.md#package-and-release). APK packaging consumes these host files without building either native core.
 
+Test and public Manager APKs require [production signing](../../xtask/README.md#android-signing). Without signing credentials, build the native Manager library with cargo-ndk.
+
 Android core ZIPs are built separately for each ABI in the owning repository. For example, [Impacto](https://github.com/Project-Shinkirou/impacto) produces a ZIP with its native library, dependencies, notices and `Resources/` for each supported ABI. [Ren’Py](https://github.com/Project-Shinkirou/renpy) also supplies its matching runtime tree; see [Ren’Py](cores/renpy.md) for the runtime and redistribution requirements.
 
 ### Apple

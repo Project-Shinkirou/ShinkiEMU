@@ -69,7 +69,7 @@ cargo xtask release --component shinki-emu-manager --dry-run
 
 - 从 `main` 切出聚焦的功能分支，PR 说明需写清**行为变化、复现方式及实际执行过的检查**；代码、调用方、行为回归测试与文档同步更新。
 - **PR 门禁（构建与打包）**：
-  - 修改 Manager 时，完成 Windows x64 的 release 构建与 `package --manager` 打包（Android 端 `package --manager` 在无发布签名时生成调试签名的双 ABI 通用 APK）。
+  - 修改 Manager 时，完成 Windows x64 的 release 构建和 `package --manager` 打包。Android 测试 APK 与发行 APK 都使用生产签名。没有生产签名材料时，运行 Android Manager 原生库构建，把 APK 打包留给维护者。
   - PR CI 会运行 tools 任务与受影响组件的 Windows / Linux 检查。
   - `cargo test -p <package>`、ABI 探针与 headless 回放作为补充验证，执行后请在 PR 描述中列出命令与结果；**不要把截图、日志、hash 或运行产物提交进仓库**。
 - **引擎 Fork 分支约定**（详见[组织宪章](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md)）：`shinki` 分支用于适配层与独立核心打包，`master` 仅用于可回馈上游的修复。

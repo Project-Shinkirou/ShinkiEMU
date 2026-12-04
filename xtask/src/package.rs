@@ -662,11 +662,10 @@ const ANDROID_TARGETS: [(&str, &str); 2] = [
     ("x86_64-linux-android", "x86_64"),
 ];
 const ANDROID_BUNDLE_MANIFEST: &str = "assets/bundled.manifest";
-// The official APK signing certificate (SHA-256).
 const ANDROID_PRODUCTION_CERT: &str =
-    "c6e791c9354fccaebc6383e3ece96f21e02d541b2f8b54a5ec60dc36cfbd0f79";
-// The published manager-v0.1.0-beta.10 APK used versionCode 87.
-const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 87;
+    include_str!("../../Platforms/Android/production-certificate.sha256");
+// The published 0.1.1 APK used versionCode 90.
+const LAST_PUBLIC_ANDROID_VERSION_CODE: u32 = 90;
 
 fn android_asset_entries(
     inv: &Inventory,
@@ -770,79 +769,7 @@ fn stage_android_inputs(mut entries: Vec<(PathBuf, String)>, stage: &Path) -> Re
     Ok(())
 }
 
-fn android_keytool() -> Result<std::process::Command> {
-    let java = PathBuf::from(std::env::var_os("JAVA_HOME").context("set JAVA_HOME to JDK 27")?);
-    Ok(std::process::Command::new(java.join("bin").join(
-        if cfg!(windows) {
-            "keytool.exe"
-        } else {
-            "keytool"
-        },
-    )))
-}
-
-fn prepare_android_debug_key() -> Result<PathBuf> {
-    let home = std::env::var_os("GRADLE_USER_HOME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-                .map(|home| PathBuf::from(home).join(".gradle"))
-        })
-        .context("set GRADLE_USER_HOME for the Android test signing key")?;
-    fs::create_dir_all(&home)?;
-    let key = home.join("shinkiemu-debug.keystore");
-    if key.exists() {
-        plain(&key)?;
-        return Ok(key);
-    }
-    let temp = tempfile::tempdir_in(&home)?;
-    let generated = temp.path().join("debug.keystore");
-    dependencies::run(
-        android_keytool()?
-            .args(["-genkeypair", "-noprompt", "-storetype", "JKS", "-keystore"])
-            .arg(&generated)
-            .args([
-                "-storepass",
-                "android",
-                "-keypass",
-                "android",
-                "-alias",
-                "androiddebugkey",
-                "-keyalg",
-                "RSA",
-                "-keysize",
-                "2048",
-                "-validity",
-                "10000",
-                "-dname",
-                "CN=Android Debug,O=Android,C=US",
-            ]),
-    )?;
-    // Publish the complete test key without overwriting a concurrent creator's key.
-    if let Err(error) = fs::hard_link(&generated, &key)
-        && error.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(error.into());
-    }
-    plain(&key)?;
-    Ok(key)
-}
-
-fn android_debug_certificate(key: &Path) -> Result<String> {
-    let der = dependencies::capture(
-        android_keytool()?
-            .args(["-exportcert", "-keystore"])
-            .arg(key)
-            .args(["-storepass", "android", "-alias", "androiddebugkey"]),
-    )?;
-    let digest = hex::encode(Sha256::digest(der));
-    if digest == ANDROID_PRODUCTION_CERT {
-        bail!("the Android debug keystore contains the production certificate");
-    }
-    Ok(digest)
-}
-
-fn verify_android_certificate(signing: &str, expected: &str) -> Result<()> {
+fn verify_android_certificate(signing: &str) -> Result<()> {
     let mut count = signing
         .lines()
         .filter_map(|line| line.strip_prefix("Number of signers: "));
@@ -872,8 +799,8 @@ fn verify_android_certificate(signing: &str, expected: &str) -> Result<()> {
             "repeated Android APK certificate label: {label}"
         );
         ensure!(
-            digest.trim() == expected,
-            "Android APK signer does not match the configured certificate"
+            digest.trim() == ANDROID_PRODUCTION_CERT.trim(),
+            "Android APK signer does not match the ShinkiEMU production certificate"
         );
         seen |= scheme;
     }
@@ -901,51 +828,35 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
         "SHINKI_EMU_ANDROID_KEY_ALIAS",
         "SHINKI_EMU_ANDROID_KEY_PASSWORD",
     ];
-    let present = passwords
-        .iter()
-        .filter(|key| std::env::var_os(key).is_some_and(|s| !s.is_empty()))
-        .count();
-    let signed = key.is_some() || encoded.is_some();
-    if key.is_some() && encoded.is_some() {
-        bail!("provide one Android keystore input, not both path and base64");
-    }
-    if (signed && present != 3) || (!signed && present != 0) {
-        bail!(
-            "Android release signing requires the keystore and all three password/alias variables; partial signing configuration is an error"
+    ensure!(
+        key.is_some() ^ encoded.is_some(),
+        "Android packaging requires the production keystore. Set exactly one of SHINKI_EMU_ANDROID_KEYSTORE or SHINKI_EMU_ANDROID_KEYSTORE_BASE64"
+    );
+    for name in passwords {
+        ensure!(
+            std::env::var(name).is_ok_and(|value| !value.trim().is_empty()),
+            "set {name} for Android production signing"
         );
     }
-    let version_code = if signed {
-        signed_android_version_code(
-            &std::env::var("SHINKI_EMU_ANDROID_VERSION_CODE")
-                .context("set SHINKI_EMU_ANDROID_VERSION_CODE for a signed release APK")?,
-        )?
-    } else {
-        std::env::var("SHINKI_EMU_ANDROID_VERSION_CODE")
-            .as_deref()
-            .unwrap_or("1")
-            .parse()?
-    };
-    let private_key = if let Some(encoded) = encoded {
-        let key = crate::temporary::file()?;
+    let version_code = signed_android_version_code(
+        &std::env::var("SHINKI_EMU_ANDROID_VERSION_CODE")
+            .context("set SHINKI_EMU_ANDROID_VERSION_CODE for Android packaging")?,
+    )?;
+    let temp_key;
+    let key = if let Some(encoded) = encoded {
+        temp_key = crate::temporary::file()?;
+        let encoded = encoded
+            .to_str()
+            .context("Android keystore base64 is not UTF-8")?;
         fs::write(
-            key.path(),
-            base64::engine::general_purpose::STANDARD.decode(
-                encoded
-                    .to_str()
-                    .context("Android keystore base64 is not UTF-8")?
-                    .trim(),
-            )?,
+            temp_key.path(),
+            base64::engine::general_purpose::STANDARD.decode(encoded.trim())?,
         )?;
-        Some(key)
+        temp_key.path().to_owned()
     } else {
-        None
+        PathBuf::from(key.context("Android production keystore is required")?)
     };
-    let key = key
-        .map(PathBuf::from)
-        .or_else(|| private_key.as_ref().map(|key| key.path().to_owned()));
-    if let Some(key) = &key {
-        plain(key)?;
-    }
+    plain(&key)?;
     atomic_directory(out, |stage| {
         let result = build::package_artifact(inv, target, "manager", version)?;
         reject_overlap(&result.library, out)?;
@@ -964,16 +875,6 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
         entries.extend(android_host::inputs(inv, &ANDROID_TARGETS, scratch.path())?);
         stage_android_inputs(entries, stage)?;
         crate::icon::Icon::new()?.android(stage)?;
-        let debug_key = if signed {
-            None
-        } else {
-            Some(prepare_android_debug_key()?)
-        };
-        let certificate = match debug_key {
-            Some(key) => android_debug_certificate(&key)?,
-            None => ANDROID_PRODUCTION_CERT.into(),
-        };
-        let variant = if signed { "release" } else { "debug" };
         let abi_filter = format!("{},{}", ANDROID_TARGETS[0].1, ANDROID_TARGETS[1].1);
         let gradle = inv.root.join("Platforms/Android").join(if cfg!(windows) {
             "gradlew.bat"
@@ -985,15 +886,7 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
             cmd.arg("/c");
         }
         cmd.arg(gradle)
-            .args([
-                "--no-daemon",
-                "--console=plain",
-                if signed {
-                    ":app:assembleRelease"
-                } else {
-                    ":app:assembleDebug"
-                },
-            ])
+            .args(["--no-daemon", "--console=plain", ":app:assembleRelease"])
             .current_dir(inv.root.join("Platforms/Android"))
             .env("SHINKI_EMU_ANDROID_VERSION_NAME", version)
             .env("SHINKI_EMU_ANDROID_VERSION_CODE", version_code.to_string())
@@ -1001,19 +894,16 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
                 "SHINKI_EMU_ANDROID_GENERATED_ROOT",
                 dunce::canonicalize(stage)?,
             )
-            .env("SHINKI_EMU_ANDROID_ABI", abi_filter);
+            .env("SHINKI_EMU_ANDROID_ABI", abi_filter)
+            .env("SHINKI_EMU_ANDROID_KEYSTORE", &key)
+            .env_remove("SHINKI_EMU_ANDROID_KEYSTORE_BASE64");
         if std::env::var_os("SHINKI_EMU_GRADLE_OFFLINE").is_some_and(|value| value == "1") {
             cmd.arg("--offline");
         }
-        if let Some(key) = &key {
-            cmd.env("SHINKI_EMU_ANDROID_KEYSTORE", key);
-        }
-        cmd.env_remove("SHINKI_EMU_ANDROID_KEYSTORE_BASE64");
         dependencies::run(&mut cmd)?;
         let outputs = inv
             .root
-            .join("Platforms/Android/app/build/outputs/apk")
-            .join(variant);
+            .join("Platforms/Android/app/build/outputs/apk/release");
         let mut apks = tree(&outputs)?
             .into_iter()
             .filter(|(_, name)| name.ends_with(".apk"));
@@ -1021,14 +911,14 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
         if apks.next().is_some() {
             bail!("Gradle must produce exactly one signed APK");
         }
-        let apk_name = format!("ShinkiEMU-{version}-android-universal-{variant}-signed.apk");
+        let apk_name = format!("ShinkiEMU-{version}-android-universal-release-signed.apk");
         let apk = stage.join(&apk_name);
         fs::copy(source, &apk)?;
-        verify_android_apk(&apk, &certificate, version, version_code)?;
+        verify_android_apk(&apk, version, version_code)?;
         fs::write(
             stage.join("android.json"),
             serde_json::to_vec_pretty(&serde_json::json!({
-                "signing": if signed { "release" } else { "debug-test" },
+                "signing": "release",
                 "apk": apk_name,
             }))?,
         )?;
@@ -1037,12 +927,7 @@ fn package_android(inv: &Inventory, target: &str, version: &str, out: &Path) -> 
     Ok(out.to_owned())
 }
 
-fn verify_android_apk(
-    apk: &Path,
-    certificate: &str,
-    version: &str,
-    version_code: u32,
-) -> Result<()> {
+fn verify_android_apk(apk: &Path, version: &str, version_code: u32) -> Result<()> {
     let sdk = std::env::var_os("ANDROID_HOME")
         .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
         .map(PathBuf::from)
@@ -1066,7 +951,7 @@ fn verify_android_apk(
         .arg(apk);
     let signing = dependencies::capture(&mut command)?;
     let signing = std::str::from_utf8(&signing)?;
-    verify_android_certificate(signing, certificate)?;
+    verify_android_certificate(signing)?;
     let aapt2 = tools.join(if cfg!(windows) { "aapt2.exe" } else { "aapt2" });
     let badging = dependencies::capture(
         std::process::Command::new(aapt2)
@@ -1200,10 +1085,10 @@ mod android_tests {
 
     #[test]
     fn signed_android_version_code_must_upgrade_and_fit_an_android_int() {
-        for code in ["-1", "0", "86", "87", "2147483648"] {
+        for code in ["-1", "0", "89", "90", "2147483648"] {
             assert!(signed_android_version_code(code).is_err(), "{code}");
         }
-        assert_eq!(signed_android_version_code("88").unwrap(), 88);
+        assert_eq!(signed_android_version_code("91").unwrap(), 91);
         assert_eq!(
             signed_android_version_code("2147483647").unwrap(),
             2147483647
@@ -1211,14 +1096,13 @@ mod android_tests {
     }
 
     #[test]
-    fn apk_certificate_requires_the_configured_signer_only() {
-        let debug_cert = "a".repeat(64);
-        let legacy = format!("Signer #1 certificate SHA-256 digest: {debug_cert}");
-        let modern = format!("V2 Signer: certificate SHA-256 digest: {debug_cert}");
-        let v3 = format!("V3 Signer: certificate SHA-256 digest: {debug_cert}");
-        let v3_0 = format!("V3.0 Signer: certificate SHA-256 digest: {debug_cert}");
-        let production =
-            format!("V3 Signer: certificate SHA-256 digest: {ANDROID_PRODUCTION_CERT}");
+    fn apk_certificate_requires_the_production_signer_only() {
+        let production = ANDROID_PRODUCTION_CERT.trim();
+        let legacy = format!("Signer #1 certificate SHA-256 digest: {production}");
+        let modern = format!("V2 Signer: certificate SHA-256 digest: {production}");
+        let v3 = format!("V3 Signer: certificate SHA-256 digest: {production}");
+        let v3_0 = format!("V3.0 Signer: certificate SHA-256 digest: {production}");
+        let foreign = format!("V3 Signer: certificate SHA-256 digest: {}", "a".repeat(64));
         let count = "Number of signers: 1";
         for signing in [
             format!("{count}\n{legacy}"),
@@ -1226,27 +1110,20 @@ mod android_tests {
             format!("{count}\n{modern}\n{v3}"),
             format!("{count}\n{modern}\n{v3_0}"),
         ] {
-            assert!(verify_android_certificate(&signing, &debug_cert).is_ok());
+            assert!(verify_android_certificate(&signing).is_ok());
         }
         for signing in [
             String::new(),
             modern.clone(),
-            format!("{count}\n{production}"),
-            format!("{count}\n{modern}\n{production}"),
+            format!("{count}\n{foreign}"),
+            format!("{count}\n{modern}\n{foreign}"),
             format!("{count}\n{modern}\n{modern}"),
             format!("{count}\n{v3}\n{v3_0}"),
             format!("{count}\n{count}\n{modern}"),
             format!("Number of signers: 2\n{modern}"),
-            format!("{count}\n{legacy}\nSigner #2 certificate SHA-256 digest: {debug_cert}"),
+            format!("{count}\n{legacy}\nSigner #2 certificate SHA-256 digest: {production}"),
         ] {
-            assert!(
-                verify_android_certificate(&signing, &debug_cert).is_err(),
-                "{signing}"
-            );
+            assert!(verify_android_certificate(&signing).is_err(), "{signing}");
         }
-        assert!(
-            verify_android_certificate(&format!("{count}\n{production}"), ANDROID_PRODUCTION_CERT)
-                .is_ok()
-        );
     }
 }

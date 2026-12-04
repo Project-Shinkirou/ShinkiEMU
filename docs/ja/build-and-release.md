@@ -66,7 +66,9 @@ rustup target add aarch64-linux-android x86_64-linux-android
 sdkmanager --sdk_root="$ANDROID_HOME" --channel=0 "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
 ```
 
-APK を作る前に、[モバイル用の入力](#モバイル用の入力)に沿って KiriKiri の両ホスト入力を用意します。Manager の APK にはネイティブコアを組み込みません。[Impacto](https://github.com/Project-Shinkirou/impacto) や [Ren’Py](https://github.com/Project-Shinkirou/renpy) などの単独コアは、それぞれのリポジトリで `aarch64-linux-android` と `x86_64-linux-android` 用に別々の ZIP を作ります。対象プロセスと同じ ABI の ZIP を使用してください。Gradle で署名するのは APK です。
+APK を作る前に、[モバイル用の入力](#モバイル用の入力)に沿って KiriKiri の両ホスト入力を用意します。Manager の APK にはネイティブコアを組み込みません。[Impacto](https://github.com/Project-Shinkirou/impacto) や [Ren’Py](https://github.com/Project-Shinkirou/renpy) などの単独コアは、それぞれのリポジトリで `aarch64-linux-android` と `x86_64-linux-android` 用に別々の ZIP を作ります。対象プロセスと同じ ABI の ZIP を使用してください。
+
+Manager のテスト用 APK と公開用 APK には[本番署名](../../xtask/README.md#android-signing)が必要です。署名情報がない場合は、cargo-ndk で Manager のネイティブライブラリをビルドできます。
 
 ### Apple
 
