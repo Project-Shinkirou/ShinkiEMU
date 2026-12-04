@@ -9,6 +9,7 @@ use shinki_emu_metadata::{
     BangumiPlayUpdate, CoverAsset, MetadataLicenseManifest, MetadataProvider, MetadataProviderId,
     MetadataRecord, MetadataRelease, MetadataSearchQuery, MetadataSyncClient, NextmoeProvider,
     NextmoeProviderConfig, ReleaseUse, SyncOutcome, VndbProvider, VndbProviderConfig,
+    is_vndb_vn_id,
 };
 // bangumi-api enables native-tls, which has no Android or OHOS OpenSSL provider.
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
@@ -49,14 +50,31 @@ pub struct MetadataCommand {
 #[derive(Debug)]
 pub enum MetadataPayload {
     Search(Vec<MetadataRecord>),
-    Fetch {
-        record: Box<MetadataRecord>,
-        cover: Option<CoverAsset>,
-    },
+    Fetch(Box<WorkMetadata>),
     #[cfg_attr(any(target_os = "android", target_env = "ohos"), allow(dead_code))]
     BangumiPlaySynced,
     Synced(Box<SyncOutcome>),
     Releases(Vec<MetadataRelease>),
+}
+
+#[derive(Debug)]
+pub struct WorkMetadata {
+    pub vndb: MetadataRecord,
+    pub nextmoe: Option<MetadataRecord>,
+    pub bangumi_subject_id: Option<u32>,
+    pub cover: Option<CoverAsset>,
+}
+
+#[cfg(test)]
+impl MetadataPayload {
+    pub fn fetched(vndb: MetadataRecord, cover: Option<CoverAsset>) -> Self {
+        Self::Fetch(Box::new(WorkMetadata {
+            vndb,
+            nextmoe: None,
+            bangumi_subject_id: None,
+            cover,
+        }))
+    }
 }
 
 #[derive(Debug)]
@@ -199,34 +217,12 @@ async fn execute(
             .map_err(|error| error.to_string())?;
         return Ok(MetadataPayload::Synced(Box::new(outcome)));
     }
+    if let MetadataCommandKind::Fetch(id) = &command.kind {
+        return fetch_work(command, id, vndb, nextmoe).await;
+    }
     match command.provider {
-        MetadataProviderId::Vndb => {
-            let provider = match vndb {
-                Some(provider) => provider,
-                slot => slot.insert(
-                    VndbProvider::new(VndbProviderConfig {
-                        license: MetadataLicenseManifest {
-                            release_use: ReleaseUse::NonCommercial,
-                            vndb_commercial_license_id: None,
-                        },
-                        timeout: Duration::from_secs(20),
-                        minimum_request_delay: Duration::from_millis(1_000),
-                    })
-                    .map_err(|error| error.to_string())?,
-                ),
-            };
-            execute_provider(provider, command).await
-        }
-        MetadataProviderId::Nextmoe => {
-            let provider = match nextmoe {
-                Some(provider) => provider,
-                slot => slot.insert(
-                    NextmoeProvider::new(NextmoeProviderConfig::default())
-                        .map_err(|error| error.to_string())?,
-                ),
-            };
-            execute_provider(provider, command).await
-        }
+        MetadataProviderId::Vndb => execute_provider(vndb_client(vndb)?, command).await,
+        MetadataProviderId::Nextmoe => execute_provider(nextmoe_client(nextmoe)?, command).await,
         MetadataProviderId::Bangumi => {
             #[cfg(any(target_os = "android", target_env = "ohos"))]
             {
@@ -255,6 +251,82 @@ async fn execute(
     }
 }
 
+fn vndb_client(slot: &mut Option<VndbProvider>) -> Result<&VndbProvider, String> {
+    match slot {
+        Some(client) => Ok(client),
+        slot => Ok(slot.insert(VndbProvider::new(VndbProviderConfig {
+            license: MetadataLicenseManifest {
+                release_use: ReleaseUse::NonCommercial,
+                vndb_commercial_license_id: None,
+            },
+            timeout: Duration::from_secs(20),
+            minimum_request_delay: Duration::from_millis(1_000),
+        }).map_err(|error| error.to_string())?)),
+    }
+}
+
+fn nextmoe_client(slot: &mut Option<NextmoeProvider>) -> Result<&NextmoeProvider, String> {
+    match slot {
+        Some(client) => Ok(client),
+        slot => Ok(slot.insert(NextmoeProvider::new(NextmoeProviderConfig::default())
+            .map_err(|error| error.to_string())?)),
+    }
+}
+
+async fn fetch_work(
+    command: &MetadataCommand,
+    id: &str,
+    vndb: &mut Option<VndbProvider>,
+    nextmoe: &mut Option<NextmoeProvider>,
+) -> Result<MetadataPayload, String> {
+    let source = command.provider;
+    if source == MetadataProviderId::Vndb && !is_vndb_vn_id(id) {
+        return Err("SHINKI_EMU_METADATA_REMOTE_ID_INVALID".into());
+    }
+    let nextmoe = nextmoe_client(nextmoe)?;
+    let related = match nextmoe.resolve_work(source, id).await {
+        Ok(related) => related,
+        Err(error) if source == MetadataProviderId::Vndb => {
+            tracing::warn!(event = "shinki.emu.metadata.external_mapping_failed", error = %error);
+            None
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let vndb_id = match &related {
+        Some(related) => related.vndb_id.as_str(),
+        None if source == MetadataProviderId::Vndb => id,
+        None => return Err("SHINKI_EMU_METADATA_VNDB_MAPPING_REQUIRED".into()),
+    };
+    let vndb = vndb_client(vndb)?;
+    let record = vndb.fetch_by_id(vndb_id).await.map_err(|error| error.to_string())?;
+    if record.remote_id != vndb_id {
+        return Err("SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
+    }
+    let nextmoe_record = related.as_ref().map(|related| &related.record);
+    let cover = if let Some(metadata) = nextmoe_record
+        && metadata.cover.is_some()
+        && (!metadata.sensitive || command.allow_sensitive_cover)
+    {
+        nextmoe.fetch_cover(metadata, command.allow_sensitive_cover).await.ok()
+    } else {
+        None
+    };
+    let cover = if cover.is_none() && record.cover.is_some()
+        && (!record.sensitive || command.allow_sensitive_cover)
+    {
+        vndb.fetch_cover(&record, command.allow_sensitive_cover).await.ok()
+    } else {
+        cover
+    };
+    let bangumi_subject_id = related.as_ref().and_then(|related| related.bangumi_subject_id);
+    Ok(MetadataPayload::Fetch(Box::new(WorkMetadata {
+        vndb: record,
+        nextmoe: related.map(|related| related.record),
+        bangumi_subject_id,
+        cover,
+    })))
+}
+
 async fn execute_provider(
     provider: &impl MetadataProvider,
     command: &MetadataCommand,
@@ -265,28 +337,7 @@ async fn execute_provider(
             .await
             .map(MetadataPayload::Search)
             .map_err(|error| error.to_string()),
-        MetadataCommandKind::Fetch(remote_id) => {
-            let record = provider
-                .fetch_by_id(remote_id)
-                .await
-                .map_err(|error| error.to_string())?;
-            let cover =
-                if record.cover.is_some() && (!record.sensitive || command.allow_sensitive_cover) {
-                    Some(
-                        provider
-                            .fetch_cover(&record, command.allow_sensitive_cover)
-                            .await
-                            .map_err(|error| error.to_string())?,
-                    )
-                } else {
-                    None
-                };
-            Ok(MetadataPayload::Fetch {
-                record: Box::new(record),
-                cover,
-            })
-        }
-        MetadataCommandKind::SyncBangumi(_) | MetadataCommandKind::Sync { .. } => {
+        MetadataCommandKind::Fetch(_) | MetadataCommandKind::SyncBangumi(_) | MetadataCommandKind::Sync { .. } => {
             Err("SHINKI_EMU_METADATA_PROVIDER_MISMATCH".into())
         }
         MetadataCommandKind::FetchReleases(remote_id) => provider

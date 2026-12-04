@@ -235,6 +235,9 @@ fn unrecognized_import_needs_explicit_confirmation_and_registers_only_the_scanne
     settle(&mut app);
     assert!(app.library.list_games().unwrap().is_empty());
     assert!(app.snackbar_action().is_err(), "background scans never admit a game");
+    let chosen_root = fs::canonicalize(&chosen).unwrap();
+    let chosen_root = chosen_root.to_str().unwrap();
+    app.remove_library_root(chosen_root).unwrap();
     app.add_game_directory(&chosen).unwrap();
     settle(&mut app);
     assert!(app.library.list_games().unwrap().is_empty());
@@ -243,6 +246,7 @@ fn unrecognized_import_needs_explicit_confirmation_and_registers_only_the_scanne
     fs::rename(&chosen, &moved).unwrap();
     assert!(app.snackbar_action().is_err(), "the request cannot admit a missing root");
     fs::rename(&moved, &chosen).unwrap();
+    app.remove_library_root(chosen_root).unwrap();
     app.add_game_directory(&chosen).unwrap();
     settle(&mut app);
 
@@ -251,6 +255,8 @@ fn unrecognized_import_needs_explicit_confirmation_and_registers_only_the_scanne
     assert!(app.snackbar_action().is_err(), "a later empty import invalidates the previous offer");
     assert!(app.library.list_games().unwrap().is_empty());
 
+    app.remove_library_root(chosen_root).unwrap();
+    settle(&mut app);
     app.add_game_directory(&chosen).unwrap();
     settle(&mut app);
     assert!(matches!(app.snackbar_action().unwrap(), SnackbarOutcome::Model(_)));
@@ -325,13 +331,15 @@ fn multiple_plugins_and_families_need_choice_and_never_replace_saved_binding() {
     assert_eq!(app.game(&id).unwrap().family_id.as_deref(), Some("cmvs"));
     app.set_game_emulator(&id, "cmvs-rs").unwrap();
     fs::write(path.join("extra.hcb"), hcb()).unwrap();
-    import(&mut app, &path);
+    app.refresh_library().unwrap();
+    settle(&mut app);
     assert_eq!(app.candidates[&id].plugin_id, "cmvs-rs");
     assert_eq!(app.probe_choices[&id].len(), 3);
     drop(app);
     let mut app = open(&data);
     assert_eq!(app.candidates[&id].plugin_id, "cmvs-rs");
-    import(&mut app, &path);
+    app.set_host_wake(std::sync::Arc::new(|| {}));
+    settle(&mut app);
     assert_eq!(app.library.list_games().unwrap().len(), 1);
     assert_eq!(app.candidates[&id].plugin_id, "cmvs-rs");
     // A new ambiguous directory has no guessed family/plugin binding.
@@ -354,7 +362,8 @@ fn missing_saved_plugin_never_rebinds_to_a_new_catalog_choice() {
     let mut app = open(&data);
     let id = import(&mut app, &game);
     app.library.select_game_emulator(&id, "fvp", "removed.user.plugin").unwrap();
-    import(&mut app, &game);
+    app.refresh_library().unwrap();
+    settle(&mut app);
     assert!(!app.candidates.contains_key(&id));
     let model = app.model().unwrap();
     assert_eq!(model.selection.game.emulator_id, "removed.user.plugin");
@@ -610,6 +619,9 @@ mod native_consumer {
             "schema": "shinki.emu.file_patch.v1",
             "profile": { "plugin_id": "rfvp", "configuration": { "launch_mode": "title" } }
         })).unwrap()).unwrap();
+        let first_root = fs::canonicalize(&first).unwrap();
+        app.remove_library_root(first_root.to_str().unwrap()).unwrap();
+        settle(&mut app);
         import(&mut app, &first);
         let retry = app.prepare_game_configuration(&first_id).unwrap();
         assert_eq!(retry.game_settings.configuration_state, "loading");

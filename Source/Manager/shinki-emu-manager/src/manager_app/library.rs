@@ -20,6 +20,19 @@ pub(super) fn provider_access(location: &str) -> &'static str {
     }
 }
 
+#[cfg(target_os = "android")]
+fn android_game_paths(games: &[GameRecord]) -> BTreeMap<String, PathBuf> {
+    use shinki_emu_manager::platform::android_tree::{is_library_uri, local_path};
+
+    games.iter()
+        .filter(|game| is_library_uri(&game.location))
+        .filter_map(|game| {
+            let path = local_path(&game.location).ok().flatten()?;
+            Some((game.game_id.clone(), path))
+        })
+        .collect()
+}
+
 impl ShinkiEmuManagerController {
     /// Persist a root and recognize its directories without native activation.
     pub(super) fn add_game_directory(&mut self, path: &Path) -> Result<ManagerViewModel, String> {
@@ -41,20 +54,31 @@ impl ShinkiEmuManagerController {
                 "SHINKI_EMU_PATCH_INVALID_REQUEST: private staging cannot be imported".into(),
             );
         }
-        self.library
+        if self.library
             .add_library_root(root.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?)
-            .map_err(|error| error.to_string())?;
-        self.queue_library_root(root, interactive);
+            .map_err(|error| error.to_string())?
+        {
+            self.queue_library_root(root, interactive);
+        }
         Ok(())
     }
 
     /// Stop scanning a root; its games stay in the library.
     pub(super) fn remove_library_root(&mut self, path: &str) -> Result<ManagerViewModel, String> {
-        self.library
+        if self.library
             .remove_library_root(path)
-            .map_err(|error| error.to_string())?;
-        self.forget_queued_root(Path::new(path));
+            .map_err(|error| error.to_string())?
+        {
+            self.library_root_removed(Path::new(path));
+        }
         self.model()
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn refresh_android_game_paths(&mut self) -> Result<(), String> {
+        let games = self.library.list_games().map_err(|error| error.to_string())?;
+        self.saf_paths = android_game_paths(&games);
+        Ok(())
     }
 
     pub(super) fn onboarding_completed(&self) -> Result<bool, String> {
@@ -376,7 +400,7 @@ impl ShinkiEmuManagerController {
             patch_query: String::new(),
             patch_sequence: 0,
             snackbar: snackbar::Snackbar::default(),
-            pending_full_scan: Some(background::FullScan::Initial),
+            pending_library_refresh: None,
             pending_scan_roots: BTreeMap::new(),
             library_scan: None,
             prepare_progress: None,
@@ -386,7 +410,7 @@ impl ShinkiEmuManagerController {
             #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
             opened_optical: BTreeMap::new(),
             #[cfg(target_os = "android")]
-            saf_paths: BTreeMap::new(),
+            saf_paths: android_game_paths(&games),
             last_excluded: None,
             key_capture: None,
         };

@@ -62,12 +62,14 @@ impl ShinkiEmuManagerController {
             let matches = |query| matches_game_title(&game, &records, title, query);
             let patch_listed = matches(patch_query);
             let library_listed = matches(query);
+            let selected_folder = (self.selected_case_id.as_deref() == Some(game.game_id.as_str()))
+                .then(|| self.game_folder_name(&game));
             if title != game.display_title() {
                 game.title = title.to_owned();
             }
-            if self.selected_case_id.as_deref() == Some(game.game_id.as_str()) {
+            if let Some(folder_name) = selected_folder {
                 metadata = records.into_iter().flatten().next();
-                selected = Some(game.clone());
+                selected = Some((game.clone(), folder_name));
             }
             if self.active.as_ref().is_some_and(|active| {
                 active.game_id == game.game_id && active.closing.is_none()
@@ -180,7 +182,7 @@ impl ShinkiEmuManagerController {
             )
             .collect();
         let selection = match &selected {
-            Some(game) => {
+            Some((game, folder_name)) => {
                 let linked = identities
                     .get(&game.game_id)
                     .map(Vec::as_slice)
@@ -190,6 +192,7 @@ impl ShinkiEmuManagerController {
                     .ok_or("SHINKI_EMU_LIBRARY_SNAPSHOT_STATS")?;
                 let mut view =
                     self.selection_view(game, metadata.as_ref(), linked, stats, now_ms, locale)?;
+                view.game.folder_name.clone_from(folder_name);
                 if let Some((vn_id, _)) = versions.get(&game.game_id) {
                     view.other_versions = versions
                         .iter()
@@ -205,7 +208,7 @@ impl ShinkiEmuManagerController {
             None => SelectionViewModel::default(),
         };
         let game_settings = match &selected {
-            Some(game) => self.game_settings_view(game)?,
+            Some((game, _)) => self.game_settings_view(game)?,
             None => GameSettingsViewModel::default(),
         };
         patch_games.sort_by(|left, right| {
@@ -352,6 +355,22 @@ impl ShinkiEmuManagerController {
         labels
     }
 
+    fn game_folder_name(&self, game: &GameRecord) -> String {
+        #[cfg(target_os = "android")]
+        if shinki_emu_manager::platform::android_tree::is_library_uri(&game.location) {
+            return game.title.clone();
+        }
+        let location = self.display_game_location(&game.location);
+        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        if optical::is_optical(location) {
+            return game.title.clone();
+        }
+        Path::new(location).file_name().map_or_else(
+            || game.title.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
     fn selection_view(
         &self,
         game: &GameRecord,
@@ -383,10 +402,26 @@ impl ShinkiEmuManagerController {
         let native_eligible = self.mapped_game_directory(game).is_some();
         let (problem, provider_access) = self.game_problem(game);
         let joined = |values: &[String]| values.join(", ");
+        let releases = self.release_views(&game.game_id);
+        let pinned = self.pinned_releases.get(&game.game_id);
+        let release_title = pinned.map_or("", |pin| {
+            releases.iter()
+                .find(|release| release.release_id == pin.release_id)
+                .map(|release| release.title.trim())
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| pin.title.trim())
+        });
+        let pending = self.pending_metadata.values()
+            .find(|pending| pending.game_id.as_deref() == Some(game.game_id.as_str()));
+        let status = self.metadata_status.get(&game.game_id);
         Ok(SelectionViewModel {
+            vndb_id: Self::vndb_id(linked).unwrap_or_default().into(),
+            has_work_link: !linked.is_empty(),
             game: SelectedGameViewModel {
                 id: game.game_id.clone(),
                 title: game.display_title().into(),
+                folder_name: String::new(),
+                release_title: release_title.into(),
                 engine: self.recognized_engine_label(game),
                 emulator: selected_plugin.as_deref().map(|id| self.emulator_label(id)).unwrap_or_default(),
                 emulator_id: selected_plugin.unwrap_or_default(),
@@ -423,12 +458,13 @@ impl ShinkiEmuManagerController {
             },
             emulator_choices: self.emulator_choices(&game.game_id),
             compat: self.compat_view(&game.game_id, linked, now_ms),
-            releases: self.release_views(&game.game_id),
-            pinned_release: self
-                .pinned_releases
-                .get(&game.game_id)
-                .map(|release| release.release_id.clone())
-                .unwrap_or_default(),
+            releases,
+            pinned_release: pinned.map(|release| release.release_id.clone()).unwrap_or_default(),
+            releases_busy: pending.is_some_and(|pending| pending.fetching_releases),
+            release_error: match status {
+                Some(MetadataStatus::ReleaseError(message)) => message.clone(),
+                _ => String::new(),
+            },
             other_versions: Vec::new(),
             history,
             bangumi: BangumiViewModel {
@@ -437,13 +473,9 @@ impl ShinkiEmuManagerController {
                 note: self.bangumi_note.clone(),
             },
             bangumi_summary: tr!("同步需手动点击，不会自动上传。").into(),
-            metadata_busy: self
-                .pending_metadata
-                .values()
-                .any(|pending| pending.game_id.as_deref() == Some(game.game_id.as_str())),
-            metadata_status: self
-                .metadata_status
-                .get(&game.game_id)
+            metadata_busy: pending.is_some(),
+            metadata_status: status
+                .filter(|status| !matches!(status, MetadataStatus::ReleaseError(_)))
                 .map(|status| status.text().to_owned())
                 .or_else(|| {
                     metadata.map(|record| {
@@ -455,10 +487,7 @@ impl ShinkiEmuManagerController {
                     })
                 })
                 .unwrap_or_default(),
-            metadata_error: matches!(
-                self.metadata_status.get(&game.game_id),
-                Some(MetadataStatus::Error(_))
-            ),
+            metadata_error: matches!(status, Some(MetadataStatus::Error(_))),
             matches: self
                 .match_candidates
                 .iter()

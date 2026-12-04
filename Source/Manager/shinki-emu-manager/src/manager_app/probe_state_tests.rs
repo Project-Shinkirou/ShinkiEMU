@@ -351,7 +351,7 @@ fn a_metadata_failure_does_not_delay_or_restart_local_import() {
     import(&mut app, &first);
     let (metadata, commands, completions) = MetadataRuntime::scripted();
     app.metadata = metadata;
-    app.search_metadata("vndb", "title").unwrap();
+    app.search_metadata("title").unwrap();
     let request = commands.recv_timeout(Duration::from_secs(5)).unwrap();
     app.add_game_directory(&later).unwrap();
     completions.send(metadata_runtime::MetadataCompletion {
@@ -574,7 +574,7 @@ fn added_directory_is_persisted_as_a_library_root() {
 }
 
 #[test]
-fn host_startup_reads_inventory_and_scans_saved_roots_without_native_loading() {
+fn host_startup_reads_inventory_and_waits_for_manual_scan() {
     let root = tempfile::tempdir().unwrap();
     let (library_root, g1, g2) = root_with_games(root.path());
     let mut app = ShinkiEmuManagerController::open_library(
@@ -597,12 +597,18 @@ fn host_startup_reads_inventory_and_scans_saved_roots_without_native_loading() {
         background::StartupState::Loading
     ));
     wakes.recv_timeout(Duration::from_secs(5)).unwrap();
-    app.poll_platform().unwrap();
+    settle_background(&mut app);
+    assert!(matches!(app.startup_state, background::StartupState::Ready));
+    let ready = app.model().unwrap();
+    assert!(ready.library.can_refresh);
+    assert!(ready.library.games.is_empty());
+    assert_eq!(app.registry.descriptors().count(), 0);
+
+    let scanning = app.refresh_library().unwrap();
     assert!(matches!(
         app.startup_state,
         background::StartupState::Scanning(probe_worker::ScanKind::Full)
     ));
-    let scanning = app.model().unwrap();
     assert!(!scanning.library.can_refresh);
     assert!(scanning.library.can_cancel_prepare);
     settle_background(&mut app);
@@ -616,6 +622,42 @@ fn host_startup_reads_inventory_and_scans_saved_roots_without_native_loading() {
     let mut expected = vec![path_id(&g1), path_id(&g2)];
     expected.sort();
     assert_eq!(ids, expected);
+}
+
+#[test]
+fn only_actual_root_changes_trigger_automatic_scans() {
+    let root = tempfile::tempdir().unwrap();
+    let kept_root = root.path().join("kept");
+    let removed_root = root.path().join("removed");
+    let kept_game = game(&kept_root);
+    let removed_game = game(&removed_root);
+    let mut app = controller(&root.path().join("manager"));
+    import(&mut app, &kept_root);
+    import(&mut app, &removed_root);
+
+    let new_kept_game = game(&kept_root.join("new"));
+    game(&removed_root.join("new"));
+    let kept_root = fs::canonicalize(kept_root).unwrap();
+    let removed_root = fs::canonicalize(removed_root).unwrap();
+
+    assert_eq!(
+        app.add_game_directory(&kept_root).unwrap().library.prepare_state,
+        "ready"
+    );
+    assert_eq!(
+        app.remove_library_root("missing").unwrap().library.prepare_state,
+        "ready"
+    );
+    assert_eq!(visible_games(&app).len(), 2);
+
+    let updating = app.remove_library_root(removed_root.to_str().unwrap()).unwrap();
+    assert_eq!(updating.library.prepare_state, "scanning");
+    settle_background(&mut app);
+    let games = visible_games(&app).into_iter().collect::<BTreeSet<_>>();
+    assert_eq!(
+        games,
+        BTreeSet::from([path_id(&kept_game), path_id(&removed_game), path_id(&new_kept_game)])
+    );
 }
 
 #[test]

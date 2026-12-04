@@ -1,6 +1,6 @@
 pub(crate) const MAX_ENTRIES: usize = 100_000;
 
-pub(crate) fn is_vndb_vn_id(value: &str) -> bool {
+pub fn is_vndb_vn_id(value: &str) -> bool {
     prefixed_digits(value, 'v')
 }
 

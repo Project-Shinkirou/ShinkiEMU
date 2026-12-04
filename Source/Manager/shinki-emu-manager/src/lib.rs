@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod effects;
 pub mod filter_perf;
 mod gamepad;

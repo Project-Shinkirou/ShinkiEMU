@@ -15,6 +15,9 @@ use shinki_emu_manager_core::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[path = "core_package_target.rs"]
+mod target;
+
 pub(crate) const PENDING: &str = ".pending";
 pub(crate) const CORE_MANIFEST: &str = "core.json";
 pub(crate) const CORE_PACKAGE_SCHEMA: &str = "shinki.emu.core_package.v1";
@@ -69,24 +72,27 @@ impl CoreManifest {
         framework_executable: Option<&str>,
     ) -> Result<String, String> {
         let is_library = |name: &str| {
-            framework_executable == Some(name) || is_family_library_path(Path::new(name))
+            if let Some(executable) = framework_executable {
+                name == executable
+            } else {
+                target::is_packaged_library(name)
+            }
         };
         let invalid = || "SHINKI_EMU_CORE_PACKAGE_MANIFEST".to_owned();
         if self.schema != CORE_PACKAGE_SCHEMA
-            || self.abi != INDEPENDENT_FAMILY_ABI_FINGERPRINT
             || self.plugin_id.is_empty()
             || self.plugin_id.len() > 128
             || shinki_emu_metadata::validate_core_version(&self.version, self.identity.as_ref()).is_err()
             || self.library.contains(['/', '\\'])
-            || match framework_executable {
-                Some(name) => self.library != name,
-                None => !is_library(&self.library),
-            }
+            || !is_library(&self.library)
         {
             return Err(invalid());
         }
         if expected_plugin_id.is_some_and(|expected| expected != self.plugin_id) {
             return Err("SHINKI_EMU_CORE_PACKAGE_PLUGIN_MISMATCH".into());
+        }
+        if self.abi != INDEPENDENT_FAMILY_ABI_FINGERPRINT {
+            return Err("SHINKI_EMU_CORE_PACKAGE_ABI".into());
         }
         let mut paths = BTreeSet::new();
         for file in &self.files {
@@ -333,7 +339,6 @@ fn stage_open_package(
     if expected.is_some_and(|(_, version, identity)| manifest.version != version || manifest.identity.as_ref() != identity) {
         return Err("SHINKI_EMU_CORE_PACKAGE_MANIFEST".into());
     }
-    manifest.product_commit_record(require_product_commit)?;
     let listed: BTreeSet<&str> = manifest
         .files
         .iter()
@@ -342,6 +347,10 @@ fn stage_open_package(
     if listed.len() != entries.len() || !entries.keys().all(|path| listed.contains(path.as_str())) {
         return Err("SHINKI_EMU_CORE_PACKAGE_MANIFEST".into());
     }
+    let library = entries.get(&manifest.library).ok_or("SHINKI_EMU_CORE_PACKAGE_MANIFEST")?;
+    target::check(&manifest.library, zip.by_index(*library)
+        .map_err(|_| "SHINKI_EMU_CORE_PACKAGE_FORMAT")?)?;
+    manifest.product_commit_record(require_product_commit)?;
     let partial = partial_dir(pending)?;
     let mut buffer = vec![0_u8; 64 * 1024];
     for file in &manifest.files {
@@ -406,6 +415,9 @@ pub(crate) fn read_package(directory: &Path) -> Result<CorePackage, &'static str
 /// Read only the manifest, for comparing the installed identity during replacement.
 pub(crate) fn read_manifest(directory: &Path) -> Option<CoreManifest> {
     let manifest = read_package_manifest(directory)?;
+    if !is_family_library_path(Path::new(&manifest.library)) {
+        return None;
+    }
     manifest.validate(None).ok()?;
     Some(manifest)
 }

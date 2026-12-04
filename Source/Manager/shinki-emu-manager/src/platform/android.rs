@@ -576,7 +576,7 @@ fn unix_ms() -> u128 {
 
 /// Run `call` with the activity object on an attached thread; clears a
 /// pending Java exception so later JNI calls stay valid.
-pub(super) fn call_activity<T>(
+pub(crate) fn call_activity<T>(
     method: &str,
     call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<T>,
 ) -> Result<T, String> {

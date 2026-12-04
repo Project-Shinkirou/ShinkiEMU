@@ -22,6 +22,13 @@ pub fn describe_error(raw: &str) -> ErrorText {
             code: String::new(),
         };
     }
+    if code == "SHINKI_EMU_CORE_PACKAGE_TARGET" {
+        return ErrorText {
+            title: tr!("核心包与当前平台不匹配").into(),
+            detail: core_target_detail(&rest),
+            code,
+        };
+    }
     if let Some((title, detail)) = exact_text(&code) {
         return ErrorText {
             title: title.to_string(),
@@ -34,6 +41,59 @@ pub fn describe_error(raw: &str) -> ErrorText {
         detail: rest,
         code,
     }
+}
+
+fn core_target_detail(target: &str) -> String {
+    fn arch(arch: &str) -> Option<&'static str> {
+        Some(match arch {
+            "aarch64" => "ARM64",
+            "x86_64" => "x86_64",
+            "arm" | "armv7" => "ARM32",
+            "x86" => "x86",
+            _ => return None,
+        })
+    }
+
+    let (format, architectures) = target.split_once(' ').unwrap_or((target, ""));
+    let package_os = match format {
+        "windows" => "Windows",
+        "elf" => "Linux / Android / OpenHarmony（ELF）",
+        "macho" => "macOS / iOS（Mach-O）",
+        _ => return tr!("请选择与当前 Manager 的系统和 CPU 架构匹配的核心包。").into(),
+    };
+    let platform = if cfg!(target_env = "ohos") {
+        "ohos"
+    } else {
+        std::env::consts::OS
+    };
+    let host_os = match platform {
+        "android" => "Android",
+        "ios" => "iOS",
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "ohos" => "OpenHarmony",
+        "windows" => "Windows",
+        other => other,
+    };
+    let host = format!(
+        "{host_os} {}",
+        arch(std::env::consts::ARCH).unwrap_or(std::env::consts::ARCH)
+    );
+    let architectures = architectures
+        .split(',')
+        .filter_map(arch)
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let package = if architectures.is_empty() {
+        package_os.to_owned()
+    } else {
+        format!("{package_os} {architectures}")
+    };
+    tr!(
+        "当前 Manager 为 {host}，所选包为 {package}。请选择适用于 {host} 的核心包。",
+        host = host,
+        package = package
+    )
 }
 
 fn split_code(raw: &str) -> (String, String) {
@@ -164,10 +224,6 @@ fn exact_text(code: &str) -> Option<(&'static str, &'static str)> {
             tr!("无法加载核心文件"),
             tr!("文件可能已损坏，或缺少它依赖的运行库。"),
         ),
-        "SHINKI_EMU_FAMILY_LOAD_ABI" => (
-            tr!("核心版本与 ShinkiEMU 不兼容"),
-            tr!("请安装与当前版本匹配的核心。"),
-        ),
         "SHINKI_EMU_FAMILY_LOAD_DESCRIPTOR" => (tr!("核心信息无效"), tr!("核心文件可能已损坏。")),
         "SHINKI_EMU_FAMILY_LOAD_DUPLICATE_PLUGIN" => (
             tr!("发现重复的核心"),
@@ -246,9 +302,10 @@ fn exact_text(code: &str) -> Option<(&'static str, &'static str)> {
         "SHINKI_EMU_CORE_PACKAGE_READ" => {
             (tr!("无法读取核心包"), tr!("请检查文件是否存在且可以访问。"))
         }
-        "SHINKI_EMU_CORE_PACKAGE_FORMAT" => {
-            (tr!("核心包已损坏"), tr!("文件不是有效的 zip 核心包。"))
-        }
+        "SHINKI_EMU_CORE_PACKAGE_FORMAT" => (
+            tr!("无法打开核心包"),
+            tr!("请选择完整的 ShinkiEMU 核心 ZIP 文件。"),
+        ),
         "SHINKI_EMU_CORE_PACKAGE_BOUNDS" => (
             tr!("核心包过大"),
             tr!("核心包的文件数或解压后大小超出上限。"),
@@ -262,7 +319,27 @@ fn exact_text(code: &str) -> Option<(&'static str, &'static str)> {
         }
         "SHINKI_EMU_CORE_PACKAGE_MANIFEST" => (
             tr!("核心包的文件清单无效"),
-            tr!("core.json 缺失、格式错误、ABI 不匹配或与包内文件不一致。"),
+            tr!("核心包缺少有效的 core.json，或清单与包内文件不一致。请重新下载完整的核心包。"),
+        ),
+        "SHINKI_EMU_CORE_PACKAGE_ABI" | "SHINKI_EMU_FAMILY_LOAD_ABI" => (
+            tr!("核心与当前 Manager 的接口版本不兼容"),
+            tr!("请安装与当前 Manager 版本匹配的核心，或同时更新 Manager 和核心。"),
+        ),
+        "SHINKI_EMU_CORE_UNSUPPORTED_TARGET" => (
+            tr!("此核心在当前平台不可用"),
+            tr!("请在核心页选择当前平台支持的核心。"),
+        ),
+        "SHINKI_EMU_CORE_UNKNOWN_PLUGIN" => (
+            tr!("当前 Manager 无法识别此核心"),
+            tr!("请确认下载的是 ShinkiEMU 核心。如果核心刚刚发布，请更新 Manager 后重试。"),
+        ),
+        "SHINKI_EMU_CORE_PACKAGE_RELEASE_UNSUPPORTED" => (
+            tr!("此核心版本无法安装"),
+            tr!("请选择适用于当前 Manager 和平台的正式核心版本。"),
+        ),
+        "SHINKI_EMU_CORE_PACKAGE_BINARY" => (
+            tr!("无法加载核心库"),
+            tr!("请安装与当前系统和 CPU 架构匹配的完整核心包。"),
         ),
         "SHINKI_EMU_CORE_PACKAGE_PLUGIN_MISMATCH" => (
             tr!("核心包与所选核心不符"),
@@ -321,6 +398,22 @@ fn exact_text(code: &str) -> Option<(&'static str, &'static str)> {
             tr!("请更新 ShinkiEMU 后重试。"),
         ),
         "SHINKI_EMU_METADATA_RATE_LIMITED" => (tr!("作品资料请求过于频繁"), tr!("请稍候再试。")),
+        "SHINKI_EMU_METADATA_VNDB_MAPPING_REQUIRED" => (
+            tr!("未找到对应的 VNDB 作品"),
+            tr!("请在作品资料中输入 VNDB vID，或按作品名搜索并选择对应作品。"),
+        ),
+        "SHINKI_EMU_METADATA_ASSOCIATION_CONFLICT" => (
+            tr!("作品资料关联有冲突"),
+            tr!("请核对已有绑定。确认要替换后，先解除关联，再输入正确的 VNDB vID。"),
+        ),
+        "SHINKI_EMU_VNDB_IDENTITY_REQUIRED" => (
+            tr!("请先关联 VNDB 作品"),
+            tr!("在游戏设置的作品资料页输入 VNDB vID 或搜索作品。"),
+        ),
+        "SHINKI_EMU_BANGUMI_IDENTITY_REQUIRED" => (
+            tr!("缺少对应的 Bangumi 条目"),
+            tr!("请刷新已关联的作品资料，再试一次。"),
+        ),
         "SHINKI_EMU_PRESET_INVALID" => (
             tr!("推荐配置无法套用"),
             tr!("其中有当前模拟器不支持的设置项或取值，已恢复原来的设置。"),
@@ -501,6 +594,16 @@ mod tests {
         let text = describe_error("SHINKI_EMU_FILTER_FOO: bad");
         assert_eq!(text.detail, "bad");
         assert_eq!(text.code, "SHINKI_EMU_FILTER_FOO");
+    }
+
+    #[test]
+    fn wrong_core_target_names_the_required_package() {
+        let text = describe_error("SHINKI_EMU_CORE_PACKAGE_TARGET: windows aarch64");
+        assert_eq!(text.code, "SHINKI_EMU_CORE_PACKAGE_TARGET");
+        assert!(text.detail.contains("Windows ARM64"));
+        if cfg!(all(windows, target_arch = "x86_64")) {
+            assert!(text.detail.contains("Windows x86_64"));
+        }
     }
 
     #[test]

@@ -4,16 +4,21 @@ use shinki_emu_manager_ui_slint::tr;
 impl ShinkiEmuManagerController {
     pub(super) fn search_metadata(
         &mut self,
-        provider: &str,
         query: &str,
     ) -> Result<ManagerViewModel, String> {
-        let provider = Self::metadata_provider(provider)?;
+        let query = query.trim();
         let game = self.selected_game()?;
+        if shinki_emu_metadata::is_vndb_vn_id(query) {
+            self.queue_metadata(&game, MetadataProviderId::Vndb, MetadataCommandKind::Fetch(query.into()), "manual")?;
+            self.match_candidates.retain(|_, (id, _)| id != &game.game_id);
+            self.diagnostic.clear();
+            return self.model();
+        }
         self.queue_metadata(
             &game,
-            provider,
+            MetadataProviderId::Vndb,
             MetadataCommandKind::Search(MetadataSearchQuery {
-                title: query.trim().into(),
+                title: query.into(),
                 aliases: Vec::new(),
                 developer: None,
                 release_date: None,
@@ -29,13 +34,18 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    pub(super) fn refresh_metadata(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
+    pub(super) fn refresh_metadata(&mut self) -> Result<ManagerViewModel, String> {
         let game = self.selected_game()?;
-        let provider = Self::metadata_provider(provider)?;
-        let record = self
-            .metadata_record(&game.game_id, provider)?
+        let identities = self.library.external_identities(&game.game_id)
+            .map_err(|error| error.to_string())?;
+        let (provider, identity) = [MetadataProviderId::Vndb, MetadataProviderId::Nextmoe, MetadataProviderId::Bangumi]
+            .into_iter()
+            .find_map(|provider| identities.iter()
+                .find(|identity| identity.provider == provider.as_str())
+                .map(|identity| (provider, identity)))
             .ok_or_else(|| "SHINKI_EMU_METADATA_NOT_LINKED".to_owned())?;
-        self.link_external_id(provider.as_str(), &record.remote_id)
+        self.queue_metadata(&game, provider, MetadataCommandKind::Fetch(identity.remote_id.clone()), "manual")?;
+        self.model()
     }
 
     pub(super) fn accept_match(&mut self, candidate_id: &str) -> Result<ManagerViewModel, String> {
@@ -57,9 +67,8 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    pub(super) fn unlink_identity(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
+    pub(super) fn unlink_identity(&mut self) -> Result<ManagerViewModel, String> {
         let game = self.selected_game()?;
-        let provider = Self::metadata_provider(provider)?;
         if self
             .pending_metadata
             .values()
@@ -68,36 +77,17 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_METADATA_REQUEST_PENDING".into());
         }
         self.library
-            .remove_external_identity(&game.game_id, provider.as_str())
+            .clear_work_association(&game.game_id)
             .map_err(|error| error.to_string())?;
-        if matches!(
-            provider,
-            MetadataProviderId::Vndb | MetadataProviderId::Nextmoe
-        ) {
-            self.mark_auto_link_attempted(&game.game_id)?;
+        self.pinned_releases.remove(&game.game_id);
+        self.releases.remove(&game.game_id);
+        if let Err(error) = remove_work_cover(&self.data_dir, &game.game_id) {
+            tracing::warn!(event = "shinki.emu.metadata.cover_update_failed", diagnostic_code = %error);
         }
+        self.match_candidates.retain(|_, (id, _)| id != &game.game_id);
+        self.mark_auto_link_attempted(&game.game_id)?;
         self.metadata_status
             .insert(game.game_id, MetadataStatus::Message(tr!("已解除关联").into()));
-        self.model()
-    }
-
-    pub(super) fn link_external_id(
-        &mut self,
-        provider: &str,
-        remote_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        let provider = Self::metadata_provider(provider)?;
-        let remote_id = remote_id.trim();
-        if remote_id.is_empty() || remote_id.len() > 256 || remote_id.contains('\0') {
-            return Err("SHINKI_EMU_METADATA_REMOTE_ID_INVALID".into());
-        }
-        let game = self.selected_game()?;
-        self.queue_metadata(
-            &game,
-            provider,
-            MetadataCommandKind::Fetch(remote_id.into()),
-            "manual",
-        )?;
         self.model()
     }
 
@@ -175,10 +165,12 @@ impl ShinkiEmuManagerController {
             Some(u8::try_from(rating).map_err(|_| "SHINKI_EMU_BANGUMI_RATING_INVALID")?)
         };
         let game = self.selected_game()?;
-        let identity = self
+        let identities = self
             .library
             .external_identities(&game.game_id)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        Self::vndb_id(&identities).ok_or("SHINKI_EMU_VNDB_IDENTITY_REQUIRED")?;
+        let identity = identities
             .into_iter()
             .find(|identity| identity.provider == "bangumi")
             .ok_or_else(|| "SHINKI_EMU_BANGUMI_IDENTITY_REQUIRED".to_owned())?;
@@ -212,22 +204,12 @@ impl ShinkiEmuManagerController {
             .library
             .external_identities(&game.game_id)
             .map_err(|error| error.to_string())?;
-        let (provider, remote_id) = if let Some(identity) =
-            identities.iter().find(|identity| identity.provider == "vndb")
-        {
-            (MetadataProviderId::Vndb, identity.remote_id.clone())
-        } else if let Some(identity) = identities
-            .iter()
-            .find(|identity| identity.provider == "nextmoe")
-        {
-            (MetadataProviderId::Nextmoe, identity.remote_id.clone())
-        } else {
-            return Err("SHINKI_EMU_VNDB_IDENTITY_REQUIRED".to_owned());
-        };
+        let remote_id = Self::vndb_id(&identities)
+            .ok_or("SHINKI_EMU_VNDB_IDENTITY_REQUIRED")?;
         self.queue_metadata(
             &game,
-            provider,
-            MetadataCommandKind::FetchReleases(remote_id),
+            MetadataProviderId::Vndb,
+            MetadataCommandKind::FetchReleases(remote_id.into()),
             "releases",
         )?;
         self.model()

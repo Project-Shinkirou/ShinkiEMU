@@ -1,4 +1,5 @@
-//! Export only stable fields from the active on-device Roukaku log.
+//! Export only stable fields from the active Manager log.
+use crate::diagnostics::{FILE_NAME, SCHEMA as LOG_SCHEMA};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::OpenOptions,
@@ -6,7 +7,6 @@ use std::{
     path::Path,
 };
 
-const LOG_SCHEMA: &str = "roukaku.log_event.v1";
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_EVENTS: usize = 200;
 
@@ -84,7 +84,7 @@ struct SummaryEvent<'a> {
 }
 
 pub(super) fn summary(data_dir: &Path) -> io::Result<Option<Vec<u8>>> {
-    let path = data_dir.join("diagnostics").join("roukaku.jsonl");
+    let path = data_dir.join("diagnostics").join(FILE_NAME);
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(target_os = "android")]
@@ -157,7 +157,7 @@ fn summary_event(line: &[u8]) -> Option<SummaryEvent<'_>> {
     })
 }
 
-// Roukaku writes UTC RFC 3339 timestamps, with an optional fractional second.
+// The Manager writes UTC RFC 3339 timestamps, with an optional fractional second.
 fn utc_timestamp(timestamp: &str) -> bool {
     let Some(utc) = timestamp.strip_suffix('Z') else {
         return false;
@@ -192,13 +192,12 @@ mod tests {
         let diagnostics = data.path().join("diagnostics");
         fs::create_dir(&diagnostics).unwrap();
         fs::write(
-            diagnostics.join("roukaku-critical.jsonl"),
-            b"private-critical",
+            diagnostics.join(format!("{FILE_NAME}.1")),
+            b"private-archive",
         )
         .unwrap();
-        fs::write(diagnostics.join("roukaku.jsonl.1"), b"private-archive").unwrap();
         assert!(summary(data.path()).unwrap().is_none());
-        fs::write(diagnostics.join("roukaku.jsonl"), b"").unwrap();
+        fs::write(diagnostics.join(FILE_NAME), b"").unwrap();
         assert!(summary(data.path()).unwrap().is_none());
         let stable = json!({
             "schema": LOG_SCHEMA, "timestamp": "2026-10-10T10:10:10.1Z", "level": "WARN",
@@ -211,10 +210,10 @@ mod tests {
         native["fields"]["diagnostic_code"] = json!("SHINKI_EMU_PRIVATE_NATIVE_CODE");
         let mut untrusted_code = stable.clone();
         untrusted_code["fields"]["diagnostic_code"] = native["fields"]["diagnostic_code"].clone();
-        fs::write(diagnostics.join("roukaku.jsonl"), format!("{native}\n")).unwrap();
+        fs::write(diagnostics.join(FILE_NAME), format!("{native}\n")).unwrap();
         assert!(summary(data.path()).unwrap().is_none());
         fs::write(
-            diagnostics.join("roukaku.jsonl"),
+            diagnostics.join(FILE_NAME),
             format!("{stable}\n{{broken}}\n{native}\n{untrusted_code}\n{stable}"),
         )
         .unwrap();
@@ -237,7 +236,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let diagnostics = data.path().join("diagnostics");
         fs::create_dir(&diagnostics).unwrap();
-        let path = diagnostics.join("roukaku.jsonl");
+        let path = diagnostics.join(FILE_NAME);
         let line = |event| json!({ "schema": LOG_SCHEMA, "timestamp": "2026-10-10T10:10:10Z", "level": "INFO", "event": event });
         let old = line("shinki.emu.startup.phase");
         let first = line("shinki.emu.manager.launch.requested");

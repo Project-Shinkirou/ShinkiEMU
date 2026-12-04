@@ -1,6 +1,6 @@
 //! Local metadata records retained by the Manager.
 
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -86,29 +86,62 @@ impl Library {
         &mut self,
         record: &ExternalIdentityRecord,
     ) -> Result<(), LibraryError> {
-        crate::library::validate_id(&record.game_id)?;
-        validate_provider(&record.provider)?;
-        validate_remote_id(&record.remote_id)?;
-        validate_provider(&record.provenance)?;
+        validate_identity(record)?;
         if self.game(&record.game_id)?.is_none() {
             return Err(LibraryError::GameNotFound);
         }
-        self.connection.execute(
-            "INSERT INTO external_identity(
-                game_id, provider, remote_id, provenance, linked_at_unix_ms)
-             VALUES(?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(game_id, provider) DO UPDATE SET
-                remote_id=excluded.remote_id,
-                provenance=excluded.provenance,
-                linked_at_unix_ms=excluded.linked_at_unix_ms",
-            rusqlite::params![
-                record.game_id,
-                record.provider,
-                record.remote_id,
-                record.provenance,
-                record.linked_at_unix_ms,
-            ],
-        )?;
+        write_identity(&self.connection, record)
+    }
+
+    /// Update all confirmed provider IDs for one installation together.
+    pub fn save_work_association(
+        &mut self,
+        game_id: &str,
+        records: &[(ExternalIdentityRecord, Option<MetadataSnapshotRecord>)],
+        replace_existing: bool,
+        reset_release: bool,
+    ) -> Result<(), LibraryError> {
+        if self.game(game_id)?.is_none() {
+            return Err(LibraryError::GameNotFound);
+        }
+        for (identity, snapshot) in records {
+            validate_identity(identity)?;
+            if identity.game_id != game_id {
+                return Err(LibraryError::InvalidId);
+            }
+            if let Some(snapshot) = snapshot {
+                validate_snapshot(snapshot)?;
+                if snapshot.game_id != game_id
+                    || snapshot.provider != identity.provider
+                    || snapshot.remote_id != identity.remote_id
+                {
+                    return Err(LibraryError::InvalidMetadata);
+                }
+            }
+        }
+        let transaction = self.connection.transaction()?;
+        if replace_existing {
+            clear_metadata_records(&transaction, game_id)?;
+        }
+        if reset_release {
+            transaction.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
+        }
+        for (identity, snapshot) in records {
+            write_identity(&transaction, identity)?;
+            if let Some(snapshot) = snapshot {
+                write_snapshot(&transaction, snapshot)?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn clear_work_association(&mut self, game_id: &str) -> Result<(), LibraryError> {
+        crate::library::validate_id(game_id)?;
+        let transaction = self.connection.transaction()?;
+        clear_metadata_records(&transaction, game_id)?;
+        transaction.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -216,35 +249,11 @@ impl Library {
         &mut self,
         record: &MetadataSnapshotRecord,
     ) -> Result<(), LibraryError> {
-        crate::library::validate_id(&record.game_id)?;
-        validate_provider(&record.provider)?;
-        validate_remote_id(&record.remote_id)?;
-        validate_metadata(&record.metadata_json)?;
-        if serde_json::from_str::<serde_json::Value>(&record.metadata_json).is_err() {
-            return Err(LibraryError::InvalidMetadata);
-        }
+        validate_snapshot(record)?;
         if self.game(&record.game_id)?.is_none() {
             return Err(LibraryError::GameNotFound);
         }
-        self.connection.execute(
-            "INSERT INTO metadata_snapshot(
-                game_id, provider, remote_id, metadata_json, fetched_at_unix_ms, state)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(game_id, provider) DO UPDATE SET
-                remote_id=excluded.remote_id,
-                metadata_json=excluded.metadata_json,
-                fetched_at_unix_ms=excluded.fetched_at_unix_ms,
-                state=excluded.state",
-            rusqlite::params![
-                record.game_id,
-                record.provider,
-                record.remote_id,
-                record.metadata_json,
-                record.fetched_at_unix_ms,
-                record.state.as_str(),
-            ],
-        )?;
-        Ok(())
+        write_snapshot(&self.connection, record)
     }
 
     pub fn metadata_snapshot(
@@ -265,6 +274,62 @@ impl Library {
             .optional()
             .map_err(LibraryError::from)
     }
+}
+
+fn clear_metadata_records(db: &Connection, game_id: &str) -> Result<(), LibraryError> {
+    db.execute("DELETE FROM metadata_snapshot WHERE game_id=?1", [game_id])?;
+    db.execute("DELETE FROM external_identity WHERE game_id=?1", [game_id])?;
+    Ok(())
+}
+
+fn validate_identity(record: &ExternalIdentityRecord) -> Result<(), LibraryError> {
+    crate::library::validate_id(&record.game_id)?;
+    validate_provider(&record.provider)?;
+    validate_remote_id(&record.remote_id)?;
+    validate_provider(&record.provenance)
+}
+
+fn write_identity(db: &Connection, record: &ExternalIdentityRecord) -> Result<(), LibraryError> {
+    db.execute(
+        "INSERT INTO external_identity(game_id, provider, remote_id, provenance, linked_at_unix_ms)
+         VALUES(?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(game_id, provider) DO UPDATE SET
+            remote_id=excluded.remote_id,
+            provenance=excluded.provenance,
+            linked_at_unix_ms=excluded.linked_at_unix_ms",
+        rusqlite::params![
+            record.game_id,
+            record.provider,
+            record.remote_id,
+            record.provenance,
+            record.linked_at_unix_ms
+        ],
+    )?;
+    Ok(())
+}
+
+fn validate_snapshot(record: &MetadataSnapshotRecord) -> Result<(), LibraryError> {
+    crate::library::validate_id(&record.game_id)?;
+    validate_provider(&record.provider)?;
+    validate_remote_id(&record.remote_id)?;
+    validate_metadata(&record.metadata_json)?;
+    serde_json::from_str::<serde_json::Value>(&record.metadata_json)
+        .map_err(|_| LibraryError::InvalidMetadata)?;
+    Ok(())
+}
+
+fn write_snapshot(db: &Connection, record: &MetadataSnapshotRecord) -> Result<(), LibraryError> {
+    db.execute(
+        "INSERT INTO metadata_snapshot(game_id, provider, remote_id, metadata_json, fetched_at_unix_ms, state)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(game_id, provider) DO UPDATE SET
+            remote_id=excluded.remote_id,
+            metadata_json=excluded.metadata_json,
+            fetched_at_unix_ms=excluded.fetched_at_unix_ms,
+            state=excluded.state",
+        rusqlite::params![record.game_id, record.provider, record.remote_id, record.metadata_json, record.fetched_at_unix_ms, record.state.as_str()],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn external_identity_from_row(

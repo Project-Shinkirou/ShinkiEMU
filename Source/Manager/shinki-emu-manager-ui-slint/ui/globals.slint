@@ -147,6 +147,8 @@ export global Library {
 export struct SelectedGame {
     id: string,
     title: string,
+    folder-name: string,
+    release-title: string,
     engine: string,
     emulator: string,
     emulator-id: string,
@@ -196,20 +198,23 @@ export struct BangumiProgress {
 
 export global Selection {
     in-out property <SelectedGame> game;
+    in-out property <string> vndb-id;
+    in-out property <bool> has-work-link;
     in-out property <image> cover;
     in-out property <color> tint;
     in-out property <[Choice]> emulator-choices;
     in-out property <CompatInfo> compat;
     in-out property <[Release]> releases;
     in-out property <string> pinned-release;
+    in-out property <bool> releases-busy;
+    in-out property <string> release-error;
     // Other installed copies of the same VNDB work; `id` is their game id.
     in-out property <[Choice]> other-versions;
     in-out property <[PlaySession]> history;
     in-out property <BangumiProgress> bangumi;
     in-out property <string> bangumi-summary;
     in-out property <bool> metadata-busy;
-    // The last metadata request for this game failed. Typed so the release
-    // section never has to compare localized status text.
+    // The last work metadata request for this game failed.
     in-out property <bool> metadata-error;
     in-out property <string> metadata-status;
     in-out property <[MatchReview]> matches;
@@ -217,10 +222,10 @@ export global Selection {
     callback pin-release(string);
     callback fetch-releases();
     callback sync-bangumi(BangumiProgress);
-    callback search-metadata(string, string);
+    callback search-metadata(string);
     callback accept-match(string);
-    callback refresh-metadata(string);
-    callback unlink-metadata(string);
+    callback refresh-metadata();
+    callback unlink-metadata();
 }
 
 export struct ConfigField {
@@ -593,6 +598,12 @@ export global Logs {
     in-out property <string> text;
     in-out property <int> count;
     callback load(string);
+    public function show(core: string) {
+        root.core = core;
+        root.scope = core == "" ? "all" : "core";
+        root.load(core);
+        root.open = true;
+    }
 }
 
 export global Cores {
@@ -629,10 +640,7 @@ export global Cores {
     callback set-default-render(string, int, int);
 
     view-logs(core) => {
-        Logs.core = core;
-        Logs.scope = "core";
-        Logs.open = true;
-        Logs.load(core);
+        Logs.show(core);
     }
 }
 
@@ -655,10 +663,7 @@ export global Notices {
     callback view-logs(string);
 
     view-logs(core) => {
-        Logs.core = core;
-        Logs.scope = core == "" ? "all" : "core";
-        Logs.open = true;
-        Logs.load(core);
+        Logs.show(core);
     }
 }
 

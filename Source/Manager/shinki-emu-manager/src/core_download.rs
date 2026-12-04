@@ -25,6 +25,9 @@ use shinki_emu_metadata::{CoreCatalogEntry, MAX_CORE_PACKAGE_BYTES};
 
 use crate::core_package;
 
+#[cfg(target_os = "android")]
+mod android;
+
 pub(crate) const MAX_PARALLEL: usize = 2;
 /// Progress wakes the UI at most this often per job.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -105,6 +108,8 @@ impl CoreDownloads {
     }
 
     pub(crate) fn github() -> Self {
+        #[cfg(target_os = "android")]
+        use android::open as open_github;
         Self::new(Arc::new(|entry| Box::pin(open_github(entry))))
     }
 
@@ -136,6 +141,7 @@ impl CoreDownloads {
             self.runtime = Some(
                 tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(MAX_PARALLEL)
+                    .max_blocking_threads(MAX_PARALLEL)
                     .thread_name("shinki-emu-core-download")
                     .enable_all()
                     .build()
@@ -337,10 +343,12 @@ async fn transfer(
     Ok(stem)
 }
 
+#[cfg(not(target_os = "android"))]
 fn network(error: reqwest::Error) -> String {
     format!("SHINKI_EMU_CORE_DOWNLOAD_NETWORK: {}", error.without_url())
 }
 
+#[cfg(not(target_os = "android"))]
 async fn open_github(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), String> {
     let url = initial_release_url(&entry)?;
     let client = reqwest::Client::builder()

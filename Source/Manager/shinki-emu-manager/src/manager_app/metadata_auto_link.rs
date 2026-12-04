@@ -235,8 +235,9 @@ impl ShinkiEmuManagerController {
                 );
                 self.mark_auto_link_attempted(&game_id)?;
             }
-            (AutoLinkStage::Fetch { remote_id }, Ok(MetadataPayload::Fetch { record, cover })) => {
-                if !valid_auto_link_candidate(provider, &record) || record.remote_id != remote_id {
+            (AutoLinkStage::Fetch { remote_id }, Ok(MetadataPayload::Fetch(work))) => {
+                let record = if provider == MetadataProviderId::Nextmoe { work.nextmoe.as_ref() } else { Some(&work.vndb) };
+                if record.is_none_or(|record| !valid_auto_link_candidate(provider, record) || record.remote_id != remote_id) {
                     self.stop_auto_link(
                         game_id,
                         "SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into(),
@@ -251,7 +252,7 @@ impl ShinkiEmuManagerController {
                     self.metadata_status.remove(&game_id);
                     return self.pump_auto_link();
                 }
-                let title = match self.link_metadata(&game_id, provider, *record, cover) {
+                let title = match self.link_work(&game_id, *work) {
                     Ok(title) => title,
                     Err(error) => {
                         self.stop_auto_link(game_id, error);

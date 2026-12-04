@@ -423,6 +423,8 @@ fn selection(d: &Data, m: &mut ManagerViewModel) {
     m.selection.game = SelectedGameViewModel {
         id: "g13".into(),
         title: LONG_JA.into(),
+        folder_name: LONG_JA.into(),
+        release_title: "初回限定版".into(),
         engine: "KiriKiri Z".into(),
         emulator: "krkr2".into(),
         emulator_id: "krkr2".into(),

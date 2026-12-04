@@ -236,7 +236,7 @@ component CoreRow {
         if root.download-failed : HorizontalLayout {
             padding-left: root.compact ? 0px : 54px;
             MaterialText {
-                text: @tr("下载失败：{}", root.core.download-error);
+                text: root.core.download-error;
                 style: MaterialTypography.body-small;
                 color: MaterialPalette.error;
                 wrap: word-wrap;

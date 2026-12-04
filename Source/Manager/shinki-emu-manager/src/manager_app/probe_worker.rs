@@ -54,6 +54,7 @@ fn confirmed_missing_local_directory(path: &Path) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ScanKind {
     Full,
+    RootsOnly,
     Import,
 }
 
@@ -196,6 +197,7 @@ pub(super) fn scan(
                 known.entry(path).or_default().push(game.game_id.clone())
             }
             Ok(Some(_)) => continue,
+            Ok(None) | Err(_) if request.kind == ScanKind::RootsOnly => continue,
             Ok(None) => {
                 report.skipped_io += 1;
                 if confirmed_missing_local_directory(location) {
@@ -218,7 +220,7 @@ pub(super) fn scan(
         }
         let path = match canonical_directory(&root) {
             Ok(Some(path)) if shinki_emu_patch::is_staging_path(&path) => {
-                if request.kind == ScanKind::Full {
+                if request.kind != ScanKind::Import {
                     continue;
                 }
                 return Err(
@@ -265,7 +267,7 @@ pub(super) fn scan(
                     games: recognized.len(),
                 });
             }
-            let allow_hint = request.kind == ScanKind::Full && known.contains_key(&path);
+            let allow_hint = request.kind != ScanKind::Import && known.contains_key(&path);
             #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
             let detection = if request.optical.is_some() {
                 // The ordinary probe cache is path-keyed; a drive path can
@@ -294,8 +296,8 @@ pub(super) fn scan(
             let examined = detected.is_some();
             let detections = detected.unwrap_or_default();
             let matched = !detections.is_empty();
-            // An import interrupted after saving its root is discovered on the
-            // next startup. Validate the receipt before registering a game.
+            // Refresh can find games whose import was interrupted after saving
+            // the root. Validate the receipt before registering those games.
             let patch_profile = if examined && (request.kind == ScanKind::Import || (matched && !known.contains_key(&path))) {
                 let Ok(profile) = report.patch_profile(&path, shutdown) else {
                     continue;

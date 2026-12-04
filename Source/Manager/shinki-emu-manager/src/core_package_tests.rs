@@ -143,6 +143,56 @@ fn pending_is_empty(cores: &Path) -> bool {
 }
 
 #[test]
+fn wrong_target_and_interface_are_reported_before_staging() {
+    let root = tempfile::tempdir().unwrap();
+    let cores = root.path().join("cores");
+    let pending = cores.join(PENDING);
+    let archive = root.path().join("core.zip");
+    let foreign_extension = if cfg!(windows) { "so" } else { "dll" };
+    let foreign_name = format!("{CORE_STEM}.{foreign_extension}");
+    let foreign_format = if cfg!(windows) { "elf" } else { "windows" };
+
+    let make_package = |library: String, payload: &[u8], abi: &str| {
+        let mut files = vec![(library.clone(), payload)];
+        let mut encoded: CoreManifest =
+            serde_json::from_slice(&manifest("shinki.emu.fixture", &files)).unwrap();
+        encoded.library = library;
+        encoded.abi = abi.into();
+        let encoded = serde_json::to_vec(&encoded).unwrap();
+        files.push((CORE_MANIFEST.into(), &encoded));
+        write_zip(&archive, &files);
+    };
+    let install = || stage_local_package(&archive, &pending, |_, _, _| panic!("staged bad package"));
+    make_package(foreign_name, b"foreign library", INDEPENDENT_FAMILY_ABI_FINGERPRINT);
+    assert_eq!(
+        install().unwrap_err(),
+        format!("SHINKI_EMU_CORE_PACKAGE_TARGET: {foreign_format}"),
+    );
+
+    let mut foreign_elf = [0; 64];
+    foreign_elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    let (machine, arch) = if cfg!(target_arch = "aarch64") { (62u16, "x86_64") } else { (183, "aarch64") };
+    foreign_elf[18..20].copy_from_slice(&machine.to_le_bytes());
+    make_package(library_name(CORE_STEM), &foreign_elf, INDEPENDENT_FAMILY_ABI_FINGERPRINT);
+    assert_eq!(install().unwrap_err(), format!("SHINKI_EMU_CORE_PACKAGE_TARGET: elf {arch}"));
+
+    let mut windows_pe = [0; 512];
+    let (machine, arch) = if cfg!(target_arch = "aarch64") { (0x8664u16, "x86_64") } else { (0xaa64, "aarch64") };
+    windows_pe[..2].copy_from_slice(b"MZ");
+    windows_pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    windows_pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    windows_pe[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+    windows_pe[0x94..0x96].copy_from_slice(&0xf0u16.to_le_bytes());
+    windows_pe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
+    make_package(library_name(CORE_STEM), &windows_pe, INDEPENDENT_FAMILY_ABI_FINGERPRINT);
+    assert_eq!(install().unwrap_err(), format!("SHINKI_EMU_CORE_PACKAGE_TARGET: windows {arch}"));
+
+    make_package(library_name(CORE_STEM), b"old library", "older-abi");
+    assert_eq!(install().unwrap_err(), "SHINKI_EMU_CORE_PACKAGE_ABI");
+    assert!(pending_is_empty(&cores));
+}
+
+#[test]
 fn signed_framework_sidecar_matches_the_selected_executable_and_product_hash() {
     let root = tempfile::tempdir().unwrap();
     let id = "shinki.emu.musica";

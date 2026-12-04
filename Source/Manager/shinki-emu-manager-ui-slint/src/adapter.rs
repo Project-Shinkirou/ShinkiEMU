@@ -428,10 +428,14 @@ impl SlintManagerAdapter {
     fn apply_selection(&self, model: &ManagerViewModel) {
         let selection = self.window.global::<Selection>();
         let view = &model.selection;
+        selection.set_vndb_id(view.vndb_id.as_str().into());
+        selection.set_has_work_link(view.has_work_link);
         let game = &view.game;
         selection.set_game(SelectedGame {
             id: game.id.as_str().into(),
             title: game.title.as_str().into(),
+            folder_name: game.folder_name.as_str().into(),
+            release_title: game.release_title.as_str().into(),
             engine: game.engine.as_str().into(),
             emulator: game.emulator.as_str().into(),
             emulator_id: game.emulator_id.as_str().into(),
@@ -460,6 +464,8 @@ impl SlintManagerAdapter {
         });
         self.releases.update(&view.releases);
         selection.set_pinned_release(view.pinned_release.as_str().into());
+        selection.set_releases_busy(view.releases_busy);
+        selection.set_release_error(view.release_error.as_str().into());
         self.other_versions.update(&view.other_versions);
         self.history.update(&view.history);
         let bangumi_key = (game.id.clone(), view.bangumi.clone());

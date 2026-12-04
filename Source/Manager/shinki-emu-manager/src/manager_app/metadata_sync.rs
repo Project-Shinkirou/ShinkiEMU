@@ -304,7 +304,7 @@ impl ShinkiEmuManagerController {
         }
         self.pending_metadata.insert(
             request_id.clone(),
-            PendingMetadata { game_id: None },
+            PendingMetadata { game_id: None, fetching_releases: false },
         );
         self.metadata_sync.request = Some(request_id);
         self.metadata_sync.error = None;
