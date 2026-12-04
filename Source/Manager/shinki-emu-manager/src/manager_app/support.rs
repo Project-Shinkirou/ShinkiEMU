@@ -196,6 +196,13 @@ pub(super) fn store_cover(
     let directory = data_dir.join("covers");
     fs::create_dir_all(&directory).map_err(|_| "SHINKI_EMU_METADATA_COVER_DIRECTORY")?;
     let extension = cover_extension(&cover.media_type)?;
+    remove_work_cover(data_dir, game_id)?;
+    fs::write(directory.join(format!("{game_id}.{extension}")), &cover.bytes)
+        .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
+}
+
+pub(super) fn remove_work_cover(data_dir: &Path, game_id: &str) -> Result<(), String> {
+    let directory = data_dir.join("covers");
     for previous in ["png", "jpg", "webp", "gif", "bmp"] {
         let path = directory.join(format!("{game_id}.{previous}"));
         match fs::remove_file(path) {
@@ -204,11 +211,7 @@ pub(super) fn store_cover(
             Err(_) => return Err("SHINKI_EMU_METADATA_COVER_REMOVE".into()),
         }
     }
-    fs::write(
-        directory.join(format!("{game_id}.{extension}")),
-        &cover.bytes,
-    )
-    .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
+    Ok(())
 }
 
 pub(super) fn path_id(path: &Path) -> String {

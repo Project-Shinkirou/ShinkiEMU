@@ -56,7 +56,7 @@ pub(crate) struct ManagerStageRenderer {
     dxc_path: PathBuf,
     active_filter: Option<ActiveFilter>,
     pending_filter: Option<PendingFilter>,
-    failed_filter_size: Option<(u32, u32)>,
+    failed_filter_extent: Option<(u64, u32, u32)>,
     filter_event: Option<FilterEvent>,
     profile_enabled: bool,
     profile_capture: Option<Box<FilterPerfCapture>>,
@@ -94,7 +94,7 @@ impl ManagerStageRenderer {
             dxc_path,
             active_filter: None,
             pending_filter: None,
-            failed_filter_size: None,
+            failed_filter_extent: None,
             filter_event: None,
             profile_enabled: false,
             profile_capture: None,
@@ -118,8 +118,10 @@ impl ManagerStageRenderer {
     }
 
     fn render_frame(&mut self, context: WgpuFrameContext<'_>, frame: &StageFrame) -> Result<(), String> {
+        let identity = frame.identity();
         let info = frame.info();
         let size = (info.width, info.height);
+        let extent = (identity.session_epoch, info.width, info.height);
         validate_dimensions(context.device, size.0, size.1)?;
         if let Some(pending) = self.pending_filter.take() {
             let candidate = match pending {
@@ -134,7 +136,7 @@ impl ManagerStageRenderer {
                     match self.draw_frame(&context, frame, Some(&mut candidate)) {
                         Ok(()) => {
                             self.active_filter = (!candidate.targets.is_bypass()).then_some(candidate);
-                            self.failed_filter_size = None;
+                            self.failed_filter_extent = None;
                             self.filter_event = Some(FilterEvent::Activated);
                         }
                         Err(DrawError::Filter(error)) => {
@@ -148,14 +150,14 @@ impl ManagerStageRenderer {
             }
             return Ok(());
         }
-        if Some(frame.identity()) == self.uploaded_identity || self.failed_filter_size == Some(size) {
+        if Some(identity) == self.uploaded_identity || self.failed_filter_extent == Some(extent) {
             return Ok(());
         }
         match self.draw_frame(&context, frame, None) {
-            Ok(()) => self.failed_filter_size = None,
+            Ok(()) => self.failed_filter_extent = None,
             Err(DrawError::Filter(error)) => {
                 self.profile_capture = None;
-                self.failed_filter_size = Some(size);
+                self.failed_filter_extent = Some(extent);
                 self.filter_event = Some(FilterEvent::RenderFailed(error.to_string()));
             }
             Err(DrawError::Host(error)) => return Err(error),
@@ -279,8 +281,10 @@ impl ManagerStageRenderer {
             self.presented_gpu = gpu.cloned();
         }
         self.presented_input = Some(baseline);
-        self.uploaded_identity = Some(identity);
-        if self.output_texture.as_ref() != Some(&output)
+        // Slint drops its image on leave, including when the next session
+        // takes over the same filter output without an intervening render.
+        if self.uploaded_identity.is_none_or(|previous| previous.session_epoch != identity.session_epoch)
+            || self.output_texture.as_ref() != Some(&output)
             || (self.logical_width, self.logical_height) != (info.logical_width, info.logical_height)
             || (self.input_width, self.input_height) != (info.width, info.height)
         {
@@ -291,6 +295,7 @@ impl ManagerStageRenderer {
             self.input_height = info.height;
             self.texture_dirty = true;
         }
+        self.uploaded_identity = Some(identity);
         Ok(())
     }
 }
@@ -410,42 +415,17 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.retired_gpu = None;
         let Some(frame) = self.mailbox.stage_snapshot()? else {
             self.profile_capture = None;
-            if self.uploaded_identity.is_some() {
-                if let (Some(gpu), Some(output)) = (&self.presented_gpu, &mut self.output_texture)
-                    && gpu.texture == *output
-                {
-                    *output = create_input_texture(context.device, output.width(), output.height(), output.format())?;
-                    self.texture_dirty = true;
-                }
-                if let Some(output) = &self.output_texture {
-                    let view = output.create_view(&Default::default());
-                    let mut encoder = context.device.create_command_encoder(&Default::default());
-                    {
-                        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: &view,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                                    store: wgpu::StoreOp::Store,
-                                },
-                            })],
-                            ..Default::default()
-                        });
-                    }
-                    if self.vulkan_stage_sampling {
-                        prepare_stage_sampling(&mut encoder, output);
-                    }
-                    context.queue.submit([encoder.finish()]);
-                }
+            if self.uploaded_identity.take().is_some() {
+                // The host clears the Slint image when the game exits. Drop the
+                // presentation binding even when a filter still owns the texture.
+                self.output_texture = None;
+                self.texture_dirty = false;
                 self.input_texture = None;
                 self.presented_input = None;
                 self.retired_gpu = self.presented_gpu.take();
                 self.pixel_presentation = pixels::PixelPresentation::default();
-                self.uploaded_identity = None;
-                self.failed_filter_size = None;
             }
+            self.failed_filter_extent = None;
             return Ok(());
         };
         if let Some(capture) = &self.profile_capture {
@@ -480,7 +460,7 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.texture_dirty = false;
         self.active_filter = None;
         self.pending_filter = None;
-        self.failed_filter_size = None;
+        self.failed_filter_extent = None;
         self.filter_event = None;
         self.profile_capture = None;
         #[cfg(target_env = "ohos")]

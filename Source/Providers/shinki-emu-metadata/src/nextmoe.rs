@@ -10,6 +10,7 @@ use url::Url;
 use crate::{
     CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle, MetadataError, MetadataProvider,
     MetadataProviderId, MetadataRecord, MetadataRelease, MetadataSearchQuery, RemoteCover,
+    is_vndb_vn_id,
 };
 
 pub const DEFAULT_NEXTMOE_BASE_URL: &str = "https://api.nextmoe.dev";
@@ -39,6 +40,12 @@ pub struct NextmoeProvider {
     covers: CoverFetcher,
     minimum_request_delay: Duration,
     last_request: Mutex<Option<Instant>>,
+}
+
+pub struct NextmoeWorkMatch {
+    pub vndb_id: String,
+    pub record: MetadataRecord,
+    pub bangumi_subject_id: Option<u32>,
 }
 
 impl NextmoeProvider {
@@ -124,6 +131,109 @@ impl NextmoeProvider {
         }
         serde_json::from_slice(&bytes).map_err(|_| MetadataError::SchemaMismatch("nextmoe-v2"))
     }
+
+    /// Resolve a catalog ID or exact upstream reference to a single VNDB work.
+    pub async fn resolve_work(
+        &self,
+        source: MetadataProviderId,
+        id: &str,
+    ) -> Result<Option<NextmoeWorkMatch>, MetadataError> {
+        let valid = match source {
+            MetadataProviderId::Vndb => is_vndb_vn_id(id),
+            MetadataProviderId::Nextmoe => is_nextmoe_id(id),
+            MetadataProviderId::Bangumi => bangumi_subject(id).is_some(),
+        };
+        if !valid {
+            return Err(MetadataError::InvalidRemoteId(id.into()));
+        }
+        let catalog_id = source == MetadataProviderId::Nextmoe;
+        let path = if catalog_id {
+            format!("/v2/catalog/works/{id}")
+        } else {
+            "/v2/catalog/works".into()
+        };
+        let mut url = self
+            .base_url
+            .join(&path)
+            .map_err(|_| MetadataError::InvalidRequest("nextmoe-work-url"))?;
+        url.query_pairs_mut()
+            .append_pair("view", "full")
+            .append_pair("include", "refs")
+            .append_pair("nsfw", "true");
+        let work = if catalog_id {
+            let work: NextmoeWork = self.get_json(url).await?;
+            if work.id != id {
+                return Err(MetadataError::SchemaMismatch("nextmoe-work-id"));
+            }
+            work
+        } else {
+            url.query_pairs_mut()
+                .append_pair("refs", &format!("{}:{id}", source.as_str()));
+            let list: NextmoeListResponse<NextmoeWork> = self.get_json(url).await?;
+            let mut exact = list.items.into_iter().filter(|work| {
+                work.refs
+                    .iter()
+                    .any(|item| item.source == source.as_str() && item.external_id == id)
+            });
+            let Some(work) = exact.next() else {
+                return Ok(None);
+            };
+            if exact.next().is_some() {
+                return Err(MetadataError::SchemaMismatch("nextmoe-ambiguous-work"));
+            }
+            work
+        };
+        resolve_work_refs(work, source, id)
+    }
+}
+
+fn bangumi_subject(id: &str) -> Option<u32> {
+    if !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse::<u32>().ok().filter(|id| *id > 0)
+}
+
+fn resolve_work_refs(
+    work: NextmoeWork,
+    source: MetadataProviderId,
+    id: &str,
+) -> Result<Option<NextmoeWorkMatch>, MetadataError> {
+    let vndb_id = {
+        let works: BTreeSet<_> = work
+            .refs
+            .iter()
+            .filter(|item| item.source == "vndb" && is_vndb_vn_id(&item.external_id))
+            .map(|item| item.external_id.as_str())
+            .collect();
+        let mut works = works.into_iter();
+        let Some(vndb_id) = works.next() else {
+            return Ok(None);
+        };
+        if works.next().is_some() {
+            return Err(MetadataError::SchemaMismatch("nextmoe-ambiguous-vndb"));
+        }
+        vndb_id.to_owned()
+    };
+    let bangumi: BTreeSet<_> = work
+        .refs
+        .iter()
+        .filter(|item| item.source == "bangumi")
+        .filter_map(|item| bangumi_subject(&item.external_id))
+        .collect();
+    let bangumi_subject_id = if source == MetadataProviderId::Bangumi {
+        bangumi_subject(id).filter(|id| bangumi.contains(id))
+    } else {
+        (bangumi.len() == 1)
+            .then(|| bangumi.first().copied())
+            .flatten()
+    };
+    let record = work_to_record(work).ok_or(MetadataError::SchemaMismatch("nextmoe-v2"))?;
+    Ok(Some(NextmoeWorkMatch {
+        vndb_id,
+        record,
+        bangumi_subject_id,
+    }))
 }
 
 impl MetadataProvider for NextmoeProvider {
@@ -401,6 +511,8 @@ struct NextmoeListResponse<T> {
 struct NextmoeWork {
     id: String,
     #[serde(default)]
+    refs: Vec<NextmoeRef>,
+    #[serde(default)]
     display_name: Option<String>,
     #[serde(default)]
     olang: Option<String>,
@@ -517,6 +629,25 @@ mod tests {
         assert!(!is_nextmoe_id(""));
         assert!(!is_nextmoe_id("v86"));
         assert!(!is_nextmoe_id("86/path"));
+    }
+
+    #[test]
+    fn work_references_keep_vndb_works_separate_from_releases() {
+        let work: NextmoeWork = serde_json::from_str(
+            r#"{
+            "id":"86","display_name":"Fixture",
+            "refs":[{"source":"vndb","external_id":"r7"},
+                    {"source":"vndb","external_id":"v4"},
+                    {"source":"bangumi","external_id":"13"}]
+        }"#,
+        )
+        .unwrap();
+        let found = resolve_work_refs(work, MetadataProviderId::Nextmoe, "86")
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.vndb_id, "v4");
+        assert_eq!(found.record.remote_id, "86");
+        assert_eq!(found.bangumi_subject_id, Some(13));
     }
 
     #[test]

@@ -41,6 +41,8 @@ The prerelease channel is selectable and defaults to enabled when running a prer
 
 Choose the **Add folder** icon in the library header and select the original game folder. Manager scans it in place, even offline and before you install a core. The import dialog shows progress and lets you cancel the scan. Background refreshes show progress above the list. On Android, grant access when the system folder picker asks. If a folder cannot be read, check its permissions or choose another.
 
+Adding a library folder scans that folder. Removing one scans the remaining folders. Manager shows the saved library at startup. Refresh the library to find games added to folders you already track.
+
 Scanning skips folders and entries it cannot read and continues with the rest. A confirmed missing local game folder disappears from the library after a scan. Manager keeps its settings and play history and shows it again when the folder is restored and rescanned. An inaccessible folder or a missing core does not remove a game.
 
 On desktop (Windows, macOS and Linux) the header also has an **Open game disc** icon for game data discs the system has already mounted. With one disc, Manager scans it right away. With several, it lists each volume name and path and scans only the one you pick. With none, it shows a short notice. Games are scanned and started from the disc itself: nothing is copied, and Manager never ejects the tray, mounts images or runs installers. Before a launch it checks that the same disc is still inserted; after swapping discs, choose **Open game disc** again. Discs are read-only, so patches cannot be applied. Games that write into their own folder may not run from a disc, and installer-only discs need installing first as the game describes.
@@ -112,7 +114,7 @@ The default metadata source is:
 
 Settings controls network permission and manual synchronization. A rejected or damaged snapshot does not replace a valid cached snapshot. Match your VNDB release rID, core, platform, architecture and variant (desktop/device/simulator) when reading a report. A result on another platform or architecture is not your result. Submit reproducible observations through the [`shinki-metadata` issue forms](https://github.com/Project-Shinkirou/shinki-metadata/issues/new/choose).
 
-Release selection keeps the full release title, platform list and known release date separate from the stable VNDB rID. Each installed copy has its own pin; refreshing releases keeps that pin even if the provider omits it. Release details are cached for the current session. After restart, an existing pin still appears with its saved title (or just its rID for older records); platforms and date remain unknown until fetched.
+Open **Game settings → Metadata** to enter a VNDB vID such as `v4`, or search by title and link the work. Manager uses NextMoe to find matching NextMoe and Bangumi entries. In **Release**, select the version for this installed copy. **Manage releases…** in the game's **Compatibility** tab opens the same page. Each copy keeps its own release selection across refreshes and restarts.
 
 ## Picture filters
 

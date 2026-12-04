@@ -463,8 +463,11 @@ msgstr "{} 更新"
 msgid "发行版本"
 msgstr "リリース"
 
-msgid "选择你的发行版本以匹配兼容性记录"
-msgstr "互換性レポートと照合するリリースを選択してください"
+msgid "管理发行版本…"
+msgstr "リリースを管理…"
+
+msgid "文件夹名称"
+msgstr "フォルダー"
 
 msgid "获取版本列表"
 msgstr "リリース一覧を取得"
@@ -1208,9 +1211,6 @@ msgstr "パラメーター"
 msgid "发行日期"
 msgstr "発売日"
 
-msgid "在 {} 中搜索"
-msgstr "{} で検索"
-
 msgid "套用"
 msgstr "適用"
 
@@ -1225,9 +1225,6 @@ msgstr "このプリセットには調整できるパラメーターがありま
 
 msgid "手柄按钮 → 键盘键"
 msgstr "コントローラーのボタン → キーボードのキー"
-
-msgid "按标题搜索，在结果中选择对应的作品后点「关联」。"
-msgstr "タイトルで検索し、結果から該当する作品を選んで「関連付け」をクリックします。"
 
 msgid "按键"
 msgstr "キー"
@@ -1273,9 +1270,6 @@ msgstr "行をクリックしてから割り当てたいキーを押します。
 
 msgid "缩放"
 msgstr "拡大縮小"
-
-msgid "解除 {} 关联"
-msgstr "{} との関連付けを解除"
 
 msgid "资料来源"
 msgstr "作品情報のソース"
@@ -1374,9 +1368,12 @@ msgstr "エラーコード {}"
 msgid "高级设置（{}）"
 msgstr "詳細設定（{}）"
 
-msgid "共 {n} 条（最近 200 条）"
-msgid_plural "共 {n} 条（最近 200 条）"
-msgstr[0] "全 {n} 件（最新 200 件）"
+msgid "最近 {n} 条"
+msgid_plural "最近 {n} 条"
+msgstr[0] "最新 {n} 件"
+
+msgid "复制日志"
+msgstr "ログをコピー"
 
 msgid "另有 {n} 条通知"
 msgid_plural "另有 {n} 条通知"
@@ -1638,11 +1635,53 @@ msgstr "コアパッケージを読み込めません"
 msgid "请检查文件是否存在且可以访问。"
 msgstr "ファイルが存在し、アクセスできるか確認してください。"
 
-msgid "核心包已损坏"
-msgstr "コアパッケージが破損しています"
+msgid "无法打开核心包"
+msgstr "コアパッケージを開けません"
 
-msgid "文件不是有效的 zip 核心包。"
-msgstr "有効な zip 形式のコアパッケージではありません。"
+msgid "请选择完整的 ShinkiEMU 核心 ZIP 文件。"
+msgstr "完全な ShinkiEMU コアの ZIP ファイルを選んでください。"
+
+msgid "核心包缺少有效的 core.json，或清单与包内文件不一致。请重新下载完整的核心包。"
+msgstr "有効な core.json が見つからないか、マニフェストがパッケージの内容と一致しません。完全なコアパッケージを再ダウンロードしてください。"
+
+msgid "核心包与当前平台不匹配"
+msgstr "現在の環境に対応していないコアパッケージです"
+
+msgid "请选择与当前 Manager 的系统和 CPU 架构匹配的核心包。"
+msgstr "現在の Manager の OS と CPU アーキテクチャに対応したコアパッケージを選んでください。"
+
+msgid "当前 Manager 为 {host}，所选包为 {package}。请选择适用于 {host} 的核心包。"
+msgstr "現在の Manager は {host} 用で、選んだパッケージは {package} 用です。{host} 用のコアパッケージを選んでください。"
+
+msgid "核心与当前 Manager 的接口版本不兼容"
+msgstr "コアのインターフェースが現在の Manager と互換性を持ちません"
+
+msgid "请安装与当前 Manager 版本匹配的核心，或同时更新 Manager 和核心。"
+msgstr "現在の Manager と互換性のあるコアをインストールするか、Manager とコアの両方を更新してください。"
+
+msgid "此核心在当前平台不可用"
+msgstr "このコアは現在の環境では利用できません"
+
+msgid "请在核心页选择当前平台支持的核心。"
+msgstr "コア画面で現在の環境に対応したコアを選んでください。"
+
+msgid "当前 Manager 无法识别此核心"
+msgstr "現在の Manager ではこのコアを認識できません"
+
+msgid "请确认下载的是 ShinkiEMU 核心。如果核心刚刚发布，请更新 Manager 后重试。"
+msgstr "ShinkiEMU 用のコアを選んだか確認してください。新しく公開されたコアの場合は、Manager を更新してから再試行してください。"
+
+msgid "此核心版本无法安装"
+msgstr "このバージョンのコアはインストールできません"
+
+msgid "请选择适用于当前 Manager 和平台的正式核心版本。"
+msgstr "現在の Manager と環境に対応した正式版のコアを選んでください。"
+
+msgid "无法加载核心库"
+msgstr "コアライブラリを読み込めません"
+
+msgid "请安装与当前系统和 CPU 架构匹配的完整核心包。"
+msgstr "現在の OS と CPU アーキテクチャに対応した完全なコアパッケージをインストールしてください。"
 
 msgid "核心包过大"
 msgstr "コアパッケージが大きすぎます"
@@ -1664,9 +1703,6 @@ msgstr "このコアパッケージのインストールを拒否しました。
 
 msgid "核心包的文件清单无效"
 msgstr "コアパッケージのマニフェストが無効です"
-
-msgid "core.json 缺失、格式错误、ABI 不匹配或与包内文件不一致。"
-msgstr "core.json が見つからない、形式が正しくない、ABI が一致しない、またはパッケージの内容と一致しません。"
 
 msgid "核心包与所选核心不符"
 msgstr "コアパッケージが選択したコアと一致しません"
@@ -2193,9 +2229,6 @@ msgstr "このリリースを指定"
 
 msgid "正在获取发行版本…"
 msgstr "リリース一覧を取得中…"
-
-msgid "还没有发行版本数据"
-msgstr "リリース情報がまだありません"
 
 msgid "先获取版本列表，再指定用于匹配兼容性记录的发行版本。"
 msgstr "リリース一覧を取得してから、互換性レポートと照合するリリースを指定してください。"
@@ -3035,6 +3068,42 @@ msgstr "今すぐ許可"
 
 msgid "尚未关联作品资料。"
 msgstr "作品情報はまだ関連付けられていません。"
+
+msgid "解除关联"
+msgstr "作品の関連付けを解除"
+
+msgid "输入 VNDB vID 可直接关联，也可按作品名搜索。"
+msgstr "VNDB の vID を入力して関連付けるか、作品名で検索できます。"
+
+msgid "作品名称或 VNDB vID"
+msgstr "作品名または VNDB の vID"
+
+msgid "查找或关联"
+msgstr "検索・関連付け"
+
+msgid "未找到对应的 VNDB 作品"
+msgstr "対応する VNDB の作品が見つかりません"
+
+msgid "请在作品资料中输入 VNDB vID，或按作品名搜索并选择对应作品。"
+msgstr "作品情報で VNDB の vID を入力するか、作品名で検索してください。"
+
+msgid "作品资料关联有冲突"
+msgstr "作品情報の関連付けが一致しません"
+
+msgid "请核对已有绑定。确认要替换后，先解除关联，再输入正确的 VNDB vID。"
+msgstr "現在の関連付けを確認してください。変更する場合は関連付けを解除し、正しい VNDB の vID を入力してください。"
+
+msgid "请先关联 VNDB 作品"
+msgstr "先に VNDB の作品を関連付けてください"
+
+msgid "在游戏设置的作品资料页输入 VNDB vID 或搜索作品。"
+msgstr "ゲーム設定の作品情報で VNDB の vID を入力するか、作品名で検索してください。"
+
+msgid "缺少对应的 Bangumi 条目"
+msgstr "対応する Bangumi の項目がありません"
+
+msgid "请刷新已关联的作品资料，再试一次。"
+msgstr "関連付けた作品情報を更新して、もう一度お試しください。"
 
 msgid "管理作品资料…"
 msgstr "作品情報を管理…"

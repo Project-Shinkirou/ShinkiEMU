@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use metadata_runtime::{MetadataCommand, MetadataCommandKind, MetadataPayload, MetadataRuntime};
+use metadata_runtime::{MetadataCommand, MetadataCommandKind, MetadataPayload, MetadataRuntime, WorkMetadata};
 use platform_secret::ManagerSecretStore;
 use shinki_emu_manager::modal_service::ModalBridge;
 use shinki_emu_manager::{HostExit, HostWake, ManagerController, run_manager_with_initial_state};
@@ -93,18 +93,20 @@ use support::*;
 enum MetadataStatus {
     Message(String),
     Error(String),
+    ReleaseError(String),
 }
 
 impl MetadataStatus {
     fn text(&self) -> &str {
         match self {
-            Self::Message(message) | Self::Error(message) => message,
+            Self::Message(message) | Self::Error(message) | Self::ReleaseError(message) => message,
         }
     }
 }
 
 struct PendingMetadata {
     game_id: Option<String>,
+    fetching_releases: bool,
 }
 
 struct ShinkiEmuManagerController {
@@ -197,7 +199,7 @@ struct ShinkiEmuManagerController {
     patch_query: String,
     patch_sequence: u64,
     snackbar: snackbar::Snackbar,
-    pending_full_scan: Option<background::FullScan>,
+    pending_library_refresh: Option<background::LibraryRefresh>,
     pending_scan_roots: BTreeMap<PathBuf, bool>,
     library_scan: Option<background::LibraryScan>,
     prepare_progress: Option<owner::PrepareProgress>,
@@ -256,38 +258,8 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         Err(std::env::VarError::NotPresent) => "info".to_owned(),
         Err(error) => return Err(error.into()),
     };
-    let mut observability = roukaku_observability::HostObservabilityConfig::for_cli(filter);
-    observability.role = roukaku_observability::HostRole::Manager;
-    observability.console = cfg!(all(
-        debug_assertions,
-        not(any(target_os = "android", target_env = "ohos"))
-    ));
-    observability.log_dir = Some(data_dir.join("diagnostics"));
-    let _observability = std::sync::Arc::new(roukaku_observability::init_host(observability)?);
+    shinki_emu_manager::diagnostics::install(&data_dir.join("diagnostics"), &filter)?;
     shinki_emu_manager::startup::mark("process_entry");
-    let filter_guard = std::sync::Arc::downgrade(&_observability);
-    shinki_emu_manager_core::set_diagnostic_enabled(move |level, target| {
-        filter_guard
-            .upgrade()
-            .is_some_and(|guard| guard.external_enabled(level, target))
-    });
-    let emit_guard = std::sync::Arc::downgrade(&_observability);
-    shinki_emu_manager_core::set_diagnostic_emit(move |record| {
-        if let Some(guard) = emit_guard.upgrade()
-            && let Err(error) =
-                guard.record_external(record.level, &record.target, &record.event, record.fields)
-        {
-            tracing::error!(event = "shinki.emu.diagnostics.record_failed", error = %error);
-        }
-    });
-    let flush_guard = std::sync::Arc::downgrade(&_observability);
-    shinki_emu_manager_core::set_diagnostic_flush(move || {
-        if let Some(guard) = flush_guard.upgrade()
-            && let Err(error) = guard.flush()
-        {
-            tracing::error!(event = "shinki.emu.diagnostics.flush_failed", error = %error);
-        }
-    });
     let result = (|| {
         let mailbox = FrameMailbox::new();
         let controller = ShinkiEmuManagerController::open(mailbox.clone())?;

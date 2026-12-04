@@ -264,10 +264,8 @@ fn android_host_close_publishes_cancellation_before_waking_window_waiters() {
 #[test]
 fn android_host_first_frame_markers_reach_persisted_diagnostics_once() {
     let logs = tempfile::tempdir().unwrap();
-    let mut config = roukaku_observability::HostObservabilityConfig::for_cli("info");
-    config.console = false;
-    config.log_dir = Some(logs.path().to_owned());
-    let guard = roukaku_observability::init_host(config).unwrap();
+    use shinki_emu_manager::diagnostics;
+    diagnostics::install(logs.path(), "info").unwrap();
     let mut harness = Harness::new(None, false);
 
     for _ in 0..2 {
@@ -277,9 +275,7 @@ fn android_host_first_frame_markers_reach_persisted_diagnostics_once() {
         harness.mailbox.presented(frame.identity, frame.info).unwrap();
         harness.owner.close(epoch, Vec::new()).unwrap();
         assert!(harness.closed(epoch).error.is_none());
-        guard.flush().unwrap();
-
-        let text = std::fs::read_to_string(logs.path().join("roukaku.jsonl")).unwrap();
+        let text = std::fs::read_to_string(logs.path().join(diagnostics::FILE_NAME)).unwrap();
         let records: Vec<serde_json::Value> = text
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())

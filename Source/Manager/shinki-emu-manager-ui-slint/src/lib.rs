@@ -172,10 +172,14 @@ pub struct ReleaseViewModel {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SelectionViewModel {
     pub game: SelectedGameViewModel,
+    pub vndb_id: String,
+    pub has_work_link: bool,
     pub emulator_choices: Vec<ChoiceViewModel>,
     pub compat: CompatViewModel,
     pub releases: Vec<ReleaseViewModel>,
     pub pinned_release: String,
+    pub releases_busy: bool,
+    pub release_error: String,
     /// Other installed copies linked to the same VNDB work: `(game id, version label)`.
     pub other_versions: Vec<ChoiceViewModel>,
     pub history: Vec<PlaySessionViewModel>,
@@ -192,6 +196,8 @@ pub struct SelectionViewModel {
 pub struct SelectedGameViewModel {
     pub id: String,
     pub title: String,
+    pub folder_name: String,
+    pub release_title: String,
     pub engine: String,
     pub emulator: String,
     pub emulator_id: String,

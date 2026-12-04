@@ -24,7 +24,12 @@ pub(super) fn install<C: ManagerController>(wiring: &Wiring<C>) {
                 });
                 logs.set_count(i32::try_from(count).unwrap_or(i32::MAX));
             }
-            Err(error) => report_error(&window, &error),
+            Err(error) => {
+                let logs = window.global::<Logs>();
+                logs.set_text(describe_error(&error).title.into());
+                logs.set_count(0);
+                report_error(&window, &error);
+            }
         }
     });
 }
@@ -242,15 +247,13 @@ fn install_selection<C: ManagerController>(
         })
     });
     let w = wiring.clone();
-    selection.on_search_metadata(move |provider, query| {
-        w.run(|c| c.search_metadata(provider.as_str(), query.as_str()))
-    });
+    selection.on_search_metadata(move |query| w.run(|c| c.search_metadata(query.as_str())));
     let w = wiring.clone();
     selection.on_accept_match(move |candidate| w.run(|c| c.accept_match(candidate.as_str())));
     let w = wiring.clone();
-    selection.on_refresh_metadata(move |provider| w.run(|c| c.refresh_metadata(provider.as_str())));
+    selection.on_refresh_metadata(move || w.run(|c| c.refresh_metadata()));
     let w = wiring.clone();
-    selection.on_unlink_metadata(move |provider| w.run(|c| c.unlink_identity(provider.as_str())));
+    selection.on_unlink_metadata(move || w.run(|c| c.unlink_identity()));
 }
 
 fn game_id(

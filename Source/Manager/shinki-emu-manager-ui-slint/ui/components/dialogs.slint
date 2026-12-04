@@ -153,7 +153,7 @@ export component LogsOverlay {
                 }
             }
 
-            TextEdit {
+            log-text := TextEdit {
                 vertical-stretch: 1;
                 read-only: true;
                 font-family: "Consolas";
@@ -161,10 +161,27 @@ export component LogsOverlay {
                 text: Logs.text;
             }
 
-            MaterialText {
-                text: @tr("共 {n} 条（最近 200 条）" | "共 {n} 条（最近 200 条）" % Logs.count);
-                style: MaterialTypography.body-small;
-                color: MaterialPalette.on-surface-variant;
+            HorizontalLayout {
+                spacing: 8px;
+                MaterialText {
+                    horizontal-stretch: 1;
+                    text: Logs.count > 0 ? @tr("最近 {n} 条" | "最近 {n} 条" % Logs.count) : "";
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.on-surface-variant;
+                }
+                TextButton {
+                    text: @tr("刷新");
+                    clicked => { Logs.load(Logs.scope == "core" ? Logs.core : ""); }
+                }
+                TonalButton {
+                    text: @tr("复制日志");
+                    enabled: Logs.count > 0;
+                    clicked => {
+                        log-text.select-all();
+                        log-text.copy();
+                        log-text.clear-selection();
+                    }
+                }
             }
         }
     }

@@ -84,6 +84,7 @@ pub use cores::{
     parse_core_catalog,
 };
 pub use cover::{CoverFetcher, CoverPolicy};
+pub use fields::is_vndb_vn_id;
 pub use index::{
     IndexedFile, MAX_METADATA_FILE_BYTES, MAX_METADATA_TOTAL_BYTES, METADATA_INDEX_FILE,
     METADATA_INDEX_SCHEMA_VERSION, MetadataIndex, parse_metadata_index,
@@ -93,7 +94,9 @@ pub use matcher::{
     MATCHER_VERSION, MatchInput, match_metadata, normalize_title, unique_exact_match,
 };
 pub use model::*;
-pub use nextmoe::{DEFAULT_NEXTMOE_BASE_URL, NextmoeProvider, NextmoeProviderConfig};
+pub use nextmoe::{
+    DEFAULT_NEXTMOE_BASE_URL, NextmoeProvider, NextmoeProviderConfig, NextmoeWorkMatch,
+};
 pub use presets::{PRESET_DATABASE_SCHEMA_VERSION, Preset, PresetDatabase, parse_preset_database};
 pub use sync::{DEFAULT_METADATA_BASE_URL, MetadataSyncClient, SyncOutcome};
 pub use vndb::{VndbProvider, VndbProviderConfig, plain_description};

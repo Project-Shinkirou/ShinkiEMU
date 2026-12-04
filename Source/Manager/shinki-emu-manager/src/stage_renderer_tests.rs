@@ -186,15 +186,15 @@ fn vulkan_stage_handoff_reuses_texture_across_generations() {
                 .unwrap();
         }
         let frame_info = info(2, 2, 8, alpha);
-        let upload = |generation, rgb: [u8; 3]| {
+        let upload = |epoch, generation, rgb: [u8; 3]| {
             let [r, g, b] = rgb;
             let a = if alpha == FrameAlpha::Ignored { 17 } else { 255 };
             mailbox
-                .publish(lease([r, g, b, a].repeat(4), frame_info, 7, generation))
+                .publish(lease([r, g, b, a].repeat(4), frame_info, epoch, generation))
                 .unwrap();
         };
 
-        upload(1, [37, 73, 101]);
+        upload(7, 1, [37, 73, 101]);
         renderer.render(context()).unwrap();
         let first = renderer.take_stage_texture_update().unwrap().unwrap();
         let size = if scale { 4 } else { 2 };
@@ -204,7 +204,7 @@ fn vulkan_stage_handoff_reuses_texture_across_generations() {
             vec![[37, 73, 101, 255]; (size * size) as usize]
         );
 
-        upload(2, [193, 149, 83]);
+        upload(7, 2, [193, 149, 83]);
         renderer.render(context()).unwrap();
         assert!(renderer.take_stage_texture_update().unwrap().is_none());
         assert_eq!(renderer.output_texture.as_ref(), Some(&first.texture));
@@ -213,6 +213,25 @@ fn vulkan_stage_handoff_reuses_texture_across_generations() {
             read_pixels(context(), &first.texture),
             vec![[193, 149, 83, 255]; (size * size) as usize]
         );
+
+        for (epoch, render_between_sessions) in [(8, true), (9, false)] {
+            mailbox.clear(epoch - 1).unwrap();
+            if render_between_sessions {
+                renderer.render(context()).unwrap();
+                assert!(renderer.take_stage_texture_update().unwrap().is_none());
+            }
+            mailbox.activate(epoch).unwrap();
+            upload(epoch, 1, [71, 53, 31]);
+            renderer.render(context()).unwrap();
+            let next = renderer.take_stage_texture_update().unwrap().unwrap();
+            if scale {
+                assert_eq!(next.texture, first.texture);
+            }
+            assert_eq!(
+                read_pixels(context(), &next.texture),
+                vec![[71, 53, 31, 255]; (size * size) as usize]
+            );
+        }
     }
 }
 

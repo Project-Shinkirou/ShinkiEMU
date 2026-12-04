@@ -39,7 +39,8 @@ shinki-emu-steam = { path = "../../Providers/shinki-emu-steam", optional = true 
 shinki-emu-dlsite = { path = "../../Providers/shinki-emu-dlsite", optional = true }
 shinki-emu-dmm = { path = "../../Providers/shinki-emu-dmm", optional = true }
 open = "5.3"
-roukaku-observability = { workspace = true }
+object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "pe"] }
+file-rotate = "0.8.0"
 roukaku-media-core = { workspace = true }
 roukaku-platform.workspace = true
 roukaku-platform-common.workspace = true
@@ -69,6 +70,7 @@ slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "u
 thiserror.workspace = true
 tempfile.workspace = true
 tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url.workspace = true
 zeroize.workspace = true
 hassle-rs = "=0.12.0"

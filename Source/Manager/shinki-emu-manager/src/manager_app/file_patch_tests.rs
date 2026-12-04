@@ -800,6 +800,8 @@ fn malformed_receipt_requirements_block_import_and_retained_receipt_launch() {
 
         let mut reopened = super::recognition_tests::open(&root.path().join("manager"));
         reopened.set_host_wake(Arc::new(|| {}));
+        settle(&mut reopened, |app| !app.startup_busy());
+        reopened.refresh_library().unwrap();
         assert!(rejected_import(&mut reopened).contains("SHINKI_EMU_PATCH_INVALID_REQUEST"));
         assert!(reopened.library.game(&id).unwrap().is_none());
         drop(reopened);

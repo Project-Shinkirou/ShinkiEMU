@@ -611,7 +611,14 @@ impl Worker {
             .as_ref()
             .ok_or(provider::StoreError::SessionExpired)?
             .library()
-            .await?;
+            .await
+            .inspect_err(|error| {
+                tracing::warn!(
+                    event = "shinki.emu.manager.store_library_failed",
+                    provider = %self.selected_provider,
+                    error_code = error.code(),
+                );
+            })?;
         let games = self
             .games
             .iter()
@@ -625,16 +632,16 @@ impl Worker {
         Ok(())
     }
     async fn check_updates(&self) -> Result<(), provider::StoreError> {
-        self.shared
-            .update(|v| v.library_state = StoreLoadState::Loading);
         let session = self
             .session
             .as_ref()
             .ok_or(provider::StoreError::SessionExpired)?;
+        let owned: std::collections::BTreeSet<_> =
+            self.games.iter().map(|game| game.id.0.as_str()).collect();
         for i in self
             .installations
             .iter()
-            .filter(|i| i.provider == self.selected_provider)
+            .filter(|i| i.provider == self.selected_provider && owned.contains(i.title_id.as_str()))
         {
             let view = self.view();
             let options = provider::PlanOptions {
@@ -649,13 +656,25 @@ impl Worker {
                 ),
                 verify: true,
             };
-            let update = session
+            let update = match session
                 .has_update(
                     &provider::TitleId(i.title_id.clone()),
                     &i.directory,
                     options,
                 )
-                .await?;
+                .await
+            {
+                Ok(update) => update,
+                Err(error @ provider::StoreError::SessionExpired) => return Err(error),
+                Err(error) => {
+                    tracing::warn!(
+                        event = "shinki.emu.manager.store_update_check_failed",
+                        provider = %self.selected_provider,
+                        error_code = error.code(),
+                    );
+                    provider::UpdateState::Unknown
+                }
+            };
             self.shared.update(|v| {
                 if let Some(game) = v.games.iter_mut().find(|g| g.title_id == i.title_id) {
                     game.update_available = update == provider::UpdateState::Available;
@@ -663,8 +682,6 @@ impl Worker {
                 }
             });
         }
-        self.shared
-            .update(|v| v.library_state = StoreLoadState::Ready);
         Ok(())
     }
     async fn run_job(&mut self, job: Job) -> Result<(), provider::StoreError> {

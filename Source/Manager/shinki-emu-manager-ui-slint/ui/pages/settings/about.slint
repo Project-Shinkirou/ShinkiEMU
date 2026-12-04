@@ -1,6 +1,6 @@
 import { MaterialPalette, MaterialText, MaterialTypography, Icon, TextButton, HorizontalDivider, StateLayerArea } from "@material";
 import { AboutSlint, TextEdit } from "std-widgets.slint";
-import { AdapterSource, App, Onboarding } from "../../globals.slint";
+import { AdapterSource, App, Logs, Onboarding } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { PageScroll, SettingGroup } from "./common.slint";
 
@@ -136,6 +136,12 @@ export component AboutSection inherits PageScroll {
                 if App.android-about { AboutNav.open-licenses(false); }
                 else { App.open-path("third-party-notices"); }
             }
+        }
+        HorizontalDivider { }
+        LinkRow {
+            text: @tr("查看日志");
+            icon: Icons.history;
+            clicked => { Logs.show(""); }
         }
         HorizontalDivider { }
         if App.android-about : LinkRow {

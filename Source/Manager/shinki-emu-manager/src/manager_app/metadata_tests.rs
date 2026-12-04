@@ -71,6 +71,102 @@ fn record() -> MetadataRecord {
 }
 
 #[test]
+fn vndb_association_saves_cross_references_and_keeps_releases_scoped() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = controller(root.path());
+    add_game(&mut app, "first");
+    let (runtime, commands, completions) = MetadataRuntime::scripted();
+    app.metadata = runtime;
+    app.search_metadata("v1").unwrap();
+    let command = commands.try_recv().unwrap();
+    assert_eq!(command.provider, MetadataProviderId::Vndb);
+    assert!(matches!(command.kind, MetadataCommandKind::Fetch(id) if id == "v1"));
+    let mut nextmoe = record();
+    nextmoe.provider = MetadataProviderId::Nextmoe;
+    nextmoe.remote_id = "86".into();
+    completions.send(crate::metadata_runtime::MetadataCompletion {
+        request_id: command.request_id,
+        case_identity: command.case_identity,
+        provider: command.provider,
+        result: Ok(MetadataPayload::Fetch(Box::new(WorkMetadata {
+            vndb: record(),
+            nextmoe: Some(nextmoe),
+            bangumi_subject_id: Some(13),
+            cover: None,
+        }))),
+    }).unwrap();
+    app.poll_metadata().unwrap();
+    let linked = app.library.external_identities("first").unwrap();
+    let ids: Vec<_> = linked.iter()
+        .map(|identity| (identity.provider.as_str(), identity.remote_id.as_str()))
+        .collect();
+    assert_eq!(ids, [("bangumi", "13"), ("nextmoe", "86"), ("vndb", "v1")]);
+
+    releases(&mut app, "first", r#"[{"release_id":"r10","title":"Retail","released":null,"platforms":[]}]"#);
+    app.pin_release("r10").unwrap();
+    app.link_work("first", WorkMetadata {
+        vndb: record(),
+        nextmoe: None,
+        bangumi_subject_id: None,
+        cover: None,
+    }).unwrap();
+    assert_eq!(app.model().unwrap().selection.pinned_release, "r10");
+    assert_eq!(app.library.external_identities("first").unwrap().len(), 3);
+
+    let conflict = app.link_work("first", WorkMetadata {
+        vndb: record(),
+        nextmoe: None,
+        bangumi_subject_id: Some(14),
+        cover: None,
+    });
+    assert_eq!(conflict.unwrap_err(), "SHINKI_EMU_METADATA_ASSOCIATION_CONFLICT");
+    assert_eq!(app.model().unwrap().selection.pinned_release, "r10");
+
+    let mut new_work = record();
+    new_work.remote_id = "v5".into();
+    app.link_work("first", WorkMetadata {
+        vndb: new_work,
+        nextmoe: None,
+        bangumi_subject_id: None,
+        cover: None,
+    }).unwrap();
+    let selection = app.model().unwrap().selection;
+    assert_eq!(selection.vndb_id, "v5");
+    assert!(selection.pinned_release.is_empty());
+    assert!(selection.releases.is_empty());
+    assert_eq!(app.library.external_identities("first").unwrap().len(), 1);
+    app.unlink_identity().unwrap();
+    assert!(!app.model().unwrap().selection.has_work_link);
+}
+
+#[test]
+fn legacy_provider_link_needs_a_confirmed_reference_before_adding_vid() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = controller(root.path());
+    add_game(&mut app, "first");
+    let mut nextmoe = record();
+    nextmoe.provider = MetadataProviderId::Nextmoe;
+    nextmoe.remote_id = "86".into();
+    app.link_metadata("first", MetadataProviderId::Nextmoe, nextmoe.clone(), None).unwrap();
+    let previous = app.library.external_identities("first").unwrap();
+    let unconfirmed = app.link_work("first", WorkMetadata {
+        vndb: record(),
+        nextmoe: None,
+        bangumi_subject_id: None,
+        cover: None,
+    });
+    assert_eq!(unconfirmed.unwrap_err(), "SHINKI_EMU_METADATA_ASSOCIATION_CONFLICT");
+    assert_eq!(app.library.external_identities("first").unwrap(), previous);
+    app.link_work("first", WorkMetadata {
+        vndb: record(),
+        nextmoe: Some(nextmoe),
+        bangumi_subject_id: Some(13),
+        cover: None,
+    }).unwrap();
+    assert_eq!(app.model().unwrap().selection.vndb_id, "v1");
+}
+
+#[test]
 fn metadata_candidates_cannot_link_another_selected_game() {
     let root = tempfile::tempdir().unwrap();
     let mut app = controller(root.path());
@@ -97,21 +193,22 @@ fn metadata_search_rejects_invalid_input_and_overlapping_requests() {
     let root = tempfile::tempdir().unwrap();
     let mut app = controller(root.path());
     add_game(&mut app, "first");
-    assert!(app.search_metadata("vndb", "   ").is_err());
-    assert!(app.search_metadata("vndb", &"x".repeat(257)).is_err());
+    assert!(app.search_metadata("   ").is_err());
+    assert!(app.search_metadata(&"x".repeat(257)).is_err());
     assert!(app.pending_metadata.is_empty());
     app.pending_metadata.insert(
         "existing".into(),
         PendingMetadata {
             game_id: Some("first".into()),
+            fetching_releases: false,
         },
     );
     assert_eq!(
-        app.search_metadata("vndb", "Title").unwrap_err(),
+        app.search_metadata("Title").unwrap_err(),
         "SHINKI_EMU_METADATA_REQUEST_PENDING"
     );
     assert_eq!(
-        app.unlink_identity("vndb").unwrap_err(),
+        app.unlink_identity().unwrap_err(),
         "SHINKI_EMU_METADATA_REQUEST_PENDING"
     );
     assert!(app.model().unwrap().selection.metadata_busy);
@@ -126,10 +223,7 @@ fn metadata_linked_title_persists_and_unlink_hides_stale_snapshot() {
         app.apply_metadata_payload(
             Some("first"),
             MetadataProviderId::Vndb,
-            MetadataPayload::Fetch {
-                record: Box::new(record()),
-                cover: None,
-            },
+            MetadataPayload::fetched(record(), None),
         )
         .unwrap();
         assert_eq!(app.model().unwrap().selection.game.title, "Search result");
@@ -145,7 +239,7 @@ fn metadata_linked_title_persists_and_unlink_hides_stale_snapshot() {
         .unwrap();
     assert_eq!(app.model().unwrap().selection.game.title, "My title");
     app.library.set_game_user_title("first", None).unwrap();
-    app.unlink_identity("vndb").unwrap();
+    app.unlink_identity().unwrap();
     assert_eq!(app.model().unwrap().selection.game.title, "Imported folder");
     assert!(
         app.metadata_record("first", MetadataProviderId::Vndb)
@@ -153,7 +247,7 @@ fn metadata_linked_title_persists_and_unlink_hides_stale_snapshot() {
             .is_none()
     );
     assert_eq!(
-        app.refresh_metadata("vndb").unwrap_err(),
+        app.refresh_metadata().unwrap_err(),
         "SHINKI_EMU_METADATA_NOT_LINKED"
     );
 }
@@ -237,6 +331,8 @@ fn cached_work_titles_follow_live_language_without_changing_identity() {
         settings.language = locale.into();
         let model = app.set_appearance(settings).unwrap();
         assert_eq!(model.selection.game.title, expected);
+        assert_eq!(model.selection.game.folder_name, "first");
+        assert_eq!(model.selection.game.release_title, "Retail release");
         assert_eq!(model.patch.game.title, expected);
         assert_eq!(model.library.games[0].id, first_card);
         assert!(model.library.games.iter().any(|card| card.title == expected));
@@ -257,6 +353,7 @@ fn cached_work_titles_follow_live_language_without_changing_identity() {
     settings.language = "en".into();
     let model = app.set_appearance(settings).unwrap();
     assert_eq!(model.selection.game.title, "My title");
+    assert_eq!(model.selection.game.folder_name, "first");
     assert_eq!(model.patch.game.title, "My title");
     assert_eq!(app.game("first").unwrap().title, "Imported folder");
     assert_eq!(app.library.external_identities("first").unwrap(), identities);
@@ -332,6 +429,7 @@ fn release_selection_keeps_unknown_metadata_empty_and_allows_unpin() {
     let selection = app.pin_release("r10").unwrap().selection;
     assert_eq!(selection.releases[0].release_id, "r10");
     assert!(selection.releases[0].title.is_empty());
+    assert!(selection.game.release_title.is_empty());
     assert!(selection.releases[0].platforms.is_empty());
     assert_eq!(selection.releases[0].released, None);
     assert!(app.pin_release("").unwrap().selection.pinned_release.is_empty());
@@ -356,6 +454,7 @@ fn pinned_release_keeps_cached_details_when_refresh_omits_it() {
     assert_eq!(refreshed.pinned_release, "r10");
     assert_eq!(refreshed.releases.len(), 1);
     assert_eq!(refreshed.releases[0].title, "初回限定版・更新");
+    assert_eq!(refreshed.game.release_title, "初回限定版・更新");
     assert_eq!(refreshed.releases[0].released, None);
     assert!(refreshed.releases[0].platforms.is_empty());
 }
@@ -393,7 +492,7 @@ fn release_cache_and_pins_are_isolated_between_installed_copies() {
         add_game(&mut app, id);
         app.apply_metadata_payload(
             Some(id), MetadataProviderId::Vndb,
-            MetadataPayload::Fetch { record: Box::new(record()), cover: None },
+            MetadataPayload::fetched(record(), None),
         ).unwrap();
     }
     releases(&mut app, "retail",
@@ -419,9 +518,12 @@ fn release_cache_and_pins_are_isolated_between_installed_copies() {
     let selection = app.model().unwrap().selection;
     assert_eq!(selection.pinned_release, "r10");
     assert_eq!(selection.releases[0].title, "Retail");
+    assert_eq!(selection.game.folder_name, "retail");
+    assert_eq!(selection.game.release_title, "Retail");
     assert_eq!(selection.releases[0].released, None);
     assert!(selection.releases[0].platforms.is_empty());
     app.selected_case_id = Some("download".into());
     assert!(app.model().unwrap().selection.pinned_release.is_empty());
     assert!(app.model().unwrap().selection.releases.is_empty());
+    assert!(app.model().unwrap().selection.game.release_title.is_empty());
 }

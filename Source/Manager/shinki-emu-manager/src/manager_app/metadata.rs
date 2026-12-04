@@ -10,15 +10,6 @@ impl ShinkiEmuManagerController {
         Ok(format!("metadata-{prefix}-{}", self.metadata_sequence))
     }
 
-    pub(super) fn metadata_provider(value: &str) -> Result<MetadataProviderId, String> {
-        match value {
-            "vndb" => Ok(MetadataProviderId::Vndb),
-            "bangumi" => Ok(MetadataProviderId::Bangumi),
-            "nextmoe" => Ok(MetadataProviderId::Nextmoe),
-            _ => Err("SHINKI_EMU_METADATA_PROVIDER_INVALID".into()),
-        }
-    }
-
     /// Resolve the active primary metadata provider. In `"auto"` mode, Chinese
     /// UI users default to NextMoe while non-Chinese users default to VNDB.
     pub(super) fn effective_primary_metadata_provider(&self) -> MetadataProviderId {
@@ -74,9 +65,11 @@ impl ShinkiEmuManagerController {
             query.validate().map_err(|error| error.to_string())?;
         }
         let request_id = self.next_metadata_id(prefix)?;
-        let access_token = match provider {
-            MetadataProviderId::Bangumi => self.bangumi_token()?,
-            _ => None,
+        let fetching_releases = matches!(&kind, MetadataCommandKind::FetchReleases(_));
+        let access_token = if matches!(&kind, MetadataCommandKind::SyncBangumi(_)) {
+            self.bangumi_token()?
+        } else {
+            None
         };
         self.metadata.submit(MetadataCommand {
             request_id: request_id.clone(),
@@ -90,6 +83,7 @@ impl ShinkiEmuManagerController {
             request_id.clone(),
             PendingMetadata {
                 game_id: Some(game.game_id.clone()),
+                fetching_releases,
             },
         );
         self.metadata_status.remove(&game.game_id);
@@ -110,7 +104,7 @@ impl ShinkiEmuManagerController {
             if completion.case_identity != pending.game_id.as_deref().unwrap_or_default() {
                 return Err("SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
             }
-            let game_id = pending.game_id;
+            let PendingMetadata { game_id, fetching_releases } = pending;
             if self.metadata_sync.request.as_deref() == Some(completion.request_id.as_str()) {
                 self.metadata_sync.request = None;
                 let result = completion.result.and_then(|payload| match payload {
@@ -129,18 +123,21 @@ impl ShinkiEmuManagerController {
                 self.finish_auto_link(request, completion.result)?;
                 continue;
             }
-            match completion.result {
-                Ok(payload) => {
-                    self.apply_metadata_payload(game_id.as_deref(), completion.provider, payload)?
+            let result = completion.result.and_then(|payload| {
+                self.apply_metadata_payload(game_id.as_deref(), completion.provider, payload)
+            });
+            if let Err(error) = result {
+                if let Some(game_id) = game_id {
+                    let message = tr!("请求失败，请检查错误信息后重试").into();
+                    let status = if fetching_releases {
+                        MetadataStatus::ReleaseError(message)
+                    } else {
+                        MetadataStatus::Error(message)
+                    };
+                    self.metadata_status.insert(game_id, status);
                 }
-                Err(error) => {
-                    if let Some(game_id) = game_id {
-                        self.metadata_status
-                            .insert(game_id, MetadataStatus::Error(tr!("请求失败，请检查错误信息后重试").into()));
-                    }
-                    self.diagnostic = error;
-                    self.diagnostic_severity = "error";
-                }
+                self.diagnostic = error;
+                self.diagnostic_severity = "error";
             }
         }
         Ok(changed)
@@ -167,10 +164,10 @@ impl ShinkiEmuManagerController {
                 self.store_match_candidates(game_id, provider, records);
                 self.diagnostic.clear();
             }
-            MetadataPayload::Fetch { record, cover } => {
+            MetadataPayload::Fetch(work) => {
                 let game_id =
                     game_id.ok_or_else(|| "SHINKI_EMU_METADATA_REQUEST_UNKNOWN".to_owned())?;
-                let linked_title = self.link_metadata(game_id, provider, *record, cover)?;
+                let linked_title = self.link_work(game_id, *work)?;
                 self.metadata_status
                     .insert(game_id.into(), MetadataStatus::Message(tr!("已关联：{title}", title = linked_title)));
                 self.diagnostic.clear();
@@ -220,8 +217,78 @@ impl ShinkiEmuManagerController {
         }
     }
 
-    /// Store a fetched record as the game's linked identity and snapshot,
-    /// returning the linked title.
+    pub(super) fn link_work(&mut self, game_id: &str, work: WorkMetadata) -> Result<String, String> {
+        use shinki_emu_manager_core::{ExternalIdentityRecord, MetadataSnapshotRecord, MetadataSnapshotState};
+        if work.vndb.provider != MetadataProviderId::Vndb
+            || !shinki_emu_metadata::is_vndb_vn_id(&work.vndb.remote_id)
+            || work.nextmoe.as_ref().is_some_and(|record| record.provider != MetadataProviderId::Nextmoe)
+        {
+            return Err("SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
+        }
+        let title = if self.effective_primary_metadata_provider() == MetadataProviderId::Nextmoe {
+            work.nextmoe.as_ref().unwrap_or(&work.vndb)
+        } else {
+            &work.vndb
+        }.title.clone();
+        let now = unix_time_ms()?;
+        let identity = |provider: MetadataProviderId, remote_id: String| ExternalIdentityRecord {
+            game_id: game_id.into(),
+            provider: provider.as_str().into(),
+            remote_id,
+            provenance: if provider == MetadataProviderId::Vndb { "metadata-provider" } else { "vndb-reference" }.into(),
+            linked_at_unix_ms: now,
+        };
+        let mut records = Vec::new();
+        for record in std::iter::once(&work.vndb).chain(work.nextmoe.as_ref()) {
+            let row = identity(record.provider, record.remote_id.clone());
+            let snapshot = MetadataSnapshotRecord {
+                game_id: game_id.into(),
+                provider: row.provider.clone(),
+                remote_id: row.remote_id.clone(),
+                metadata_json: serde_json::to_string(record)
+                    .map_err(|_| "SHINKI_EMU_METADATA_SERIALIZATION")?,
+                fetched_at_unix_ms: now,
+                state: MetadataSnapshotState::Fresh,
+            };
+            records.push((row, Some(snapshot)));
+        }
+        if let Some(subject_id) = work.bangumi_subject_id.filter(|id| *id > 0) {
+            records.push((identity(MetadataProviderId::Bangumi, subject_id.to_string()), None));
+        }
+
+        let previous = self.library.external_identities(game_id).map_err(|error| error.to_string())?;
+        let old_vndb = Self::vndb_id(&previous);
+        let different_work = old_vndb.is_some_and(|id| id != work.vndb.remote_id);
+        if !different_work && previous.iter().any(|old| {
+            let incoming = records.iter().find(|(new, _)| new.provider == old.provider);
+            match incoming {
+                Some((new, _)) => new.remote_id != old.remote_id,
+                None => old_vndb.is_none(),
+            }
+        }) {
+            return Err("SHINKI_EMU_METADATA_ASSOCIATION_CONFLICT".into());
+        }
+        let reset_release = different_work || previous.is_empty();
+        self.library.save_work_association(game_id, &records, different_work, reset_release)
+            .map_err(|error| error.to_string())?;
+        if reset_release {
+            self.pinned_releases.remove(game_id);
+            self.releases.remove(game_id);
+        }
+        let cover_result = match &work.cover {
+            Some(cover) => store_cover(&self.data_dir, game_id, cover),
+            None if reset_release => remove_work_cover(&self.data_dir, game_id),
+            None => Ok(()),
+        };
+        if let Err(error) = cover_result {
+            tracing::warn!(event = "shinki.emu.metadata.cover_update_failed", diagnostic_code = %error);
+        }
+        self.match_candidates.retain(|_, (id, _)| id != game_id);
+        Ok(title)
+    }
+
+    /// Insert a provider record in tests covering provider selection and cached metadata.
+    #[cfg(test)]
     pub(super) fn link_metadata(
         &mut self,
         game_id: &str,
@@ -259,6 +326,7 @@ impl ShinkiEmuManagerController {
         Ok(linked_title)
     }
 
+    #[cfg(test)]
     pub(super) fn metadata_record(
         &self,
         game_id: &str,

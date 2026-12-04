@@ -129,10 +129,7 @@ fn unique_normalized_match_is_fetched_and_linked() {
     assert!(!h.app.auto_link_attempted.contains("first"));
     h.complete(
         fetch,
-        Ok(MetadataPayload::Fetch {
-            record: Box::new(record("v1", "Sakura no Uta", &[])),
-            cover: None,
-        }),
+        Ok(MetadataPayload::fetched(record("v1", "Sakura no Uta", &[]), None)),
     );
     assert_eq!(h.vndb_remote_id("first").as_deref(), Some("v1"));
     let identity = h.app.library.external_identities("first").unwrap();
@@ -157,10 +154,7 @@ fn sole_non_exact_candidate_is_fetched_and_linked() {
     assert!(h.vndb_remote_id("game").is_none());
     h.complete(
         fetch,
-        Ok(MetadataPayload::Fetch {
-            record: Box::new(record("v10", "Original title", &[])),
-            cover: None,
-        }),
+        Ok(MetadataPayload::fetched(record("v10", "Original title", &[]), None)),
     );
     assert_eq!(h.vndb_remote_id("game").as_deref(), Some("v10"));
     assert!(h.app.auto_link_attempted.contains("game"));
@@ -207,7 +201,7 @@ fn mismatched_fetch_identity_is_not_linked_or_marked_attempted() {
         }
         h.complete(
             fetch,
-            Ok(MetadataPayload::Fetch { record: Box::new(result), cover: None }),
+            Ok(MetadataPayload::fetched(result, None)),
         );
         assert!(h.vndb_remote_id("game").is_none());
         assert!(!h.app.auto_link_attempted.contains("game"));
@@ -229,10 +223,7 @@ fn a_link_saved_while_fetching_wins_over_the_automatic_candidate() {
     h.app.link_metadata("game", MetadataProviderId::Vndb, record("v20", "Chosen title", &[]), None).unwrap();
     h.complete(
         fetch,
-        Ok(MetadataPayload::Fetch {
-            record: Box::new(record("v10", "Original title", &[])),
-            cover: None,
-        }),
+        Ok(MetadataPayload::fetched(record("v10", "Original title", &[]), None)),
     );
     assert_eq!(h.vndb_remote_id("game").as_deref(), Some("v20"));
 }
@@ -315,13 +306,10 @@ fn manually_unlinked_games_are_not_linked_again_after_restart() {
         .apply_metadata_payload(
             Some("first"),
             MetadataProviderId::Vndb,
-            MetadataPayload::Fetch {
-                record: Box::new(record("v1", "AIR", &[])),
-                cover: None,
-            },
+            MetadataPayload::fetched(record("v1", "AIR", &[]), None),
         )
         .unwrap();
-    h.app.unlink_identity("vndb").unwrap();
+    h.app.unlink_identity().unwrap();
     assert!(h.vndb_remote_id("first").is_none());
     h.app.enqueue_auto_link().unwrap();
     assert!(h.submitted().is_none());
@@ -352,10 +340,7 @@ fn two_installed_copies_link_one_work_and_stay_independent() {
         let fetch = h.submitted().unwrap();
         h.complete(
             fetch,
-            Ok(MetadataPayload::Fetch {
-                record: Box::new(record("v1", "Air", &[])),
-                cover: None,
-            }),
+            Ok(MetadataPayload::fetched(record("v1", "Air", &[]), None)),
         );
     }
     linked.sort();
@@ -418,7 +403,7 @@ fn two_installed_copies_link_one_work_and_stay_independent() {
     assert_eq!(h.app.library.play_stats("download").unwrap().session_count, 0);
     assert_eq!(h.app.library.play_stats("retail").unwrap().session_count, 1);
 
-    h.app.unlink_identity("vndb").unwrap();
+    h.app.unlink_identity().unwrap();
     assert!(h.vndb_remote_id("retail").is_none());
     assert_eq!(h.vndb_remote_id("download").as_deref(), Some("v1"));
     assert!(h
@@ -463,7 +448,7 @@ fn request_error_stops_the_batch_without_marking() {
     assert!(h.app.model().unwrap().selection.metadata_busy);
     h.complete(retried, Err("SHINKI_EMU_METADATA_RATE_LIMITED".into()));
     assert!(h.app.model().unwrap().selection.metadata_error);
-    h.app.search_metadata("vndb", "Air").unwrap();
+    h.app.search_metadata("Air").unwrap();
     let manual = h.submitted().unwrap();
     assert!(!h.app.model().unwrap().selection.metadata_error);
     h.complete(manual, Ok(MetadataPayload::Search(Vec::new())));
@@ -481,7 +466,7 @@ fn manual_request_removes_a_waiting_game_from_the_queue() {
     let first = h.submitted().unwrap();
     assert_eq!(h.app.auto_link_queue, ["b"]);
     h.app.selected_case_id = Some("b".into());
-    h.app.search_metadata("vndb", "Kanon").unwrap();
+    h.app.search_metadata("Kanon").unwrap();
     assert!(h.app.auto_link_queue.is_empty());
     let manual = h.submitted().unwrap();
     h.complete(first, Ok(MetadataPayload::Search(Vec::new())));
@@ -520,12 +505,11 @@ fn release_fetch_completion_targets_its_install_and_failed_refresh_keeps_pin() {
     h.app.apply_metadata_payload(
         Some("retail"),
         MetadataProviderId::Vndb,
-        MetadataPayload::Fetch {
-            record: Box::new(record("v1", "Air", &[])),
-            cover: None,
-        },
+        MetadataPayload::fetched(record("v1", "Air", &[]), None),
     ).unwrap();
-    assert!(h.app.fetch_releases().unwrap().selection.metadata_busy);
+    let fetching = h.app.fetch_releases().unwrap().selection;
+    assert!(fetching.metadata_busy);
+    assert!(fetching.releases_busy);
     let command = h.submitted().unwrap();
     assert!(matches!(&command.kind, MetadataCommandKind::FetchReleases(id) if id == "v1"));
     h.app.selected_case_id = Some("download".into());
@@ -549,6 +533,12 @@ fn release_fetch_completion_targets_its_install_and_failed_refresh_keeps_pin() {
     assert_eq!(selected.pinned_release, "r10");
     assert_eq!(selected.releases[0].title, title);
     assert!(!selected.metadata_busy);
+    assert!(!selected.releases_busy);
+    assert!(!selected.metadata_error);
+    assert_eq!(
+        selected.release_error,
+        shinki_emu_manager_ui_slint::tr!("请求失败，请检查错误信息后重试")
+    );
     assert_eq!(h.app.library.game_release("download").unwrap(), None);
 }
 
@@ -576,10 +566,12 @@ fn chinese_locale_defaults_to_nextmoe_and_auto_links_work() {
     assert!(matches!(&fetch.kind, MetadataCommandKind::Fetch(id) if id == "86"));
     h.complete(
         fetch,
-        Ok(MetadataPayload::Fetch {
-            record: Box::new(nextmoe_record),
+        Ok(MetadataPayload::Fetch(Box::new(WorkMetadata {
+            vndb: record("v4", "CLANNAD", &[]),
+            nextmoe: Some(nextmoe_record),
+            bangumi_subject_id: Some(13),
             cover: None,
-        }),
+        }))),
     );
     let linked = h
         .app
@@ -590,6 +582,7 @@ fn chinese_locale_defaults_to_nextmoe_and_auto_links_work() {
         .find(|identity| identity.provider == "nextmoe")
         .map(|identity| identity.remote_id);
     assert_eq!(linked.as_deref(), Some("86"));
+    assert_eq!(h.vndb_remote_id("clannad").as_deref(), Some("v4"));
 
     // Explicit provider override persists and overrides auto locale detection.
     let view = h.app.set_primary_metadata_provider("vndb").unwrap();

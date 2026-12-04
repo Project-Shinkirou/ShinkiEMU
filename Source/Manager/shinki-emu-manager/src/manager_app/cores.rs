@@ -10,7 +10,8 @@ use shinki_emu_manager_ui_slint::{
     describe_error,
 };
 use shinki_emu_metadata::{CoreCatalogEntry, CoreIdentity};
-use std::io::{self, BufRead, Seek, SeekFrom};
+use shinki_emu_manager::diagnostics;
+use std::io::{self, Read, Seek, SeekFrom};
 
 /// One 全部更新 run: every member ends succeeded, failed or cancelled.
 #[derive(Debug, Default)]
@@ -430,6 +431,9 @@ impl ShinkiEmuManagerController {
         }
         let stem = core_package::stage_local_package(source, &pending, |directory, stem, manifest| {
             recognition::package_library(directory, stem, manifest).map(|_| ()).map_err(str::to_owned)
+        })
+        .inspect_err(|error| {
+            tracing::warn!(event = "shinki.emu.manager.core_install_failed", diagnostic_code = %error);
         })?;
         if cfg!(target_os = "android") {
             self.plugin_errors.remove(&stem);
@@ -449,10 +453,17 @@ impl ShinkiEmuManagerController {
         }
         self.core_failures
             .get(plugin_id)
-            .map(|raw| CoreDownloadViewModel {
-                phase: "failed".into(),
-                error: describe_error(raw).title,
-                ..CoreDownloadViewModel::default()
+            .map(|raw| {
+                let message = describe_error(raw);
+                CoreDownloadViewModel {
+                    phase: "failed".into(),
+                    error: if message.detail.is_empty() {
+                        message.title
+                    } else {
+                        format!("{}\n{}", message.title, message.detail)
+                    },
+                    ..CoreDownloadViewModel::default()
+                }
             })
             .unwrap_or_default()
     }
@@ -666,16 +677,13 @@ impl ShinkiEmuManagerController {
                     }
                 }
                 Err(error) => {
-                    let reason = describe_error(&error).title;
+                    let title = describe_error(&error).title;
                     self.core_failures.insert(done.plugin_id.clone(), error);
                     match batch {
                         Some(batch) => {
                             batch.failed.insert(done.plugin_id);
                         }
-                        None => self.show_snackbar(
-                            tr!("核心下载失败：{reason}", reason = reason),
-                            None,
-                        ),
+                        None => self.show_snackbar(title, None),
                     }
                 }
             }
@@ -740,46 +748,31 @@ impl ShinkiEmuManagerController {
     /// Filter diagnostics directly by directory stem, or by ID for a bundled
     /// core without a package directory. An empty filter returns all logs.
     pub(super) fn log_text(&self, core: &str) -> Result<(String, usize), String> {
-        let path = self.data_dir.join("diagnostics").join("roukaku.jsonl");
-        let mut file = match fs::File::open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok((String::new(), 0));
-            }
-            Err(_) => return Err("SHINKI_EMU_LOG_READ".into()),
-        };
-        let len = file.metadata().map_err(|_| "SHINKI_EMU_LOG_READ")?.len();
-        let start = len.saturating_sub(1024 * 1024);
-        file.seek(SeekFrom::Start(start))
-            .map_err(|_| "SHINKI_EMU_LOG_READ")?;
-        let mut reader = io::BufReader::new(file);
-        if start != 0 {
-            let mut discarded = String::new();
-            reader
-                .read_line(&mut discarded)
-                .map_err(|_| "SHINKI_EMU_LOG_READ")?;
-        }
-        let mut kept = Vec::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) => break,
-                Ok(_) => {}
-                Err(_) => return Err("SHINKI_EMU_LOG_READ".into()),
-            }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-                continue;
+        const MAX_LINES: usize = 200;
+        // Keep the snapshot small enough to copy through Android's clipboard service.
+        let mut remaining = 256 * 1024;
+        let mut lines = Vec::new();
+        let directory = self.data_dir.join("diagnostics");
+        for archive in 0..=diagnostics::ARCHIVES {
+            let name = if archive == 0 {
+                diagnostics::FILE_NAME.to_owned()
+            } else {
+                format!("{}.{archive}", diagnostics::FILE_NAME)
             };
-            if core.is_empty() || log_matches_core(&value, core) {
-                kept.push(render_log_line(&value));
+            let tail = read_log_tail(&directory.join(name), &mut remaining)
+                .map_err(|_| "SHINKI_EMU_LOG_READ")?;
+            lines.extend(
+                tail.rsplit(|&byte| byte == b'\n')
+                    .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+                    .filter(|value| core.is_empty() || log_matches_core(value, core))
+                    .take(MAX_LINES - lines.len())
+                    .map(|value| render_log_line(&value)),
+            );
+            if remaining == 0 || lines.len() == MAX_LINES {
+                break;
             }
         }
-        let count = kept.len();
-        let skip = count.saturating_sub(200);
-        let mut lines = kept.split_off(skip);
-        lines.reverse();
-        Ok((lines.join("\n"), count))
+        Ok((lines.join("\n"), lines.len()))
     }
 
     pub(super) fn engine_action(&mut self, control: u32) -> Result<(), String> {
@@ -842,6 +835,30 @@ fn text_mentions_core(text: &str, core: &str) -> bool {
         })
 }
 
+fn read_log_tail(path: &Path, remaining: &mut u64) -> io::Result<Vec<u8>> {
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let end = file.metadata()?.len();
+    let size = end.min(*remaining);
+    file.seek(SeekFrom::Start(end - size))?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(size).read_to_end(&mut bytes)?;
+    *remaining -= size;
+    if let Some(last) = bytes.iter().rposition(|&byte| byte == b'\n') {
+        bytes.truncate(last);
+    } else {
+        bytes.clear();
+    }
+    if end > size {
+        let start = bytes.iter().position(|&byte| byte == b'\n').map_or(bytes.len(), |i| i + 1);
+        bytes.drain(..start);
+    }
+    Ok(bytes)
+}
+
 fn log_matches_core(value: &serde_json::Value, core: &str) -> bool {
     log_event(value).is_some_and(|event| event.contains(core))
         || log_fields(value).is_some_and(|fields| json_contains_core(fields, core))
@@ -859,11 +876,7 @@ fn render_log_line(value: &serde_json::Value) -> String {
         .get("timestamp")
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
-    let stamp = if timestamp.len() >= 19 {
-        timestamp[5..19].replace('T', " ")
-    } else {
-        timestamp.replace('T', " ")
-    };
+    let stamp = timestamp.replace('T', " ");
     let level = value
         .get("level")
         .and_then(serde_json::Value::as_str)
@@ -939,10 +952,10 @@ mod tests {
     #[test]
     fn log_text_filters_by_core_and_counts_all() {
         let root = tempfile::tempdir().unwrap();
-        let diagnostics = root.path().join("diagnostics");
-        fs::create_dir_all(&diagnostics).unwrap();
+        let directory = root.path().join("diagnostics");
+        fs::create_dir_all(&directory).unwrap();
         fs::write(
-            diagnostics.join("roukaku.jsonl"),
+            directory.join(diagnostics::FILE_NAME),
             concat!(
                 r#"{"timestamp":"2024-01-02T03:04:05.000Z","level":"INFO","event":"alpha","fields":{"x":"1"}}"#,
                 "\n",
@@ -961,8 +974,12 @@ mod tests {
         .unwrap();
         let (_, count) = app.log_text("shinki_emu_rfvp.dll").unwrap();
         assert_eq!(count, 1);
-        let (_, count_all) = app.log_text("").unwrap();
-        assert_eq!(count_all, 3);
+        let archive = directory.join(format!("{}.1", diagnostics::FILE_NAME));
+        fs::write(archive, "{\"event\":\"archived\"}\n").unwrap();
+        let (log, count_all) = app.log_text("").unwrap();
+        assert_eq!(count_all, 4);
+        assert!(log.lines().next().unwrap().contains("gamma"));
+        assert!(log.lines().last().unwrap().contains("archived"));
     }
 
     use crate::core_download::{
@@ -1248,7 +1265,7 @@ mod tests {
         assert!(selected.removable);
         let diagnostics = root.path().join("diagnostics");
         fs::create_dir_all(&diagnostics).unwrap();
-        fs::write(diagnostics.join("roukaku.jsonl"), concat!(
+        fs::write(diagnostics.join(diagnostics::FILE_NAME), concat!(
             r#"{"event":"keep-log","fields":{"path":"cores/shinki_emu_alpha/shinki_emu_alpha.dll"}}"#,
             "\n",
             r#"{"event":"remove-log","fields":{"path":"cores/shinki_emu_alpha_old/shinki_emu_alpha_old.dll"}}"#,
@@ -1307,7 +1324,7 @@ mod tests {
         let notice = model.notices.items.iter().find(|notice| notice.core == id).unwrap();
         let diagnostics = root.path().join("diagnostics");
         fs::create_dir_all(&diagnostics).unwrap();
-        fs::write(diagnostics.join("roukaku.jsonl"), concat!(
+        fs::write(diagnostics.join(diagnostics::FILE_NAME), concat!(
             r#"{"event":"invalid-package","fields":{"core":"rfvp"}}"#, "\n",
             r#"{"event":"working-package","fields":{"core":"shinki_emu_alpha"}}"#, "\n",
         )).unwrap();

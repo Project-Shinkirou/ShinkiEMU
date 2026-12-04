@@ -144,13 +144,7 @@ impl ManagerController for ShinkiEmuManagerController {
 
     #[cfg(target_os = "android")]
     fn android_storage_access_changed(&mut self) -> Result<ManagerViewModel, String> {
-        self.saf_paths.clear();
-        // This is a local rescan, not the user-initiated metadata refresh action.
-        self.pending_full_scan.get_or_insert(background::FullScan::Initial);
-        if matches!(self.startup_state, background::StartupState::Failed(_)) {
-            self.startup_state = background::StartupState::Ready;
-        }
-        self.pump_library_scan();
+        self.refresh_android_game_paths()?;
         self.model()
     }
     fn remove_library_root(&mut self, path: &str) -> Result<ManagerViewModel, String> {
@@ -364,20 +358,20 @@ impl ManagerController for ShinkiEmuManagerController {
         ShinkiEmuManagerController::leave_game(self)
     }
 
-    fn search_metadata(&mut self, provider: &str, query: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::search_metadata(self, provider, query)
+    fn search_metadata(&mut self, query: &str) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::search_metadata(self, query)
     }
 
-    fn refresh_metadata(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::refresh_metadata(self, provider)
+    fn refresh_metadata(&mut self) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::refresh_metadata(self)
     }
 
     fn accept_match(&mut self, candidate_id: &str) -> Result<ManagerViewModel, String> {
         ShinkiEmuManagerController::accept_match(self, candidate_id)
     }
 
-    fn unlink_identity(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::unlink_identity(self, provider)
+    fn unlink_identity(&mut self) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::unlink_identity(self)
     }
 
     fn update_bangumi_play_status(

@@ -374,6 +374,12 @@ pub(super) fn package_library(
     stem: &str,
     manifest: &core_package::CoreManifest,
 ) -> Result<(PathBuf, String), &'static str> {
+    if core_catalog::lookup(&manifest.plugin_id).is_none() {
+        return Err("SHINKI_EMU_CORE_UNKNOWN_PLUGIN");
+    }
+    if !supports_installed_packages(&manifest.plugin_id) {
+        return Err("SHINKI_EMU_CORE_UNSUPPORTED_TARGET");
+    }
     if !allows_installed_release(&manifest.plugin_id, &manifest.version, manifest.identity.as_ref()) {
         return Err("SHINKI_EMU_CORE_PACKAGE_RELEASE_UNSUPPORTED: install a compatible core release");
     }
@@ -387,7 +393,7 @@ pub(super) fn package_library(
     #[cfg(not(target_os = "android"))]
     let eligible = fs::symlink_metadata(&library).is_ok_and(|metadata| metadata.is_file());
     if !eligible {
-        return Err("SHINKI_EMU_CORE_UNSUPPORTED_TARGET");
+        return Err("SHINKI_EMU_CORE_PACKAGE_BINARY");
     }
     Ok((library, expected_stem))
 }

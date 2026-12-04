@@ -335,10 +335,10 @@ pub trait ManagerController: 'static {
     fn release_inputs(&mut self) -> Result<(), String>;
     fn launch(&mut self, case_id: &str) -> Result<ManagerViewModel, String>;
     fn leave_game(&mut self) -> Result<ManagerViewModel, String>;
-    fn search_metadata(&mut self, provider: &str, query: &str) -> Result<ManagerViewModel, String>;
-    fn refresh_metadata(&mut self, _provider: &str) -> Result<ManagerViewModel, String>;
+    fn search_metadata(&mut self, query: &str) -> Result<ManagerViewModel, String>;
+    fn refresh_metadata(&mut self) -> Result<ManagerViewModel, String>;
     fn accept_match(&mut self, _candidate_id: &str) -> Result<ManagerViewModel, String>;
-    fn unlink_identity(&mut self, _provider: &str) -> Result<ManagerViewModel, String>;
+    fn unlink_identity(&mut self) -> Result<ManagerViewModel, String>;
     fn update_bangumi_play_status(
         &mut self,
         _status: &str,

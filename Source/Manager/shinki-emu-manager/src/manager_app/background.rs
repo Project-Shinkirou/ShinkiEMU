@@ -46,14 +46,14 @@ pub(super) enum StartupState {
     OwnerFailed(String),
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum FullScan {
-    Initial,
-    Refresh,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LibraryRefresh {
+    Manual,
+    RootsChanged,
 }
 
 pub(super) enum LibraryScan {
-    Full(FullScan),
+    Refresh(LibraryRefresh),
     Roots(BTreeMap<PathBuf, bool>),
     #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
     Optical(OpticalVolume),
@@ -165,9 +165,9 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_PREPARE_RESTART_REQUIRED".into());
         }
         if !matches!(self.startup_state, StartupState::Failed(_))
-            || (self.pending_full_scan.is_none() && self.pending_scan_roots.is_empty())
+            || (self.pending_library_refresh.is_none() && self.pending_scan_roots.is_empty())
         {
-            self.pending_full_scan = Some(FullScan::Refresh);
+            self.pending_library_refresh = Some(LibraryRefresh::Manual);
         }
         self.startup_state = StartupState::Ready;
         self.pump_library_scan();
@@ -223,17 +223,25 @@ impl ShinkiEmuManagerController {
         self.pump_library_scan();
     }
 
-    pub(super) fn forget_queued_root(&mut self, root: &Path) {
+    pub(super) fn library_root_removed(&mut self, root: &Path) {
         self.clear_unrecognized_offer(Some(root));
         self.pending_scan_roots.remove(root);
-        if let Some(LibraryScan::Roots(roots)) = &mut self.library_scan
-            && roots.remove(root).is_some()
-        {
-            self.pending_scan_roots.append(roots);
-            if let Some(cancel) = &self.scan_cancel {
-                cancel.cancel();
+        self.pending_library_refresh.get_or_insert(LibraryRefresh::RootsChanged);
+        let restart_scan = match &mut self.library_scan {
+            Some(LibraryScan::Roots(roots)) => {
+                let removed = roots.remove(root).is_some();
+                if removed {
+                    self.pending_scan_roots.append(roots);
+                }
+                removed
             }
+            Some(LibraryScan::Refresh(_)) => true,
+            _ => false,
+        };
+        if restart_scan && let Some(cancel) = &self.scan_cancel {
+            cancel.cancel();
         }
+        self.pump_library_scan();
     }
 
     pub(super) fn admit_unrecognized_root(&mut self, root: UnrecognizedRoot) -> Result<ManagerViewModel, String> {
@@ -319,25 +327,29 @@ impl ShinkiEmuManagerController {
         if !matches!(self.startup_state, StartupState::Ready) || !self.can_refresh_library() {
             return false;
         }
-        if let Some(full) = self.pending_full_scan.take() {
+        if let Some(refresh) = self.pending_library_refresh.take() {
+            let kind = match refresh {
+                LibraryRefresh::Manual => ScanKind::Full,
+                LibraryRefresh::RootsChanged => ScanKind::RootsOnly,
+            };
             let result = self.scan_roots().and_then(|mut paths| {
                 // A newly chosen root needs import (including patch receipts),
-                // not the startup pass over roots already in the library.
+                // independently of a refresh over roots already in the library.
                 paths.retain(|path| !self.pending_scan_roots.contains_key(path));
-                self.begin_scan(ScanKind::Full, paths)
+                self.begin_scan(kind, paths)
             });
             match result {
                 Ok(()) if matches!(self.startup_state, StartupState::Scanning(_)) => {
-                    self.library_scan = Some(LibraryScan::Full(full));
+                    self.library_scan = Some(LibraryScan::Refresh(refresh));
                     return true;
                 }
-                Ok(()) if matches!(full, FullScan::Refresh) && self.pending_scan_roots.is_empty() => {
+                Ok(()) if refresh == LibraryRefresh::Manual && self.pending_scan_roots.is_empty() => {
                     self.show_snackbar(tr!("资料库已是最新"), None);
                     return true;
                 }
                 Ok(()) => {}
                 Err(error) => {
-                    self.pending_full_scan = Some(full);
+                    self.pending_library_refresh = Some(refresh);
                     self.scan_failed(error);
                     return true;
                 }
@@ -394,6 +406,9 @@ impl ShinkiEmuManagerController {
         }
         if !self.cores_ready() {
             return Err("SHINKI_EMU_CORES_NOT_READY".into());
+        }
+        if kind == ScanKind::RootsOnly && paths.is_empty() {
+            return Ok(());
         }
         #[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))), allow(unused_mut))]
         let mut games = self
@@ -494,7 +509,7 @@ impl ShinkiEmuManagerController {
                             let io_error = report.has_io_error();
                             match self.apply_scan_report(kind, report, scan.as_ref()) {
                                 Ok(added) => {
-                                    let refresh = matches!(scan, Some(LibraryScan::Full(FullScan::Refresh)));
+                                    let refresh = matches!(scan, Some(LibraryScan::Refresh(LibraryRefresh::Manual)));
                                     if scan.is_some() && traversal_limited && added > 0 {
                                         self.show_snackbar(tr!("已识别 {added} 部新作品；部分目录未扫描", added = added), None);
                                     } else if added > 0 {
@@ -537,7 +552,9 @@ impl ShinkiEmuManagerController {
         if self.patch_import.take().is_some() {
             self.patch_import_failed("SHINKI_EMU_SCAN_CANCELLED".into());
         }
-        if !matches!(scan, Some(LibraryScan::Roots(roots)) if roots.is_empty()) {
+        if self.pending_library_refresh.is_none()
+            && !matches!(scan, Some(LibraryScan::Roots(roots)) if roots.is_empty())
+        {
             self.show_snackbar(tr!("已取消扫描"), None);
         }
     }
@@ -557,7 +574,7 @@ impl ShinkiEmuManagerController {
 
     fn requeue_library_scan(&mut self, scan: Option<LibraryScan>) {
         match scan {
-            Some(LibraryScan::Full(full)) => self.pending_full_scan = Some(full),
+            Some(LibraryScan::Refresh(refresh)) => self.pending_library_refresh = Some(refresh),
             Some(LibraryScan::Roots(roots)) => {
                 for root in roots.into_keys() {
                     self.pending_scan_roots.entry(root).or_insert(false);
@@ -650,7 +667,7 @@ impl ShinkiEmuManagerController {
         } else {
             None
         };
-        let update_missing = automatic.is_none();
+        let update_missing = automatic.is_none() && kind != ScanKind::RootsOnly;
         #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
         let update_missing = update_missing && optical.is_none();
         tracing::info!(
