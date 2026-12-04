@@ -201,6 +201,8 @@ export component GameSettingsPage inherits FocusScope {
 
         property <length> pad: root.compact ? Theme.space-lg : Theme.space-xl;
         property <length> column: min(self.visible-width - 2 * self.pad, root.content-max);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
         content-height: content.preferred-height;
 
         content := VerticalLayout {

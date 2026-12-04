@@ -426,9 +426,11 @@ fn selection(d: &Data, m: &mut ManagerViewModel) {
         folder_name: LONG_JA.into(),
         release_title: "初回限定版".into(),
         engine: "KiriKiri Z".into(),
+        engine_id: "krkr".into(),
         emulator: "krkr2".into(),
         emulator_id: "krkr2".into(),
         launchable: true,
+        missing_core: false,
         problem: String::new(),
         provider_access: String::new(),
         play_time: "1 h".into(),
@@ -635,9 +637,11 @@ fn states() -> Vec<(&'static str, Setup)> {
                 id: "g03".into(),
                 title: "Clockwork Garden".into(),
                 engine: "SiglusEngine".into(),
+                engine_id: "siglus".into(),
                 emulator: String::new(),
                 emulator_id: String::new(),
                 launchable: false,
+                missing_core: true,
                 problem: "已识别引擎，缺少兼容核心".into(),
                 developer: LONG_DEV_EN.into(),
                 description: "合成的缺核心详情，用于检查启动按钮和安装入口。".into(),
@@ -946,8 +950,28 @@ fn every_page_renders_stable_frames() {
             {
                 exercise_onboarding_storage(&adapter, &software, (width, height), save);
             }
+            if width < 600
+                && (only.is_empty() || only.iter().any(|p| "cores/touch-scroll".starts_with(p)))
+            {
+                exercise_core_touch_scroll(&adapter, &software);
+            }
             if only.is_empty() || only.iter().any(|p| "cores/list".starts_with(p)) {
                 exercise_core_list(&adapter, &software, (width, height), save);
+            }
+            if only.is_empty()
+                || only
+                    .iter()
+                    .any(|p| "game-settings/metadata-releases".starts_with(p))
+            {
+                exercise_metadata_releases(&adapter, &software, (width, height));
+            }
+            if width < 600
+                && (only.is_empty()
+                    || only
+                        .iter()
+                        .any(|p| "in-game/opening-rotation".starts_with(p)))
+            {
+                exercise_opening_rotation(&adapter, &software);
             }
             for (id, setup) in states() {
                 if !only.is_empty() && !only.iter().any(|p| id.starts_with(p.as_str())) {
@@ -1097,6 +1121,241 @@ fn swipe(software: &MinimalSoftwareWindow, x: f32, y: f32, dx: f32, dy: f32) {
         LogicalPosition::new(x + dx, y + dy),
         TouchPhase::Ended,
     );
+}
+
+fn exercise_opening_rotation(adapter: &SlintManagerAdapter, software: &MinimalSoftwareWindow) {
+    use i_slint_core::lengths::LogicalEdges;
+    use shinki_emu_manager_ui_slint::MaterialWindowAdapter;
+
+    reset(adapter);
+    let mut model = base();
+    model.session.phase = "opening".into();
+    model.session.launch_title = LONG_EN.into();
+    adapter.apply(&model);
+    let window = adapter.window();
+    let material = window.global::<MaterialWindowAdapter>();
+    let session = window.global::<Session>();
+    material.set_touch(true);
+    session.set_android_game_window(true);
+    adapter.set_session_active(true);
+
+    let bounds = |label: &str| {
+        let item = labeled_item(software, |name| name == label)
+            .unwrap_or_else(|| panic!("launch control is not visible: {label}"));
+        let geometry = item.geometry();
+        (item.map_to_native_window(geometry.origin), geometry.size)
+    };
+    let layouts = [
+        (360, 840, LogicalEdges::new(32.0, 24.0, 0.0, 0.0)),
+        (840, 360, LogicalEdges::new(16.0, 32.0, 38.0, 18.0)),
+        (700, 300, LogicalEdges::new(12.0, 32.0, 38.0, 18.0)),
+    ];
+    let window_inner = WindowInner::from_pub(software.window());
+    for (width, height, insets) in layouts {
+        window_inner.set_window_item_safe_area(insets);
+        render(software, width, height);
+        for label in [tr!("封面"), LONG_EN, tr!("正在启动"), tr!("取消")] {
+            let (origin, size) = bounds(label);
+            assert!(
+                origin.x >= insets.left
+                    && origin.y >= insets.top
+                    && origin.x + size.width <= width as f32 - insets.right
+                    && origin.y + size.height <= height as f32 - insets.bottom,
+                "{label} is clipped at {width}x{height} with {insets:?}"
+            );
+        }
+        let (cover, size) = bounds(tr!("封面"));
+        let (title, _) = bounds(LONG_EN);
+        if width > height {
+            assert!(
+                cover.x + size.width <= title.x,
+                "launch details fit beside the cover"
+            );
+        } else {
+            assert!(
+                cover.y + size.height <= title.y,
+                "launch details fit below the cover"
+            );
+        }
+    }
+
+    let cancelled = Rc::new(Cell::new(0));
+    let response = cancelled.clone();
+    session.on_leave(move || response.set(response.get() + 1));
+    let (origin, size) = bounds(tr!("取消"));
+    let pos = LogicalPosition::new(origin.x + size.width / 2.0, origin.y + size.height / 2.0);
+    touch(software, pos, TouchPhase::Started);
+    touch(software, pos, TouchPhase::Ended);
+    assert_eq!(cancelled.get(), 1);
+    session.on_leave(|| {});
+    session.set_android_game_window(false);
+    material.set_touch(false);
+    window_inner.set_window_item_safe_area(LogicalEdges::default());
+    reset(adapter);
+}
+
+fn exercise_metadata_releases(
+    adapter: &SlintManagerAdapter,
+    software: &MinimalSoftwareWindow,
+    (width, height): (u32, u32),
+) {
+    use i_slint_core::accessibility::AccessibilityAction;
+    use shinki_emu_manager_ui_slint::{GameSettings, MatchViewModel, ReleaseViewModel, Selection};
+
+    reset(adapter);
+    let mut model = base();
+    model.game_settings.title = "Library sample".into();
+    model.selection.vndb_id = "v800".into();
+    model.selection.has_work_link = true;
+    model.selection.matches = vec![MatchViewModel {
+        id: "v801".into(),
+        title: "Possible Match".into(),
+        provider: "vndb".into(),
+        ..Default::default()
+    }];
+    model.selection.releases = (0..10)
+        .map(|index| ReleaseViewModel {
+            release_id: format!("r{}", 100 + index),
+            title: format!("Edition {index}"),
+            platforms: vec!["Windows".into(), "Nintendo Switch".into()],
+            released: Some("2022-10-12".into()),
+        })
+        .collect();
+    adapter.apply(&model);
+    let window = adapter.window();
+    window
+        .global::<GameSettings>()
+        .set_section("metadata".into());
+    page(adapter, "game-settings");
+    let frame = || render(software, width, height);
+    let item = |text: &str| labeled_item(software, |label| label.starts_with(text));
+    frame();
+    if item("Edition 0").is_none() {
+        swipe(
+            software,
+            width as f32 / 2.0,
+            height as f32 - 250.0,
+            0.0,
+            -200.0,
+        );
+        frame();
+    }
+    let work = item("Possible Match").expect("work candidate is visible");
+    let release = item("Edition 0").expect("first release is visible below the work candidate");
+    let center = |item: &ItemRc| item.map_to_native_window(item.geometry().center());
+    assert!(center(&work).y < center(&release).y);
+
+    let selection = window.global::<Selection>();
+    let weak = window.as_weak();
+    selection.on_pin_release(move |id| {
+        weak.upgrade()
+            .unwrap()
+            .global::<Selection>()
+            .set_pinned_release(id);
+    });
+    release.accessible_action(&AccessibilityAction::Default);
+    assert_eq!(selection.get_pinned_release(), "r100");
+    release.accessible_action(&AccessibilityAction::Default);
+    assert!(selection.get_pinned_release().is_empty());
+
+    for _ in 0..6 {
+        if item("Edition 9").is_some() {
+            break;
+        }
+        swipe(
+            software,
+            width as f32 / 2.0,
+            height as f32 - 150.0,
+            0.0,
+            -350.0,
+        );
+        frame();
+    }
+    assert!(
+        item("Edition 9").is_some(),
+        "the page scroll reaches the last release"
+    );
+    assert!(
+        item("Possible Match").is_none(),
+        "the work results scroll with the release list"
+    );
+    selection.on_pin_release(|_| {});
+    window
+        .global::<GameSettings>()
+        .set_section("emulator".into());
+    reset(adapter);
+}
+
+fn exercise_core_touch_scroll(adapter: &SlintManagerAdapter, software: &MinimalSoftwareWindow) {
+    use shinki_emu_manager_ui_slint::{CoreViewModel, Cores, MaterialWindowAdapter};
+
+    reset(adapter);
+    let material = adapter.window().global::<MaterialWindowAdapter>();
+    material.set_touch(true);
+    let cores = adapter.window().global::<Cores>();
+    let mut model = base();
+    model.cores.items = (0..12)
+        .map(|n| CoreViewModel {
+            id: format!("core-{n}").into(),
+            name: format!("Test core {n}").into(),
+            state: "available".into(),
+            source: "online".into(),
+            engine_id: if n == 0 { "first" } else { "rest" }.into(),
+            engine: "Example engine".into(),
+            version: "branch-feature-portable-build-with-a-long-descriptive-release-tag".into(),
+            message: "This test core has a longer catalog description that wraps across several lines on a phone.".into(),
+            ..Default::default()
+        })
+        .collect();
+    adapter.apply(&model);
+    page(adapter, "cores");
+    let frame = || render(software, 360, 780);
+    let row_position = |n| {
+        let name = format!("Test core {n}");
+        labeled_item(software, |text| text == name)
+            .map(|item| item.map_to_native_window(item.geometry().center()))
+    };
+
+    frame();
+    let first = row_position(0).expect("initial core title");
+    swipe(software, 280.0, 600.0, -110.0, -240.0);
+    frame();
+    let scrolled = row_position(0).expect("first core after a short drag");
+    assert_eq!(scrolled.x, first.x, "core list does not pan horizontally");
+    assert!(
+        scrolled.y < first.y - 100.0,
+        "vertical drag scrolls the list"
+    );
+
+    let last_in_view = || row_position(11).is_some_and(|pos| (64.0..700.0).contains(&pos.y));
+    for _ in 0..10 {
+        if last_in_view() {
+            break;
+        }
+        swipe(software, 260.0, 640.0, 0.0, -460.0);
+        frame();
+    }
+    assert!(last_in_view(), "last core is reachable");
+
+    cores.set_engine_filter("first".into());
+    frame();
+    assert_eq!(
+        row_position(0).expect("filtered core title").y,
+        first.y,
+        "short filtered list returns into view"
+    );
+    let installed = Rc::new(RefCell::new(SharedString::default()));
+    let requested = installed.clone();
+    cores.on_install_online(move |id| *requested.borrow_mut() = id);
+    let install = labeled_item(software, |text| text == tr!("安装")).expect("install button");
+    let center = install.map_to_native_window(install.geometry().center());
+    let pos = LogicalPosition::new(center.x, center.y);
+    touch(software, pos, TouchPhase::Started);
+    touch(software, pos, TouchPhase::Ended);
+    assert_eq!(installed.borrow().as_str(), "core-0");
+    cores.on_install_online(|_| {});
+    material.set_touch(false);
+    reset(adapter);
 }
 
 fn exercise_library(
@@ -1724,6 +1983,7 @@ fn exercise_core_list(
     (width, height): (u32, u32),
     save: impl Fn(&str, Vec<u8>),
 ) {
+    use i_slint_core::accessibility::{AccessibilityAction, SupportedAccessibilityAction};
     use shinki_emu_manager_ui_slint::{
         CoreDownloadViewModel, CoreViewModel, Cores, MaterialWindowAdapter,
     };
@@ -1799,21 +2059,23 @@ fn exercise_core_list(
     page(a, "cores");
     save("cores/mixed-list", frame());
 
+    let invoke = |label: &str| {
+        let item = matching_label(software, |text, item| {
+            text == label
+                && item
+                    .supported_accessibility_actions()
+                    .contains(SupportedAccessibilityAction::Default)
+        })
+        .unwrap_or_else(|| panic!("actionable core control not found: {label}"));
+        item.accessible_action(&AccessibilityAction::Default);
+    };
     let choose_engine = |label: &str| {
         click_label(software, tr!("支持的引擎"));
         let popup = frame();
         if label == "Artemis" {
             save("cores/engine-options", popup);
         }
-        use i_slint_core::accessibility::{AccessibilityAction, SupportedAccessibilityAction};
-        let option = matching_label(software, |text, item| {
-            text == label
-                && item
-                    .supported_accessibility_actions()
-                    .contains(SupportedAccessibilityAction::Default)
-        })
-        .expect("actionable engine menu option");
-        option.accessible_action(&AccessibilityAction::Default);
+        invoke(label);
         frame()
     };
     save("cores/filtered-artemis", choose_engine("Artemis"));
@@ -1833,28 +2095,22 @@ fn exercise_core_list(
 
     choose_engine("KiriKiri Z");
     assert_eq!(cores.get_engine_filter(), "krkr");
-    let current = labeled_item(software, |text| text == long_version)
-        .expect("full current version is accessible");
     let update_display = format!("→ {update}");
-    let next = labeled_item(software, |text| text == update_display)
-        .expect("full update version is accessible");
-    assert_eq!(current.geometry().size.height, next.geometry().size.height);
-    assert!(
-        current.geometry().size.height < 32.0,
-        "version text is a single line"
-    );
+    let version_line = labeled_item(software, |text| {
+        text.contains(long_version) && text.contains(&update_display)
+    })
+    .expect("full current and update versions are accessible together");
+    if width >= 840 {
+        assert!(
+            version_line.geometry().size.height < 32.0,
+            "desktop version text is a single line"
+        );
+    }
     save("cores/installed-list", frame());
-    click_label(software, tr!("默认设置"));
+    invoke(tr!("默认设置"));
     assert_eq!(cores.get_default_plugin(), "long");
     save("cores/defaults-expanded", frame());
-    let collapse = matching_label(software, |text, item| {
-        text == tr!("收起默认设置")
-            && item
-                .supported_accessibility_actions()
-                .contains(i_slint_core::accessibility::SupportedAccessibilityAction::Default)
-    })
-    .expect("expanded row retains a collapse action");
-    collapse.accessible_action(&i_slint_core::accessibility::AccessibilityAction::Default);
+    invoke(tr!("收起默认设置"));
     assert!(cores.get_default_plugin().is_empty());
     frame();
 
@@ -1902,7 +2158,6 @@ fn exercise_core_list(
         tr!("安装"),
         tr!("更新核心"),
         update_all.as_str(),
-        update_display.as_str(),
         "Aurora VN Runtime",
     ] {
         assert!(
@@ -1910,13 +2165,14 @@ fn exercise_core_list(
             "{hidden} is hidden without online downloads"
         );
     }
+    assert!(labeled_item(software, |text| text.contains(&update_display)).is_none());
     let local = Rc::new(RefCell::new(0));
     let picks = local.clone();
     cores.on_install_local(move || *picks.borrow_mut() += 1);
     let local_label = tr!("从本地安装…");
     assert!(
         labeled_item(software, |text| text
-            == tr!("此版本不在线下载核心，已安装和随附的核心照常可用。"))
+            == tr!("此版本使用内置或本地安装的核心。"))
         .is_some()
     );
     click_label(software, local_label);

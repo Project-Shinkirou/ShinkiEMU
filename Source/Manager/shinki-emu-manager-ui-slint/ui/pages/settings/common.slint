@@ -12,28 +12,27 @@ export component PageScroll {
         y: 0px;
         width: root.width;
         height: root.height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, column.preferred-height);
 
-        HorizontalLayout {
-            width: sv.visible-width;
-            padding-left: root.pad;
-            padding-right: root.pad;
+        column := VerticalLayout {
+            x: root.pad;
+            y: 0px;
+            width: max(0px, min(760px, sv.visible-width - 2 * root.pad));
+            height: self.preferred-height;
             padding-top: root.pad;
             padding-bottom: 32px;
+            spacing: 24px;
             alignment: start;
 
-            VerticalLayout {
-                width: min(760px, sv.visible-width - 2 * root.pad);
-                spacing: 24px;
-                alignment: start;
-
-                if root.show-title : MaterialText {
-                    text: root.title;
-                    style: MaterialTypography.headline-small;
-                    color: MaterialPalette.on-surface;
-                }
-
-                @children
+            if root.show-title : MaterialText {
+                text: root.title;
+                style: MaterialTypography.headline-small;
+                color: MaterialPalette.on-surface;
             }
+
+            @children
         }
     }
 }

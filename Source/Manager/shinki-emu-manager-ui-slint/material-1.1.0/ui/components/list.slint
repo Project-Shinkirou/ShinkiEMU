@@ -31,6 +31,7 @@ export component Avatar {
 export component ListTile {
     in property <string> text;
     in property <string> supporting_text;
+    in property <bool> wrap-text;
     in property <image> avatar_icon;
     in property <string> avatar_text;
     in property <color> avatar_background;
@@ -81,14 +82,16 @@ export component ListTile {
                 MaterialText {
                     text: root.text;
                     color: root.color;
-                    overflow: elide;
+                    wrap: root.wrap-text ? word-wrap : no-wrap;
+                    overflow: root.wrap-text ? clip : elide;
                     style: MaterialTypography.body_large;
                 }
 
                 if root.supporting_text != "" : MaterialText {
                     text: root.supporting_text;
                     color: root.color;
-                    overflow: elide;
+                    wrap: root.wrap-text ? word-wrap : no-wrap;
+                    overflow: root.wrap-text ? clip : elide;
                     style: MaterialTypography.body_medium;
                 }
             }

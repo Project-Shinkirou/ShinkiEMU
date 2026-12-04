@@ -1,5 +1,5 @@
 import { MaterialPalette, MaterialText, MaterialTypography, FilledCard, TonalButton, TextButton, Icon, CircularProgressIndicator } from "@material";
-import { App, GameSettings } from "../../globals.slint";
+import { Cores, GameSettings, Selection } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Theme } from "../../theme.slint";
 import { ChoiceSelect } from "../../components/select.slint";
@@ -98,7 +98,7 @@ export component EmulatorSection {
                 TextButton {
                     text: @tr("前往核心");
                     icon: Icons.memory;
-                    clicked => { App.page = "cores"; }
+                    clicked => { Cores.open-for-engine(Selection.game.engine-id); }
                 }
             }
         }

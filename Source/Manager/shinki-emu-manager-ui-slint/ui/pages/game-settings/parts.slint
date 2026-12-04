@@ -77,6 +77,7 @@ export component Pill {
 export component SelectableTile {
     in property <string> text;
     in property <string> supporting-text;
+    in property <bool> wrap-text;
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <length> radius: 12px;
@@ -101,6 +102,7 @@ export component SelectableTile {
             height: 100%;
             text: root.text;
             supporting-text: root.supporting-text;
+            wrap-text: root.wrap-text;
             enabled: root.enabled;
             clicked => { root.clicked(); }
             @children

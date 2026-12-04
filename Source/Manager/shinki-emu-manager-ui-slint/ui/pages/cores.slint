@@ -35,7 +35,8 @@ export global CoreText {
     // status-tab: 0 = all, 1 = installed/pending/failed, 2 = available to install
     public pure function matches-filter(core: CoreInfo, status-tab: int) -> bool {
         return (core.state != "available" || Cores.online-downloads)
-            && (Cores.engine-filter == "" || core.engine-id == Cores.engine-filter)
+            && (Cores.engine-filter == "" || core.engine-id == Cores.engine-filter
+                || Cores.package-supports-engine(core.id, Cores.engine-filter))
             && (status-tab == 0 || (status-tab == 1 && self.is-installed-group(core)) || (status-tab == 2 && core.state == "available"));
     }
 

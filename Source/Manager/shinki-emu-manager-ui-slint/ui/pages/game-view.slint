@@ -419,6 +419,10 @@ export component GameView inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.height;
+        property <bool> side-by-side: self.width >= 480px && self.height < 440px;
+        property <length> margin: self.height < 440px ? 16px : 24px;
+        property <length> cover-width: 160px;
+        property <length> available-height: max(0px, self.height - 2 * self.margin);
         init => {
             if !Session.menu-open {
                 self.focus();
@@ -438,70 +442,83 @@ export component GameView inherits Rectangle {
 
         TouchArea { }
 
-        VerticalLayout {
+        opening-layout := FlexboxLayout {
+            flex-direction: opening-focus.side-by-side ? row : column;
+            flex-wrap: no-wrap;
             alignment: center;
-            padding: 24px;
+            cross-axis-alignment: center;
+            padding: opening-focus.margin;
             spacing: 16px;
 
-            HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 160px;
-                    height: 213px;
-                    border-radius: 12px;
-                    clip: true;
-                    background: MaterialPalette.surface-container-highest;
-                    drop-shadow-blur: 12px;
-                    drop-shadow-offset-y: 4px;
-                    drop-shadow-color: MaterialPalette.shadow-15;
+            Rectangle {
+                width: self.height * (opening-focus.cover-width / 213px);
+                height: min(213px, max(0px, opening-focus.available-height
+                    - (opening-focus.side-by-side ? 0px : launch-details.preferred-height + opening-layout.spacing)));
+                border-radius: 12px;
+                clip: true;
+                background: MaterialPalette.surface-container-highest;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: MaterialPalette.shadow-15;
 
-                    if Session.launch-cover.width == 0 : Icon {
-                        width: 48px;
-                        source: Icons.image;
-                        colorize: MaterialPalette.on-surface-variant;
-                    }
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: Session.launch-cover;
-                        image-fit: cover;
-                        accessible-role: image;
-                        accessible-label: @tr("封面");
-                    }
+                if Session.launch-cover.width == 0 : Icon {
+                    width: min(48px, parent.width);
+                    source: Icons.image;
+                    colorize: MaterialPalette.on-surface-variant;
+                }
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Session.launch-cover;
+                    image-fit: cover;
+                    accessible-role: image;
+                    accessible-label: @tr("封面");
                 }
             }
 
-            MaterialText {
-                text: Session.launch-title != "" ? Session.launch-title : Session.title;
-                style: MaterialTypography.title-large;
-                color: MaterialPalette.on-surface;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-                overflow: clip;
-                max-height: 64px;
-            }
-
-            HorizontalLayout {
+            launch-details := VerticalLayout {
+                width: min(opening-focus.side-by-side ? 440px : 520px,
+                    max(0px, opening-focus.width - 2 * opening-focus.margin
+                        - (opening-focus.side-by-side ? opening-focus.cover-width + opening-layout.spacing : 0px)));
+                spacing: opening-focus.side-by-side ? 12px : 16px;
                 alignment: center;
-                spacing: 12px;
-                CircularProgressIndicator {
-                    height: 40px;
-                    indeterminate: true;
-                    accessible-label: @tr("正在启动");
-                }
+
                 MaterialText {
-                    text: @tr("正在启动…");
-                    style: MaterialTypography.body-large;
-                    color: MaterialPalette.on-surface-variant;
-                    vertical-alignment: center;
+                    text: Session.launch-title != "" ? Session.launch-title : Session.title;
+                    style: MaterialTypography.title-large;
+                    color: MaterialPalette.on-surface;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: max(0px, min(opening-focus.side-by-side ? 120px : 64px,
+                        opening-focus.available-height - progress-row.preferred-height
+                            - cancel-row.preferred-height - 2 * launch-details.spacing));
+                    accessible-role: text;
+                    accessible-label: self.text;
                 }
-            }
 
-            HorizontalLayout {
-                alignment: center;
-                OutlineButton {
-                    text: @tr("取消");
-                    clicked => { Session.leave(); }
+                progress-row := HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    CircularProgressIndicator {
+                        height: 40px;
+                        indeterminate: true;
+                        accessible-label: @tr("正在启动");
+                    }
+                    MaterialText {
+                        text: @tr("正在启动…");
+                        style: MaterialTypography.body-large;
+                        color: MaterialPalette.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+
+                cancel-row := HorizontalLayout {
+                    alignment: center;
+                    OutlineButton {
+                        text: @tr("取消");
+                        clicked => { Session.leave(); }
+                    }
                 }
             }
         }

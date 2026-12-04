@@ -16,10 +16,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use i_slint_core::items::AccessibleRole;
+use i_slint_core::{
+    accessibility::{AccessibilityAction, SupportedAccessibilityAction},
+    items::AccessibleRole,
+};
 use shinki_emu_manager_ui_slint::{
-    App, GameCardViewModel, Library, ManagerViewModel, MaterialWindowAdapter,
-    SelectedGameViewModel, Settings, SlintManagerAdapter, i18n, tr,
+    App, ChoiceViewModel, CoreViewModel, Cores, GameCardViewModel, Library, ManagerViewModel,
+    MaterialWindowAdapter, SelectedGameViewModel, Settings, SlintManagerAdapter, i18n, tr,
 };
 use slint::{
     ComponentHandle,
@@ -316,6 +319,29 @@ fn library(covers: &[String], theme: &str) -> ManagerViewModel {
     m.library.prepare_state = "ready".into();
     m.library.can_refresh = true;
     m.library.prepare_label = tr!("刷新资料库").into();
+    m.cores.online_downloads = true;
+    m.cores.engines = [("krkr", "KiriKiri"), ("siglus", "SiglusEngine")]
+        .into_iter()
+        .map(|(id, label)| ChoiceViewModel {
+            id: id.into(),
+            label: label.into(),
+        })
+        .collect();
+    m.cores.items = [
+        ("krkr2", "KiriKiri Core", "krkr"),
+        ("siglus_rs", "Siglus Core", "siglus"),
+        ("multi", "Multi-engine Core", "multi"),
+    ]
+    .into_iter()
+    .map(|(id, name, engine)| CoreViewModel {
+        id: id.into(),
+        name: name.into(),
+        engine_id: engine.into(),
+        state: "available".into(),
+        source: "online".into(),
+        ..Default::default()
+    })
+    .collect();
     m.settings.roots =
         vec!["content://com.android.externalstorage.documents/tree/primary%3AGames".into()];
     m.library.games = rows()
@@ -354,12 +380,27 @@ fn select(m: &mut ManagerViewModel, id: &str) {
         id: game.id,
         title: game.title,
         engine: game.subtitle,
+        engine_id: if id == "g03" {
+            "siglus".into()
+        } else {
+            String::new()
+        },
         launchable: game.ready,
+        missing_core: id == "g03",
         problem: game.problem,
         provider_access: game.provider_access,
         play_time: game.play_time,
         ..Default::default()
     };
+    if id == "g03" {
+        m.selection.emulator_choices = m.cores.items[1..]
+            .iter()
+            .map(|core| ChoiceViewModel {
+                id: core.id.clone(),
+                label: core.name.clone(),
+            })
+            .collect();
+    }
 }
 
 fn labeled(software: &MinimalSoftwareWindow, label: &str) -> Vec<ItemRc> {
@@ -439,6 +480,8 @@ fn provider_only_games_use_card_icon_and_detail_cause() {
         &[("ja", "dark", (360, 780)), ("ja", "dark", (1280, 800))]
     };
     let settings = window.global::<Settings>();
+    let cores = window.global::<Cores>();
+    cores.on_package_supports_engine(|package, engine| package == "multi" && engine == "siglus");
     window.show().expect("show");
 
     for &(language, theme, (width, height)) in combinations {
@@ -525,6 +568,30 @@ fn provider_only_games_use_card_icon_and_detail_cause() {
             "{context}: missing core is not a provider state"
         );
         save("detail-missing-core", rgba);
+        cores.set_engine_filter("krkr".into());
+        let install_action = labeled(&software, install)
+            .into_iter()
+            .find(|item| {
+                item.supported_accessibility_actions()
+                    .contains(SupportedAccessibilityAction::Default)
+            })
+            .expect("actionable install core button");
+        install_action.accessible_action(&AccessibilityAction::Default);
+        assert_eq!(window.global::<App>().get_page(), "cores");
+        assert_eq!(cores.get_engine_filter(), "siglus");
+        render(&software, width, height);
+        assert!(
+            shown("Siglus Core"),
+            "{context}: matching engine core is shown"
+        );
+        assert!(
+            shown("Multi-engine Core"),
+            "{context}: a matching package is shown"
+        );
+        assert!(
+            !shown("KiriKiri Core"),
+            "{context}: unrelated core is filtered out"
+        );
 
         // Before Android 11 (or off Android) there is no all-files permission to mention.
         settings.set_android_storage_access_available(false);

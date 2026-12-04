@@ -1,11 +1,10 @@
 import {
-    TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
+    TextField, FilledButton, TonalButton, TextButton, OutlineButton, IconButton, LinearProgressIndicator,
     HorizontalDivider, MaterialPalette, MaterialText, MaterialTypography,
 } from "@material";
 import { Selection } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Theme } from "../../theme.slint";
-import { ReleaseCards } from "../../components/release-cards.slint";
 import { SectionTitle, Panel, InfoRow, SelectableTile } from "./parts.slint";
 
 export component MetadataSection {
@@ -17,6 +16,10 @@ export component MetadataSection {
         if root.can-search {
             Selection.search-metadata(root.query);
         }
+    }
+
+    function toggle-release(id: string) {
+        Selection.pin-release(Selection.pinned-release == id ? "" : id);
     }
 
     pure function provider-name(id: string) -> string {
@@ -56,40 +59,6 @@ export component MetadataSection {
                     icon: Icons.refresh;
                     enabled: !Selection.metadata-busy;
                     clicked => { Selection.refresh-metadata(); }
-                }
-            }
-        }
-
-        Panel {
-            SectionTitle {
-                text: @tr("发行版本");
-                description: Selection.vndb-id == "" ? @tr("先关联 VNDB 作品") : Selection.releases.length == 0 && !Selection.releases-busy
-                    ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。") : "";
-            }
-            if Selection.releases-busy : LinearProgressIndicator {
-                indeterminate: true;
-                accessible-label: @tr("正在获取发行版本…");
-            }
-            if Selection.release-error != "" : MaterialText {
-                text: Selection.release-error;
-                style: MaterialTypography.body-medium;
-                color: MaterialPalette.error;
-                wrap: word-wrap;
-            }
-            if Selection.releases.length > 0 : ReleaseCards {
-                releases: Selection.releases;
-                selected-id: Selection.pinned-release;
-                enabled: !Selection.metadata-busy;
-                pin(id) => { Selection.pin-release(id); }
-                unpin() => { Selection.pin-release(""); }
-            }
-            HorizontalLayout {
-                alignment: start;
-                TonalButton {
-                    icon: Icons.download;
-                    text: @tr("获取版本列表");
-                    enabled: !Selection.metadata-busy && Selection.vndb-id != "";
-                    clicked => { Selection.fetch-releases(); }
                 }
             }
         }
@@ -148,6 +117,7 @@ export component MetadataSection {
                     if index > 0 : HorizontalDivider { }
                     SelectableTile {
                         radius: 0px;
+                        wrap-text: true;
                         text: match.title;
                         supporting-text: root.provider-name(match.provider)
                             + (match.release-date != "" ? " · " + match.release-date : "")
@@ -168,5 +138,58 @@ export component MetadataSection {
             }
         }
 
+        Panel {
+            SectionTitle {
+                text: @tr("发行版本");
+                description: Selection.vndb-id == "" ? @tr("先关联 VNDB 作品") : Selection.releases.length == 0 && !Selection.releases-busy
+                    ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。") : "";
+            }
+            HorizontalLayout {
+                alignment: start;
+                TonalButton {
+                    icon: Icons.download;
+                    text: @tr("获取版本列表");
+                    enabled: !Selection.metadata-busy && Selection.vndb-id != "";
+                    clicked => { Selection.fetch-releases(); }
+                }
+            }
+            if Selection.releases-busy : LinearProgressIndicator {
+                indeterminate: true;
+                accessible-label: @tr("正在获取发行版本…");
+            }
+            if Selection.release-error != "" : MaterialText {
+                text: Selection.release-error;
+                style: MaterialTypography.body-medium;
+                color: MaterialPalette.error;
+                wrap: word-wrap;
+            }
+            if Selection.releases.length > 0 : VerticalLayout {
+                spacing: 0px;
+                for release[index] in Selection.releases : VerticalLayout {
+                    if index > 0 : HorizontalDivider { }
+                    row := SelectableTile {
+                        radius: 0px;
+                        wrap-text: true;
+                        text: release.title == "" ? @tr("标题未知") : release.title;
+                        supporting-text: @tr("发行版本 {}", release.id)
+                            + " · " + (release.platforms == "" ? @tr("平台未知") : release.platforms)
+                            + " · " + (release.released == "" ? @tr("发售日未知") : release.released);
+                        selected: Selection.pinned-release == release.id;
+                        enabled: !Selection.metadata-busy;
+                        clicked => { root.toggle-release(release.id); }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                icon: Icons.check;
+                                checked: row.selected;
+                                tooltip: row.selected ? @tr("取消指定版本") : @tr("指定此版本");
+                                enabled: row.enabled;
+                                clicked => { root.toggle-release(release.id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

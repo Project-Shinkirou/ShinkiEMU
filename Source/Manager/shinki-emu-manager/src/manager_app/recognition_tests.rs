@@ -281,9 +281,14 @@ fn recognized_missing_core_survives_reopen_and_install_without_duplicate_games()
     let id = import(&mut app, &game);
     let saved = app.game(&id).unwrap();
     assert_eq!(saved.family_id.as_deref(), Some("fvp"));
-    assert_eq!(app.model().unwrap().selection.game.emulator_id, "rfvp");
-    assert!(!app.model().unwrap().selection.game.launchable);
-    assert!(app.model().unwrap().selection.game.problem.contains("核心"));
+    let selected = app.model().unwrap().selection.game;
+    assert_eq!(selected.engine_id, "fvp");
+    assert!(selected.missing_core);
+    assert!(!selected.launchable);
+    assert!(selected.problem.contains("核心"));
+    let selected = app.set_game_emulator(&id, "rfvp").unwrap().selection.game;
+    assert_eq!(selected.engine_id, "fvp");
+    assert!(selected.missing_core);
     assert_eq!(app.launch(&id).unwrap_err(), "SHINKI_EMU_CORE_MISSING");
     drop(app);
     // Installing a package changes availability, not durable game/path identity.
@@ -292,8 +297,10 @@ fn recognized_missing_core_survives_reopen_and_install_without_duplicate_games()
     assert_eq!(app.game(&id).unwrap(), saved);
     import(&mut app, &game);
     assert_eq!(app.library.list_games().unwrap().len(), 1);
-    assert_eq!(app.model().unwrap().selection.game.emulator_id, "rfvp");
-    assert!(app.model().unwrap().selection.game.launchable);
+    let selected = app.model().unwrap().selection.game;
+    assert_eq!(selected.emulator_id, "rfvp");
+    assert!(!selected.missing_core);
+    assert!(selected.launchable);
     assert!(app.registry.descriptor("rfvp").is_none());
 }
 
@@ -307,13 +314,11 @@ fn ons_detection_shows_missing_core_without_claiming_a_launch_target() {
     let id = import(&mut app, &game);
     assert_eq!(app.game(&id).unwrap().family_id.as_deref(), Some("onscripter"));
     assert!(!app.manual_games.contains(&id));
-    let selection = app.model().unwrap().selection.game;
-    assert!(!selection.launchable);
-    assert!(selection.emulator_id.is_empty());
-    assert_eq!(
-        selection.problem,
-        shinki_emu_manager_ui_slint::tr!("已识别引擎，缺少兼容核心")
-    );
+    let model = app.model().unwrap();
+    assert!(!model.selection.game.launchable);
+    assert_eq!(model.selection.game.engine_id, "onscripter");
+    assert!(model.selection.game.missing_core);
+    assert!(model.cores.engines.iter().any(|engine| engine.id == "onscripter"));
 }
 
 #[test]

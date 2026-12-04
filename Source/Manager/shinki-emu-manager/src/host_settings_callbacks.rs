@@ -283,6 +283,11 @@ fn install_cores<C: ManagerController>(
     restart: &std::rc::Rc<dyn Fn()>,
 ) {
     let cores = window.global::<Cores>();
+    cores.on_package_supports_engine(|package, engine| {
+        shinki_emu_manager_core::core_catalog::entries()
+            .iter()
+            .any(|entry| entry.package_id == package.as_str() && entry.family_id == engine.as_str())
+    });
     let w = wiring.clone();
     cores.on_install_local(move || {
         let w = w.clone();

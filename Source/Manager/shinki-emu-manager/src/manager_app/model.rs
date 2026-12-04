@@ -227,7 +227,18 @@ impl ShinkiEmuManagerController {
             .map(|root| root.path)
             .collect();
         let mut inventory_notice = None;
-        let cores = self.cores_model(&mut inventory_notice)?;
+        let mut cores = self.cores_model(&mut inventory_notice)?;
+        let engine_id = &selection.game.engine_id;
+        if !engine_id.is_empty() && !cores.engines.iter().any(|engine| &engine.id == engine_id) {
+            let label = shinki_emu_manager_core::core_catalog::entries()
+                .iter()
+                .find(|core| core.family_id == engine_id.as_str())
+                .map_or(engine_id.as_str(), |core| core.family_name);
+            cores.engines.push(ChoiceViewModel {
+                id: engine_id.clone(),
+                label: label.into(),
+            });
+        }
         Ok(ManagerViewModel {
             app: AppViewModel {
                 version: shinki_emu_manager::version().into(),
@@ -400,6 +411,26 @@ impl ShinkiEmuManagerController {
         let candidate = self.launch_candidate_for_game(game);
         let selected_plugin = self.selected_emulator(&game.game_id)?;
         let native_eligible = self.mapped_game_directory(game).is_some();
+        let manual = self.manual_games.contains(&game.game_id);
+        let choices = self.probe_selection_for_game(&game.game_id).unwrap_or_default();
+        let engine_id = game.family_id.as_deref().filter(|_| !manual)
+            .or_else(|| {
+                selected_plugin.as_deref()
+                    .and_then(shinki_emu_manager_core::core_catalog::lookup)
+                    .map(|core| core.family_id)
+            })
+            .or_else(|| {
+                let family = choices.first()?.family_id.as_str();
+                (!manual && choices.iter().all(|choice| choice.family_id == family)).then_some(family)
+            });
+        let missing_core = native_eligible
+            && selected_plugin.as_deref().map_or_else(
+                || {
+                    !manual && (game.family_id.is_some() || !choices.is_empty())
+                        && choices.iter().all(|choice| !self.plugin_available(&choice.plugin_id))
+                },
+                |plugin| !self.plugin_available(plugin),
+            );
         let (problem, provider_access) = self.game_problem(game);
         let joined = |values: &[String]| values.join(", ");
         let releases = self.release_views(&game.game_id);
@@ -423,6 +454,7 @@ impl ShinkiEmuManagerController {
                 folder_name: String::new(),
                 release_title: release_title.into(),
                 engine: self.recognized_engine_label(game),
+                engine_id: engine_id.unwrap_or_default().into(),
                 emulator: selected_plugin.as_deref().map(|id| self.emulator_label(id)).unwrap_or_default(),
                 emulator_id: selected_plugin.unwrap_or_default(),
                 launchable: !self.patch_busy()
@@ -430,6 +462,7 @@ impl ShinkiEmuManagerController {
                     && native_eligible
                     && !shinki_emu_patch::is_staging_path(Path::new(&game.location))
                     && candidate.is_some(),
+                missing_core,
                 problem,
                 provider_access: provider_access.into(),
                 play_time: human_duration(stats.total_duration_ms),
