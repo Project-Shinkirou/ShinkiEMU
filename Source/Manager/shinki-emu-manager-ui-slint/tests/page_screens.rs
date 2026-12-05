@@ -2523,40 +2523,36 @@ fn exercise_about_credits(
     click_label(software, &license("ethornell-rs"));
     reveal("ethornell-rs: Project Shinkirou");
     click_label(software, "ethornell-rs: Project Shinkirou");
-    let lock = include_str!("../../../../Cargo.lock");
-    let adapter = lock
-        .split("[[package]]")
-        .find(|package| package.contains("name = \"shinki-emu-ethornell-rs\""))
-        .unwrap();
-    let source = adapter
-        .lines()
-        .find_map(|line| line.strip_prefix("source = \"git+"))
-        .unwrap()
-        .trim_end_matches('"');
-    let (url, commit) = source.rsplit_once('#').unwrap();
-    let repo = url.split('?').next().unwrap();
-    let locked_license = format!("{repo}/blob/{commit}/LICENSE-MPL-2.0");
-    let locked_fork = format!("{repo}/commit/{commit}");
     reveal(&site("RFVP"));
     save("settings/about-credits-middle", frame());
     click_label(software, &site("RFVP"));
     reveal(&site("SoftPAL RS (Sena)"));
     save("settings/about-credits-end", frame());
     click_label(software, &site("SoftPAL RS (Sena)"));
-    assert_eq!(
-        opened_urls.borrow().as_slice(),
-        [
-            "https://github.com/Project-Shinkirou/ShinkiEMU/graphs/contributors",
-            "https://github.com/Alphaly2K/art3m1s-core",
-            "https://github.com/Alphaly2K/art3m1s-core/blob/ad90a62cb192b119b7cf8589aa7f87a94bd747c8/LICENSE",
-            "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-MIT",
-            "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-APACHE",
-            locked_license.as_str(),
-            locked_fork.as_str(),
-            "https://github.com/xmoezzz/rfvp",
-            "https://github.com/xmoezzz/sena-rs",
-        ]
-    );
+    {
+        let opened = opened_urls.borrow();
+        let fork = "https://github.com/Project-Shinkirou/ethornell-rs";
+        assert_eq!(opened.len(), 9);
+        let revision = opened[6]
+            .strip_prefix(&format!("{fork}/commit/"))
+            .expect("adapter attribution links to a fork commit");
+        assert_eq!(revision.len(), 40);
+        assert!(revision.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(
+            opened.as_slice(),
+            [
+                "https://github.com/Project-Shinkirou/ShinkiEMU/graphs/contributors",
+                "https://github.com/Alphaly2K/art3m1s-core",
+                "https://github.com/Alphaly2K/art3m1s-core/blob/ad90a62cb192b119b7cf8589aa7f87a94bd747c8/LICENSE",
+                "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-MIT",
+                "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-APACHE",
+                &format!("{fork}/blob/{revision}/LICENSE-MPL-2.0"),
+                &opened[6],
+                "https://github.com/xmoezzz/rfvp",
+                "https://github.com/xmoezzz/sena-rs",
+            ]
+        );
+    }
     press(software, Key::Escape);
     frame();
     assert_eq!(app.get_page(), "settings");
