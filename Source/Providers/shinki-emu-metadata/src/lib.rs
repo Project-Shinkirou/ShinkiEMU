@@ -1,6 +1,8 @@
 mod compatibility;
 mod core_identity;
 mod core_recognition;
+mod core_repository;
+mod core_runtime;
 mod cores;
 mod cover;
 mod fields;
@@ -19,6 +21,15 @@ pub use core_identity::{
     validate_core_version,
 };
 pub use core_recognition::{CoreRecognition, CoreRecognitionRule};
+pub use core_repository::{
+    CORE_REPOSITORY_SCHEMA, CoreRepository, OFFICIAL_CORE_REPOSITORY, RuntimeRelease,
+    canonical_core_source, is_https_asset, official_repo_name, parse_core_repository,
+    same_https_origin,
+};
+pub use core_runtime::{
+    AndroidContext, CORE_PACKAGE_V2_SCHEMA, CoreImplementation, MAX_CORE_IMPLEMENTATIONS,
+    RuntimeDescriptor, is_engine_family_id, target_platform,
+};
 pub use json::parse_unique_json;
 pub use patches::*;
 
@@ -84,7 +95,7 @@ pub use cores::{
     parse_core_catalog,
 };
 pub use cover::{CoverFetcher, CoverPolicy};
-pub use fields::is_vndb_vn_id;
+pub use fields::{is_core_id, is_vndb_vn_id};
 pub use index::{
     IndexedFile, MAX_METADATA_FILE_BYTES, MAX_METADATA_TOTAL_BYTES, METADATA_INDEX_FILE,
     METADATA_INDEX_SCHEMA_VERSION, MetadataIndex, parse_metadata_index,
@@ -98,7 +109,10 @@ pub use nextmoe::{
     DEFAULT_NEXTMOE_BASE_URL, NextmoeProvider, NextmoeProviderConfig, NextmoeWorkMatch,
 };
 pub use presets::{PRESET_DATABASE_SCHEMA_VERSION, Preset, PresetDatabase, parse_preset_database};
-pub use sync::{DEFAULT_METADATA_BASE_URL, MetadataSyncClient, SyncOutcome};
+pub use sync::{
+    CoreRepositorySnapshot, CoreRepositorySyncClient, CoreRepositorySyncOutcome,
+    DEFAULT_METADATA_BASE_URL, MetadataSyncClient, SyncOutcome,
+};
 pub use vndb::{VndbProvider, VndbProviderConfig, plain_description};
 
 #[allow(async_fn_in_trait)]

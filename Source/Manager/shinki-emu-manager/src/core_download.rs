@@ -1,11 +1,11 @@
 //! Online core downloads. Each job streams a catalog package into
 //! `cores/.pending/.download-*`, checks its length and SHA-256 against the
-//! catalog entry and stages it with [`core_package::stage_package`]. At most
+//! catalog entry and stages it through the runtime installer. At most
 //! [`MAX_PARALLEL`] transfers run at once; later jobs wait in the queue.
 //!
 //! Cancelling drops the job's future: the temporary download file is removed
-//! with it and nothing reaches `pending/<stem>/`. Staging itself is a short
-//! atomic rename and cannot be cancelled once it has begun.
+//! with it and nothing reaches `.pending/<stem>/`. Staging cannot be
+//! cancelled once it has begun.
 
 use std::{
     collections::BTreeMap,
@@ -21,9 +21,12 @@ use futures_util::{Stream, StreamExt};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use shinki_emu_manager::HostWake;
-use shinki_emu_metadata::{CoreCatalogEntry, MAX_CORE_PACKAGE_BYTES};
+use shinki_emu_metadata::{
+    MAX_CORE_PACKAGE_BYTES, OFFICIAL_CORE_REPOSITORY, RuntimeRelease, canonical_core_source,
+    is_https_asset, same_https_origin,
+};
 
-use crate::core_package;
+use crate::core_package::{self, ExpectedReleaseV2, InstallIntent, InstallSource};
 
 #[cfg(target_os = "android")]
 mod android;
@@ -38,12 +41,15 @@ const CORE_ASSET_CDN_HOSTS: [&str; 2] = [
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 ];
-const MAX_CORE_REDIRECTS: usize = 10;
+const MAX_OFFICIAL_REDIRECTS: usize = 10;
+const MAX_THIRD_PARTY_REDIRECTS: usize = 5;
+const INVALID_URL: &str = "SHINKI_EMU_CORE_DOWNLOAD_URL";
+const REDIRECT: &str = "SHINKI_EMU_CORE_DOWNLOAD_REDIRECT";
 
 pub(crate) type Body = Pin<Box<dyn Stream<Item = Result<bytes::Bytes, String>> + Send>>;
 type Opened = Pin<Box<dyn Future<Output = Result<(Option<u64>, Body), String>> + Send>>;
-/// Opens the package of a catalog entry: announced length and byte stream.
-pub(crate) type Fetch = Arc<dyn Fn(CoreCatalogEntry) -> Opened + Send + Sync>;
+/// Opens a validated download target: announced length and byte stream.
+pub(crate) type Fetch = Arc<dyn Fn(DownloadTarget) -> Opened + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
@@ -83,6 +89,14 @@ struct Job {
     task: tokio::task::JoinHandle<()>,
 }
 
+struct Download {
+    entry: RuntimeRelease,
+    target: DownloadTarget,
+    source: InstallSource,
+    intent: InstallIntent,
+    cores: PathBuf,
+}
+
 pub(crate) struct CoreDownloads {
     fetch: Fetch,
     runtime: Option<tokio::runtime::Runtime>,
@@ -107,10 +121,10 @@ impl CoreDownloads {
         }
     }
 
-    pub(crate) fn github() -> Self {
+    pub(crate) fn online() -> Self {
         #[cfg(target_os = "android")]
-        use android::open as open_github;
-        Self::new(Arc::new(|entry| Box::pin(open_github(entry))))
+        use android::open;
+        Self::new(Arc::new(|target| Box::pin(open(target))))
     }
 
     pub(crate) fn is_idle(&self) -> bool {
@@ -127,16 +141,27 @@ impl CoreDownloads {
             .map(|job| job.shared.lock().progress)
     }
 
-    /// Queue a download of `entry` into `pending`.
+    /// Queue a download of `entry` from its selected source and stage it in `cores`.
     pub(crate) fn start(
         &mut self,
-        entry: CoreCatalogEntry,
-        pending: PathBuf,
+        entry: RuntimeRelease,
+        source: InstallSource,
+        intent: InstallIntent,
+        cores: PathBuf,
         wake: HostWake,
     ) -> Result<(), String> {
         if self.jobs.contains_key(&entry.plugin_id) {
             return Err("SHINKI_EMU_CORE_DOWNLOAD_PENDING".into());
         }
+        if cfg!(any(target_os = "ios", target_env = "ohos"))
+            || entry.runtime.target != env!("SHINKI_EMU_BUILD_TARGET")
+        {
+            return Err(format!(
+                "SHINKI_EMU_CORE_PACKAGE_TARGET: {}",
+                entry.runtime.target
+            ));
+        }
+        let target = DownloadTarget::new(&entry, &source)?;
         if self.runtime.is_none() {
             self.runtime = Some(
                 tokio::runtime::Builder::new_multi_thread()
@@ -148,7 +173,10 @@ impl CoreDownloads {
                     .map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_RUNTIME".to_owned())?,
             );
         }
-        let runtime = self.runtime.as_ref().ok_or("SHINKI_EMU_CORE_DOWNLOAD_RUNTIME")?;
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or("SHINKI_EMU_CORE_DOWNLOAD_RUNTIME")?;
         self.serial += 1;
         let serial = self.serial;
         let shared = Arc::new(Mutex::new(Shared {
@@ -162,8 +190,13 @@ impl CoreDownloads {
         }));
         let plugin_id = entry.plugin_id.clone();
         let task = runtime.spawn(run(
-            entry,
-            pending,
+            Download {
+                entry,
+                target,
+                source,
+                intent,
+                cores,
+            },
             Arc::clone(&self.fetch),
             Arc::clone(&self.permits),
             Arc::clone(&shared),
@@ -229,10 +262,8 @@ impl Drop for CoreDownloads {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run(
-    entry: CoreCatalogEntry,
-    pending: PathBuf,
+    download: Download,
     fetch: Fetch,
     permits: Arc<tokio::sync::Semaphore>,
     shared: Arc<Mutex<Shared>>,
@@ -240,7 +271,17 @@ async fn run(
     serial: u64,
     sender: mpsc::Sender<(u64, Finished)>,
 ) {
-    let result = transfer(&entry, pending, fetch, permits, &shared, &wake).await;
+    let Download {
+        entry,
+        target,
+        source,
+        intent,
+        cores,
+    } = download;
+    let result = transfer(
+        &entry, target, source, intent, cores, fetch, permits, &shared, &wake,
+    )
+    .await;
     if let Err(error) = &result {
         if error == CANCELLED {
             return;
@@ -263,9 +304,13 @@ async fn run(
 
 const CANCELLED: &str = "SHINKI_EMU_CORE_DOWNLOAD_CANCELLED";
 
+#[allow(clippy::too_many_arguments)]
 async fn transfer(
-    entry: &CoreCatalogEntry,
-    pending: PathBuf,
+    entry: &RuntimeRelease,
+    target: DownloadTarget,
+    source: InstallSource,
+    intent: InstallIntent,
+    cores: PathBuf,
     fetch: Fetch,
     permits: Arc<tokio::sync::Semaphore>,
     shared: &Mutex<Shared>,
@@ -277,13 +322,19 @@ async fn transfer(
         .map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_RUNTIME".to_owned())?;
     shared.lock().progress.phase = Phase::Downloading;
     wake();
-    let (announced, mut body) = fetch(entry.clone()).await?;
+    let (announced, mut body) = fetch(target).await?;
     let mut check = DownloadCheck::new(entry, announced)?;
-    std::fs::create_dir_all(&pending).map_err(|_| "SHINKI_EMU_CORE_INSTALL_COPY")?;
-    let mut archive = tempfile::Builder::new()
-        .prefix(".download-")
-        .tempfile_in(&pending)
-        .map_err(|_| "SHINKI_EMU_CORE_INSTALL_COPY")?;
+    let mut archive = {
+        let _lock = core_package::lock_install();
+        let pending = cores.join(core_package::PENDING);
+        core_package::check_directory_if_present(&cores)?;
+        core_package::check_directory_if_present(&pending)?;
+        std::fs::create_dir_all(&pending).map_err(|_| "SHINKI_EMU_CORE_INSTALL_COPY")?;
+        tempfile::Builder::new()
+            .prefix(".download-")
+            .tempfile_in(&pending)
+            .map_err(|_| "SHINKI_EMU_CORE_INSTALL_COPY")?
+    };
     let mut window_start = Instant::now();
     let mut window_bytes = 0u64;
     let mut last_wake = Instant::now();
@@ -329,11 +380,14 @@ async fn transfer(
         shared.progress.phase = Phase::Installing;
     }
     wake();
-    let (stem, _) = core_package::stage_package(
+    let package = core_package::stage_package_v2(
         archive.path(),
-        Some((&entry.plugin_id, &entry.version, entry.identity.as_ref())),
-        &pending,
+        &cores,
+        source,
+        intent,
+        Some(ExpectedReleaseV2::from(entry)),
     )?;
+    let stem = package.receipt.stem;
     tracing::info!(
         event = "shinki.emu.manager.core_downloaded",
         plugin_id = %entry.plugin_id,
@@ -345,31 +399,34 @@ async fn transfer(
 
 #[cfg(not(target_os = "android"))]
 fn network(error: reqwest::Error) -> String {
+    if error.is_redirect() {
+        return REDIRECT.into();
+    }
     format!("SHINKI_EMU_CORE_DOWNLOAD_NETWORK: {}", error.without_url())
 }
 
 #[cfg(not(target_os = "android"))]
-async fn open_github(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), String> {
-    let url = initial_release_url(&entry)?;
+async fn open(target: DownloadTarget) -> Result<(Option<u64>, Body), String> {
+    let url = target.url.clone();
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= MAX_CORE_REDIRECTS {
-                attempt.error("SHINKI_EMU_CORE_DOWNLOAD_REDIRECT")
-            } else if attempt
-                .previous()
-                .first()
-                .is_some_and(|origin| core_redirect_allowed(origin, attempt.url()))
-            {
+        .referer(false)
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if target.allows_redirect(attempt.previous().len(), attempt.url()) {
                 attempt.follow()
             } else {
-                attempt.error("SHINKI_EMU_CORE_DOWNLOAD_REDIRECT")
+                attempt.error(REDIRECT)
             }
         }))
         .build()
         .map_err(network)?;
-    let response = client.get(url).send().await.map_err(network)?;
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT_ENCODING, "identity")
+        .send()
+        .await
+        .map_err(network)?;
     if !response.status().is_success() {
         return Err(format!(
             "SHINKI_EMU_CORE_DOWNLOAD_NETWORK: http-{}",
@@ -377,43 +434,91 @@ async fn open_github(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), Str
         ));
     }
     let length = response.content_length();
-    let body = response
-        .bytes_stream()
-        .map(|chunk| chunk.map_err(network));
+    let body = response.bytes_stream().map(|chunk| chunk.map_err(network));
     Ok((length, Box::pin(body)))
 }
 
-fn initial_release_url(entry: &CoreCatalogEntry) -> Result<reqwest::Url, String> {
-    entry
-        .validate_release_url()
-        .map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_URL".to_owned())?;
-    reqwest::Url::parse(&entry.url).map_err(|_| "SHINKI_EMU_CORE_DOWNLOAD_URL".to_owned())
+pub(crate) struct DownloadTarget {
+    url: reqwest::Url,
+    #[cfg(test)]
+    plugin_id: String,
+    policy: RedirectPolicy,
 }
 
-/// Follow GitHub's asset CDN redirects without switching to another release URL.
-fn core_redirect_allowed(origin: &reqwest::Url, url: &reqwest::Url) -> bool {
-    url == origin
-        || (url.scheme() == "https"
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.port().is_none()
-            && url.fragment().is_none()
-            && url
-                .host_str()
-                .is_some_and(|host| CORE_ASSET_CDN_HOSTS.contains(&host)))
+enum RedirectPolicy {
+    Official,
+    ThirdParty(reqwest::Url),
+}
+
+impl DownloadTarget {
+    fn new(entry: &RuntimeRelease, source: &InstallSource) -> Result<Self, String> {
+        let invalid = |_| INVALID_URL.to_owned();
+        let url = entry.asset_url().map_err(invalid)?;
+        let policy = match source {
+            InstallSource::Local => return Err(INVALID_URL.into()),
+            InstallSource::Official => {
+                // This branch is selected only for the built-in feed, where
+                // publication assigns the reviewed repository to each entry.
+                entry
+                    .validate_official(entry.repo.as_deref().ok_or(INVALID_URL)?)
+                    .map_err(invalid)?;
+                RedirectPolicy::Official
+            }
+            InstallSource::ThirdParty(source) => {
+                let origin = canonical_core_source(source).map_err(invalid)?;
+                if origin.as_str() != source
+                    || origin.as_str() == OFFICIAL_CORE_REPOSITORY
+                    || !same_https_origin(&origin, &url)
+                {
+                    return Err(INVALID_URL.into());
+                }
+                entry.validate().map_err(invalid)?;
+                RedirectPolicy::ThirdParty(origin)
+            }
+        };
+        Ok(Self {
+            url,
+            #[cfg(test)]
+            plugin_id: entry.plugin_id.clone(),
+            policy,
+        })
+    }
+
+    fn max_redirects(&self) -> usize {
+        match self.policy {
+            RedirectPolicy::Official => MAX_OFFICIAL_REDIRECTS,
+            RedirectPolicy::ThirdParty(_) => MAX_THIRD_PARTY_REDIRECTS,
+        }
+    }
+
+    /// `hop` is one for the first redirect response.
+    fn allows_redirect(&self, hop: usize, url: &reqwest::Url) -> bool {
+        hop <= self.max_redirects()
+            && match &self.policy {
+                RedirectPolicy::Official => {
+                    url == &self.url
+                        || (is_https_asset(url)
+                            && url.port().is_none()
+                            && url
+                                .host_str()
+                                .is_some_and(|host| CORE_ASSET_CDN_HOSTS.contains(&host)))
+                }
+                RedirectPolicy::ThirdParty(origin) => same_https_origin(origin, url),
+            }
+    }
 }
 
 /// Running length/SHA-256 check of a core package download against its
 /// catalog entry.
 pub(crate) struct DownloadCheck<'a> {
-    entry: &'a CoreCatalogEntry,
+    entry: &'a RuntimeRelease,
     received: u64,
     hasher: Sha256,
 }
 
 impl<'a> DownloadCheck<'a> {
-    pub(crate) fn new(entry: &'a CoreCatalogEntry, announced: Option<u64>) -> Result<Self, String> {
-        if entry.size > MAX_CORE_PACKAGE_BYTES
+    pub(crate) fn new(entry: &'a RuntimeRelease, announced: Option<u64>) -> Result<Self, String> {
+        if !(1..=MAX_CORE_PACKAGE_BYTES).contains(&entry.size)
             || announced.is_some_and(|length| length != entry.size)
         {
             return Err("SHINKI_EMU_CORE_DOWNLOAD_SIZE".into());
@@ -449,6 +554,72 @@ impl<'a> DownloadCheck<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use shinki_emu_metadata::{
+        AndroidContext, CORE_PACKAGE_V2_SCHEMA, CoreCatalogEntry, CoreImplementation,
+        RuntimeDescriptor, target_platform,
+    };
+
+    const FIXTURE_SOURCE: &str = "https://example.test/cores/";
+
+    fn descriptor(plugin_id: &str) -> RuntimeDescriptor {
+        RuntimeDescriptor {
+            target: env!("SHINKI_EMU_BUILD_TARGET").into(),
+            display_name: "Shinki Fixture".into(),
+            android_context: AndroidContext::Optional,
+            implementations: vec![CoreImplementation {
+                plugin_id: plugin_id.into(),
+                family_id: "fvp".into(),
+            }],
+        }
+    }
+
+    pub(crate) fn runtime_entry(plugin_id: &str, bytes: &[u8]) -> RuntimeRelease {
+        let runtime = descriptor(plugin_id);
+        RuntimeRelease {
+            plugin_id: plugin_id.into(),
+            version: "0.2.0".into(),
+            abi: shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT.into(),
+            platform: target_platform(&runtime.target).unwrap().into(),
+            url: format!("{FIXTURE_SOURCE}fixture.zip"),
+            sha256: core_package::sha256_hex(bytes),
+            size: bytes.len() as u64,
+            license: "MIT".into(),
+            release_tag: "core-fixture-v0.2.0".into(),
+            runtime,
+            identity: None,
+            repo: None,
+        }
+    }
+
+    pub(crate) fn runtime_package_for(plugin_id: &str, stem: &str) -> Vec<u8> {
+        let library = format!("{stem}.{}", std::env::consts::DLL_EXTENSION);
+        let binary = core_package::tests::host_test_library();
+        let files: [(&str, &[u8]); 2] = [(&library, &binary), ("licenses/LICENSE.txt", b"license")];
+        let mut listed: Vec<core_package::CoreFile> = files
+            .iter()
+            .map(|(path, bytes)| core_package::CoreFile {
+                path: (*path).into(),
+                sha256: core_package::sha256_hex(bytes),
+            })
+            .collect();
+        listed.sort_by(|left, right| left.path.cmp(&right.path));
+        let manifest = serde_json::to_vec(&core_package::CoreManifestV2 {
+            schema: CORE_PACKAGE_V2_SCHEMA.into(),
+            plugin_id: plugin_id.into(),
+            library: library.clone(),
+            version: "0.2.0".into(),
+            identity: None,
+            abi: shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT.into(),
+            files: listed,
+            runtime: descriptor(plugin_id),
+        })
+        .unwrap();
+        zip_package(&files, &manifest)
+    }
+
+    fn fixture_source() -> InstallSource {
+        InstallSource::third_party(FIXTURE_SOURCE).unwrap()
+    }
 
     pub(crate) fn entry(plugin_id: &str, bytes: &[u8]) -> CoreCatalogEntry {
         CoreCatalogEntry {
@@ -468,7 +639,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Serves packages from memory. A plugin listed in `gated` sends its
+    /// Serves packages from memory. A plugin listed in `gates` sends its
     /// first half, then waits for its gate before sending the rest.
     pub(crate) struct Served {
         pub(crate) packages: BTreeMap<String, Vec<u8>>,
@@ -478,7 +649,7 @@ pub(crate) mod tests {
 
     pub(crate) fn serve(served: Served) -> Fetch {
         let served = Arc::new(served);
-        Arc::new(move |entry: CoreCatalogEntry| {
+        Arc::new(move |entry: DownloadTarget| {
             let served = Arc::clone(&served);
             Box::pin(async move {
                 if served.failing.contains(&entry.plugin_id) {
@@ -507,39 +678,15 @@ pub(crate) mod tests {
         })
     }
 
-    /// A valid core package for `plugin_id` whose library is `<stem>.<dll>`.
-    pub(crate) fn package_for(plugin_id: &str, stem: &str) -> Vec<u8> {
-        package_with_recognition(plugin_id, stem, "0.2.0", Default::default())
-    }
-
-    pub(crate) fn package_with_recognition(
-        plugin_id: &str, stem: &str, version: &str, recognition: shinki_emu_metadata::CoreRecognition,
-    ) -> Vec<u8> {
+    fn zip_package(files: &[(&str, &[u8])], manifest: &[u8]) -> Vec<u8> {
         use std::io::Cursor;
-        let library = format!("{stem}.{}", std::env::consts::DLL_EXTENSION);
-        let files: [(&str, &[u8]); 2] = [(&library, b"library bytes"), ("licenses/LICENSE.txt", b"license")];
-        let mut listed: Vec<core_package::CoreFile> = files
-            .iter()
-            .map(|(path, bytes)| core_package::CoreFile {
-                path: (*path).into(),
-                sha256: core_package::sha256_hex(bytes),
-            })
-            .collect();
-        listed.sort_by(|left, right| left.path.cmp(&right.path));
-        let manifest = serde_json::to_vec(&core_package::CoreManifest {
-            schema: core_package::CORE_PACKAGE_SCHEMA.into(),
-            plugin_id: plugin_id.into(),
-            library: library.clone(),
-            version: version.into(),
-            identity: None,
-            recognition,
-            abi: shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT.into(),
-            files: listed,
-        })
-        .unwrap();
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        for (name, bytes) in files.iter().copied().chain([(core_package::CORE_MANIFEST, manifest.as_slice())]) {
+        for (name, bytes) in files
+            .iter()
+            .copied()
+            .chain([(core_package::CORE_MANIFEST, manifest)])
+        {
             writer.start_file(name, options).unwrap();
             writer.write_all(bytes).unwrap();
         }
@@ -560,31 +707,44 @@ pub(crate) mod tests {
 
     #[test]
     fn initial_download_rejects_spoofed_or_normalized_release_urls() {
-        let mut entry = entry("shinki.emu.musica", b"core");
-        assert!(initial_release_url(&entry).is_ok());
-        let base = "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/emu-v0.2.0";
+        let mut entry = runtime_entry("shinki.emu.musica", b"core");
+        let repo = "https://github.com/Project-Shinkirou/shinki-emu-musica";
+        let base = format!("{repo}/releases/download/{}", entry.release_tag);
         entry.url = format!("{base}/core.zip");
-        assert!(initial_release_url(&entry).is_ok());
+        entry.repo = Some(repo.into());
+        assert!(DownloadTarget::new(&entry, &InstallSource::Official).is_ok());
+        assert!(DownloadTarget::new(&entry, &fixture_source()).is_err());
+        assert!(DownloadTarget::new(&entry, &InstallSource::Local).is_err());
         for url in [
             format!("{base}/drop/../core.zip"),
             format!("{base}/core.zip").replace("shinki-emu-musica", "shinki-emu-cmvs"),
+            format!("{base}/core.zip?download=1"),
+            format!("{base}/nested/core.zip"),
             "https://release-assets.githubusercontent.com/github-production-release-asset/1".into(),
         ] {
             entry.url = url;
-            assert!(initial_release_url(&entry).is_err(), "{}", entry.url);
+            assert!(
+                DownloadTarget::new(&entry, &InstallSource::Official).is_err(),
+                "{}",
+                entry.url
+            );
         }
     }
 
     #[test]
     fn redirects_stay_on_the_release_url_or_github_asset_cdns() {
-        let origin = initial_release_url(&entry("shinki.emu.musica", b"core")).unwrap();
-        assert!(core_redirect_allowed(&origin, &origin));
+        let mut entry = runtime_entry("shinki.emu.musica", b"core");
+        let repo = "https://github.com/Project-Shinkirou/shinki-emu-musica";
+        entry.url = format!("{repo}/releases/download/{}/core.zip", entry.release_tag);
+        entry.repo = Some(repo.into());
+        let target = DownloadTarget::new(&entry, &InstallSource::Official).unwrap();
+        assert!(target.allows_redirect(1, &target.url));
         for allowed in [
             "https://objects.githubusercontent.com/github-production-release-asset/1",
             "https://release-assets.githubusercontent.com/github-production-release-asset/1?signature=fixture",
         ] {
             let url = reqwest::Url::parse(allowed).unwrap();
-            assert!(core_redirect_allowed(&origin, &url), "{allowed}");
+            assert!(target.allows_redirect(1, &url), "{allowed}");
         }
         for rejected in [
             "http://release-assets.githubusercontent.com/x",
@@ -595,20 +755,47 @@ pub(crate) mod tests {
             "https://github.com/Project-Shinkirou/shinki-emu-cmvs/releases/download/emu-v0.2.0/core.zip",
         ] {
             let url = reqwest::Url::parse(rejected).unwrap();
-            assert!(!core_redirect_allowed(&origin, &url), "{rejected}");
+            assert!(!target.allows_redirect(1, &url), "{rejected}");
+        }
+    }
+
+    #[test]
+    fn third_party_assets_and_redirects_require_the_selected_https_origin() {
+        let mut entry = runtime_entry("demo.fvp", b"core");
+        entry.url = "https://example.test:9443/assets/release.zip".into();
+        entry.repo = Some("https://github.com/Project-Shinkirou/shinki-emu-musica".into());
+        assert!(DownloadTarget::new(&entry, &fixture_source()).is_err());
+        let source = InstallSource::third_party("https://example.test:9443/another").unwrap();
+        let target = DownloadTarget::new(&entry, &source).unwrap();
+        let same_origin = target.url.join("/other/mirror.zip?ticket=1").unwrap();
+        assert!(target.allows_redirect(5, &same_origin));
+        assert!(!target.allows_redirect(6, &same_origin));
+        for rejected in [
+            "http://example.test:9443/asset.zip",
+            "https://example.test/asset.zip",
+            "https://user:pw@example.test:9443/asset.zip",
+            "https://example.test:9443/asset.zip#fragment",
+            "https://release-assets.githubusercontent.com/asset.zip",
+        ] {
+            assert!(
+                !target.allows_redirect(2, &reqwest::Url::parse(rejected).unwrap()),
+                "{rejected}"
+            );
         }
     }
 
     #[test]
     fn download_check_enforces_size_and_sha256() {
-        let entry = entry("shinki.emu.musica", b"package bytes");
+        let entry = runtime_entry("shinki.emu.musica", b"package bytes");
         let mut check = DownloadCheck::new(&entry, Some(entry.size)).unwrap();
         check.chunk(b"package ").unwrap();
         check.chunk(b"bytes").unwrap();
         check.finish().unwrap();
 
         assert_eq!(
-            DownloadCheck::new(&entry, Some(entry.size + 1)).err().unwrap(),
+            DownloadCheck::new(&entry, Some(entry.size + 1))
+                .err()
+                .unwrap(),
             "SHINKI_EMU_CORE_DOWNLOAD_SIZE"
         );
         let mut long = DownloadCheck::new(&entry, None).unwrap();
@@ -627,8 +814,9 @@ pub(crate) mod tests {
     #[test]
     fn progress_reports_bytes_then_stages_the_package() {
         let root = tempfile::tempdir().unwrap();
-        let pending = root.path().join("cores").join(core_package::PENDING);
-        let bytes = package_for("shinki.emu.fixture", "shinki_emu_fixture");
+        let cores = root.path().join("cores");
+        let pending = cores.join(core_package::PENDING);
+        let bytes = runtime_package_for("shinki.emu.fixture", "shinki_emu_fixture");
         let gate = Arc::new(tokio::sync::Notify::new());
         let mut downloads = CoreDownloads::new(serve(Served {
             packages: BTreeMap::from([("shinki.emu.fixture".into(), bytes.clone())]),
@@ -636,7 +824,13 @@ pub(crate) mod tests {
             failing: Vec::new(),
         }));
         downloads
-            .start(entry("shinki.emu.fixture", &bytes), pending.clone(), noop_wake())
+            .start(
+                runtime_entry("shinki.emu.fixture", &bytes),
+                fixture_source(),
+                InstallIntent::Install,
+                cores,
+                noop_wake(),
+            )
             .unwrap();
         let half = (bytes.len() / 2) as u64;
         wait_until(|| downloads.progress("shinki.emu.fixture").unwrap().received == half);
@@ -650,15 +844,21 @@ pub(crate) mod tests {
             !finished.is_empty()
         });
         assert_eq!(finished[0].result.as_deref(), Ok("shinki_emu_fixture"));
-        assert!(pending.join("shinki_emu_fixture").join(core_package::CORE_MANIFEST).is_file());
+        let staged = core_package::read_package_v2(&pending.join("shinki_emu_fixture")).unwrap();
+        assert_eq!(staged.receipt.source, fixture_source());
+        assert_eq!(
+            staged.receipt.archive_sha256,
+            core_package::sha256_hex(&bytes)
+        );
         assert!(!downloads.is_running("shinki.emu.fixture"));
     }
 
     #[test]
     fn cancel_discards_the_partial_download() {
         let root = tempfile::tempdir().unwrap();
-        let pending = root.path().join("cores").join(core_package::PENDING);
-        let bytes = package_for("shinki.emu.fixture", "shinki_emu_fixture");
+        let cores = root.path().join("cores");
+        let pending = cores.join(core_package::PENDING);
+        let bytes = runtime_package_for("shinki.emu.fixture", "shinki_emu_fixture");
         let gate = Arc::new(tokio::sync::Notify::new());
         let mut downloads = CoreDownloads::new(serve(Served {
             packages: BTreeMap::from([("shinki.emu.fixture".into(), bytes.clone())]),
@@ -666,14 +866,25 @@ pub(crate) mod tests {
             failing: Vec::new(),
         }));
         downloads
-            .start(entry("shinki.emu.fixture", &bytes), pending.clone(), noop_wake())
+            .start(
+                runtime_entry("shinki.emu.fixture", &bytes),
+                fixture_source(),
+                InstallIntent::Install,
+                cores,
+                noop_wake(),
+            )
             .unwrap();
         wait_until(|| downloads.progress("shinki.emu.fixture").unwrap().received > 0);
         let partial = || {
             std::fs::read_dir(&pending)
                 .unwrap()
                 .filter_map(Result::ok)
-                .filter(|entry| entry.file_name().to_string_lossy().starts_with(".download-"))
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".download-")
+                })
                 .count()
         };
         assert_eq!(partial(), 1);
@@ -687,5 +898,56 @@ pub(crate) mod tests {
             std::fs::read_dir(&pending).unwrap().next().is_none(),
             "cancel left files in pending"
         );
+    }
+
+    #[test]
+    fn rejected_download_does_not_leave_a_staged_package() {
+        for (expected_error, change_catalog) in [
+            (
+                "SHINKI_EMU_CORE_DOWNLOAD_HASH_MISMATCH",
+                (|entry: &mut RuntimeRelease| entry.sha256 = "a".repeat(64))
+                    as fn(&mut RuntimeRelease),
+            ),
+            ("SHINKI_EMU_CORE_PACKAGE_MANIFEST", |entry| {
+                entry.runtime.display_name = "Different runtime".into()
+            }),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let cores = root.path().join("cores");
+            let bytes = runtime_package_for("demo.fvp", "shinki_emu_fixture");
+            let mut entry = runtime_entry("demo.fvp", &bytes);
+            change_catalog(&mut entry);
+            let mut downloads = CoreDownloads::new(serve(Served {
+                packages: BTreeMap::from([("demo.fvp".into(), bytes)]),
+                gates: BTreeMap::new(),
+                failing: Vec::new(),
+            }));
+            downloads
+                .start(
+                    entry,
+                    fixture_source(),
+                    InstallIntent::Install,
+                    cores.clone(),
+                    noop_wake(),
+                )
+                .unwrap();
+            let mut finished = Vec::new();
+            wait_until(|| {
+                finished.extend(downloads.finished());
+                !finished.is_empty()
+            });
+            assert_eq!(
+                finished[0].result.as_deref().map_err(String::as_str),
+                Err(expected_error)
+            );
+            assert!(
+                cores
+                    .join(core_package::PENDING)
+                    .read_dir()
+                    .unwrap()
+                    .next()
+                    .is_none()
+            );
+        }
     }
 }

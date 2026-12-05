@@ -107,6 +107,15 @@ pub struct RunReport {
 }
 
 pub fn run_cli(arguments: Arguments) -> ExitCode {
+    run_cli_with_policy(arguments, false)
+}
+
+/// Manager's headless command follows its built-in game recognition rules.
+pub fn run_manager_cli(arguments: Arguments) -> ExitCode {
+    run_cli_with_policy(arguments, true)
+}
+
+fn run_cli_with_policy(arguments: Arguments, manager: bool) -> ExitCode {
     if let Err(error) = files::prepare_output(
         &arguments.game_dir,
         &arguments.output,
@@ -145,7 +154,7 @@ pub fn run_cli(arguments: Arguments) -> ExitCode {
     let result = std::thread::Builder::new()
         .name("shinki-headless-owner".into())
         .stack_size(8 * 1024 * 1024)
-        .spawn(move || run(arguments));
+        .spawn(move || run(arguments, manager));
     match result {
         Ok(thread) => match thread.join() {
             Ok(Ok(report)) => {
@@ -214,7 +223,7 @@ fn isolated_process(audio_device: Option<&str>) -> Result<std::process::ExitStat
     Ok(command.status()?)
 }
 
-fn run(arguments: Arguments) -> Result<RunReport> {
+fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
     if arguments.frames == 0
         || arguments.startup_timeout_ms == 0
         || !(0.0..=1.0).contains(&arguments.changed_pixel_ratio)
@@ -255,10 +264,29 @@ fn run(arguments: Arguments) -> Result<RunReport> {
         .tempdir()?;
     let game = private.path().join("game");
     files::copy_game(&arguments.game_dir, &game)?;
+    let detected = if manager {
+        use shinki_emu_manager_core::{detection::detect_game_directory, engine_families};
+        let mut matches = detect_game_directory(&game, &NativeCancellation::new(0))
+            .map_err(|error| Error::Run(error.to_string()))?;
+        matches.retain(|hit| engine_families::label(&hit.family_id).is_some());
+        if matches.is_empty() {
+            return Err(Error::Run("SHINKI_EMU_GAME_ENGINE_UNRECOGNIZED".into()));
+        }
+        Some(matches)
+    } else {
+        None
+    };
     let extracted = private.path().join("core");
     let library = files::library(&PathBuf::from(&arguments.core), &extracted)?;
     let mut plugin = LoadedFamilyPlugin::load_for_game(library, &game)
         .map_err(|error| Error::Run(error.to_string()))?;
+    if let Some(detected) = detected
+        && !detected
+            .iter()
+            .any(|hit| hit.family_id == plugin.manager_descriptor().family_id)
+    {
+        return Err(Error::Run("SHINKI_EMU_FAMILY_BINDING_MISMATCH".into()));
+    }
     if let Some(device) = &arguments.audio_device {
         if !plugin.configuration().iter().any(|field| {
             field.id == "headless_audio_device"

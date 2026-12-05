@@ -86,7 +86,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 iOS test packaging takes already linked ABI v3 core inputs from the owning repositories. Choose `aarch64-apple-ios` for devices or `aarch64-apple-ios-sim` / `x86_64-apple-ios` for simulators. Manager signs and loads the cores as Frameworks in its app bundle. It does not download iOS cores or fall back to static integrations.
 
-The Framework roster comes from `ios_framework` in [`build/cores.toml`](../../build/cores.toml). An adapter that needs its resources below the Framework root can declare a portable `ios_resource_subdir`. Stage all inputs for the selected target and set `SHINKI_EMU_CORE_INPUTS` and `SHINKI_EMU_CORE_INPUT_LOCK` as described in the [release runbook](release-runbook.md#package-and-release).
+By default the packager uses `ios_framework` in [`build/cores.toml`](../../build/cores.toml). Stage every selected v2 input for the target and set `SHINKI_EMU_CORE_INPUTS` and `SHINKI_EMU_CORE_INPUT_LOCK` as described in the [release runbook](release-runbook.md#package-and-release). `--bundled-cores none` instead creates a signed empty composition. Manager discovers Frameworks from the receipt in the signed app.
 
 Install `cargo-about` as above. Both device and simulator packages use ad hoc signatures for the app and every Framework. Packaging does not read Apple signing credentials or include a provisioning profile.
 
@@ -107,7 +107,7 @@ Use DevEco Studio and its OpenHarmony native SDK 5.0.5 (API 17). Install the `aa
 
 #### HAP core roster and Musica device acceptance
 
-Each `ohos_hap` recipe in [`build/cores.toml`](../../build/cores.toml) specifies a native basename and can restrict it with `abis = ["arm64-v8a"]` or `abis = ["x86_64"]`. Omitting `abis` selects both. Manager resolves each ABI v3 entry from the roster compiled into its own binary, beside the OS-installed Manager library or in the same signed HAP. Extracted resources cannot supply executable paths. The [OpenHarmony musl loader](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) requires directly loaded HAP entries to be uncompressed and page-aligned. It resolves verified `DT_NEEDED` dependencies in the app linker namespace; Manager does not preload them or load one core for another.
+For configured builds, `ohos_hap` in [`build/cores.toml`](../../build/cores.toml) specifies a native basename and can limit the selection to `arm64-v8a` or `x86_64`. `--bundled-cores none` creates a signed HAP without cores. Manager resolves receipt-listed images beside the OS-installed Manager library or in the same signed HAP. Extracted resources cannot supply executable paths. The [OpenHarmony musl loader](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) requires directly loaded HAP entries to be uncompressed and page-aligned. It resolves `DT_NEEDED` in the app linker namespace without preloading dependencies in Manager.
 
 Packaging verifies the selected signing certificate and profile, bundle version, source provenance, ABI, ELF entry points and hashes for every staged library and resource. Shared native dependencies with the same basename and bytes are packaged once; conflicting files are rejected. The signed `bundled/ohos.json` and release record distinguish the Manager commit from each producer commit. The `bundled_cores` array records core provenance, and `native_libraries` maps archive paths to SHA-256 digests, including Manager and shared dependencies. The HAP hash binds these records to the signed archive.
 
@@ -170,7 +170,7 @@ For Android, use cargo-ndk with API 28. For example, build the ARM64 Manager lib
 cargo ndk -t arm64-v8a -P 28 build --locked --release -p shinki-emu-manager --lib
 ```
 
-Manager loads separate core binaries. Android admits standalone ZIPs under a verified `android_dynamic` policy. iOS loads signed `ios_framework` cores from the app; OHOS loads the cores selected for its ABI from the signed HAP. Neither iOS nor OHOS installs downloaded cores. See [`build/cores.toml`](../../build/cores.toml) for target support. A build row is not a gameplay compatibility result.
+Desktop and Android Manager accept standalone v2 core ZIPs for the exact process target. The package declares its implementations and Android context requirement; neither local import nor third-party distribution requires a Manager core entry. iOS and OHOS load only the cores described by the signed bundle receipt, including an explicitly empty bundle. [`build/cores.toml`](../../build/cores.toml) records official build targets, not runtime admission. Build support is not a gameplay compatibility result.
 
 For a desktop frame check, obtain the matching core ZIP from its producer and set `CORE_ZIP` and `GAME_DIR` to the paths of the ZIP and a known game:
 
@@ -186,7 +186,7 @@ Manager enables `store-steam`, `store-dlsite` and `store-dmm` by default. For St
 ## Add or update a core pin
 
 1. Build and test the ABI v3 adapter in its owning repository. Each owner maintains its target matrix, build options and exact provenance. Use the [CoreKit producer contract](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci) to stage a standalone package or linked mobile input for the selected target.
-2. Update [`build/cores.toml`](../../build/cores.toml) for target and admission policy. Update [`build/core-producers.toml`](../../build/core-producers.toml) for reviewed external source identities: the owning organization URL, exact adapter commit and separate Android `host_commit` where applicable. These entries do not add Cargo dependencies.
+2. Standalone cores need no Manager change. Update [`build/cores.toml`](../../build/cores.toml) for the official build matrix and [`build/core-producers.toml`](../../build/core-producers.toml) for reviewed source pins when maintaining official builds or signed mobile inputs. These entries do not add Cargo dependencies.
 3. Review the actual package or linked input and its provenance. Before publication, make the exact producer source publicly reachable as required and follow the [release runbook](release-runbook.md#package-and-release) to publish and update the catalog.
 
 ### Work on a fork locally

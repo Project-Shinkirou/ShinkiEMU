@@ -11,8 +11,8 @@ use std::{
 
 pub(super) use shinki_emu_manager_ui_slint::{
     App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Network, Notices,
-    Onboarding, Patch, Performance, Selection, Session, Settings, SlintManagerAdapter, describe_error,
-    report_error,
+    Onboarding, Patch, Performance, Selection, Session, Settings, SlintManagerAdapter,
+    describe_error, report_error,
 };
 use slint::ComponentHandle;
 use thiserror::Error;
@@ -353,10 +353,20 @@ pub trait ManagerController: 'static {
         &mut self,
         appearance: shinki_emu_manager_core::AppearanceSettings,
     ) -> Result<ManagerViewModel, String>;
-    /// Stage a local `.zip` core package or single core library; applied on restart.
+    /// Stage a local `.zip` core package; applied before activation or on restart.
     fn install_core(&mut self, source: &std::path::Path) -> Result<ManagerViewModel, String>;
     /// Download the newest catalog release of a core; needs network permission.
-    fn install_online_core(&mut self, plugin_id: &str) -> Result<ManagerViewModel, String>;
+    fn install_online_core(
+        &mut self,
+        package_id: &str,
+        origin: &str,
+    ) -> Result<ManagerViewModel, String>;
+    fn add_core_source(&mut self, url: &str) -> Result<ManagerViewModel, String>;
+    fn toggle_core_source(&mut self, id: &str, enabled: bool) -> Result<ManagerViewModel, String>;
+    fn remove_core_source(&mut self, id: &str) -> Result<ManagerViewModel, String>;
+    fn refresh_core_sources(&mut self) -> Result<ManagerViewModel, String>;
+    fn confirm_core_replacement(&mut self) -> Result<ManagerViewModel, String>;
+    fn cancel_core_replacement(&mut self) -> Result<ManagerViewModel, String>;
     /// Download every installed core with a newer release, a bounded number at a time.
     fn update_all_cores(&mut self) -> Result<ManagerViewModel, String>;
     /// Run the failed cores of the finished 全部更新 run again.
@@ -1053,7 +1063,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     adapter.window().show()?;
     crate::startup::mark("window_show_returned");
     let run_result = adapter.window().run();
-    adapter.window().global::<Performance>().invoke_set_visible(false);
+    adapter
+        .window()
+        .global::<Performance>()
+        .invoke_set_visible(false);
     runtime_timer.stop();
     runtime_schedule.borrow_mut().take();
     let shutdown_result = controller.borrow_mut().leave_game();

@@ -58,6 +58,12 @@ export function extractBundled(context: common.UIAbilityContext): void {
   }
 }
 
+/** Pass the receipt from the signed HAP, never from the writable extraction. */
+export function startManager(context: common.UIAbilityContext): void {
+  const receipt = context.resourceManager.getRawFileContentSync(`${BUNDLED}/bundle-cores.json`);
+  manager.start(context.filesDir, context.cacheDir, receipt);
+}
+
 /** Installs the Manager event listener; call before `manager.start`. */
 export function listen(context: common.UIAbilityContext, textTarget: (epoch: string) => void): void {
   manager.setEventListener((kind: string, payload: string) => {

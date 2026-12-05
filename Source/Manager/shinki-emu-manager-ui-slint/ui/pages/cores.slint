@@ -1,18 +1,19 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator } from "@material";
-import { App, Cores, CoreInfo } from "../globals.slint";
+import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator, Switch, HorizontalDivider } from "@material";
+import { App, Cores, CoreInfo, CoreSource } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { ConfigFieldList } from "../components/config-field.slint";
 import { RenderPicker } from "../components/render-picker.slint";
 import { Segments } from "../components/segments.slint";
 import { ChoiceSelect } from "../components/select.slint";
 import { SlideLayer } from "../components/motion.slint";
-import { PageScroll, SettingGroup, StatusChip } from "./settings/common.slint";
+import { PageScroll, SettingGroup, StatusChip, FormField } from "./settings/common.slint";
 
 export global CoreText {
     public pure function state-label(core: CoreInfo) -> string {
         return core.state == "loaded" ? (self.has-update(core) ? @tr("可更新") : @tr("已加载"))
             : core.state == "installed" ? (self.has-update(core) ? @tr("可更新") : @tr("已安装"))
             : core.state == "failed" ? @tr("加载失败")
+            : core.state == "unavailable" ? @tr("不可用")
             : core.state == "pending-install" ? (Cores.restart-required ? @tr("重启后安装") : @tr("待安装"))
             : core.state == "pending-update" ? (Cores.restart-required ? @tr("重启后更新") : @tr("待更新"))
             : core.state == "pending-removal" ? (Cores.restart-required ? @tr("重启后移除") : @tr("待移除"))
@@ -25,22 +26,57 @@ export global CoreText {
         return Cores.online-downloads && (core.state == "loaded" || core.state == "installed") && core.update-version != "";
     }
 
+    public pure function origin-kind(core: CoreInfo) -> string {
+        return core.origin-kind != "" ? core.origin-kind : core.source;
+    }
+
+    public pure function is-bundled(core: CoreInfo) -> bool {
+        return self.origin-kind(core) == "bundled";
+    }
+
     public pure function source-label(source: string) -> string {
-        return source == "bundled" ? @tr("随附") : source == "user" ? @tr("用户安装") : source == "online" ? @tr("在线目录") : source;
+        return source == "bundled" ? @tr("随附")
+            : (source == "local" || source == "user") ? @tr("本地导入")
+            : source == "official" ? @tr("官方源")
+            : source == "third-party" ? @tr("第三方源")
+            : source == "online" ? @tr("在线目录")
+            : source;
+    }
+
+    public pure function origin-label(core: CoreInfo) -> string {
+        return core.origin-label != "" ? core.origin-label
+            : self.origin-kind(core) == "third-party" && core.origin-id != "" ? core.origin-id
+            : self.source-label(self.origin-kind(core));
+    }
+
+    public pure function row-subtitle(core: CoreInfo) -> string {
+        return core.engine != "" && self.origin-label(core) != ""
+            ? core.engine + " · " + self.origin-label(core)
+            : core.engine != "" ? core.engine : self.origin-label(core);
     }
 
     public pure function is-installed-group(core: CoreInfo) -> bool {
         return core.state != "available";
     }
 
-    // status-tab: 0 = all, 1 = installed/pending/failed, 2 = available to install
+    // status-tab: 0 = all, 1 = installed/pending/failed/unavailable, 2 = available to install
     public pure function matches-filter(core: CoreInfo, status-tab: int) -> bool {
         return (core.state != "available" || Cores.online-downloads)
+            && (Cores.online-downloads || Cores.local-install || self.is-bundled(core))
             && (Cores.engine-filter == "" || core.engine-id == Cores.engine-filter
+                || (core.engine-match != ""
+                    && core.engine-match.replace-all("|" + Cores.engine-filter + "|", "") != core.engine-match)
                 || Cores.package-supports-engine(core.id, Cores.engine-filter))
-            && (status-tab == 0 || (status-tab == 1 && self.is-installed-group(core)) || (status-tab == 2 && core.state == "available"));
+            && (!Cores.online-downloads || status-tab == 0
+                || (status-tab == 1 && self.is-installed-group(core))
+                || (status-tab == 2 && core.state == "available"));
     }
 
+    public pure function owns-plugin(core: CoreInfo, plugin: string) -> bool {
+        return plugin != "" && (core.id == plugin
+            || (core.impl-match != ""
+                && core.impl-match.replace-all("|" + plugin + "|", "") != core.impl-match));
+    }
     public pure function is-pending(state: string) -> bool {
         return state == "pending-install" || state == "pending-update" || state == "pending-removal";
     }
@@ -63,25 +99,29 @@ export global CoreText {
         return core.name != "" ? core.name : core.id;
     }
 
-    public pure function matches-detail(core: CoreInfo, id: string, stem: string) -> bool {
-        return id != "" ? core.id == id : core.id == "" && stem != "" && core.stem == stem;
+    public pure function matches-detail(core: CoreInfo, id: string, stem: string, origin-id: string) -> bool {
+        return id != ""
+            ? core.id == id && core.origin-id == origin-id
+                && (stem == "" || core.stem == "" || core.stem == stem)
+            : core.id == "" && stem != "" && core.stem == stem;
     }
 }
 
 component CoreStateBadge inherits StatusChip {
     in property <CoreInfo> core;
     property <bool> failed: root.core.state == "failed" || root.core.download-phase == "failed";
+    property <bool> unavailable: root.core.state == "unavailable";
     property <bool> downloading: CoreText.is-downloading(root.core);
     property <bool> update: CoreText.has-update(root.core);
     text: root.downloading || root.core.download-phase == "failed" ? CoreText.download-label(root.core)
         : root.core.state == "loading" ? @tr("正在加载核心") : CoreText.state-label(root.core);
-    background: root.failed ? MaterialPalette.error-container
+    background: root.failed || root.unavailable ? MaterialPalette.error-container
         : root.downloading ? MaterialPalette.secondary-container
         : root.update ? MaterialPalette.tertiary-container
         : CoreText.is-pending(root.core.state) ? MaterialPalette.secondary-container
         : root.core.state == "available" ? MaterialPalette.surface-container-highest
         : MaterialPalette.primary-container;
-    foreground: root.failed ? MaterialPalette.on-error-container
+    foreground: root.failed || root.unavailable ? MaterialPalette.on-error-container
         : root.downloading ? MaterialPalette.on-secondary-container
         : root.update ? MaterialPalette.on-tertiary-container
         : CoreText.is-pending(root.core.state) ? MaterialPalette.on-secondary-container
@@ -97,13 +137,13 @@ component CoreListRow {
     preferred-height: body.preferred-height;
     accessible-role: button;
     accessible-label: CoreText.name(root.core);
-    accessible-description: root.core.engine;
+    accessible-description: CoreText.row-subtitle(root.core);
     accessible-action-default => { root.open(); }
 
     body := VerticalLayout {
         ListTile {
             text: CoreText.name(root.core);
-            supporting-text: root.core.engine;
+            supporting-text: CoreText.row-subtitle(root.core);
             clicked => { root.open(); }
 
             VerticalLayout {
@@ -129,15 +169,23 @@ component CoreListRow {
 
 component CoreDetails {
     in property <CoreInfo> core;
-    in property <bool> editing;
-    callback edit-defaults();
+    callback edit-defaults(string);
+
+    property <string> chosen-impl;
+    property <string> default-impl: root.core.implementations.length > 0 ? root.core.implementations[0].id : root.core.id;
+    property <string> active-impl: root.chosen-impl != "" && root.core.impl-match != ""
+        && root.core.impl-match.replace-all("|" + root.chosen-impl + "|", "") != root.core.impl-match
+        ? root.chosen-impl : root.default-impl;
+    property <bool> editing: root.active-impl != "" && Cores.default-plugin == root.active-impl;
 
     property <bool> failed: root.core.state == "failed";
+    property <bool> unavailable: root.core.state == "unavailable";
     property <bool> update: CoreText.has-update(root.core);
     property <bool> downloading: CoreText.is-downloading(root.core);
     property <bool> download-failed: root.core.download-phase == "failed";
     property <bool> determinate: root.core.download-phase == "downloading" && root.core.download-progress >= 0;
-    property <string> source-text: CoreText.source-label(root.core.source);
+    property <string> kind: CoreText.origin-kind(root.core);
+    property <string> source-text: CoreText.origin-label(root.core);
     property <string> version-text: (root.core.version != "" ? root.core.version : @tr("版本未知"))
         + (root.update ? " → " + root.core.update-version : "");
     property <string> engine-source: root.core.engine != "" && root.source-text != ""
@@ -164,15 +212,15 @@ component CoreDetails {
                     width: 40px;
                     height: 40px;
                     border-radius: 12px;
-                    background: root.failed ? MaterialPalette.error-container
+                    background: root.failed || root.unavailable ? MaterialPalette.error-container
                         : root.update ? MaterialPalette.tertiary-container
                         : root.core.state == "available" ? MaterialPalette.surface-container-high
                         : MaterialPalette.primary-container;
                     Icon {
                         width: 22px;
                         height: 22px;
-                        source: root.failed ? Icons.error : Icons.memory;
-                        colorize: root.failed ? MaterialPalette.on-error-container
+                        source: root.failed ? Icons.error : root.unavailable ? Icons.warning : Icons.memory;
+                        colorize: root.failed || root.unavailable ? MaterialPalette.on-error-container
                             : root.update ? MaterialPalette.on-tertiary-container
                             : root.core.state == "available" ? MaterialPalette.on-surface-variant
                             : MaterialPalette.on-primary-container;
@@ -207,7 +255,18 @@ component CoreDetails {
                     accessible-label: self.text;
                 }
 
-                if root.core.source == "user" && root.core.stem != "" && root.core.stem != root.core.name : MaterialText {
+                if root.kind == "third-party" && root.core.origin-id != "" : MaterialText {
+                    min-width: 0px;
+                    text: @tr("软件源：{}", root.core.origin-id);
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
+                }
+
+                if (root.kind == "local" || root.kind == "user" || root.unavailable) && root.core.stem != "" && root.core.stem != root.core.name : MaterialText {
                     min-width: 0px;
                     text: root.core.stem;
                     style: MaterialTypography.body-small;
@@ -227,7 +286,7 @@ component CoreDetails {
             MaterialText {
                 text: root.core.message;
                 style: MaterialTypography.body-small;
-                color: root.failed ? MaterialPalette.error : MaterialPalette.on-surface-variant;
+                color: root.failed || root.unavailable ? MaterialPalette.error : MaterialPalette.on-surface-variant;
                 wrap: word-wrap;
                 overflow: clip;
             }
@@ -305,6 +364,36 @@ component CoreDetails {
             }
         }
 
+        if root.core.ignored-families.length > 0 : VerticalLayout {
+            spacing: 6px;
+            MaterialText {
+                text: @tr("已忽略的未知引擎");
+                style: MaterialTypography.label-medium;
+                color: MaterialPalette.on-surface-variant;
+            }
+            FlexboxLayout {
+                spacing: 6px;
+                for fam in root.core.ignored-families : StatusChip {
+                    text: fam;
+                    background: MaterialPalette.surface-container-highest;
+                    foreground: MaterialPalette.on-surface-variant;
+                }
+            }
+        }
+
+        if root.core.implementations.length > 1 && (root.core.state == "loaded" || root.core.state == "installed" || root.failed) : ChoiceSelect {
+            label: @tr("逻辑核心");
+            choices: root.core.implementations;
+            value: root.active-impl;
+            selected(id) => {
+                root.chosen-impl = id;
+                if Cores.default-plugin != "" && CoreText.owns-plugin(root.core, Cores.default-plugin) && Cores.default-plugin != id {
+                    Cores.default-plugin = id;
+                    Cores.default-configuration-state = "unprepared";
+                }
+            }
+        }
+
         HorizontalLayout {
             FlexboxLayout {
                 horizontal-stretch: 1;
@@ -312,38 +401,38 @@ component CoreDetails {
                 if root.update && !root.downloading : FilledButton {
                     text: root.download-failed ? @tr("重试") : @tr("更新核心");
                     icon: root.download-failed ? Icons.refresh : Icons.download;
-                    clicked => { Cores.install-online(root.core.id); }
+                    clicked => { Cores.install-online(root.core.id, root.core.origin-id); }
                 }
                 if Cores.online-downloads && root.core.state == "available" && !root.downloading : TonalButton {
-                    text: root.download-failed ? @tr("重试") : @tr("安装");
+                    text: root.download-failed ? @tr("重试") : root.core.replace-action ? @tr("替换…") : @tr("安装");
                     icon: root.download-failed ? Icons.refresh : Icons.download;
-                    clicked => { Cores.install-online(root.core.id); }
+                    clicked => { Cores.install-online(root.core.id, root.core.origin-id); }
                 }
                 if root.downloading && root.core.download-phase != "installing" : OutlineButton {
                     text: @tr("取消");
                     icon: Icons.close;
                     clicked => { Cores.cancel-download(root.core.id); }
                 }
-                if root.core.state == "loaded" : TextButton {
+                if root.core.state == "loaded" && root.active-impl != "" : TextButton {
                     text: @tr("默认设置");
                     accessible-label: root.editing ? @tr("收起默认设置") : self.text;
                     icon: root.editing ? Icons.expand-less : Icons.tune;
                     accessible-expandable: true;
                     accessible-expanded: root.editing;
-                    clicked => { root.edit-defaults(); }
+                    clicked => { root.edit-defaults(root.active-impl); }
                 }
-                if root.core.id != "" && (root.core.state == "installed" || root.failed) : TextButton {
+                if root.active-impl != "" && (root.core.state == "installed" || root.failed) : TextButton {
                     text: @tr("诊断");
                     icon: Icons.error;
                     enabled: root.core.state != "loading";
-                    clicked => { Cores.diagnose(root.core.id); }
+                    clicked => { Cores.diagnose(root.active-impl); }
                 }
                 if root.core.state == "loaded" || root.failed : TextButton {
                     text: @tr("查看日志");
                     clicked => { Cores.view-logs(root.core.stem != "" ? root.core.stem : root.core.id); }
                 }
                 if root.core.removable : TextButton {
-                    text: root.core.state == "pending-install" ? @tr("取消") : @tr("卸载");
+                    text: (root.core.state == "pending-install" || root.core.state == "pending-update") ? @tr("取消") : root.unavailable ? @tr("移除") : @tr("卸载");
                     icon: Icons.delete;
                     clicked => { Cores.uninstall(root.core.stem); }
                 }
@@ -364,7 +453,7 @@ component DefaultsEditor {
         height: 0px;
         visible: false;
         for core in Cores.items : Rectangle {
-            height: core.id == Cores.default-plugin && core.state == "loading" ? 1px : 0px;
+            height: CoreText.owns-plugin(core, Cores.default-plugin) && core.state == "loading" ? 1px : 0px;
         }
     }
 
@@ -482,6 +571,7 @@ component CoreStats {
     in property <int> status-tab;
     in property <string> detail-id;
     in property <string> detail-stem;
+    in property <string> detail-origin;
     out property <int> visible-count: round(vis.preferred-height / 1px);
     out property <bool> detail-present: details.preferred-height > 0px;
 
@@ -498,12 +588,13 @@ component CoreStats {
     }
     details := VerticalLayout {
         for core in Cores.items : Rectangle {
-            height: CoreText.matches-detail(core, root.detail-id, root.detail-stem) ? 1px : 0px;
+            height: CoreText.matches-detail(core, root.detail-id, root.detail-stem, root.detail-origin) ? 1px : 0px;
         }
     }
 }
 
 component HeaderActions {
+    callback open-sources();
     property <bool> can-update-all: Cores.online-downloads && Cores.update-all-count > 0 && Cores.batch.state != "running";
 
     min-width: f.min-width;
@@ -518,10 +609,304 @@ component HeaderActions {
             icon: Icons.download;
             clicked => { Cores.update-all(); }
         }
-        OutlineButton {
+        if Cores.online-downloads : OutlineButton {
+            text: @tr("软件源");
+            icon: Icons.public;
+            clicked => { root.open-sources(); }
+        }
+        if Cores.local-install : OutlineButton {
             text: @tr("从本地安装…");
             icon: Icons.upload-file;
             clicked => { Cores.install-local(); }
+        }
+    }
+}
+
+// Inline note explaining that externally installed cores run with native privileges.
+component NativePrivilegeNote {
+    min-height: box.min-height;
+    preferred-height: box.preferred-height;
+
+    box := Rectangle {
+        border-radius: 12px;
+        background: MaterialPalette.surface-container;
+        border-width: 1px;
+        border-color: MaterialPalette.outline-variant;
+
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: start;
+                horizontal-stretch: 0;
+                padding-top: 1px;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    source: Icons.info;
+                    colorize: MaterialPalette.on-surface-variant;
+                }
+            }
+
+            MaterialText {
+                horizontal-stretch: 1;
+                text: @tr("核心以原生代码运行，不提供沙箱隔离。请仅安装来自可信来源的核心包。");
+                style: MaterialTypography.body-small;
+                color: MaterialPalette.on-surface-variant;
+                wrap: word-wrap;
+                overflow: clip;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+        }
+    }
+}
+
+component CoreSourceRow {
+    in property <CoreSource> source;
+    property <string> title: root.source.name != "" ? root.source.name
+        : root.source.url != "" ? root.source.url : root.source.id;
+    property <string> meta-text: root.source.last-synced != "" && root.source.core-count > 0
+        ? @tr("上次同步：{0} · {1} 个核心", root.source.last-synced, root.source.core-count)
+        : root.source.last-synced != "" ? @tr("上次同步：{}", root.source.last-synced)
+        : root.source.core-count > 0 ? @tr("{} 个核心", root.source.core-count)
+        : "";
+    property <bool> has-error: root.source.status == "error" || root.source.error != "";
+
+    min-height: l.min-height;
+    preferred-height: l.preferred-height;
+
+    l := VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    MaterialText {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        style: MaterialTypography.title-small;
+                        color: root.source.enabled ? MaterialPalette.on-surface : MaterialPalette.on-surface-variant;
+                        wrap: word-wrap;
+                        overflow: clip;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    if root.source.official : StatusChip {
+                        text: @tr("官方");
+                        background: MaterialPalette.primary-container;
+                        foreground: MaterialPalette.on-primary-container;
+                    }
+                    if !root.source.enabled : StatusChip {
+                        text: @tr("已停用");
+                        background: MaterialPalette.surface-container-highest;
+                        foreground: MaterialPalette.on-surface-variant;
+                    }
+                    if root.source.enabled && root.source.status == "syncing" : StatusChip {
+                        text: @tr("正在同步");
+                        background: MaterialPalette.secondary-container;
+                        foreground: MaterialPalette.on-secondary-container;
+                    }
+                    if root.source.enabled && root.has-error : StatusChip {
+                        text: @tr("同步失败");
+                        background: MaterialPalette.error-container;
+                        foreground: MaterialPalette.on-error-container;
+                    }
+                }
+
+                if root.source.url != "" : MaterialText {
+                    text: root.source.url;
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
+                }
+
+                if root.meta-text != "" : MaterialText {
+                    text: root.meta-text;
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+
+                if root.source.error != "" : MaterialText {
+                    text: root.source.error;
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.error;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: start;
+                Switch {
+                    property <bool> stored: root.source.enabled;
+                    checked: self.stored;
+                    accessible-label: @tr("启用软件源 {}", root.title);
+                    changed stored => { self.checked = self.stored; }
+                    checked-state-changed(value) => {
+                        if value != self.stored {
+                            Cores.toggle-source(root.source.id, value);
+                            self.checked = self.stored;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.source.official : HorizontalLayout {
+            alignment: end;
+            TextButton {
+                text: @tr("移除");
+                icon: Icons.delete;
+                accessible-label: @tr("移除 {}", root.title);
+                clicked => { Cores.remove-source(root.source.id); }
+            }
+        }
+    }
+}
+
+component CoreSourcesPanel {
+    in property <bool> narrow;
+    in property <length> bar-height;
+    callback close();
+
+    property <int> added-serial: Cores.source-added;
+    changed added-serial => { url-input.clear(); }
+
+    panel := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: MaterialPalette.surface;
+        border-top-left-radius: root.narrow ? 0px : 16px;
+        border-bottom-left-radius: root.narrow ? 0px : 16px;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: @tr("软件源");
+
+        TouchArea { }
+        SmallAppBar {
+            x: 0px;
+            y: 0px;
+            width: panel.width;
+            height: root.bar-height;
+            title: @tr("软件源");
+            leading-button: { icon: Icons.arrow-back, tooltip: @tr("关闭"), enabled: true };
+            leading-button-clicked => { root.close(); }
+        }
+
+        PageScroll {
+            x: 0px;
+            y: root.bar-height;
+            width: panel.width;
+            height: panel.height - root.bar-height;
+
+            MaterialText {
+                text: @tr("第三方软件源仅用于提供核心目录与下载，不提供补丁、预设或应用更新。移除软件源不会卸载已安装的核心。");
+                style: MaterialTypography.body-small;
+                color: MaterialPalette.on-surface-variant;
+                wrap: word-wrap;
+                overflow: clip;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+
+            SettingGroup {
+                title: @tr("添加软件源");
+
+                url-input := FormField {
+                    label: @tr("HTTPS 目录根地址");
+                    value: "";
+                    supporting-text: @tr("例如：https://example.com/cores/");
+                    has-error: Cores.source-error != "";
+                    edited(_) => {
+                        if Cores.source-error != "" {
+                            Cores.source-error = "";
+                        }
+                    }
+                    accepted(text) => {
+                        if text != "" {
+                            Cores.add-source(text);
+                        }
+                    }
+                }
+
+                if Cores.source-error != "" : MaterialText {
+                    text: Cores.source-error;
+                    style: MaterialTypography.body-small;
+                    color: MaterialPalette.error;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: self.text;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    FilledButton {
+                        text: @tr("添加");
+                        icon: Icons.add;
+                        enabled: url-input.text != "";
+                        clicked => { Cores.add-source(url-input.text); }
+                    }
+                }
+            }
+
+            SettingGroup {
+                title: @tr("已订阅的软件源");
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    if Cores.sources-syncing : VerticalLayout {
+                        alignment: center;
+                        CircularProgressIndicator {
+                            width: 18px;
+                            height: 18px;
+                            indeterminate: true;
+                        }
+                    }
+                    TextButton {
+                        text: @tr("刷新");
+                        icon: Icons.refresh;
+                        enabled: !Cores.sources-syncing;
+                        clicked => { Cores.refresh-sources(); }
+                    }
+                }
+
+                if Cores.sources.length == 0 : MaterialText {
+                    text: @tr("尚未配置核心软件源。");
+                    style: MaterialTypography.body-medium;
+                    color: MaterialPalette.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+
+                for src[index] in Cores.sources : VerticalLayout {
+                    spacing: 12px;
+                    if index > 0 : HorizontalDivider { }
+                    CoreSourceRow { source: src; }
+                }
+            }
         }
     }
 }
@@ -614,6 +999,7 @@ export component CoresPage inherits FocusScope {
     property <int> status-tab: 0;
     property <string> detail-id;
     property <string> detail-stem;
+    property <string> detail-origin;
     property <bool> detail-present: stats.detail-present;
     changed detail-present => {
         if Cores.detail-open && !root.detail-present {
@@ -622,8 +1008,10 @@ export component CoresPage inherits FocusScope {
     }
 
     function show-detail(core: CoreInfo) {
+        Cores.sources-open = false;
         root.detail-id = core.id;
         root.detail-stem = core.stem;
+        root.detail-origin = core.origin-id;
         Cores.detail-open = true;
     }
 
@@ -632,12 +1020,22 @@ export component CoresPage inherits FocusScope {
         root.focus();
     }
 
+    function open-sources() {
+        Cores.detail-open = false;
+        Cores.sources-open = true;
+    }
+
+    function close-sources() {
+        Cores.sources-open = false;
+        root.focus();
+    }
+
     stats := CoreStats {
         status-tab: root.status-tab;
         detail-id: root.detail-id;
         detail-stem: root.detail-stem;
+        detail-origin: root.detail-origin;
     }
-
     Rectangle {
         background: MaterialPalette.surface;
     }
@@ -708,10 +1106,14 @@ export component CoresPage inherits FocusScope {
 
         if Cores.online-downloads && Cores.batch.state != "" : BatchCard { }
 
-        HeaderActions { }
+        if Cores.online-downloads || Cores.local-install : HeaderActions {
+            open-sources => { root.open-sources(); }
+        }
+
+        if Cores.online-downloads || Cores.local-install : NativePrivilegeNote { }
 
         // Filter bar: status tabs + engine family selector.
-        if !root.narrow : HorizontalLayout {
+        if !root.narrow && (Cores.online-downloads || Cores.engines.length > 0) : HorizontalLayout {
             spacing: 12px;
             if Cores.online-downloads : VerticalLayout {
                 alignment: center;
@@ -735,7 +1137,7 @@ export component CoresPage inherits FocusScope {
             }
         }
 
-        if root.narrow : VerticalLayout {
+        if root.narrow && (Cores.online-downloads || Cores.engines.length > 0) : VerticalLayout {
             spacing: 10px;
             if Cores.online-downloads : Segments {
                 label: @tr("核心状态");
@@ -757,9 +1159,11 @@ export component CoresPage inherits FocusScope {
                 accessible-role: AccessibleRole.text;
                 accessible-label: self.text;
                 text: Cores.engine-filter != "" ? @tr("没有匹配此引擎的核心。")
+                    : !Cores.online-downloads && !Cores.local-install ? @tr("此安装包未随附核心。")
+                    : !Cores.online-downloads ? @tr("没有找到核心，可以从本地安装核心包。")
                     : root.status-tab == 1 ? @tr("还没有安装任何核心，切换到「可安装」即可一键获取。")
-                    : root.status-tab == 2 ? @tr("所有可用核心都已安装。")
-                    : @tr("没有找到核心，可以从本地安装官方核心包。");
+                    : root.status-tab == 2 ? @tr("当前软件源没有可安装的核心。")
+                    : @tr("当前没有可用核心，可配置软件源或从本地安装核心包。");
                 style: MaterialTypography.body-medium;
                 color: MaterialPalette.on-surface-variant;
                 wrap: word-wrap;
@@ -842,22 +1246,57 @@ export component CoresPage inherits FocusScope {
                     y: root.bar-height;
                     width: panel.width;
                     height: panel.height - root.bar-height;
-                    if CoreText.matches-detail(item, root.detail-id, root.detail-stem) : PageScroll {
+                    if CoreText.matches-detail(item, root.detail-id, root.detail-stem, root.detail-origin) : PageScroll {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
                         CoreDetails {
                             core: item;
-                            editing: Cores.default-plugin == item.id;
-                            edit-defaults => {
-                                Cores.default-plugin = self.editing ? "" : item.id;
+                            edit-defaults(plugin-id) => {
+                                Cores.default-plugin = Cores.default-plugin == plugin-id ? "" : plugin-id;
                                 Cores.default-configuration-state = "unprepared";
                             }
                         }
-                        if item.state == "loaded" && Cores.default-plugin == item.id : DefaultsEditor { }
+                        if item.state == "loaded" && CoreText.owns-plugin(item, Cores.default-plugin) : DefaultsEditor { }
                     }
                 }
+            }
+        }
+    }
+
+    sources-layer := SlideLayer {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        open: Cores.online-downloads && Cores.sources-open;
+        from-bottom: root.narrow;
+        surface-width: root.narrow ? root.width : min(root.width, 600px);
+        dim: 0.32;
+        dismiss => { root.close-sources(); }
+
+        if sources-layer.present : FocusScope {
+            width: sources-layer.surface-width;
+            height: sources-layer.surface-height;
+            enabled: Cores.online-downloads && Cores.sources-open;
+            property <bool> active: Cores.online-downloads && Cores.sources-open;
+            init => { if self.active { self.focus(); } }
+            changed active => { if self.active { self.focus(); } }
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Back {
+                    root.close-sources();
+                    return accept;
+                }
+                reject
+            }
+
+            CoreSourcesPanel {
+                width: parent.width;
+                height: parent.height;
+                narrow: root.narrow;
+                bar-height: root.bar-height;
+                close => { root.close-sources(); }
             }
         }
     }

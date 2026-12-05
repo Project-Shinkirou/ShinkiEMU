@@ -113,11 +113,20 @@ impl Inputs {
         let dir = receipt.parent().context("producer receipt directory")?;
         let manifest: CorePackage = verified_json(&dir.join("core.json"), &origin.manifest_sha256)?;
         ensure!(
-            manifest.schema == "shinki.emu.core_package.v1"
+            manifest.schema == shinki_emu_metadata::CORE_PACKAGE_V2_SCHEMA
                 && manifest.abi == shinki_emu_build::ABI
                 && manifest.plugin_id == *id
                 && manifest.identity == expected,
             "wrong native input manifest for {id}/{target}"
+        );
+        let runtime = manifest
+            .runtime
+            .as_ref()
+            .context("missing producer runtime descriptor")?;
+        runtime.validate()?;
+        ensure!(
+            runtime.target == target,
+            "wrong runtime descriptor target for {id}/{target}"
         );
         shinki_emu_metadata::validate_core_version(&manifest.version, manifest.identity.as_ref())?;
         package::portable(&manifest.library)?;
@@ -211,4 +220,78 @@ fn read_small(path: &Path) -> Result<Vec<u8>> {
         path.display()
     );
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reviewed_mobile_input_requires_v2_and_exact_runtime_target() -> Result<()> {
+        let inventory = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+        let target = "aarch64-unknown-linux-ohos";
+        let core = inventory.core("shinki.emu.musica")?;
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let temp = crate::temporary::directory()?;
+        let relative = format!("{target}/{}/origin.json", core.id);
+        let origin = temp.path().join(&relative);
+        let dir = origin.parent().unwrap();
+        fs::create_dir_all(dir.join("licenses"))?;
+        let library = "libshinki_emu_core_musica.so";
+        let mut records = Vec::new();
+        for (name, bytes) in [
+            (library, b"fixture image".as_slice()),
+            ("source-commit.txt", commit.as_bytes()),
+            ("licenses/LICENSE", b"fixture license"),
+        ] {
+            fs::write(dir.join(name), bytes)?;
+            records.push(json!({"path": name, "sha256": package::sha256_reader(bytes)?}));
+        }
+        let mut manifest = json!({
+            "schema": shinki_emu_metadata::CORE_PACKAGE_V2_SCHEMA,
+            "plugin_id": core.id, "library": library, "version": "1.2.3",
+            "abi": shinki_emu_build::ABI, "files": records,
+            "runtime": {"display_name":"Fixture", "target": target, "android_context":"optional",
+                "implementations":[{"plugin_id":"fixture.logical", "family_id":"musica"}]},
+        });
+        let lock = temp.path().join("reviewed.json");
+        let review = |manifest: &serde_json::Value| -> Result<Inputs> {
+            let bytes = serde_json::to_vec(manifest)?;
+            fs::write(dir.join("core.json"), &bytes)?;
+            fs::write(
+                &origin,
+                serde_json::to_vec(&json!({
+                    "repo": "https://github.com/Project-Shinkirou/shinki-emu-musica",
+                    "commit": commit, "target": target, "manifest_sha256": package::sha256_reader(bytes.as_slice())?,
+                }))?,
+            )?;
+            fs::write(
+                &lock,
+                serde_json::to_vec(&json!({"schema":"shinki.emu.core-input-lock.v1",
+                "receipts": {relative.clone(): package::sha256(&origin)?}}))?,
+            )?;
+            Inputs::open(temp.path().to_owned(), &lock)
+        };
+        let input = review(&manifest)?.core(&inventory, core, target)?;
+        assert_eq!(
+            input.manifest.runtime.unwrap().implementations[0].plugin_id,
+            "fixture.logical"
+        );
+
+        manifest["runtime"]["target"] = "aarch64-apple-ios".into();
+        let error = review(&manifest)?
+            .core(&inventory, core, target)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("runtime descriptor target"));
+        manifest["schema"] = "shinki.emu.core_package.v1".into();
+        manifest.as_object_mut().unwrap().remove("runtime");
+        let error = review(&manifest)?
+            .core(&inventory, core, target)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("wrong native input manifest"));
+        Ok(())
+    }
 }

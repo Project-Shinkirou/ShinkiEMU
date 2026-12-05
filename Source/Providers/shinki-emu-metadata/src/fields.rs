@@ -23,7 +23,7 @@ pub(crate) fn is_plugin_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-pub(crate) fn is_core_id(value: &str) -> bool {
+pub fn is_core_id(value: &str) -> bool {
     if !is_plugin_id(value) || value.contains("..") || value.ends_with('.') {
         return false;
     }

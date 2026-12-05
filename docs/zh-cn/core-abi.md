@@ -178,8 +178,8 @@ licenses/
 <原生依赖文件>
 ```
 
-`core.json` 使用 `shinki.emu.core_package.v1`，记录 `plugin_id`、`library`、`version`、`abi` 及各文件的路径与 SHA-256。ZIP 中的清单覆盖除自身外的所有文件。核心库使用 `shinki_emu_` 文件名前缀和 `shinki_emu_query` 符号。打包拒绝不安全路径、链接和大小写冲突，只输出到新目录。Manager 在安装前校验核心包。产物生成规则见 [CoreKit 核心构建规范](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci)。
+`core.json` 使用 `shinki.emu.core_package.v2`，记录包的 `plugin_id`、`library`、`version`、`abi` 以及各文件的路径和 SHA-256。`runtime` 声明 `display_name`、准确的 Rust `target`、`android_context`（`required` 或 `optional`），以及按 ID 排序的 `implementations`（每项包含 `plugin_id` 和 `family_id`）。加载接口仍为 ABI v3 和 `shinki_emu_query`。包 ID 标识一次安装，只有显式列入实现列表时才可选用。
 
-自研核心的产品构建把核心仓库的 Git 提交写入 `source-commit.txt`，固定为 40 个小写十六进制 ASCII 字符，不带换行。`core.json` 的 `files` 记录该文件的 SHA-256，旧版 Manager 仍可读取 v1 清单。Manager 显示的提交取自包内文件。Android 自研核心包必须带有通过校验的提交文件。iOS 和 OHOS 组装时，用 `origin.json` 和 `source-commit.txt` 核对自研核心的提交，与 Manager 提交分开记录。没有该文件的旧桌面包仍可安装，只显示版本号。
+Manager 读取清单时不执行核心代码。只有属于[已知引擎族](../../build/engine-families.toml)的实现会显示；如果一个都没有，则拒绝安装。导入本地 ZIP 不要求目录收录；从目录下载还会按所选来源核对归档大小、SHA-256 和发行信息。本地包不能靠使用官方 ID 获得官方来源。旧 v1 包需要换成 v2 版才能在新版 Manager 中运行。
 
-第三方包的 `identity` 分别记录原作者上游与构建所用的组织 fork 提交，`version` 必须与算出的标识一致。旧包不含 `identity`，保留原有 SemVer。通过官方目录下载时，Manager 按目录核对归档的 SHA-256、大小、plugin、version 和 identity；安装通过校验的本地 ZIP 不要求目录已收录。C ABI 与 descriptor 的版本独立。详见[版本身份规则](release-runbook.md#打包与发布)。
+官方自研核心继续随包提供 `source-commit.txt`：核心仓库提交的 40 个小写十六进制字符，不带换行，并由清单记录哈希。官方 fork 继续使用 `identity` 及由其推导的 `version`；社区核心可只用 SemVer。参见 [CoreKit 生产规范](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9/tools/core-ci/README.md#self-describing-core-packages)。

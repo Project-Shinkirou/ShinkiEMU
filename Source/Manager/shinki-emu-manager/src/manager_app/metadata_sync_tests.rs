@@ -7,6 +7,15 @@ use shinki_emu_manager_ui_slint::tr;
 const MUSICA: &str = "shinki.emu.musica";
 const SENA: &str = "sena-rs";
 
+fn runtime_files(compatibility: Vec<u8>, presets: &str) -> Vec<(String, Vec<u8>)> {
+    let mut tree = files(compatibility, presets);
+    tree.iter_mut()
+        .find(|(path, _)| path == "cores.json")
+        .unwrap()
+        .1 = br#"{"schema":"shinki.emu.core_repository.v2","entries":[]}"#.to_vec();
+    tree
+}
+
 fn controller(root: &Path) -> ShinkiEmuManagerController {
     ShinkiEmuManagerController::open_library(root.into(), FrameMailbox::new(), Vec::new()).unwrap()
 }
@@ -33,7 +42,10 @@ fn catalog_with(root: &Path, entries: &[String], presets: &str) -> MetadataCatal
 }
 
 fn candidate(plugin_id: &str) -> Candidate {
-    Candidate { plugin_id: plugin_id.into(), family_id: "family".into() }
+    Candidate {
+        plugin_id: plugin_id.into(),
+        family_id: "family".into(),
+    }
 }
 
 fn linked_game(app: &mut ShinkiEmuManagerController, game_id: &str, emulator: Option<&str>) {
@@ -255,7 +267,10 @@ fn library_refresh_scans_locally_and_only_submits_catalog_sync_with_permission()
         app.add_game_directory(&folder).unwrap();
         settle_background(&mut app);
         assert!(app.library.list_games().unwrap().is_empty());
-        assert!(commands.try_recv().is_err(), "startup and folder add must not sync");
+        assert!(
+            commands.try_recv().is_err(),
+            "startup and folder add must not sync"
+        );
 
         let game = folder.join("new-game");
         write_game(&game);
@@ -272,9 +287,9 @@ fn library_refresh_scans_locally_and_only_submits_catalog_sync_with_permission()
         assert!(command.access_token.is_none());
         assert!(matches!(
             command.kind,
-            MetadataCommandKind::Sync { base_url, .. } if base_url == DEFAULT_METADATA_BASE_URL
+            MetadataCommandKind::Sync { base_url, .. } if base_url == OFFICIAL_CORE_REPOSITORY
         ));
-        let files = files(compatibility_json(""), "");
+        let files = runtime_files(compatibility_json(""), "");
         completions
             .send(crate::metadata_runtime::MetadataCompletion {
                 request_id: command.request_id,
@@ -319,7 +334,10 @@ fn library_refresh_reuses_in_flight_sync_and_keeps_remote_failure_separate() {
     write_game(&game);
     let refreshing = app.refresh_library().unwrap();
     assert!(refreshing.network.syncing);
-    assert_eq!(app.refresh_library().unwrap_err(), "SHINKI_EMU_PREPARE_BUSY");
+    assert_eq!(
+        app.refresh_library().unwrap_err(),
+        "SHINKI_EMU_PREPARE_BUSY"
+    );
     assert_eq!(
         app.metadata_sync.request.as_deref(),
         Some(command.request_id.as_str())
@@ -342,8 +360,17 @@ fn library_refresh_reuses_in_flight_sync_and_keeps_remote_failure_separate() {
     assert!(ready.library.prepare_detail.is_empty());
     assert!(!ready.network.syncing);
     assert!(ready.network.sync_status.contains(&error));
-    assert!(!ready.notices.items.iter().any(|notice| notice.code == "SHINKI_EMU_METADATA_NETWORK"));
-    assert!(commands.try_recv().is_err(), "no duplicate or automatic retry");
+    assert!(
+        !ready
+            .notices
+            .items
+            .iter()
+            .any(|notice| notice.code == "SHINKI_EMU_METADATA_NETWORK")
+    );
+    assert!(
+        commands.try_recv().is_err(),
+        "no duplicate or automatic retry"
+    );
 
     drop(commands);
     let second_game = folder.join("second-game");
@@ -372,7 +399,7 @@ fn catalog_network_failure_stays_in_settings_and_local_import_continues() {
         let mut app = controller(&root.path().join("manager"));
         app.metadata_catalog = None;
         if cached {
-            let files = files(compatibility_json(""), "");
+            let files = runtime_files(compatibility_json(""), "");
             app.apply_sync_outcome(SyncOutcome::Updated {
                 index: index(1, &files),
                 etag: Some("\"old\"".into()),
@@ -431,7 +458,7 @@ fn catalog_network_failure_stays_in_settings_and_local_import_continues() {
 fn rejected_update_keeps_the_previous_catalog_and_sync_record() {
     let root = tempfile::tempdir().unwrap();
     let mut app = controller(root.path());
-    let first = files(compatibility_json(""), "");
+    let first = runtime_files(compatibility_json(""), "");
     app.apply_sync_outcome(SyncOutcome::Updated {
         index: index(1, &first),
         etag: Some("\"one\"".into()),
@@ -443,7 +470,7 @@ fn rejected_update_keeps_the_previous_catalog_and_sync_record() {
     let record = app.metadata_sync.record.clone();
     assert_eq!(record.etag.as_deref(), Some("\"one\""));
 
-    let second = files(compatibility_json(&entry("r1", MUSICA, "perfect")), "");
+    let second = runtime_files(compatibility_json(&entry("r1", MUSICA, "perfect")), "");
     let mut tampered = second.clone();
     tampered[0].1.push(b' ');
     let error = app

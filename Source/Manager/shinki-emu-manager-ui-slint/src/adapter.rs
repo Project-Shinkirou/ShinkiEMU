@@ -9,13 +9,14 @@ use crate::tr;
 use crate::{
     App, Appearance, AppearanceViewModel, BangumiProgress, BangumiViewModel, Choice,
     ChoiceViewModel, CompatInfo, ConfigField, ConfigFieldViewModel, CoreBatch, CoreInfo,
-    CoreViewModel, Cores, EngineAction, EngineActionViewModel, Excluded, ExcludedViewModel,
-    FilterStageItem, FilterStageViewModel, Filters, GameCard, GameCardViewModel, GameSettings,
-    GamepadBinding, GamepadBindingViewModel, Library, ManagerViewModel, ManagerWindow, MatchReview,
-    MatchViewModel, Network, Notices, Onboarding, Patch, PatchCheck, PatchCheckViewModel,
-    PatchDownload, PatchDownloadViewModel, PatchGame, PatchGameViewModel, PatchState,
-    PatchStateViewModel, PatchVerify, PlaySession, PlaySessionViewModel, Recipe, RecipeViewModel,
-    Release, ReleaseViewModel, RenderState, RenderViewModel, SelectedGame, Selection, SelfUpdate,
+    CoreReplacement, CoreReplacementViewModel, CoreSource, CoreSourceViewModel, CoreViewModel,
+    Cores, EngineAction, EngineActionViewModel, Excluded, ExcludedViewModel, FilterStageItem,
+    FilterStageViewModel, Filters, GameCard, GameCardViewModel, GameSettings, GamepadBinding,
+    GamepadBindingViewModel, Library, ManagerViewModel, ManagerWindow, MatchReview, MatchViewModel,
+    Network, Notices, Onboarding, Patch, PatchCheck, PatchCheckViewModel, PatchDownload,
+    PatchDownloadViewModel, PatchGame, PatchGameViewModel, PatchState, PatchStateViewModel,
+    PatchVerify, PlaySession, PlaySessionViewModel, Recipe, RecipeViewModel, Release,
+    ReleaseViewModel, RenderState, RenderViewModel, SelectedGame, Selection, SelfUpdate,
     SelfUpdateAction, Session, Settings, Store, StoreAction, StoreDepot, StoreDepotViewModel,
     StoreGame, StoreGameViewModel, StoreLoadState, StoreLoginState, StoreTransfer,
     StoreTransferState, StoreTransferViewModel, TranslationForm, TranslationFormViewModel,
@@ -41,6 +42,7 @@ pub struct SlintManagerAdapter {
     patch_checks: ListModel<PatchCheckViewModel, PatchCheck>,
     cores: ListModel<CoreViewModel, CoreInfo>,
     core_engines: ListModel<ChoiceViewModel, Choice>,
+    core_sources: ListModel<CoreSourceViewModel, CoreSource>,
     default_fields: Rc<VecModel<ConfigField>>,
     default_render_options: ListModel<ChoiceViewModel, Choice>,
     models: ListModel<String, SharedString>,
@@ -106,6 +108,7 @@ impl SlintManagerAdapter {
             patch_checks: ListModel::new(patch_check),
             cores: ListModel::new(core_info),
             core_engines: ListModel::new(choice),
+            core_sources: ListModel::new(core_source),
             default_fields: Rc::new(VecModel::default()),
             default_render_options: ListModel::new(choice),
             models: ListModel::strings(),
@@ -179,8 +182,8 @@ impl SlintManagerAdapter {
         let cores = window.global::<Cores>();
         cores.set_items(self.cores.model());
         cores.set_engines(self.core_engines.model());
+        cores.set_sources(self.core_sources.model());
         cores.set_default_fields(ModelRc::from(self.default_fields.clone()));
-
         let settings = window.global::<Settings>();
         settings.set_models(self.models.model());
         settings.set_translation_providers(self.translation_providers.model());
@@ -537,10 +540,16 @@ impl SlintManagerAdapter {
         let view = &model.cores;
         self.cores.update(&view.items);
         self.core_engines.update(&view.engines);
+        self.core_sources.update(&view.sources);
         cores.set_restart_required(view.restart_required);
         cores.set_updates_available(view.updates_available);
         cores.set_update_all_count(view.update_all_count);
         cores.set_online_downloads(view.online_downloads);
+        cores.set_local_install(view.local_install);
+        cores.set_sources_syncing(view.sources_syncing);
+        cores.set_source_error(view.source_error.as_str().into());
+        cores.set_source_added(view.source_added as i32);
+        cores.set_pending_replacement(core_replacement(&view.pending_replacement));
         cores.set_batch(CoreBatch {
             state: view.batch.state.as_str().into(),
             total: view.batch.total,
@@ -1068,19 +1077,47 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
     } else {
         String::new()
     };
+    let piped = |mut iter: Box<dyn Iterator<Item = &str> + '_>| {
+        let mut index = String::from("|");
+        for item in &mut iter {
+            if !item.is_empty() {
+                index.push_str(item);
+                index.push('|');
+            }
+        }
+        if index.len() > 1 {
+            index
+        } else {
+            String::new()
+        }
+    };
+    let engine_match = piped(Box::new(value.engine_ids.iter().map(String::as_str)));
+    let impl_match = piped(Box::new(
+        value.implementations.iter().map(|c| c.id.as_str()),
+    ));
+    let implementations: Vec<Choice> = value.implementations.iter().map(choice).collect();
     CoreInfo {
         id: value.id.as_str().into(),
         stem: value.stem.as_str().into(),
         name: value.name.as_str().into(),
         engine_id: value.engine_id.as_str().into(),
+        engine_ids: strings(&value.engine_ids),
+        engine_match: engine_match.into(),
         engine: value.engine.as_str().into(),
         version: value.version.as_str().into(),
         state: value.state.as_str().into(),
         source: value.source.as_str().into(),
+        origin_kind: value.origin_kind.as_str().into(),
+        origin_id: value.origin_id.as_str().into(),
+        origin_label: value.origin_label.as_str().into(),
         message: value.message.as_str().into(),
         capabilities: strings(&value.capabilities),
         extensions: strings(&value.extensions),
+        implementations: ModelRc::new(VecModel::from(implementations)),
+        impl_match: impl_match.into(),
+        ignored_families: strings(&value.ignored_families),
         removable: value.removable,
+        replace_action: value.replace_action,
         update_version: value.update_version.as_str().into(),
         download_phase: download.phase.as_str().into(),
         download_progress: if transferring && download.total > 0 {
@@ -1091,6 +1128,34 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         download_bytes: download_bytes.into(),
         download_speed: download_speed.into(),
         download_error: download.error.as_str().into(),
+    }
+}
+
+fn core_source(value: &CoreSourceViewModel) -> CoreSource {
+    CoreSource {
+        id: value.id.as_str().into(),
+        name: value.name.as_str().into(),
+        url: value.url.as_str().into(),
+        official: value.official,
+        enabled: value.enabled,
+        status: value.status.as_str().into(),
+        last_synced: value.last_synced.as_str().into(),
+        core_count: value.core_count,
+        error: value.error.as_str().into(),
+    }
+}
+
+fn core_replacement(value: &CoreReplacementViewModel) -> CoreReplacement {
+    CoreReplacement {
+        package_id: value.package_id.as_str().into(),
+        display_name: value.display_name.as_str().into(),
+        current_origin: value.current_origin.as_str().into(),
+        current_origin_url: value.current_origin_url.as_str().into(),
+        current_version: value.current_version.as_str().into(),
+        incoming_origin: value.incoming_origin.as_str().into(),
+        incoming_origin_url: value.incoming_origin_url.as_str().into(),
+        incoming_version: value.incoming_version.as_str().into(),
+        note: value.note.as_str().into(),
     }
 }
 

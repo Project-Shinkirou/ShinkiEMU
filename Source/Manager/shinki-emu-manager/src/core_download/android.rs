@@ -1,4 +1,4 @@
-use super::{Body, CANCELLED, MAX_CORE_REDIRECTS, core_redirect_allowed, initial_release_url};
+use super::{Body, CANCELLED, DownloadTarget, REDIRECT};
 use crate::platform::android::call_activity;
 use bytes::Bytes;
 use jni::{
@@ -7,19 +7,16 @@ use jni::{
     refs::LoaderContext,
 };
 use reqwest::Url;
-use shinki_emu_metadata::CoreCatalogEntry;
 use tokio::sync::{mpsc, oneshot};
 
 const NETWORK: &str = "SHINKI_EMU_CORE_DOWNLOAD_NETWORK";
-const REDIRECT: &str = "SHINKI_EMU_CORE_DOWNLOAD_REDIRECT";
 
-pub(super) async fn open(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body), String> {
-    let origin = initial_release_url(&entry)?;
+pub(super) async fn open(target: DownloadTarget) -> Result<(Option<u64>, Body), String> {
     let (headers, opened) = oneshot::channel();
     let (chunks, reader) = mpsc::channel(2);
     tokio::task::spawn_blocking(move || {
         let mut headers = Some(headers);
-        if let Err(error) = read_response(origin, &mut headers, &chunks) {
+        if let Err(error) = read_response(target, &mut headers, &chunks) {
             if let Some(headers) = headers {
                 let _ = headers.send(Err(error));
             } else {
@@ -37,7 +34,11 @@ pub(super) async fn open(entry: CoreCatalogEntry) -> Result<(Option<u64>, Body),
 type Headers = Option<oneshot::Sender<Result<Option<u64>, String>>>;
 type Chunks = mpsc::Sender<Result<Bytes, String>>;
 
-fn read_response(origin: Url, headers: &mut Headers, chunks: &Chunks) -> Result<(), String> {
+fn read_response(
+    target: DownloadTarget,
+    headers: &mut Headers,
+    chunks: &Chunks,
+) -> Result<(), String> {
     call_activity("coreDownload", |env, activity| {
         let result = (|| {
             let class = LoaderContext::FromObject(activity).find_class(
@@ -45,8 +46,8 @@ fn read_response(origin: Url, headers: &mut Headers, chunks: &Chunks) -> Result<
                 jni_str!("org/shinkirou/shinkiemu/ShinkiCoreConnection"),
                 false,
             )?;
-            let mut url = origin.clone();
-            for hop in 0..=MAX_CORE_REDIRECTS {
+            let mut url = target.url.clone();
+            for followed in 0..=target.max_redirects() {
                 if chunks.is_closed() {
                     return Ok(Err(CANCELLED.into()));
                 }
@@ -67,9 +68,7 @@ fn read_response(origin: Url, headers: &mut Headers, chunks: &Chunks) -> Result<
                     closed?;
                 }
                 match next {
-                    Ok(Some(next))
-                        if hop < MAX_CORE_REDIRECTS && core_redirect_allowed(&origin, &next) =>
-                    {
+                    Ok(Some(next)) if target.allows_redirect(followed + 1, &next) => {
                         url = next;
                     }
                     Ok(Some(_)) => return Ok(Err(REDIRECT.into())),

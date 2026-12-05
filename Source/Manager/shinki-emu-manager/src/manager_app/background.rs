@@ -3,7 +3,10 @@ use owner::PrepareProgress;
 use probe_worker::{ScanKind, ScanReport, ScanRequest, UnrecognizedRoot};
 use shinki_emu_manager_ui_slint::tr;
 
-fn scanned_game(path: &Path, #[cfg(target_os = "android")] saf: Option<&probe_worker::SafProbe>) -> Result<GameRecord, String> {
+fn scanned_game(
+    path: &Path,
+    #[cfg(target_os = "android")] saf: Option<&probe_worker::SafProbe>,
+) -> Result<GameRecord, String> {
     let location = path.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?;
     #[cfg(target_os = "android")]
     let (game_id, title) = if let Some(saf) = saf {
@@ -31,7 +34,8 @@ fn same_scan_location(a: &str, b: &str) -> bool {
     {
         use shinki_emu_manager::platform::android_tree as saf;
         if saf::is_library_uri(a) && saf::is_library_uri(b) {
-            return saf::authority(a) == saf::authority(b) && saf::document_identity(a) == saf::document_identity(b);
+            return saf::authority(a) == saf::authority(b)
+                && saf::document_identity(a) == saf::document_identity(b);
         }
     }
     a == b
@@ -55,14 +59,22 @@ pub(super) enum LibraryRefresh {
 pub(super) enum LibraryScan {
     Refresh(LibraryRefresh),
     Roots(BTreeMap<PathBuf, bool>),
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     Optical(OpticalVolume),
 }
 
 fn interactive_offer(scan: Option<&LibraryScan>, requested: &Path) -> bool {
     match scan {
         Some(LibraryScan::Roots(roots)) => roots.get(requested) == Some(&true),
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         Some(LibraryScan::Optical(volume)) => volume.root == requested,
         _ => false,
     }
@@ -72,7 +84,10 @@ impl ShinkiEmuManagerController {
     pub(super) fn startup_busy(&self) -> bool {
         self.native_action.is_some()
             || self.pending_config_path.is_some()
-            || matches!(self.startup_state, StartupState::Loading | StartupState::Scanning(_))
+            || matches!(
+                self.startup_state,
+                StartupState::Loading | StartupState::Scanning(_)
+            )
     }
 
     pub(super) fn cores_ready(&self) -> bool {
@@ -104,9 +119,13 @@ impl ShinkiEmuManagerController {
                 }
             }
             StartupState::Failed(error) => {
-                let (code, detail) = error.split_once(": ").unwrap_or((error.as_str(), error.as_str()));
+                let (code, detail) = error
+                    .split_once(": ")
+                    .unwrap_or((error.as_str(), error.as_str()));
                 match code {
-                    "SHINKI_EMU_GAME_DIRECTORY_INVALID" => tr!("目录已不可用，请检查或移除该目录。").into(),
+                    "SHINKI_EMU_GAME_DIRECTORY_INVALID" => {
+                        tr!("目录已不可用，请检查或移除该目录。").into()
+                    }
                     "SHINKI_EMU_GAME_DIRECTORY_IO" | "SHINKI_EMU_GAME_DIRECTORY_ENUMERATION" => {
                         tr!("无法读取游戏目录：{error}", error = detail)
                     }
@@ -118,14 +137,21 @@ impl ShinkiEmuManagerController {
                 }
             }
             StartupState::OwnerFailed(error) => {
-                tr!("核心清单或后台运行失败：{error}。请重启应用。", error = error)
+                tr!(
+                    "核心清单或后台运行失败：{error}。请重启应用。",
+                    error = error
+                )
             }
             StartupState::Ready => String::new(),
         }
     }
 
     fn interactive_import(&self) -> bool {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if matches!(&self.library_scan, Some(LibraryScan::Optical(_))) {
             return true;
         }
@@ -136,9 +162,15 @@ impl ShinkiEmuManagerController {
         match self.startup_state {
             StartupState::Waiting | StartupState::Loading => ("loading-cores", "", false),
             StartupState::Scanning(_) => (
-                if self.interactive_import() { "importing" } else { "scanning" },
+                if self.interactive_import() {
+                    "importing"
+                } else {
+                    "scanning"
+                },
                 "",
-                self.scan_cancel.as_ref().is_some_and(|cancel| !cancel.is_cancelled()),
+                self.scan_cancel
+                    .as_ref()
+                    .is_some_and(|cancel| !cancel.is_cancelled()),
             ),
             StartupState::Ready => ("ready", tr!("刷新资料库"), false),
             StartupState::Failed(_) => ("failed", tr!("重试"), false),
@@ -213,8 +245,11 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn queue_library_root(&mut self, root: PathBuf, interactive: bool) {
-        if interactive { self.clear_unrecognized_offer(None); }
-        if !matches!(&self.library_scan, Some(LibraryScan::Roots(roots)) if roots.contains_key(&root)) {
+        if interactive {
+            self.clear_unrecognized_offer(None);
+        }
+        if !matches!(&self.library_scan, Some(LibraryScan::Roots(roots)) if roots.contains_key(&root))
+        {
             self.pending_scan_roots
                 .entry(root)
                 .and_modify(|pending| *pending |= interactive)
@@ -226,7 +261,8 @@ impl ShinkiEmuManagerController {
     pub(super) fn library_root_removed(&mut self, root: &Path) {
         self.clear_unrecognized_offer(Some(root));
         self.pending_scan_roots.remove(root);
-        self.pending_library_refresh.get_or_insert(LibraryRefresh::RootsChanged);
+        self.pending_library_refresh
+            .get_or_insert(LibraryRefresh::RootsChanged);
         let restart_scan = match &mut self.library_scan {
             Some(LibraryScan::Roots(roots)) => {
                 let removed = roots.remove(root).is_some();
@@ -244,30 +280,69 @@ impl ShinkiEmuManagerController {
         self.pump_library_scan();
     }
 
-    pub(super) fn admit_unrecognized_root(&mut self, root: UnrecognizedRoot) -> Result<ManagerViewModel, String> {
+    pub(super) fn admit_unrecognized_root(
+        &mut self,
+        root: UnrecognizedRoot,
+    ) -> Result<ManagerViewModel, String> {
         let invalid = "SHINKI_EMU_GAME_DIRECTORY_INVALID";
         self.ensure_owner_idle()?;
-        if !matches!(self.startup_state, StartupState::Ready) || self.startup_busy() || self.patch_busy() {
+        if !matches!(self.startup_state, StartupState::Ready)
+            || self.startup_busy()
+            || self.patch_busy()
+        {
             return Err("SHINKI_EMU_PREPARE_BUSY".into());
         }
         let requested = root.requested.to_str().ok_or(invalid)?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let optical = root.optical.as_ref();
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let is_optical = optical.is_some();
-        #[cfg(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))))]
+        #[cfg(not(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        )))]
         let is_optical = false;
-        if !is_optical && !self.library.library_roots().map_err(|error| error.to_string())?.iter().any(|row| row.path == requested) {
+        if !is_optical
+            && !self
+                .library
+                .library_roots()
+                .map_err(|error| error.to_string())?
+                .iter()
+                .any(|row| row.path == requested)
+        {
             return Err(invalid.into());
         }
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if let Some(volume) = optical {
             volume.validate()?;
         }
         let location = root.path.to_str().ok_or(invalid)?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
-        let optical_location = optical.map(|volume| optical::game_location(volume, &root.path)).transpose()?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        let optical_location = optical
+            .map(|volume| optical::game_location(volume, &root.path))
+            .transpose()?;
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let location = optical_location.as_deref().unwrap_or(location);
         #[cfg(target_os = "android")]
         let is_saf = root.saf.is_some();
@@ -279,21 +354,31 @@ impl ShinkiEmuManagerController {
             {
                 return Err(invalid.into());
             }
-            fs::read_dir(&root.path).map_err(|error| format!("SHINKI_EMU_GAME_DIRECTORY_IO: {error}"))?;
+            fs::read_dir(&root.path)
+                .map_err(|error| format!("SHINKI_EMU_GAME_DIRECTORY_IO: {error}"))?;
         }
         #[cfg(target_os = "android")]
         if is_saf {
             use shinki_emu_manager::platform::android_tree as saf;
-            if !saf::document(requested).is_ok_and(|doc| doc.directory
-                && same_scan_location(&doc.uri, location)
-                && !shinki_emu_patch::is_staging_path(Path::new(&doc.name)))
-            {
+            if !saf::document(requested).is_ok_and(|doc| {
+                doc.directory
+                    && same_scan_location(&doc.uri, location)
+                    && !shinki_emu_patch::is_staging_path(Path::new(&doc.name))
+            }) {
                 return Err(invalid.into());
             }
         }
-        if self.library.excluded_games().map_err(|error| error.to_string())?.iter()
+        if self
+            .library
+            .excluded_games()
+            .map_err(|error| error.to_string())?
+            .iter()
             .any(|game| same_scan_location(&game.location, location))
-            || self.library.list_games().map_err(|error| error.to_string())?.iter()
+            || self
+                .library
+                .list_games()
+                .map_err(|error| error.to_string())?
+                .iter()
                 .any(|game| same_scan_location(&game.location, location))
         {
             return Err("SHINKI_EMU_SNACKBAR_ACTION_UNAVAILABLE".into());
@@ -303,16 +388,26 @@ impl ShinkiEmuManagerController {
             #[cfg(target_os = "android")]
             root.saf.as_ref(),
         )?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let game = if let Some(volume) = optical {
             self.bind_scanned_optical_game(game, volume, &root.path)?
         } else {
             game
         };
-        self.library.add_game(&game).map_err(|error| error.to_string())?;
+        self.library
+            .add_game(&game)
+            .map_err(|error| error.to_string())?;
         #[cfg(target_os = "android")]
         if let Some(path) = root.saf.and_then(|saf| saf.local_path)
-            && shinki_emu_manager::platform::android_tree::local_path(&game.location).ok().flatten().as_ref() == Some(&path)
+            && shinki_emu_manager::platform::android_tree::local_path(&game.location)
+                .ok()
+                .flatten()
+                .as_ref()
+                == Some(&path)
         {
             self.saf_paths.insert(game.game_id.clone(), path);
         }
@@ -343,7 +438,9 @@ impl ShinkiEmuManagerController {
                     self.library_scan = Some(LibraryScan::Refresh(refresh));
                     return true;
                 }
-                Ok(()) if refresh == LibraryRefresh::Manual && self.pending_scan_roots.is_empty() => {
+                Ok(())
+                    if refresh == LibraryRefresh::Manual && self.pending_scan_roots.is_empty() =>
+                {
                     self.show_snackbar(tr!("资料库已是最新"), None);
                     return true;
                 }
@@ -361,8 +458,14 @@ impl ShinkiEmuManagerController {
         let roots = std::mem::take(&mut self.pending_scan_roots);
         let offer_unrecognized = roots.len() == 1 && roots.values().any(|interactive| *interactive);
         match self.dispatch_scan(
-            ScanKind::Import, roots.keys().cloned().collect(), offer_unrecognized,
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            ScanKind::Import,
+            roots.keys().cloned().collect(),
+            offer_unrecognized,
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             None,
         ) {
             Ok(()) => self.library_scan = Some(LibraryScan::Roots(roots)),
@@ -376,22 +479,44 @@ impl ShinkiEmuManagerController {
 
     pub(super) fn begin_scan(&mut self, kind: ScanKind, paths: Vec<PathBuf>) -> Result<(), String> {
         self.dispatch_scan(
-            kind, paths, false,
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            kind,
+            paths,
+            false,
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             None,
         )
     }
 
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     pub(super) fn scan_optical_volume(&mut self, volume: OpticalVolume) -> Result<(), String> {
-        self.dispatch_scan(ScanKind::Import, vec![volume.root.clone()], true, Some(volume.clone()))?;
+        self.dispatch_scan(
+            ScanKind::Import,
+            vec![volume.root.clone()],
+            true,
+            Some(volume.clone()),
+        )?;
         self.library_scan = Some(LibraryScan::Optical(volume));
         Ok(())
     }
 
     fn dispatch_scan(
-        &mut self, kind: ScanKind, paths: Vec<PathBuf>, offer_unrecognized: bool,
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        &mut self,
+        kind: ScanKind,
+        paths: Vec<PathBuf>,
+        offer_unrecognized: bool,
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         optical: Option<OpticalVolume>,
     ) -> Result<(), String> {
         self.ensure_owner_idle()?;
@@ -410,15 +535,28 @@ impl ShinkiEmuManagerController {
         if kind == ScanKind::RootsOnly && paths.is_empty() {
             return Ok(());
         }
-        #[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))), allow(unused_mut))]
+        #[cfg_attr(
+            not(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            )),
+            allow(unused_mut)
+        )]
         let mut games = self
             .library
             .list_games()
             .map_err(|error| error.to_string())?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if let Some(volume) = optical.as_ref() {
             games.retain_mut(|game| {
-                let Some(path) = self.scan_optical_game_path(&game.location, volume) else { return false; };
+                let Some(path) = self.scan_optical_game_path(&game.location, volume) else {
+                    return false;
+                };
                 game.location = path.to_owned();
                 true
             });
@@ -434,10 +572,16 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?
             .into_iter()
             .filter_map(|game| {
-                #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+                #[cfg(any(
+                    windows,
+                    target_os = "macos",
+                    all(target_os = "linux", not(target_env = "ohos"))
+                ))]
                 {
                     if let Some(volume) = optical.as_ref() {
-                        return self.scan_optical_game_path(&game.location, volume).map(PathBuf::from);
+                        return self
+                            .scan_optical_game_path(&game.location, volume)
+                            .map(PathBuf::from);
                     }
                     if optical::is_optical(&game.location) {
                         return None;
@@ -455,7 +599,11 @@ impl ShinkiEmuManagerController {
             games,
             excluded,
             cancel: cancel.clone(),
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             optical,
         })?;
         self.scan_cancel = Some(cancel);
@@ -493,7 +641,10 @@ impl ShinkiEmuManagerController {
                     self.prepare_progress = Some(progress);
                 }
                 owner::BackgroundEvent::Scanned(kind, result) => {
-                    let cancelled = self.scan_cancel.take().is_some_and(|cancel| cancel.is_cancelled());
+                    let cancelled = self
+                        .scan_cancel
+                        .take()
+                        .is_some_and(|cancel| cancel.is_cancelled());
                     let scan = self.library_scan.take();
                     self.prepare_progress = None;
                     match result {
@@ -509,12 +660,27 @@ impl ShinkiEmuManagerController {
                             let io_error = report.has_io_error();
                             match self.apply_scan_report(kind, report, scan.as_ref()) {
                                 Ok(added) => {
-                                    let refresh = matches!(scan, Some(LibraryScan::Refresh(LibraryRefresh::Manual)));
+                                    let refresh = matches!(
+                                        scan,
+                                        Some(LibraryScan::Refresh(LibraryRefresh::Manual))
+                                    );
                                     if scan.is_some() && traversal_limited && added > 0 {
-                                        self.show_snackbar(tr!("已识别 {added} 部新作品；部分目录未扫描", added = added), None);
+                                        self.show_snackbar(
+                                            tr!(
+                                                "已识别 {added} 部新作品；部分目录未扫描",
+                                                added = added
+                                            ),
+                                            None,
+                                        );
                                     } else if added > 0 {
-                                        self.show_snackbar(tr!("发现 {added} 部新作品", added = added), None);
-                                    } else if scan.is_some() && !io_error && (traversal_limited || skipped_candidates > 0) {
+                                        self.show_snackbar(
+                                            tr!("发现 {added} 部新作品", added = added),
+                                            None,
+                                        );
+                                    } else if scan.is_some()
+                                        && !io_error
+                                        && (traversal_limited || skipped_candidates > 0)
+                                    {
                                         self.show_snackbar(tr!("部分目录未扫描"), None);
                                     } else if refresh && !io_error {
                                         self.show_snackbar(tr!("资料库已是最新"), None);
@@ -534,9 +700,10 @@ impl ShinkiEmuManagerController {
         }
         if loaded
             && let Some(action) = &self.native_action
-            && let Err(error) = recognition::runnable_core(self.registry.installed(), action.plugin_id())
-                .map_err(str::to_owned)
-                .and_then(|_| self.registry.activate(action.plugin_id()))
+            && let Err(error) =
+                recognition::runnable_core(self.registry.installed(), action.plugin_id())
+                    .map_err(str::to_owned)
+                    .and_then(|_| self.registry.activate(action.plugin_id()))
         {
             let plugin_id = action.plugin_id().to_owned();
             self.native_action = None;
@@ -560,7 +727,11 @@ impl ShinkiEmuManagerController {
     }
 
     fn request_scan_failed(&mut self, scan: Option<LibraryScan>, error: String) {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if let Some(LibraryScan::Optical(volume)) = &scan {
             self.opened_optical.remove(&volume.root);
             self.startup_state = StartupState::Ready;
@@ -580,7 +751,11 @@ impl ShinkiEmuManagerController {
                     self.pending_scan_roots.entry(root).or_insert(false);
                 }
             }
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             Some(LibraryScan::Optical(_)) => {}
             None => {}
         }
@@ -600,7 +775,8 @@ impl ShinkiEmuManagerController {
         self.diagnostic.clone_from(&error);
         self.diagnostic_severity = "error";
         if let Some(action) = self.native_action.take() {
-            self.native_failures.insert(action.plugin_id().into(), error.clone());
+            self.native_failures
+                .insert(action.plugin_id().into(), error.clone());
         }
         let scan = self.library_scan.take();
         self.requeue_library_scan(scan);
@@ -613,7 +789,12 @@ impl ShinkiEmuManagerController {
     }
 
     /// Returns how many games the scan added to the library.
-    fn apply_scan_report(&mut self, kind: ScanKind, mut report: ScanReport, scan: Option<&LibraryScan>) -> Result<usize, String> {
+    fn apply_scan_report(
+        &mut self,
+        kind: ScanKind,
+        mut report: ScanReport,
+        scan: Option<&LibraryScan>,
+    ) -> Result<usize, String> {
         let automatic = if kind == ScanKind::Import {
             self.patch_import.take()
         } else {
@@ -621,8 +802,9 @@ impl ShinkiEmuManagerController {
         };
         let result = (|| {
             if let Some(expected) = &automatic {
-                let output = fs::canonicalize(&expected.output)
-                    .map_err(|_| "SHINKI_EMU_PATCH_PATH: completed output is no longer available")?;
+                let output = fs::canonicalize(&expected.output).map_err(
+                    |_| "SHINKI_EMU_PATCH_PATH: completed output is no longer available",
+                )?;
                 // Never apply an automatic result to a nested/other game, nor
                 // let unrelated missing library paths mutate the source cache.
                 report.games.retain(|game| {
@@ -660,7 +842,11 @@ impl ShinkiEmuManagerController {
         automatic: Option<&file_patch::PendingImport>,
         scan: Option<&LibraryScan>,
     ) -> Result<usize, String> {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let optical = if let Some(LibraryScan::Optical(volume)) = scan {
             volume.validate()?;
             Some(volume)
@@ -668,7 +854,11 @@ impl ShinkiEmuManagerController {
             None
         };
         let update_missing = automatic.is_none() && kind != ScanKind::RootsOnly;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         let update_missing = update_missing && optical.is_none();
         tracing::info!(
             event = "shinki.emu.manager.probe_refresh",
@@ -679,7 +869,8 @@ impl ShinkiEmuManagerController {
             traversal_limited = report.traversal_limited,
             cache_hits = report.cache_hits
         );
-        let incomplete = report.traversal_limited || report.skipped_candidates != 0 || report.has_io_error();
+        let incomplete =
+            report.traversal_limited || report.skipped_candidates != 0 || report.has_io_error();
         if let Some(error) = report.cache_error {
             tracing::warn!(event = "shinki.emu.manager.probe_cache_failed", diagnostic_code = %error);
         }
@@ -727,7 +918,7 @@ impl ShinkiEmuManagerController {
             }
             let mut choices = Vec::new();
             let selected = if let Some(profile) = &profile {
-                choices = recognition::choices(&result.detections);
+                choices = recognition::choices(self.registry.installed(), &result.detections);
                 Some(self.select_import_profile(&choices, profile)?)
             } else {
                 None
@@ -738,7 +929,11 @@ impl ShinkiEmuManagerController {
                     #[cfg(target_os = "android")]
                     result.saf.as_ref(),
                 )?;
-                #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+                #[cfg(any(
+                    windows,
+                    target_os = "macos",
+                    all(target_os = "linux", not(target_env = "ohos"))
+                ))]
                 let game = if let Some(volume) = optical {
                     self.bind_scanned_optical_game(game, volume, &result.path)?
                 } else {
@@ -751,8 +946,12 @@ impl ShinkiEmuManagerController {
                 added += 1;
             }
             for id in ids {
-                if automatic.is_some_and(|expected| expected.source_game_id == id && !expected.in_place) {
-                    return Err("SHINKI_EMU_PATCH_INTEGRITY: output import would modify source game".into());
+                if automatic
+                    .is_some_and(|expected| expected.source_game_id == id && !expected.in_place)
+                {
+                    return Err(
+                        "SHINKI_EMU_PATCH_INTEGRITY: output import would modify source game".into(),
+                    );
                 }
                 #[cfg(target_os = "android")]
                 if let Some(saf) = &result.saf {
@@ -760,7 +959,9 @@ impl ShinkiEmuManagerController {
                     let mut game = self.game(&id)?;
                     if let Some(uri) = result.path.to_str().filter(|uri| *uri != game.location) {
                         game.location = uri.into();
-                        self.library.add_game(&game).map_err(|error| error.to_string())?;
+                        self.library
+                            .add_game(&game)
+                            .map_err(|error| error.to_string())?;
                     }
                     if let Some(path) = &saf.local_path {
                         self.saf_paths.insert(id.clone(), path.clone());
@@ -770,17 +971,29 @@ impl ShinkiEmuManagerController {
                 }
                 self.set_recognition(&id, result.detections.clone())?;
                 if let Some((profile, selected)) = profile.as_ref().zip(selected.as_ref()) {
-                    self.apply_import_profile(&id, std::mem::take(&mut choices), *selected, profile)?;
-                    if let Some(expected) = automatic && !expected.in_place {
+                    self.apply_import_profile(
+                        &id,
+                        std::mem::take(&mut choices),
+                        *selected,
+                        profile,
+                    )?;
+                    if let Some(expected) = automatic
+                        && !expected.in_place
+                    {
                         self.inherit_source_work(&expected.source_game_id, &id)?;
                     }
                 }
                 imported.insert(id);
             }
         }
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if let Some(volume) = optical {
-            self.opened_optical.insert(volume.root.clone(), volume.clone());
+            self.opened_optical
+                .insert(volume.root.clone(), volume.clone());
         }
         if kind == ScanKind::Import && automatic.is_none() {
             if let Some(id) = imported.first() {
@@ -792,11 +1005,12 @@ impl ShinkiEmuManagerController {
                     && self.pending_scan_roots.is_empty()
                 {
                     self.show_snackbar(
-                        tr!("未识别到游戏引擎，可添加所选文件夹后手动选择核心。"),
+                        tr!("未识别到游戏引擎。仍可将所选文件夹加入库，但暂时无法启动。"),
                         Some(snackbar::SnackbarAction::AddUnrecognized(root)),
                     );
                 } else {
-                    self.diagnostic = tr!("所选目录中未识别到游戏引擎，请选择原生游戏目录。").into();
+                    self.diagnostic =
+                        tr!("所选目录中未识别到游戏引擎，请选择原生游戏目录。").into();
                     self.diagnostic_severity = "warning";
                 }
             }

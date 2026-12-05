@@ -3,18 +3,30 @@ use shinki_emu_manager_ui_slint::ChoiceViewModel;
 
 impl ShinkiEmuManagerController {
     pub(super) fn engine_label(&self, family_id: &str) -> String {
-        family_id.to_owned()
+        shinki_emu_manager_core::engine_families::label(family_id)
+            .unwrap_or(family_id)
+            .to_owned()
     }
 
     pub(super) fn emulator_label(&self, plugin_id: &str) -> String {
-        let name = shinki_emu_manager_core::core_catalog::lookup(plugin_id)
-            .map_or(plugin_id, |entry| entry.display_name);
-        let (version, identity, source_commit) = self.core_release(plugin_id);
-        let version = identity.map_or_else(
-            || cores::product_version_label(version, source_commit),
+        let Some((package, _)) = self.registry.installed().resolve(plugin_id) else {
+            return plugin_id.to_owned();
+        };
+        let name = self
+            .registry
+            .descriptor(plugin_id)
+            .map_or(package.runtime.display_name.as_str(), |core| {
+                core.display_name.as_str()
+            });
+        let version = package.identity.as_ref().map_or_else(
+            || package.version.clone(),
             shinki_emu_metadata::CoreIdentity::display_version,
         );
-        if version.is_empty() { name.to_owned() } else { format!("{name} · {version}") }
+        if package.runtime.implementations.len() > 1 {
+            format!("{name} ({plugin_id}) · {version}")
+        } else {
+            format!("{name} · {version}")
+        }
     }
 
     pub(super) fn appearance_view(&self) -> AppearanceViewModel {
@@ -29,21 +41,15 @@ impl ShinkiEmuManagerController {
         }
     }
 
-    /// Emulator picker for the library detail: empty unless there is a real
-    /// choice. A game without rule detections lists every eligible official
-    /// core, even a single one, because nothing is chosen for it.
     pub(super) fn emulator_choices(&self, game_id: &str) -> Vec<ChoiceViewModel> {
-        let minimum = if self.manual_games.contains(game_id) { 1 } else { 2 };
-        match self.probe_selection_for_game(game_id) {
-            Some(choices) if choices.len() >= minimum => choices
-                .iter()
-                .map(|choice| ChoiceViewModel {
-                    id: choice.plugin_id.clone(),
-                    label: self.emulator_label(&choice.plugin_id),
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
+        self.probe_selection_for_game(game_id)
+            .unwrap_or_default()
+            .iter()
+            .map(|choice| ChoiceViewModel {
+                id: choice.plugin_id.clone(),
+                label: self.emulator_label(&choice.plugin_id),
+            })
+            .collect()
     }
 }
 

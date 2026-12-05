@@ -310,6 +310,8 @@ pub struct CorePackage {
         skip_serializing_if = "shinki_emu_metadata::CoreRecognition::is_empty"
     )]
     pub recognition: shinki_emu_metadata::CoreRecognition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<shinki_emu_metadata::RuntimeDescriptor>,
     pub abi: String,
     pub files: Vec<FileRecord>,
 }
@@ -549,10 +551,12 @@ pub fn package(
     component: &str,
     version: &str,
     out: &Path,
+    bundled_cores: crate::cli::BundledCores,
 ) -> Result<PathBuf> {
     let resolved = crate::release::resolve_version(inv, component, version)?;
     inv.require_buildable("manager", target)?;
     let version = resolved.as_str();
+    let selection = bundled_cores.selection(target);
     if target.contains("android") {
         return package_android(inv, target, version, out);
     }
@@ -560,7 +564,7 @@ pub fn package(
     let result = build::package_artifact(inv, target, component, version)?;
     reject_overlap(&result.library, out)?;
     if let Some(target) = shinki_emu_build::ohos::Target::from_rust_target(target) {
-        return crate::ohos::package(inv, target, &result, version, out);
+        return crate::ohos::package(inv, target, &result, version, out, selection);
     }
     atomic_directory(out, |stage| {
         let temp = tempfile::tempdir_in(stage)?;
@@ -590,7 +594,13 @@ pub fn package(
         drop(temp);
         fs::create_dir_all(stage.join("cores"))?;
         let instructions = if crate::apple::ios_frameworks::device(target) {
-            "Re-sign the IPA and all its embedded Frameworks with your own signing identity and provisioning profile before sideloading."
+            if selection.includes_cores() {
+                "Re-sign the IPA and all its embedded Frameworks with your own signing identity and provisioning profile before sideloading."
+            } else {
+                "This IPA contains no native cores. Re-sign the app with your own signing identity and provisioning profile before sideloading."
+            }
+        } else if ios && !selection.includes_cores() {
+            "ShinkiEMU iOS simulator app. This signed bundle contains no native cores."
         } else if ios {
             "ShinkiEMU iOS simulator app. The signed cores are included in the app bundle."
         } else {
@@ -601,7 +611,7 @@ pub fn package(
             format!("# ShinkiEMU {version}\n\n{instructions}\n"),
         )?;
         if ios {
-            crate::apple::ios_frameworks::stage(inv, &result, stage, version)?;
+            crate::apple::ios_frameworks::stage(inv, &result, stage, version, selection)?;
         }
         if target == "x86_64-unknown-linux-gnu" {
             let icon = crate::icon::Icon::new()?;

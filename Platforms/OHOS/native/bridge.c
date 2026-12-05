@@ -31,7 +31,7 @@ enum {
 };
 
 extern void shinki_ohos_event(int kind, double x, double y, const char *text);
-extern void shinki_ohos_start(const char *files, const char *cache);
+extern void shinki_ohos_start(const char *files, const char *cache, const uint8_t *receipt, size_t length);
 extern void shinki_ohos_submit_text(const char *epoch, const char *text, size_t length);
 extern void shinki_ohos_pick_result(uint32_t id, const char *path, const char *error);
 
@@ -252,15 +252,20 @@ static char *string_value(napi_env env, napi_value value) {
 }
 
 static napi_value start(napi_env env, napi_callback_info info) {
-    napi_value values[2];
-    size_t files_length, cache_length;
-    if (!arguments(env, info, 2, values)) return NULL;
+    napi_value values[3];
+    size_t files_length, cache_length, receipt_length;
+    if (!arguments(env, info, 3, values)) return NULL;
     char *files = bounded_string(env, values[0], 32768, &files_length);
     char *cache = bounded_string(env, values[1], 32768, &cache_length);
-    if (files && cache && strlen(files) == files_length && strlen(cache) == cache_length) {
-        shinki_ohos_start(files, cache);
+    void *receipt = NULL;
+    napi_typedarray_type receipt_type;
+    if (files && cache && strlen(files) == files_length && strlen(cache) == cache_length &&
+        napi_get_typedarray_info(env, values[2], &receipt_type, &receipt_length, &receipt, NULL, NULL) == napi_ok &&
+        receipt_type == napi_uint8_array &&
+        receipt && receipt_length > 0 && receipt_length <= 1024 * 1024) {
+        shinki_ohos_start(files, cache, receipt, receipt_length);
     } else {
-        napi_throw_error(env, "SHINKI_EMU_OHOS_CONTEXT_PATH", "Invalid Ability directory");
+        napi_throw_error(env, "SHINKI_EMU_OHOS_CONTEXT_PATH", "Invalid Ability directory or signed bundle receipt");
     }
     free(files);
     free(cache);

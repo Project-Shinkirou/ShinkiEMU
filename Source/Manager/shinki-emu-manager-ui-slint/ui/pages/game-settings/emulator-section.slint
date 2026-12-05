@@ -68,7 +68,14 @@ export component EmulatorSection {
     VerticalLayout {
         spacing: Theme.space-xl;
 
-        Panel {
+        if GameSettings.configuration-state == "unrecognized" : Panel {
+            SectionTitle {
+                text: @tr("未识别游戏引擎");
+                description: @tr("无法识别这部作品的引擎，因此不能手动指定或配置模拟器。");
+            }
+        }
+
+        if GameSettings.configuration-state != "unrecognized" : Panel {
             SectionTitle {
                 text: @tr("模拟器");
                 description: @tr("选择用于运行这部作品的模拟器。");

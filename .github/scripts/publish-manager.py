@@ -39,6 +39,8 @@ def package_paths(root, dmg, plan):
             commit, version, target, filename
         ):
             raise ValueError(f'wrong prepared archive: {target}')
+        if record['bundled_cores'] != plan['bundled_cores']:
+            raise ValueError(f'wrong bundled core selection: {target}')
         if asset_record(path) != {'size': record['archive']['size'], 'digest': 'sha256:' + record['archive']['sha256']}:
             raise ValueError(f'archive differs from its receipt: {filename}')
         paths.append(path)
@@ -72,6 +74,8 @@ def publish(repo, plan, paths):
     name = f'ShinkiEMU Manager {plan["version"]}'
     ios = ('- iOS: re-sign the app and its Frameworks with your own identity and profile before sideloading.'
            if 'aarch64-apple-ios' in plan['targets'] else '- iOS: no build in this release.')
+    core_notes = ('\n- The signed iOS/OpenHarmony packages ship without native cores.'
+                  if plan['bundled_cores'] == 'none' else '')
     notes_path = Path(f"docs/en/releases/manager-{plan['version']}.md")
     release_notes = f'\n\n[Release notes](https://github.com/{repo}/blob/{commit}/{notes_path}).' if notes_path.is_file() else ''
     notes = f'''[Source at the tagged Manager commit](https://github.com/{repo}/tree/{commit}).{release_notes}
@@ -79,7 +83,7 @@ def publish(repo, plan, paths):
 - macOS: Universal DMG, ad hoc signed, not notarized.
 - Android 9+ (API 28): back up before replacing an installation signed with the old key; it cannot be upgraded in place.
 {ios}
-- OpenHarmony: experimental HAP signed with the SDK test PKI.
+- OpenHarmony: experimental HAP signed with the SDK test PKI.{core_notes}
 '''
     pages = gh('api', '--paginate', '--slurp', f'{base}/releases?per_page=100')
     releases = [r for page in json.loads(pages) for r in page if r['tag_name'] == tag]

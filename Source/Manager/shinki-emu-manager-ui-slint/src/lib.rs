@@ -417,9 +417,21 @@ pub struct CoresViewModel {
     pub updates_available: i32,
     /// Of those, the ones 全部更新 would start now.
     pub update_all_count: i32,
-    /// Online core install and update exist in this build. When false the
-    /// page lists installed and bundled cores only and offers no download.
+    /// Online core install, update and Sources management exist in this build.
+    /// When false (`no-core-download`, iOS, OHOS) no network catalogs or downloads appear.
     pub online_downloads: bool,
+    /// Local `.zip` core package import exists in this build (Desktop and Android).
+    /// When false alongside `online_downloads == false`, only bundled cores are shown.
+    pub local_install: bool,
+    /// Subscribed core catalog sources shown in 核心 → 软件源.
+    pub sources: Vec<CoreSourceViewModel>,
+    pub sources_syncing: bool,
+    /// Inline validation/add error for the add-source URL field.
+    pub source_error: String,
+    /// Incremented after each successful source addition so the input field clears.
+    pub source_added: u32,
+    /// Non-empty `package_id` displays the single explicit replacement consent dialog.
+    pub pending_replacement: CoreReplacementViewModel,
     pub batch: CoreBatchViewModel,
     pub default_fields: Vec<ConfigFieldViewModel>,
     pub default_plugin: String,
@@ -428,6 +440,36 @@ pub struct CoresViewModel {
     /// Error for `default_plugin`. Independent of global notices.
     pub default_configuration_error: String,
     pub default_render: RenderViewModel,
+}
+
+/// One subscribed core catalog source shown in 核心 → 软件源.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoreSourceViewModel {
+    /// Canonical source key: `"official"` or normalized HTTPS catalog root URL.
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub official: bool,
+    pub enabled: bool,
+    /// `"" | idle | syncing | ready | error`
+    pub status: String,
+    pub last_synced: String,
+    pub core_count: i32,
+    pub error: String,
+}
+
+/// Pending single explicit replacement consent; empty `package_id` means closed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoreReplacementViewModel {
+    pub package_id: String,
+    pub display_name: String,
+    pub current_origin: String,
+    pub current_origin_url: String,
+    pub current_version: String,
+    pub incoming_origin: String,
+    pub incoming_origin_url: String,
+    pub incoming_version: String,
+    pub note: String,
 }
 
 /// One 全部更新 run; `state` is empty when none was started this session.
@@ -449,18 +491,32 @@ pub struct CoreViewModel {
     /// Directory stem for disk actions and package logs; empty if there is no directory.
     pub stem: String,
     pub name: String,
-    /// Stable family ID, empty when the package's engine is unknown.
+    /// Primary stable family ID, empty when the package's engine is unknown.
     pub engine_id: String,
+    /// All known engine family IDs supported by this specific card (per-card, source-aware).
+    pub engine_ids: Vec<String>,
     pub engine: String,
     pub version: String,
-    /// `loaded | installed | loading | failed | pending-install | pending-update | pending-removal | available`
+    /// `loaded | installed | loading | failed | unavailable | pending-install | pending-update | pending-removal | available`
     pub state: String,
-    /// `bundled | user | online`
+    /// `bundled | user | local | official | third-party | online`
     pub source: String,
+    /// Canonical origin kind: `bundled | local | official | third-party` (empty falls back to `source`).
+    pub origin_kind: String,
+    /// Canonical source key: `""`, `"official"`, or normalized HTTPS catalog root URL.
+    pub origin_id: String,
+    /// Display label for the origin; empty falls back to localized `origin_kind`/`source`.
+    pub origin_label: String,
     pub message: String,
     pub capabilities: Vec<String>,
     pub extensions: Vec<String>,
+    /// Known logical implementations in this package (`id` = plugin_id, `label` = canonical family + ID).
+    pub implementations: Vec<ChoiceViewModel>,
+    /// Unrecognized engine families ignored in a mixed package.
+    pub ignored_families: Vec<String>,
     pub removable: bool,
+    /// True when an `available` online core shares a package ID with an installed core from another origin.
+    pub replace_action: bool,
     pub update_version: String,
     pub download: CoreDownloadViewModel,
 }

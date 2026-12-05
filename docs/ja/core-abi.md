@@ -178,8 +178,8 @@ licenses/
 <ネイティブ依存ファイル>
 ```
 
-`core.json` は `shinki.emu.core_package.v1` を使い、`plugin_id`、`library`、`version`、`abi`、ファイルパスと SHA-256 を記録します。ZIP のマニフェストは自身を除くすべてのファイルを対象とします。ライブラリの名前には `shinki_emu_`、query には `shinki_emu_query` を使います。パッケージングは不正なパス、リンク、大文字小文字の衝突を拒否し、新しいディレクトリにだけ出力します。Manager はインストール前にパッケージを検証します。生成手順は [CoreKit のコアビルド仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci)を参照してください。
+`core.json` は `shinki.emu.core_package.v2` を使い、パッケージの `plugin_id`、`library`、`version`、`abi` と各ファイルのパスおよび SHA-256 を記録します。`runtime` には `display_name`、正確な Rust `target`、`android_context`（`required` または `optional`）、ID 順に並べた `implementations`（各項目に `plugin_id` と `family_id`）を指定します。読み込みには引き続き ABI v3 と `shinki_emu_query` を使います。パッケージ ID はインストールの識別子で、実装一覧に明記されている場合のみ選択できます。
 
-自社コアの製品ビルドは、コアのリポジトリのコミットを `source-commit.txt` に記録します。ASCII の小文字 16 進数 40 バイトで、改行は付けません。ハッシュは `core.json` の `files` に含まれ、従来の Manager でも v1 のフィールドを読み取れます。Manager に表示するコミットはこのファイルから読み取ります。Android の自社コアには検証済みのファイルが必要です。iOS と OHOS の組み込み入力ではコアのコミットを `origin.json` および `source-commit.txt` と照合し、Manager のコミットとは別に記録します。このファイルのない旧デスクトップパッケージもインストールでき、バージョンのみを表示します。
+Manager はコアを実行せずにマニフェストを読み、[既知のエンジン系統](../../build/engine-families.toml)に属する実装だけを表示します。該当する実装がなければインストールできません。ローカル ZIP の取り込みにカタログ掲載は不要です。ダウンロード時は選んだ配布元の記録とアーカイブのサイズ、SHA-256、リリース情報を照合します。ローカル ZIP が公式 ID を名乗っても公式配布元としては扱われません。旧 v1 パッケージは新しい Manager で動かすには v2 版が必要です。
 
-外部パッケージの `identity` には原作者の上流と、ビルドした組織 fork のコミットを記録します。`version` は計算した識別子と一致させます。旧パッケージには `identity` がなく、元の SemVer を保持します。公式カタログからダウンロードする場合、Manager は公開アーカイブの SHA-256、サイズ、plugin、version、identity をカタログと照合します。検証済みのローカル ZIP をインストールする際にカタログへの掲載は不要です。C ABI と descriptor の版は独立しています。[版識別子の規則](release-runbook.md#リリースの識別子)を参照してください。
+公式の自社コアは、コア側の Git コミットを小文字の 16 進数 40 バイト（改行なし）で `source-commit.txt` に記録し、マニフェストにハッシュを含めます。公式 fork は `identity` とそこから計算した `version` を使い、コミュニティ製コアは SemVer のみでも配布できます。[CoreKit のパッケージ仕様](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9/tools/core-ci/README.md#self-describing-core-packages)を参照してください。

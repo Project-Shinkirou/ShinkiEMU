@@ -1,5 +1,6 @@
 //! UIKit file-provider authorization and app-sandbox resources. The winit
 //! backend owns UIApplication on the main thread; no desktop processes run here.
+use super::bundle_receipt::{self, VerifiedBundledCore};
 use super::{FileFilter, PickDone};
 use std::path::{Path, PathBuf};
 
@@ -104,41 +105,54 @@ pub(super) fn bundled_resource_dir() -> Option<PathBuf> {
     Some(program_file().ok()?.parent()?.to_owned())
 }
 
-pub(super) const BUNDLED_CORE_IDS: &[&str] =
-    include!(concat!(env!("OUT_DIR"), "/ios-framework-core-ids.rs"));
-
-fn bundle_subdir(plugin_id: &str, parent: &str, leaf: &str) -> Option<PathBuf> {
-    if !BUNDLED_CORE_IDS.contains(&plugin_id) {
-        return None;
+pub(super) fn verified_bundled_cores() -> Result<Vec<VerifiedBundledCore>, String> {
+    // A direct developer build has no packaged product identity or native roster.
+    if env!("SHINKI_EMU_COMPILED_SOURCE_COMMIT").is_empty() {
+        return Ok(Vec::new());
     }
-    let app = bundled_resource_dir()?;
-    if app.extension().is_none_or(|extension| extension != "app")
-        || !std::fs::symlink_metadata(&app).ok()?.is_dir()
-    {
-        return None;
-    }
-    let parent = app.join(parent);
-    if !std::fs::symlink_metadata(&parent).ok()?.is_dir() {
-        return None;
-    }
-    let directory = parent.join(leaf);
-    std::fs::symlink_metadata(&directory)
-        .ok()?
-        .is_dir()
-        .then_some(directory)
+    let app = bundled_resource_dir()
+        .filter(|app| app.extension().is_some_and(|extension| extension == "app"))
+        .ok_or_else(|| {
+            bundle_receipt::invalid("Manager is not running inside its installed app")
+        })?;
+    let receipt_path = bundle_receipt::plain_file(&app, bundle_receipt::FILE)?;
+    let bytes = bundle_receipt::read_small(
+        std::fs::File::open(receipt_path).map_err(bundle_receipt::invalid)?,
+    )?;
+    let receipt = bundle_receipt::parse_receipt(&bytes)?;
+    receipt
+        .cores
+        .iter()
+        .map(|entry| {
+            let id = &entry.package_id;
+            if entry.library != format!("Frameworks/{id}.framework/{id}") {
+                return Err(bundle_receipt::invalid(format!(
+                    "unexpected Framework path for {id}"
+                )));
+            }
+            let library = bundle_receipt::plain_file(&app, &entry.library)?;
+            // Device users must re-sign before sideloading, changing the image bytes.
+            // Device iOS enforces the installed code signature when mapping the image.
+            if receipt.target != "aarch64-apple-ios"
+                && bundle_receipt::digest(
+                    std::fs::File::open(&library).map_err(bundle_receipt::invalid)?,
+                )? != entry.sha256
+            {
+                return Err(bundle_receipt::invalid(format!(
+                    "changed Framework image for {id}"
+                )));
+            }
+            bundle_receipt::verify_sidecar(&app, entry, library, &receipt.target)
+        })
+        .collect()
 }
 
-pub(super) fn bundled_core_library(plugin_id: &str) -> Option<PathBuf> {
-    let executable =
-        bundle_subdir(plugin_id, "Frameworks", &format!("{plugin_id}.framework"))?.join(plugin_id);
-    std::fs::symlink_metadata(&executable)
+pub(super) fn bundled_core_library(package_id: &str) -> Option<PathBuf> {
+    verified_bundled_cores()
         .ok()?
-        .is_file()
-        .then_some(executable)
-}
-
-pub(super) fn bundled_core_manifest_dir(plugin_id: &str) -> Option<PathBuf> {
-    bundle_subdir(plugin_id, "cores", plugin_id)
+        .into_iter()
+        .find(|core| core.package_id == package_id)
+        .map(|core| core.library)
 }
 pub(super) fn report_startup_error(message: &str) {
     tracing::error!(event = "shinki.emu.ios.startup_failed", error = message);

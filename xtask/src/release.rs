@@ -1,4 +1,5 @@
 use crate::{
+    cli::BundledCores,
     cores::{Inventory, Target},
     package,
 };
@@ -103,7 +104,12 @@ fn manager_version(supplied: &str) -> Result<semver::Version> {
         .context("Manager requires an explicit product --version (SemVer)")
 }
 
-pub(crate) fn dry_run(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
+pub(crate) fn dry_run(
+    inv: &Inventory,
+    version: &str,
+    scope: Scope,
+    bundled_cores: BundledCores,
+) -> Result<()> {
     let targets = release_targets(inv, scope)?;
     let id = identity(inv, version)?;
     println!(
@@ -112,6 +118,7 @@ pub(crate) fn dry_run(inv: &Inventory, version: &str, scope: Scope) -> Result<()
             "component":"manager", "version":id.version, "release_tag":id.tag,
             "source_commit":id.commit, "prerelease":id.prerelease,
             "release_scope":scope.name(), "local_manager":scope.local_manager(inv),
+            "bundled_cores":bundled_cores.name(),
             "targets":targets.iter().map(|target| target.triple.as_str()).collect::<Vec<_>>(),
         }))?
     );
@@ -133,7 +140,13 @@ fn identity<'a>(inv: &Inventory, version: &'a str) -> Result<Identity<'a>> {
 }
 
 /// Package one target and record the asset for publication.
-pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope) -> Result<()> {
+pub(crate) fn prepare(
+    inv: &Inventory,
+    target: &str,
+    version: &str,
+    scope: Scope,
+    bundled_cores: BundledCores,
+) -> Result<()> {
     let spec = inv.target(target)?;
     if !scope.release_row(spec) {
         bail!(
@@ -148,6 +161,7 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
     }
     let root = id.root.join(target);
     let record_path = root.join("release.json");
+    let selection = bundled_cores.selection(target);
     let device = crate::apple::ios_frameworks::device(target);
     let platform = if target.contains("android") {
         "android-universal".to_owned()
@@ -172,7 +186,8 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
     let filename = format!("ShinkiEMU-Manager-{version}-{platform}.{extension}");
     package::atomic_directory(&root, |work| {
         let staged = work.join("package");
-        let package_dir = package::package(inv, target, "manager", version, &staged)?;
+        let package_dir =
+            package::package(inv, target, "manager", version, &staged, bundled_cores)?;
         let ios = crate::apple::ios_frameworks::target_supported(target)
             .then(|| {
                 crate::apple::ios_frameworks::read_manifest(
@@ -181,6 +196,7 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
                     target,
                     version,
                     &id.commit,
+                    selection,
                 )
             })
             .transpose()?;
@@ -220,6 +236,7 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
             "component": "manager", "version": version, "target": target, "platform": platform,
             "source_commit": id.commit,
             "release_scope": scope.name(),
+            "bundled_cores": bundled_cores.name(),
             "archive": {"name": filename, "sha256": sha256, "size": fs::metadata(&archive)?.len()},
         });
         if let Some(signing) = android_signing {
@@ -228,7 +245,7 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
         if let Some(ios) = ios {
             record["ios"] = serde_json::to_value(ios)?;
         }
-        if let Some(mut ohos) = ohos {
+        if let Some(ohos) = ohos {
             if ohos["source_commit"] != id.commit
                 || ohos["version"] != version
                 || ohos["target"] != target
@@ -236,9 +253,11 @@ pub(crate) fn prepare(inv: &Inventory, target: &str, version: &str, scope: Scope
             {
                 bail!("signed HAP and OHOS package receipt disagree");
             }
-            crate::ohos::verify_receipt_roster(inv, target, version, &id.commit, &ohos)?;
-            record["bundled_cores"] = ohos["bundled_cores"].take();
-            record["native_libraries"] = ohos["native_libraries"].take();
+            crate::ohos::verify_receipt_roster(inv, target, version, &id.commit, &ohos, selection)?;
+            crate::ohos::verify_release_archive(
+                inv, target, version, &id.commit, selection, &archive, &ohos,
+            )?;
+            record["ohos"] = ohos;
         }
         fs::write(
             work.join("release.json"),
@@ -271,7 +290,12 @@ fn verify_asset(directory: &Path, asset: &Value) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn verify_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<()> {
+fn verify_records(
+    inv: &Inventory,
+    id: &Identity<'_>,
+    scope: Scope,
+    bundled_cores: BundledCores,
+) -> Result<()> {
     for t in release_targets(inv, scope)? {
         let ios = crate::apple::ios_frameworks::device(&t.triple);
         let directory = id.root.join(&t.triple);
@@ -284,6 +308,7 @@ fn verify_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<()
             || record["version"] != id.version
             || record["target"] != t.triple
             || record["release_scope"] != scope.name()
+            || record["bundled_cores"] != bundled_cores.name()
         {
             bail!("{} is not a package for this release", path.display());
         }
@@ -299,8 +324,28 @@ fn verify_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<()
             let manifest: crate::apple::ios_frameworks::Manifest =
                 serde_json::from_value(record["ios"].clone())
                     .context("iOS release requires the exact-head Framework manifest")?;
-            manifest.validate(inv, &t.triple, id.version, &id.commit)?;
+            manifest.validate(
+                inv,
+                &t.triple,
+                id.version,
+                &id.commit,
+                bundled_cores.selection(&t.triple),
+            )?;
             manifest.verify_release_archive(&archive)?;
+        }
+        if t.platform == "ohos" {
+            if record["ohos"]["sha256"] != record["archive"]["sha256"] {
+                bail!("signed HAP and OHOS release receipt disagree");
+            }
+            crate::ohos::verify_release_archive(
+                inv,
+                &t.triple,
+                id.version,
+                &id.commit,
+                bundled_cores.selection(&t.triple),
+                &archive,
+                &record["ohos"],
+            )?;
         }
         if t.platform == "android" && record["android_signing"] != "release" {
             bail!("manager/{} requires a release-signed Android APK", t.triple);
@@ -309,8 +354,13 @@ fn verify_records(inv: &Inventory, id: &Identity<'_>, scope: Scope) -> Result<()
     Ok(())
 }
 
-pub(crate) fn verify(inv: &Inventory, version: &str, scope: Scope) -> Result<()> {
-    verify_records(inv, &identity(inv, version)?, scope)
+pub(crate) fn verify(
+    inv: &Inventory,
+    version: &str,
+    scope: Scope,
+    bundled_cores: BundledCores,
+) -> Result<()> {
+    verify_records(inv, &identity(inv, version)?, scope, bundled_cores)
 }
 
 #[cfg(test)]
@@ -371,10 +421,10 @@ mod tests {
                 .iter()
                 .all(|target| target.triple != qa)
         );
-        let error = prepare(&inv, qa, "1.0.0", Scope::All).unwrap_err();
+        let error = prepare(&inv, qa, "1.0.0", Scope::All, BundledCores::None).unwrap_err();
         assert!(error.to_string().contains("not a release row"), "{error}");
         for simulator in ["x86_64-apple-ios", "aarch64-apple-ios-sim"] {
-            assert!(prepare(&inv, simulator, "1.0.0", Scope::All).is_err());
+            assert!(prepare(&inv, simulator, "1.0.0", Scope::All, BundledCores::None).is_err());
         }
     }
 
@@ -397,11 +447,21 @@ mod tests {
                         &target.triple,
                         id.version,
                         &id.commit,
+                        crate::signed_bundle::Selection::None,
                         &archive,
                     ),
                 )
             } else {
                 fs::write(&archive, b"test release asset").unwrap();
+                None
+            };
+            let ohos = if target.platform == "ohos" {
+                fs::remove_file(&archive).unwrap();
+                Some(
+                    crate::ohos::tests::empty_release_fixture(&archive, id.version, &id.commit)
+                        .unwrap(),
+                )
+            } else {
                 None
             };
             fs::write(
@@ -411,9 +471,11 @@ mod tests {
                     "version": id.version,
                     "target": target.triple,
                     "release_scope": "all",
+                    "bundled_cores": "none",
                     "source_commit": id.commit,
                     "android_signing": (target.platform == "android").then_some("release"),
                     "ios": ios,
+                    "ohos": ohos,
                     "archive": {
                         "name": "asset",
                         "sha256": package::sha256(&archive).unwrap(),
@@ -433,12 +495,13 @@ mod tests {
             fs::create_dir(&qa_dir).unwrap();
             fs::write(qa_dir.join("release.json"), b"untrusted local QA record").unwrap();
         }
-        verify_records(&inv, &id, Scope::All).unwrap();
+        verify_records(&inv, &id, Scope::All, BundledCores::None).unwrap();
+        assert!(verify_records(&inv, &id, Scope::All, BundledCores::Configured).is_err());
         let mut record: Value = serde_json::from_slice(&fs::read(&android).unwrap()).unwrap();
         let different_digit = if id.commit.starts_with('0') { "1" } else { "0" };
         record["source_commit"] = json!(different_digit.repeat(40));
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let error = verify_records(&inv, &id, Scope::All).unwrap_err();
+        let error = verify_records(&inv, &id, Scope::All, BundledCores::None).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -449,7 +512,7 @@ mod tests {
         record["source_commit"] = json!(id.commit);
         record["android_signing"] = json!("debug");
         fs::write(&android, serde_json::to_vec(&record).unwrap()).unwrap();
-        let error = verify_records(&inv, &id, Scope::All).unwrap_err();
+        let error = verify_records(&inv, &id, Scope::All, BundledCores::None).unwrap_err();
         assert!(
             error
                 .to_string()

@@ -66,17 +66,26 @@ pub(super) fn apply_startup_core_packages(cores: &Path) -> Vec<(String, String)>
     {
         // NativeActivity can recreate the controller in this process while
         // LoadedFamilyPlugin deliberately keeps the mapped libraries resident.
-        apply_core_packages_once(&ANDROID_STARTUP_CORE_PACKAGES, cores, |stem, directory| {
-            recognition::validate_pending_package(cores, stem, directory)
-        }).to_vec()
+        ANDROID_STARTUP_CORE_PACKAGES
+            .get_or_init(|| core_package::apply_pending_v2(cores))
+            .clone()
     }
-    #[cfg(not(target_os = "android"))]
-    core_package::apply_pending(cores)
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+    {
+        core_package::apply_pending_v2(cores)
+    }
+    #[cfg(any(target_os = "ios", target_env = "ohos"))]
+    {
+        let _ = cores;
+        Vec::new()
+    }
 }
 
 #[cfg(target_os = "android")]
 pub(super) fn startup_core_package_failures() -> &'static [(String, String)] {
-    ANDROID_STARTUP_CORE_PACKAGES.get().map_or(&[], Vec::as_slice)
+    ANDROID_STARTUP_CORE_PACKAGES
+        .get()
+        .map_or(&[], Vec::as_slice)
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -110,7 +119,9 @@ pub(super) fn android_core_library(path: &Path) -> bool {
     let mut header = [0; 64];
     path.extension().is_some_and(|ext| ext == "so")
         && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        && fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok()
+        && fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut header))
+            .is_ok()
         && android_shared_object_header(&header, machine)
 }
 
@@ -159,18 +170,6 @@ mod android_core_tests {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
-pub(super) fn core_directories(user_cores: &Path) -> Result<Vec<PathBuf>, String> {
-    let bundled = shinki_emu_manager::platform::bundled_resource_dir()
-        .ok_or("SHINKI_EMU_EXECUTABLE_LOCATION")?
-        .join("cores");
-    let mut directories = vec![user_cores.to_owned()];
-    if bundled.is_dir() {
-        directories.push(bundled);
-    }
-    Ok(directories)
-}
-
 pub(super) fn sha256_id(value: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(value.as_bytes());
@@ -197,8 +196,11 @@ pub(super) fn store_cover(
     fs::create_dir_all(&directory).map_err(|_| "SHINKI_EMU_METADATA_COVER_DIRECTORY")?;
     let extension = cover_extension(&cover.media_type)?;
     remove_work_cover(data_dir, game_id)?;
-    fs::write(directory.join(format!("{game_id}.{extension}")), &cover.bytes)
-        .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
+    fs::write(
+        directory.join(format!("{game_id}.{extension}")),
+        &cover.bytes,
+    )
+    .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
 }
 
 pub(super) fn remove_work_cover(data_dir: &Path, game_id: &str) -> Result<(), String> {
@@ -340,7 +342,10 @@ fn windows_local_time(
     test,
     any(
         windows,
-        all(unix, not(any(target_os = "android", target_os = "ios", target_env = "ohos")))
+        all(
+            unix,
+            not(any(target_os = "android", target_os = "ios", target_env = "ohos"))
+        )
     )
 ))]
 mod tests {
@@ -352,9 +357,12 @@ mod tests {
 
     fn assert_history(winter: &str, summer: &str) {
         let root = tempfile::tempdir().unwrap();
-        let mut app =
-            ShinkiEmuManagerController::open_library(root.path().into(), FrameMailbox::new(), Vec::new())
-                .unwrap();
+        let mut app = ShinkiEmuManagerController::open_library(
+            root.path().into(),
+            FrameMailbox::new(),
+            Vec::new(),
+        )
+        .unwrap();
         app.library
             .add_game(&GameRecord {
                 game_id: "history".into(),
@@ -389,15 +397,15 @@ mod tests {
         let key: Vec<u16> = "Pacific Standard Time".encode_utf16().chain([0]).collect();
         for index in 0.. {
             // SAFETY: The API writes to the supplied timezone structure.
-            assert_eq!(unsafe { EnumDynamicTimeZoneInformation(index, &mut zone) }, 0);
+            assert_eq!(
+                unsafe { EnumDynamicTimeZoneInformation(index, &mut zone) },
+                0
+            );
             if zone.TimeZoneKeyName.starts_with(&key) {
                 break;
             }
         }
-        for (ms, expected) in [
-            (WINTER, "2024-01-14 18:00"),
-            (SUMMER, "2024-07-14 19:00"),
-        ] {
+        for (ms, expected) in [(WINTER, "2024-01-14 18:00"), (SUMMER, "2024-07-14 19:00")] {
             let utc = OffsetDateTime::from_unix_timestamp(ms / 1_000).unwrap();
             assert_eq!(
                 history_time_label(windows_local_time(utc, &zone).unwrap(), ""),
@@ -409,10 +417,16 @@ mod tests {
         assert_eq!(winter.len(), 16, "{winter}");
         assert_eq!(summer.len(), 16, "{summer}");
         assert_history(&winter, &summer);
-        assert_eq!(local_time_label(-62_135_596_800_000), "0001-01-01 00:00 UTC");
+        assert_eq!(
+            local_time_label(-62_135_596_800_000),
+            "0001-01-01 00:00 UTC"
+        );
     }
 
-    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_os = "android", target_os = "ios", target_env = "ohos"))
+    ))]
     #[test]
     fn play_history_time_uses_the_child_process_timezone() {
         const CHILD: &str = "SHINKI_TEST_PLAY_HISTORY_ZONE";
@@ -423,7 +437,11 @@ mod tests {
                 .env("TZ", "PST8PDT,M3.2.0,M11.1.0")
                 .output()
                 .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
             assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
             return;
         }

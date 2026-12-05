@@ -1,4 +1,6 @@
-use super::owner::{BackgroundEvent, BackgroundSender, Command, Commands, Update, collect_metadata};
+use super::owner::{
+    BackgroundEvent, BackgroundSender, Command, Commands, Update, collect_metadata,
+};
 use super::*;
 use crossbeam_channel::RecvTimeoutError;
 use parking_lot::Mutex;
@@ -30,7 +32,7 @@ pub(super) fn run(
         #[cfg(not(target_os = "android"))]
         let errors = {
             let cores = prepare_core_directory(&data_dir)?;
-            core_package::apply_pending(&cores).into_iter().collect()
+            core_package::apply_pending_v2(&cores).into_iter().collect()
         };
         #[cfg(target_os = "android")]
         let errors = startup_core_package_failures().iter().cloned().collect();
@@ -89,15 +91,10 @@ pub(super) fn run(
                 let result = if active.is_some() {
                     Err("SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE".into())
                 } else {
-                    probe_worker::scan(
-                        &mut cache,
-                        request,
-                        &cancelled,
-                        &mut |progress| {
-                            let _ = results.send(BackgroundEvent::Progress(progress));
-                            notify(&wake);
-                        },
-                    )
+                    probe_worker::scan(&mut cache, request, &cancelled, &mut |progress| {
+                        let _ = results.send(BackgroundEvent::Progress(progress));
+                        notify(&wake);
+                    })
                 };
                 let _ = results.send(BackgroundEvent::Scanned(kind, result));
                 notify(&wake);
@@ -114,7 +111,10 @@ pub(super) fn run(
             }
             Ok(Command::PatchTransform(request)) => {
                 let result = if request.cancelled.load(Ordering::Acquire) {
-                    Err(PatchError::new(PatchErrorKind::Cancelled, "conversion cancelled"))
+                    Err(PatchError::new(
+                        PatchErrorKind::Cancelled,
+                        "conversion cancelled",
+                    ))
                 } else if active.is_some() {
                     Err(PatchError::new(
                         PatchErrorKind::InvalidRequest,
@@ -162,13 +162,21 @@ pub(super) fn run(
                 pending.clear();
                 let epoch = request.epoch;
                 let candidate = (|| {
-                    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+                    #[cfg(any(
+                        windows,
+                        target_os = "macos",
+                        all(target_os = "linux", not(target_env = "ohos"))
+                    ))]
                     if let Some(volume) = &request.optical {
                         volume.validate()?;
                     }
                     activate(&mut registry, &installed, &request.candidate.plugin_id)?;
                     let path = fs::canonicalize(&request.game.location).map_err(|error| {
-                        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+                        #[cfg(any(
+                            windows,
+                            target_os = "macos",
+                            all(target_os = "linux", not(target_env = "ohos"))
+                        ))]
                         if let Some(volume) = &request.optical
                             && let Err(error) = volume.validate()
                         {
@@ -176,25 +184,43 @@ pub(super) fn run(
                         }
                         error.to_string()
                     })?;
-                    let selection = registry.probe_selected(
-                        &ProbeRequest { game_path: path.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?.into() },
-                        &request.candidate.plugin_id,
-                    ).map_err(|error| error.to_string());
-                    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+                    let selection = registry
+                        .probe_selected(
+                            &ProbeRequest {
+                                game_path: path.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?.into(),
+                            },
+                            &request.candidate.plugin_id,
+                        )
+                        .map_err(|error| error.to_string());
+                    #[cfg(any(
+                        windows,
+                        target_os = "macos",
+                        all(target_os = "linux", not(target_env = "ohos"))
+                    ))]
                     if let Some(volume) = &request.optical {
                         volume.validate()?;
                     }
                     match selection? {
-                        FamilyProbeSelection::Selected(candidate) if candidate.report.family_id == request.candidate.family_id => Ok(candidate),
+                        FamilyProbeSelection::Selected(candidate)
+                            if candidate.report.family_id == request.candidate.family_id =>
+                        {
+                            Ok(candidate)
+                        }
                         _ => Err("SHINKI_EMU_FAMILY_FRESH_PROBE_NO_MATCH".to_owned()),
                     }
                 })();
                 let candidate = match candidate {
                     Ok(candidate) => candidate,
                     Err(error) => {
-                        if let Some(text) = &request.text { let _ = text.close(); }
-                        if let Some(window) = &request.window_service { window.close(); }
-                        if let Some(modal) = &request.modal { modal.cancel_pending(); }
+                        if let Some(text) = &request.text {
+                            let _ = text.close();
+                        }
+                        if let Some(window) = &request.window_service {
+                            window.close();
+                        }
+                        if let Some(modal) = &request.modal {
+                            modal.cancel_pending();
+                        }
                         request.cancellation.cancel();
                         closed(epoch, Some(error), &shared);
                         notify(&wake);
@@ -351,7 +377,7 @@ pub(super) fn service_due(
 /// Invoke the selected provider only on the thread that owns its registry.
 fn patch_transform(
     registry: &mut FamilyProviderRegistry,
-    installed: &BTreeMap<String, recognition::InstalledCore>,
+    installed: &recognition::RuntimeInventory,
     plugin_id: &str,
     operation: &str,
     input: &[u8],
@@ -366,7 +392,10 @@ fn patch_transform(
             }
             _ => PatchErrorKind::TransformFailed,
         };
-        PatchError::new(kind, format!("cannot activate selected core {plugin_id}: {diagnostic}"))
+        PatchError::new(
+            kind,
+            format!("cannot activate selected core {plugin_id}: {diagnostic}"),
+        )
     })?;
     registry
         .with_patch_transform(plugin_id, |extension| {
@@ -379,7 +408,11 @@ fn patch_transform(
             }
         })
         .map_err(|cause| {
-            PatchError::with_source(PatchErrorKind::TransformFailed, "invalid core patch transform", cause)
+            PatchError::with_source(
+                PatchErrorKind::TransformFailed,
+                "invalid core patch transform",
+                cause,
+            )
         })?
         .ok_or_else(|| {
             PatchError::new(
@@ -390,7 +423,7 @@ fn patch_transform(
 }
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-pub(in crate) fn apply_cli_patch(
+pub(crate) fn apply_cli_patch(
     request: PatchRequest,
     releases: &[shinki_emu_metadata::PatchRelease],
     plugin_id: &str,
@@ -413,9 +446,10 @@ pub(in crate) fn apply_cli_patch(
                     });
                     recognition::installed(&directories)
                 });
-            installed = Some(inventory.map_err(|error| {
-                PatchError::new(PatchErrorKind::TransformCoreMissing, error)
-            })?);
+            installed =
+                Some(inventory.map_err(|error| {
+                    PatchError::new(PatchErrorKind::TransformCoreMissing, error)
+                })?);
         }
         patch_transform(
             &mut registry,
@@ -428,32 +462,43 @@ pub(in crate) fn apply_cli_patch(
         )
     };
     let result = shinki_emu_patch::apply_with_transform(
-        request, releases, None, cancelled, progress, Some(&mut transform),
+        request,
+        releases,
+        None,
+        cancelled,
+        progress,
+        Some(&mut transform),
     );
     if let Err(error) = registry.shutdown() {
         // A cleanup diagnostic must not report a successfully published patch as failed.
-        tracing::error!(diagnostic_code = error.diagnostic_code(), "patch core shutdown failed");
+        tracing::error!(
+            diagnostic_code = error.diagnostic_code(),
+            "patch core shutdown failed"
+        );
     }
     result
 }
 
 fn activate(
     registry: &mut FamilyProviderRegistry,
-    installed: &BTreeMap<String, recognition::InstalledCore>,
+    installed: &recognition::RuntimeInventory,
     plugin_id: &str,
 ) -> Result<(), String> {
-    // Synthetic providers can only enter through the test-only Registry command.
-    #[cfg(test)]
-    if registry.descriptor(plugin_id).is_some() { return Ok(()); }
-    let catalog = recognition::supported_core(plugin_id)?;
-    if registry.descriptor(plugin_id).is_some() { return Ok(()); }
-    let core = recognition::installed_core(installed, plugin_id).ok_or("SHINKI_EMU_CORE_MISSING")?;
+    if registry.descriptor(plugin_id).is_some() {
+        return Ok(());
+    }
+    let (core, implementation) = recognition::runnable_core(installed, plugin_id)?;
+    if let Some(package) = &core.standalone {
+        let directory = core
+            .library
+            .parent()
+            .ok_or("SHINKI_EMU_CORE_PACKAGE_MANIFEST")?;
+        core_package::verify_package_v2(directory, package)?;
+    }
     #[cfg(target_os = "android")]
     let provider = {
-        let policy = catalog.android_dynamic.ok_or("SHINKI_EMU_CORE_UNSUPPORTED_TARGET")?;
-        if !android_core_library(&core.library) {
-            return Err("SHINKI_EMU_CORE_UNSUPPORTED_TARGET".into());
-        }
+        let requires_context =
+            core.runtime.android_context == shinki_emu_metadata::AndroidContext::Required;
         // Package dependencies use Bionic's DT_RUNPATH ($ORIGIN).
         // Packaged cores locate their own resources beside the library.
         let (vm, application) = crate::platform::android::core_application_context()?;
@@ -461,7 +506,9 @@ fn activate(
             if !path.is_absolute() {
                 return Err("SHINKI_EMU_ANDROID_CORE_DIRECTORY");
             }
-            path.into_os_string().into_string().map(Arc::<str>::from)
+            path.into_os_string()
+                .into_string()
+                .map(Arc::<str>::from)
                 .map_err(|_| "SHINKI_EMU_ANDROID_CORE_DIRECTORY")
         };
         let cache = directory(tempfile::env::temp_dir())?;
@@ -469,38 +516,43 @@ fn activate(
         // SAFETY: the host holds these handles for the process lifetime.
         unsafe {
             shinki_emu_manager_core::LoadedFamilyPlugin::load_android(
-                &core.library, plugin_id, vm, application, policy.requires_context, cache, data,
+                &core.library,
+                plugin_id,
+                vm,
+                application,
+                requires_context,
+                cache,
+                data,
             )
-        }.map_err(|error| error.to_string())?
+        }
+        .map_err(|error| error.to_string())?
     };
     #[cfg(all(not(target_os = "android"), not(target_env = "ohos")))]
     let provider = {
-        // Device re-signing changes Framework bytes. Limit activation to the
-        // app-bundled image and let iOS enforce its executable signature.
-        #[cfg(all(target_os = "ios", not(any(target_abi = "sim", target_arch = "x86_64"))))]
-        if !core.bundled
-            || shinki_emu_manager::platform::bundled_core_library(catalog.package_id).as_deref()
+        #[cfg(target_os = "ios")]
+        if !core.bundled()
+            || shinki_emu_manager::platform::bundled_core_library(&core.package_id).as_deref()
                 != Some(core.library.as_path())
         {
             return Err("SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE".into());
         }
-        #[cfg(all(target_os = "ios", any(target_abi = "sim", target_arch = "x86_64")))]
-        crate::core_package::verify_bundled_executable(&core.manifest, &core.library)?;
         shinki_emu_manager_core::LoadedFamilyPlugin::load_for_plugin(&core.library, plugin_id)
             .map_err(|error| error.to_string())?
     };
     #[cfg(target_env = "ohos")]
     let provider = {
-        if !core.bundled {
+        if !core.bundled() {
             return Err("SHINKI_EMU_CORE_UNSUPPORTED_TARGET".into());
         }
-        crate::platform::ohos::bundled::load(catalog.package_id, plugin_id)?
+        crate::platform::ohos::bundled::load(&core.package_id, plugin_id)?
     };
     let descriptor = provider.manager_descriptor();
-    if descriptor.plugin_id != plugin_id || catalog.family_id != descriptor.family_id {
+    if descriptor.plugin_id != plugin_id || implementation.family_id != descriptor.family_id {
         return Err("SHINKI_EMU_CORE_PACKAGE_PLUGIN_MISMATCH".into());
     }
-    registry.register_provider(provider).map_err(|error| error.to_string())?;
+    registry
+        .register_provider(provider)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 

@@ -1,6 +1,6 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, TonalButton, IconButton, ScrollView, TextField } from "@material";
+import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, TonalButton, IconButton, ScrollView, TextField, HorizontalDivider } from "@material";
 import { TextEdit } from "std-widgets.slint";
-import { Logs, Dialogs, Session } from "../globals.slint";
+import { Logs, Dialogs, Session, Cores } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { Segments } from "./segments.slint";
 
@@ -306,6 +306,147 @@ export component FatalOverlay {
                     Dialogs.fatal-retryable = false;
                     Dialogs.fatal-active = false;
                 }
+            }
+        }
+    }
+
+    init => { surface.focus(); }
+}
+
+export component CoreReplacementDialog {
+    property <string> pkg-title: Cores.pending-replacement.display-name != ""
+        ? Cores.pending-replacement.display-name : Cores.pending-replacement.package-id;
+
+    Scrim {
+        width: 100%;
+        height: 100%;
+        dismiss => { Cores.cancel-replacement(); }
+    }
+
+    surface := DialogSurface {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width-limit: root.width - 32px;
+        height-limit: root.height - 32px;
+        surface-max-width: 480px;
+        surface-max-height: 560px;
+        icon: Icons.warning;
+        accent: MaterialPalette.primary;
+        title: @tr("替换已安装的核心？");
+        escape => { Cores.cancel-replacement(); }
+
+        VerticalLayout {
+            spacing: 4px;
+            MaterialText {
+                text: root.pkg-title;
+                style: MaterialTypography.title-medium;
+                color: MaterialPalette.on-surface;
+                wrap: word-wrap;
+                overflow: clip;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            if Cores.pending-replacement.display-name != "" && Cores.pending-replacement.display-name != Cores.pending-replacement.package-id : MaterialText {
+                text: Cores.pending-replacement.package-id;
+                style: MaterialTypography.body-small;
+                color: MaterialPalette.on-surface-variant;
+                wrap: word-wrap;
+                overflow: clip;
+            }
+        }
+
+        Rectangle {
+            border-radius: 12px;
+            background: MaterialPalette.surface-container;
+            border-width: 1px;
+            border-color: MaterialPalette.outline-variant;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    spacing: 2px;
+                    MaterialText {
+                        text: @tr("当前来源");
+                        style: MaterialTypography.label-medium;
+                        color: MaterialPalette.on-surface-variant;
+                    }
+                    MaterialText {
+                        text: Cores.pending-replacement.current-origin
+                            + (Cores.pending-replacement.current-version != "" ? " · " + Cores.pending-replacement.current-version : "");
+                        style: MaterialTypography.body-medium;
+                        color: MaterialPalette.on-surface;
+                        wrap: word-wrap;
+                        overflow: clip;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                    }
+                    if Cores.pending-replacement.current-origin-url != "" : MaterialText {
+                        text: Cores.pending-replacement.current-origin-url;
+                        style: MaterialTypography.body-small;
+                        color: MaterialPalette.on-surface-variant;
+                        wrap: word-wrap;
+                        overflow: clip;
+                    }
+                }
+
+                HorizontalDivider { }
+
+                VerticalLayout {
+                    spacing: 2px;
+                    MaterialText {
+                        text: @tr("新来源");
+                        style: MaterialTypography.label-medium;
+                        color: MaterialPalette.primary;
+                    }
+                    MaterialText {
+                        text: Cores.pending-replacement.incoming-origin
+                            + (Cores.pending-replacement.incoming-version != "" ? " · " + Cores.pending-replacement.incoming-version : "");
+                        style: MaterialTypography.body-medium;
+                        color: MaterialPalette.on-surface;
+                        wrap: word-wrap;
+                        overflow: clip;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                    }
+                    if Cores.pending-replacement.incoming-origin-url != "" : MaterialText {
+                        text: Cores.pending-replacement.incoming-origin-url;
+                        style: MaterialTypography.body-small;
+                        color: MaterialPalette.on-surface-variant;
+                        wrap: word-wrap;
+                        overflow: clip;
+                    }
+                }
+            }
+        }
+
+        MaterialText {
+            text: @tr("确认后将改用新来源替换当前核心；已添加的游戏与存档会保留。");
+            style: MaterialTypography.body-small;
+            color: MaterialPalette.on-surface-variant;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+
+        if Cores.pending-replacement.note != "" : MaterialText {
+            text: Cores.pending-replacement.note;
+            style: MaterialTypography.body-small;
+            color: MaterialPalette.on-surface-variant;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TextButton {
+                text: @tr("取消");
+                clicked => { Cores.cancel-replacement(); }
+            }
+            FilledButton {
+                text: @tr("替换");
+                clicked => { Cores.confirm-replacement(); }
             }
         }
     }

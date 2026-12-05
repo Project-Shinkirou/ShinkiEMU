@@ -55,7 +55,6 @@ impl ShinkiEmuManagerController {
     }
 
     fn poll_owner(&mut self) -> Result<bool, String> {
-        self.commit_manual_launch()?;
         let Some(epoch) = self.active.as_ref().map(|active| active.epoch) else {
             return Ok(false);
         };
@@ -96,7 +95,11 @@ impl ShinkiEmuManagerController {
             return Ok(true);
         }
         let active = self.active.take().expect("active view checked above");
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if update.error.as_deref() == Some(OPTICAL_MEDIA_UNAVAILABLE)
             && let Ok(game) = self.game(&active.game_id)
             && let Some(binding) = self.optical_games.get(&game.location)
@@ -154,6 +157,7 @@ impl ShinkiEmuManagerController {
         let store_changed = self.poll_store()?;
         let self_update_changed = self.poll_self_update();
         let cores_changed = self.poll_core_downloads();
+        let sources_changed = self.poll_core_sources();
         if background_changed
             || config_path_changed
             || patch_changed
@@ -164,6 +168,7 @@ impl ShinkiEmuManagerController {
             || store_changed
             || self_update_changed
             || cores_changed
+            || sources_changed
         {
             Ok(Some(self.model()?))
         } else {
@@ -183,6 +188,7 @@ impl ShinkiEmuManagerController {
             wake();
         }
         self.start_self_update_once();
+        self.submit_core_sources_sync();
     }
 
     pub(super) fn runtime_deadline(&self) -> Option<Instant> {

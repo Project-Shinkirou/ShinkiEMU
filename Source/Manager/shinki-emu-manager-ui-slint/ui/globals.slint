@@ -532,7 +532,7 @@ export global GameSettings {
     in-out property <[GamepadBinding]> bindings;
     in-out property <string> capture-button;
     in-out property <string> capture-hint;
-    // unprepared | loading | ready | failed | missing-core | selection-required
+    // unprepared | loading | ready | failed | missing-core | selection-required | unrecognized
     in-out property <string> configuration-state: "unprepared";
     in-out property <string> configuration-error;
 
@@ -564,14 +564,34 @@ export struct CoreInfo {
     stem: string,
     name: string,
     engine-id: string,
+    // All known engine family IDs supported by this card (per-card, source-aware).
+    engine-ids: [string],
+    // Adapter-built `|id1|id2|` index for exact engine filter matching in Slint.
+    engine-match: string,
     engine: string,
     version: string,
+    // loaded | installed | loading | failed | unavailable | pending-install | pending-update | pending-removal | available
     state: string,
+    // Legacy/general source kind: bundled | user | local | official | third-party | online.
     source: string,
+    // Canonical origin kind: bundled | local | official | third-party (empty falls back to source).
+    origin-kind: string,
+    // Canonical source key: "" | "official" | normalized HTTPS catalog root URL.
+    origin-id: string,
+    // Display label for the origin; empty falls back to localized origin-kind / origin-id.
+    origin-label: string,
     message: string,
     capabilities: [string],
     extensions: [string],
+    // Known logical implementations in this package (`id` = plugin_id, `label` = canonical family + ID).
+    implementations: [Choice],
+    // Adapter-built `|impl1|impl2|` index for exact implementation ownership matching.
+    impl-match: string,
+    // Unrecognized family IDs/entries ignored when loading a mixed package.
+    ignored-families: [string],
     removable: bool,
+    // Available online core whose package ID is already installed from another origin.
+    replace-action: bool,
     update-version: string,
     // Online install or update: "" | queued | downloading | verifying | installing | failed.
     download-phase: string,
@@ -583,6 +603,33 @@ export struct CoreInfo {
     download-error: string,
 }
 
+export struct CoreSource {
+    // Canonical source key: "official" or normalized HTTPS catalog root URL.
+    id: string,
+    name: string,
+    url: string,
+    official: bool,
+    enabled: bool,
+    // "" | idle | syncing | ready | error
+    status: string,
+    last-synced: string,
+    core-count: int,
+    error: string,
+}
+
+// Pending single explicit replacement consent; empty package-id means closed.
+export struct CoreReplacement {
+    package-id: string,
+    display-name: string,
+    current-origin: string,
+    current-origin-url: string,
+    current-version: string,
+    incoming-origin: string,
+    incoming-origin-url: string,
+    incoming-version: string,
+    note: string,
+}
+
 // One 全部更新 run; state is "" | running | finished.
 export struct CoreBatch {
     state: string,
@@ -592,7 +639,6 @@ export struct CoreBatch {
     cancelled: int,
     progress: float,
 }
-
 export global Logs {
     in-out property <bool> open;
     in-out property <string> core;
@@ -613,11 +659,20 @@ export global Cores {
     in-out property <[Choice]> engines;
     in-out property <string> engine-filter;
     in-out property <bool> detail-open;
+    in-out property <bool> sources-open;
     in-out property <bool> restart-required;
     in-out property <int> updates-available;
     in-out property <int> update-all-count;
-    // Online install, update and 全部更新 exist in this build (off with `no-core-download`, on iOS and OHOS).
+    // Online install, update, 全部更新 and Sources exist in this build (off with `no-core-download`, on iOS and OHOS).
     in-out property <bool> online-downloads;
+    // Local .zip core import exists in this build (on Desktop and Android, off on bundled-only iOS and OHOS).
+    in-out property <bool> local-install;
+    in-out property <[CoreSource]> sources;
+    in-out property <bool> sources-syncing;
+    in-out property <string> source-error;
+    // Incremented after each successful add-source so the input field clears.
+    in-out property <int> source-added;
+    in-out property <CoreReplacement> pending-replacement;
     in-out property <CoreBatch> batch;
     in-out property <[ConfigField]> default-fields;
     in-out property <string> default-plugin;
@@ -629,7 +684,14 @@ export global Cores {
     pure callback package-supports-engine(string, string) -> bool;
     callback install-local();
     callback diagnose(string);
-    callback install-online(string);
+    // (package_id, origin_id) — origin_id preserves the exact source key.
+    callback install-online(string, string);
+    callback add-source(string);
+    callback toggle-source(string, bool);
+    callback remove-source(string);
+    callback refresh-sources();
+    callback confirm-replacement();
+    callback cancel-replacement();
     callback update-all();
     callback retry-failed();
     callback cancel-download(string);
@@ -642,7 +704,6 @@ export global Cores {
     callback default-field-changed(string, string);
     callback reset-default-field(string);
     callback set-default-render(string, int, int);
-
     public function open-for-engine(engine-id: string) {
         root.engine-filter = engine-id;
         App.page = "cores";

@@ -1,6 +1,7 @@
 //! HarmonyOS/OpenHarmony Manager HAP: stage the Rust cdylib and bundled
 //! resources into `Platforms/OHOS`, build with hvigor, sign with the SDK's
 //! hap-sign-tool and verify the signed archive.
+use crate::signed_bundle::{self, Receipt, Selection};
 use crate::{
     binary,
     build::BuildArtifact,
@@ -28,7 +29,7 @@ const BUNDLE_NAME: &str = "org.shinkirou.shinkiemu";
 
 const BUNDLED: &str = "resources/rawfile/bundled/";
 const BUNDLE_RECEIPT: &str = "ohos.json";
-const CORE_SCHEMA: &str = "shinki.emu.core_package.v1";
+const CORE_SCHEMA: &str = shinki_emu_metadata::CORE_PACKAGE_V2_SCHEMA;
 
 pub(crate) fn cores<'a>(
     inv: &'a Inventory,
@@ -66,6 +67,7 @@ struct StagedHap {
     native: BTreeMap<String, NativeMember>,
     raw: BTreeMap<String, String>,
     cores: BTreeMap<String, StagedCore>,
+    selection: Selection,
 }
 
 fn native_basename(name: &str) -> Result<()> {
@@ -148,6 +150,33 @@ impl StagedHap {
             self.add_native(&name, &source, NativeRole::Dependency)?;
         }
         Ok(())
+    }
+
+    fn sealed(&self, target: Target, version: &str, commit: &str) -> Result<Receipt> {
+        let cores = self
+            .cores
+            .values()
+            .map(|staged| {
+                let core = &staged.manifest;
+                let mut entry = signed_bundle::Core {
+                    package_id: core.plugin_id.clone(),
+                    library: format!("libs/{}/{}", target.abi(), core.library),
+                    sha256: self.native[&core.library].sha256.clone(),
+                    manifest_sha256: String::new(),
+                };
+                entry.manifest_sha256 = self
+                    .raw
+                    .get(&entry.manifest())
+                    .context("missing HAP core sidecar digest")?
+                    .clone();
+                Ok(entry)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let receipt = Receipt::new(target.rust_target(), version, commit, self.selection, cores);
+        receipt
+            .validate(target.rust_target(), version, commit)
+            .map_err(anyhow::Error::msg)?;
+        Ok(receipt)
     }
 
     fn receipt(&self, target: Target, version: &str, commit: &str) -> serde_json::Value {
@@ -303,6 +332,7 @@ pub(crate) fn package(
     result: &BuildArtifact,
     version: &str,
     out: &Path,
+    selection: Selection,
 ) -> Result<PathBuf> {
     let triple = target.rust_target();
     let commit = result
@@ -315,12 +345,13 @@ pub(crate) fn package(
     {
         bail!("expected OHOS Manager artifact for {triple}/{version}");
     }
-    let inputs = load_core_inputs(inv, triple)?;
+    let inputs = load_core_inputs(inv, triple, selection)?;
     let tools = tools()?;
     let signing = signing_material(&tools)?;
     let project = inv.root.join("Platforms/OHOS");
     atomic_directory(out, |stage| {
-        let (contents, mut record) = stage_inputs(inv, target, result, inputs, &tools, &project)?;
+        let (contents, mut record) =
+            stage_inputs(inv, target, result, inputs, &tools, &project, selection)?;
         let unsigned = build_hap(&tools, target, &project, version)?;
         let name = hap_name(target, version);
         let hap = stage.join(&name);
@@ -338,7 +369,14 @@ pub(crate) fn package(
     Ok(out.to_owned())
 }
 
-fn load_core_inputs<'a>(inv: &'a Inventory, triple: &str) -> Result<Vec<(&'a str, CoreInput)>> {
+fn load_core_inputs<'a>(
+    inv: &'a Inventory,
+    triple: &str,
+    selection: Selection,
+) -> Result<Vec<(&'a str, CoreInput)>> {
+    if !selection.includes_cores() {
+        return Ok(Vec::new());
+    }
     let inputs = Inputs::from_environment()?;
     cores(inv, triple)
         .map(|(core, basename)| Ok((basename, inputs.core(inv, core, triple)?)))
@@ -351,9 +389,10 @@ pub(crate) fn verify_receipt_roster(
     version: &str,
     commit: &str,
     receipt: &serde_json::Value,
+    selection: Selection,
 ) -> Result<()> {
     let target = Target::from_rust_target(triple).context("OHOS receipt target")?;
-    let inputs = load_core_inputs(inv, triple)?;
+    let inputs = load_core_inputs(inv, triple, selection)?;
     verify_receipt(
         target,
         version,
@@ -363,6 +402,249 @@ pub(crate) fn verify_receipt_roster(
             .iter()
             .map(|(basename, input)| (*basename, &input.manifest, input.commit.as_str())),
     )
+}
+
+/// Recheck the archive bound to the release record without producer inputs or the SDK.
+pub(crate) fn verify_release_archive(
+    inv: &Inventory,
+    triple: &str,
+    version: &str,
+    commit: &str,
+    selection: Selection,
+    path: &Path,
+    record: &serde_json::Value,
+) -> Result<()> {
+    let target = Target::from_rust_target(triple).context("OHOS receipt target")?;
+    let roster: Receipt = serde_json::from_value(record["signed_roster"].clone())?;
+    roster
+        .validate(triple, version, commit)
+        .map_err(anyhow::Error::msg)?;
+    ensure!(
+        roster.bundled_cores == selection,
+        "unexpected signed OHOS bundle selection"
+    );
+    let expected: BTreeMap<_, _> = cores(inv, triple)
+        .filter(|_| selection.includes_cores())
+        .map(|(core, name)| (core.id.as_str(), name))
+        .collect();
+    ensure!(
+        roster.cores.len() == expected.len(),
+        "wrong signed HAP core roster size"
+    );
+
+    let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
+    ensure!(
+        !archive.has_duplicate_names(),
+        "duplicate signed HAP members"
+    );
+    let mut names = BTreeSet::new();
+    for index in 0..archive.len() {
+        let entry = archive.by_index_data(index)?;
+        let name = entry.name()?;
+        ensure!(
+            !entry.is_symlink()
+                && entry.enclosed_name().is_some()
+                && !name.contains('\\')
+                && names.insert(name.trim_end_matches('/').to_ascii_lowercase()),
+            "unsafe signed HAP member: {name}"
+        );
+    }
+    let read = |archive: &mut zip::ZipArchive<fs::File>, name: &str| -> Result<Vec<u8>> {
+        let entry = archive.by_name(name)?;
+        ensure!(
+            entry.is_file() && entry.size() <= signed_bundle::MAX_BYTES,
+            "invalid signed HAP member: {name}"
+        );
+        let mut bytes = Vec::new();
+        entry
+            .take(signed_bundle::MAX_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        ensure!(
+            bytes.len() as u64 <= signed_bundle::MAX_BYTES,
+            "oversized signed HAP member: {name}"
+        );
+        Ok(bytes)
+    };
+    let bytes = read(&mut archive, &format!("{BUNDLED}{}", signed_bundle::FILE))?;
+    ensure!(
+        serde_json::from_slice::<Receipt>(&bytes)? == roster
+            && record["signed_roster_sha256"] == package::sha256_reader(bytes.as_slice())?,
+        "signed HAP roster differs from the prepared record"
+    );
+    let package_receipt: serde_json::Value =
+        serde_json::from_slice(&read(&mut archive, &format!("{BUNDLED}{BUNDLE_RECEIPT}"))?)?;
+    for key in [
+        "target",
+        "version",
+        "source_commit",
+        "local_qa",
+        "abi",
+        "native_libraries",
+        "bundled_cores",
+    ] {
+        ensure!(
+            package_receipt[key] == record[key],
+            "signed HAP receipt differs on {key}"
+        );
+    }
+    let module: serde_json::Value = serde_json::from_slice(&read(&mut archive, "module.json")?)?;
+    ensure!(
+        module["app"]["bundleName"] == BUNDLE_NAME && module["app"]["versionName"] == version,
+        "signed HAP bundle name or version differs from the build"
+    );
+    let mut contents = StagedHap {
+        selection,
+        ..StagedHap::default()
+    };
+    let mut producer_records = Vec::new();
+    let records = package_receipt["bundled_cores"]
+        .as_array()
+        .context("HAP core records")?;
+    for entry in &roster.cores {
+        let id = &entry.package_id;
+        let basename = expected
+            .get(id.as_str())
+            .context("unexpected HAP core package")?;
+        ensure!(
+            entry.library == format!("libs/{}/{basename}", target.abi()),
+            "unexpected HAP core library"
+        );
+        let bytes = read(&mut archive, &format!("{BUNDLED}{}", entry.manifest()))?;
+        ensure!(
+            package::sha256_reader(bytes.as_slice())? == entry.manifest_sha256,
+            "changed OHOS core sidecar: {id}"
+        );
+        let core: package::CorePackage = serde_json::from_slice(&bytes)?;
+        let runtime = core
+            .runtime
+            .as_ref()
+            .context("missing HAP runtime descriptor")?;
+        entry
+            .check_runtime(runtime, triple)
+            .map_err(anyhow::Error::msg)?;
+        let identity = inv.core(id)?.identity(&inv.root)?;
+        shinki_emu_metadata::validate_core_version(&core.version, core.identity.as_ref())?;
+        ensure!(
+            core.schema == CORE_SCHEMA
+                && core.plugin_id == *id
+                && core.library == *basename
+                && core.identity == identity
+                && core.abi == shinki_emu_build::ABI,
+            "wrong HAP core sidecar identity: {id}"
+        );
+        let producer = records
+            .iter()
+            .find(|record| record["plugin_id"] == *id)
+            .context("missing HAP core record")?;
+        let source = producer["source_commit"]
+            .as_str()
+            .context("missing HAP core producer commit")?;
+        ensure!(
+            source.len() == 40
+                && source
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                && core.version != "0.0.0-local",
+            "invalid HAP core source revision"
+        );
+        if let Some(identity) = &identity {
+            ensure!(
+                source == identity.adapter.commit,
+                "wrong HAP core producer revision"
+            );
+        } else {
+            ensure!(
+                read(
+                    &mut archive,
+                    &format!("{BUNDLED}cores/{id}/source-commit.txt")
+                )? == source.as_bytes(),
+                "wrong HAP core source marker"
+            );
+        }
+        for file in &core.files {
+            package::portable(&file.path)?;
+            if file.path == core.library {
+                ensure!(file.sha256 == entry.sha256, "wrong HAP core library digest");
+            } else {
+                let member = format!("{BUNDLED}cores/{id}/{}", file.path);
+                ensure!(
+                    package::sha256_reader(archive.by_name(&member)?)? == file.sha256,
+                    "changed HAP core resource: {member}"
+                );
+            }
+        }
+        producer_records.push((*basename, core, source));
+    }
+    verify_receipt(
+        target,
+        version,
+        commit,
+        &package_receipt,
+        producer_records
+            .iter()
+            .map(|(name, core, source)| (*name, core, *source)),
+    )?;
+    for (_, manifest, source) in producer_records {
+        contents.cores.insert(
+            manifest.plugin_id.clone(),
+            StagedCore {
+                manifest,
+                commit: source.into(),
+                dependencies: BTreeSet::new(),
+            },
+        );
+    }
+    let native = package_receipt["native_libraries"]
+        .as_object()
+        .context("missing HAP native roster")?;
+    let native_prefix = format!("libs/{}/", target.abi());
+    let core_prefix = format!("{BUNDLED}cores/");
+    let mut needed = BTreeMap::new();
+    for (name, hash) in native {
+        let basename = name
+            .strip_prefix(&native_prefix)
+            .context("wrong HAP native ABI")?;
+        let role = if basename == MANAGER {
+            NativeRole::Manager
+        } else if expected.values().any(|name| *name == basename) {
+            NativeRole::Core
+        } else {
+            NativeRole::Dependency
+        };
+        contents.native.insert(
+            basename.to_owned(),
+            NativeMember {
+                path: PathBuf::new(),
+                role,
+                sha256: hash.as_str().context("wrong HAP native hash")?.into(),
+            },
+        );
+        needed.insert(
+            basename,
+            verify_native_member(&mut archive, target, basename, &contents.native[basename])?,
+        );
+    }
+    for name in archive.file_names() {
+        let name = name?;
+        if name.to_ascii_lowercase().starts_with("libs/") && !name.ends_with('/') {
+            ensure!(
+                native.contains_key(name.as_ref()),
+                "unexpected archived HAP library: {name}"
+            );
+        }
+        if name.to_ascii_lowercase().starts_with(&core_prefix) {
+            let path = name
+                .strip_prefix(&core_prefix)
+                .context("wrong HAP core resource path case")?;
+            let id = path.split('/').next().unwrap_or_default();
+            ensure!(
+                path.is_empty() || expected.contains_key(id),
+                "unexpected archived HAP core resource: {name}"
+            );
+        }
+    }
+    verify_native_closure(target, &contents, &needed, false)?;
+    Ok(())
 }
 
 fn verify_receipt<'a>(
@@ -464,6 +746,7 @@ fn stage_inputs(
     inputs: Vec<(&str, CoreInput)>,
     tools: &Tools,
     project: &Path,
+    selection: Selection,
 ) -> Result<(StagedHap, serde_json::Value)> {
     let libs = project.join("entry/libs");
     let bundled = project.join("entry/src/main/resources/rawfile/bundled");
@@ -474,7 +757,10 @@ fn stage_inputs(
             Err(error) => return Err(error.into()),
         }
     }
-    let mut contents = StagedHap::default();
+    let mut contents = StagedHap {
+        selection,
+        ..StagedHap::default()
+    };
     contents.add_native(MANAGER, &result.library, NativeRole::Manager)?;
     let temp = crate::temporary::directory()?;
     let mut entries = vec![(
@@ -510,6 +796,15 @@ fn stage_inputs(
         .source_commit
         .as_deref()
         .context("OHOS Manager source commit")?;
+    let sealed = contents.sealed(target, version, commit)?;
+    let sealed_path = temp.path().join(signed_bundle::FILE);
+    fs::write(&sealed_path, serde_json::to_vec_pretty(&sealed)?)?;
+    let sealed_hash = sha256(&sealed_path)?;
+    contents
+        .raw
+        .insert(signed_bundle::FILE.into(), sealed_hash.clone());
+    // The ArkTS shell reads the receipt directly from signed rawfiles.
+    entries.push((sealed_path, signed_bundle::FILE.into()));
     let receipt = contents.receipt(target, version, commit);
     let receipt_path = temp.path().join(BUNDLE_RECEIPT);
     fs::write(&receipt_path, serde_json::to_vec_pretty(&receipt)?)?;
@@ -526,6 +821,7 @@ fn stage_inputs(
     let mut names = contents
         .raw
         .keys()
+        .filter(|name| name.as_str() != signed_bundle::FILE)
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join("\n");
@@ -534,7 +830,10 @@ fn stage_inputs(
     contents
         .raw
         .insert("bundled.manifest".into(), sha256(&manifest)?);
-    Ok((contents, receipt))
+    let mut record = receipt;
+    record["signed_roster"] = serde_json::to_value(sealed)?;
+    record["signed_roster_sha256"] = sealed_hash.into();
+    Ok((contents, record))
 }
 
 /// Project a verified producer package into the HAP's native and rawfile trees.
@@ -597,6 +896,9 @@ fn stage_core_input(
     fs::create_dir(&directory)?;
     let path = directory.join("core.json");
     fs::write(&path, serde_json::to_vec_pretty(&manifest)?)?;
+    contents
+        .raw
+        .insert(format!("cores/{id}/core.json"), sha256(&path)?);
     entries.push((path, format!("cores/{id}/core.json")));
     contents.cores.insert(
         id.clone(),
@@ -972,6 +1274,18 @@ fn verify_archive(
     if receipt != contents.receipt(target, version, commit) {
         bail!("wrong target, product provenance or roster in signed HAP receipt");
     }
+    let sealed: Receipt = {
+        let entry = archive.by_name(&format!("{BUNDLED}{}", signed_bundle::FILE))?;
+        ensure!(
+            entry.is_file() && entry.size() <= signed_bundle::MAX_BYTES,
+            "invalid signed HAP receipt"
+        );
+        serde_json::from_reader(entry.take(signed_bundle::MAX_BYTES + 1))?
+    };
+    ensure!(
+        sealed == contents.sealed(target, version, commit)?,
+        "signed HAP core roster differs from the staged receipt"
+    );
     let mut libraries = BTreeSet::new();
     for (id, staged) in &contents.cores {
         let expected = &staged.manifest;
@@ -986,6 +1300,7 @@ fn verify_archive(
             || core.version != expected.version
             || core.identity != expected.identity
             || core.recognition != expected.recognition
+            || core.runtime != expected.runtime
             || core.files.len() != expected.files.len()
             || core.abi != shinki_emu_build::ABI
             || !libraries.insert(expected.library.as_str())
@@ -996,6 +1311,15 @@ fn verify_archive(
         {
             bail!("wrong identity, provenance or ABI for signed HAP core {id}");
         }
+        let runtime = core
+            .runtime
+            .as_ref()
+            .context("missing HAP runtime descriptor")?;
+        runtime.validate()?;
+        ensure!(
+            runtime.target == target.rust_target(),
+            "wrong HAP runtime target"
+        );
         let mut paths = BTreeSet::new();
         for file in &core.files {
             let expected = if file.path == core.library {
@@ -1045,13 +1369,14 @@ fn verify_archive(
             verify_native_member(&mut archive, target, name, member)?,
         );
     }
-    verify_native_closure(target, contents, &needed)
+    verify_native_closure(target, contents, &needed, true)
 }
 
 fn verify_native_closure(
     target: Target,
     contents: &StagedHap,
     needed: &BTreeMap<&str, BTreeSet<String>>,
+    review_core_dependencies: bool,
 ) -> Result<()> {
     fn visit<'a>(
         name: &'a str,
@@ -1090,10 +1415,11 @@ fn verify_native_closure(
         let mut closure = BTreeSet::new();
         visit(name, target, contents, needed, &mut visiting, &mut closure)?;
         closure.remove(name);
-        if closure.len() != core.dependencies.len()
-            || closure
-                .iter()
-                .any(|name| !core.dependencies.contains(*name))
+        if review_core_dependencies
+            && (closure.len() != core.dependencies.len()
+                || closure
+                    .iter()
+                    .any(|name| !core.dependencies.contains(*name)))
         {
             bail!("{name} does not match its OHOS core input dependency closure");
         }
@@ -1269,7 +1595,7 @@ fn verify_native(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use shinki_emu_metadata::{AdapterIdentity, CoreIdentity, UpstreamIdentity, UpstreamRefKind};
     use std::io::{Cursor, Write};
@@ -1352,6 +1678,7 @@ mod tests {
         (id, name): (&str, &str),
         deps: &[&str],
         identity: Option<&CoreIdentity>,
+        target: Target,
     ) -> Result<CoreInput> {
         let root = scratch.join("inputs").join(id);
         let library = directory.join(name);
@@ -1395,6 +1722,15 @@ mod tests {
                 version,
                 identity: identity.cloned(),
                 recognition: Default::default(),
+                runtime: Some(shinki_emu_metadata::RuntimeDescriptor {
+                    display_name: "Fixture".into(),
+                    target: target.rust_target().into(),
+                    android_context: shinki_emu_metadata::AndroidContext::Optional,
+                    implementations: vec![shinki_emu_metadata::CoreImplementation {
+                        plugin_id: id.into(),
+                        family_id: "fvp".into(),
+                    }],
+                }),
                 abi: shinki_emu_build::ABI.into(),
                 files: records,
             },
@@ -1419,7 +1755,14 @@ mod tests {
             let identity = external
                 .filter(|(external_id, _)| *external_id == id)
                 .map(|(_, identity)| identity);
-            let input = fixture_core(directory, scratch.path(), (id, name), deps, identity)?;
+            let input = fixture_core(
+                directory,
+                scratch.path(),
+                (id, name),
+                deps,
+                identity,
+                target,
+            )?;
             stage_core_input(&mut contents, name, input, scratch.path(), &mut entries)?;
         }
         let mut members = Vec::new();
@@ -1458,6 +1801,11 @@ mod tests {
                 .or_insert_with(|| digest(&data));
             members.push((format!("{BUNDLED}{name}"), data));
         }
+        let sealed = serde_json::to_vec(&contents.sealed(target, VERSION, COMMIT)?)?;
+        contents
+            .raw
+            .insert(signed_bundle::FILE.into(), digest(&sealed));
+        members.push((format!("{BUNDLED}{}", signed_bundle::FILE), sealed));
         Ok((contents, members))
     }
 
@@ -1484,6 +1832,140 @@ mod tests {
             writer.write_all(bytes)?;
         }
         Ok(writer.finish()?.into_inner())
+    }
+
+    pub(crate) fn empty_release_fixture(
+        path: &Path,
+        version: &str,
+        commit: &str,
+    ) -> Result<serde_json::Value> {
+        let target = Target::Arm64;
+        let temp = crate::temporary::directory()?;
+        let manager = temp.path().join(MANAGER);
+        fs::write(&manager, elf(target, false))?;
+        let mut contents = StagedHap {
+            selection: Selection::None,
+            ..StagedHap::default()
+        };
+        contents.add_native(MANAGER, &manager, NativeRole::Manager)?;
+        let sealed = contents.sealed(target, version, commit)?;
+        let sealed_bytes = serde_json::to_vec(&sealed)?;
+        let mut record = contents.receipt(target, version, commit);
+        let members = vec![
+            (
+                format!("libs/{}/{MANAGER}", target.abi()),
+                fs::read(manager)?,
+            ),
+            (
+                format!("{BUNDLED}{BUNDLE_RECEIPT}"),
+                serde_json::to_vec(&record)?,
+            ),
+            (
+                format!("{BUNDLED}{}", signed_bundle::FILE),
+                sealed_bytes.clone(),
+            ),
+            (
+                "module.json".into(),
+                serde_json::to_vec(&serde_json::json!({
+                    "app":{"bundleName":BUNDLE_NAME,"versionName":version}
+                }))?,
+            ),
+        ];
+        fs::write(path, archive(target, &members, None)?)?;
+        record["signed_roster"] = serde_json::to_value(sealed)?;
+        record["signed_roster_sha256"] = digest(&sealed_bytes).into();
+        record["sha256"] = sha256(path)?.into();
+        Ok(record)
+    }
+
+    #[test]
+    fn ohos_empty_release_has_no_core_or_unrecorded_native_member() -> Result<()> {
+        let target = Target::Arm64;
+        let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+        let temp = crate::temporary::directory()?;
+        let path = temp.path().join("empty.hap");
+        let record = empty_release_fixture(&path, VERSION, COMMIT)?;
+        let check = |selection| {
+            verify_release_archive(
+                &inv,
+                target.rust_target(),
+                VERSION,
+                COMMIT,
+                selection,
+                &path,
+                &record,
+            )
+        };
+        check(Selection::None)?;
+        assert!(check(Selection::Configured).is_err());
+        let mut zip = zip::ZipArchive::new(fs::File::open(&path)?)?;
+        let mut members = Vec::new();
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index)?;
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes)?;
+            members.push((entry.name()?.into_owned(), bytes));
+        }
+        drop(zip);
+        members.push((
+            format!("libs/{}/{}", target.abi(), ONE.1),
+            elf(target, true),
+        ));
+        fs::write(&path, archive(target, &members, None)?)?;
+        assert!(
+            check(Selection::None)
+                .unwrap_err()
+                .to_string()
+                .contains("unexpected archived HAP library")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ohos_configured_release_verifies_the_sealed_sidecar() -> Result<()> {
+        let target = Target::X64;
+        let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+        let roster: Vec<_> = cores(&inv, target.rust_target())
+            .map(|(core, name)| (core.id.as_str(), name))
+            .collect();
+        assert_eq!(roster.len(), 1);
+        let temp = crate::temporary::directory()?;
+        fs::write(temp.path().join(MANAGER), elf(target, false))?;
+        fs::write(temp.path().join(roster[0].1), elf(target, true))?;
+        let (staged, mut members) = fixture(target, temp.path(), &roster, &[], None)?;
+        let mut record = staged.receipt(target, VERSION, COMMIT);
+        record["signed_roster"] = serde_json::to_value(staged.sealed(target, VERSION, COMMIT)?)?;
+        record["signed_roster_sha256"] = staged.raw[signed_bundle::FILE].clone().into();
+        let path = temp.path().join("configured.hap");
+        fs::write(&path, archive(target, &members, None)?)?;
+        let check = || {
+            verify_release_archive(
+                &inv,
+                target.rust_target(),
+                VERSION,
+                COMMIT,
+                Selection::Configured,
+                &path,
+                &record,
+            )
+        };
+        check()?;
+        let path_in_hap = format!("{BUNDLED}cores/{}/core.json", roster[0].0);
+        let (_, bytes) = members
+            .iter_mut()
+            .find(|(name, _)| *name == path_in_hap)
+            .unwrap();
+        let mut sidecar: serde_json::Value = serde_json::from_slice(bytes)?;
+        sidecar["runtime"]["display_name"] = "Tampered".into();
+        *bytes = serde_json::to_vec(&sidecar)?;
+        fs::write(&path, archive(target, &members, None)?)?;
+        assert!(
+            check()
+                .unwrap_err()
+                .to_string()
+                .contains("changed OHOS core sidecar")
+        );
+        Ok(())
     }
 
     #[test]
@@ -1788,6 +2270,13 @@ mod tests {
         );
         let error = verify(&staged, &members).unwrap_err();
         assert!(
+            error.to_string().contains("signed HAP core roster"),
+            "{error}"
+        );
+        let forged = serde_json::to_vec(&staged.sealed(target, VERSION, COMMIT)?)?;
+        replace_raw(&mut staged, &mut members, signed_bundle::FILE, forged);
+        let error = verify(&staged, &members).unwrap_err();
+        assert!(
             error
                 .to_string()
                 .contains("wrong identity, provenance or ABI")
@@ -1823,6 +2312,8 @@ mod tests {
             &manifest_path,
             serde_json::to_vec(&manifest)?,
         );
+        let forged = serde_json::to_vec(&staged.sealed(target, VERSION, COMMIT)?)?;
+        replace_raw(&mut staged, &mut members, signed_bundle::FILE, forged);
         let error = verify(&staged, &members).unwrap_err();
         assert!(error.to_string().contains("wrong source commit payload"));
         Ok(())
@@ -1847,7 +2338,14 @@ mod tests {
         )?;
         let mut entries = Vec::new();
         let basename = "libshinki_emu_core_alpha.so";
-        let input = fixture_core(directory.path(), directory.path(), ONE, &[DEP], None)?;
+        let input = fixture_core(
+            directory.path(),
+            directory.path(),
+            ONE,
+            &[DEP],
+            None,
+            target,
+        )?;
         stage_core_input(&mut staged, basename, input, directory.path(), &mut entries)?;
         assert_eq!(staged.native[basename].path, directory.path().join(ONE.1));
         assert_eq!(staged.native[DEP].role, NativeRole::Dependency);
@@ -1889,9 +2387,9 @@ mod tests {
             (basename, BTreeSet::from([DEP.to_owned()])),
             (DEP, BTreeSet::new()),
         ]);
-        verify_native_closure(target, &staged, &needed)?;
+        verify_native_closure(target, &staged, &needed, true)?;
         staged.cores.get_mut(ONE.0).unwrap().dependencies.clear();
-        let error = verify_native_closure(target, &staged, &needed).unwrap_err();
+        let error = verify_native_closure(target, &staged, &needed, true).unwrap_err();
         assert!(error.to_string().contains("core input dependency closure"));
         Ok(())
     }

@@ -1,4 +1,5 @@
 use crate::apple::ios_frameworks;
+use crate::cli::BundledCores;
 use crate::{build, cores::Inventory, package};
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -8,39 +9,46 @@ struct Report<'a> {
     schema: &'static str,
     component: &'a str,
     target: &'a str,
+    bundled_cores: &'static str,
     status: &'static str,
     reason: Option<String>,
     artifact: Option<std::path::PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ios: Option<crate::apple::ios_frameworks::Manifest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ohos: Option<serde_json::Value>,
 }
-pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Result<()> {
+pub fn run(
+    inv: &Inventory,
+    target: &str,
+    component: &str,
+    path: &Path,
+    bundled_cores: BundledCores,
+) -> Result<()> {
     crate::release::require_manager(inv, component)?;
-    let mut blocked = inv.blocked(component, target)?.map(str::to_owned);
-    if target.contains("ohos")
-        && std::env::var_os("OHOS_SDK_NATIVE").is_none()
-        && let Some(reason) = blocked.as_mut()
-    {
-        reason.push_str(" Missing prerequisite: OHOS_SDK_NATIVE.");
-    }
+    let spec = inv.target(target)?;
+    let blocked = if spec.is_local_qa() && inv.require_buildable(component, target).is_ok() {
+        None
+    } else {
+        inv.blocked(component, target)?.map(str::to_owned)
+    };
     let mut report = Report {
         schema: "shinki.emu.ci.v1",
         component,
         target,
+        bundled_cores: bundled_cores.name(),
         status: "blocked",
         reason: blocked.clone(),
         artifact: None,
         ios: None,
+        ohos: None,
     };
     let result = if blocked.is_some() {
         Ok(())
     } else {
         (|| -> Result<()> {
             let version = build::default_product_version()?;
-            let mobile = ios_frameworks::target_supported(target)
-                || target.ends_with("linux-android")
-                || target.ends_with("linux-ohos");
-            if mobile && !crate::core_inputs::Inputs::configured()? {
+            if target.ends_with("linux-android") && !crate::core_inputs::Inputs::configured()? {
                 build::package_artifact(inv, target, component, &version)?;
                 if target == "aarch64-linux-android" {
                     build::package_artifact(inv, "x86_64-linux-android", component, &version)?;
@@ -51,16 +59,9 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
                 );
                 return Ok(());
             }
-            if ios_frameworks::device(target) {
-                report.ios = Some(ios_frameworks::build_device_closure(inv, &version)?);
-                report.status = "built";
-                report.reason = Some(
-                    "Unsigned device build and native closure only; no installable IPA".into(),
-                );
-                return Ok(());
-            }
             let out = inv.root.join(".work/ci").join(target).join(component);
-            let staged = package::package(inv, target, component, &version, &out)?;
+            let staged = package::package(inv, target, component, &version, &out, bundled_cores)?;
+            let selection = bundled_cores.selection(target);
             if ios_frameworks::target_supported(target) {
                 report.ios = Some(ios_frameworks::read_manifest(
                     inv,
@@ -68,6 +69,7 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
                     target,
                     &version,
                     &build::source_commit(inv)?,
+                    selection,
                 )?);
             }
             report.status = "built";
@@ -82,8 +84,27 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
                 let name = record[key].as_str().context("mobile package filename")?;
                 package::portable(name)?;
                 report.artifact = Some(staged.join(name));
+                if key == "hap" {
+                    let path = report
+                        .artifact
+                        .as_deref()
+                        .context("missing HAP package artifact")?;
+                    let commit = build::source_commit(inv)?;
+                    anyhow::ensure!(
+                        record["sha256"] == package::sha256(path)?,
+                        "signed HAP and CI receipt disagree"
+                    );
+                    crate::ohos::verify_release_archive(
+                        inv, target, &version, &commit, selection, path, &record,
+                    )?;
+                    report.ohos = Some(record);
+                }
             } else {
-                report.artifact = Some(archive_package(&staged, &out)?);
+                report.artifact = Some(if ios_frameworks::device(target) {
+                    staged.join(ios_frameworks::device_filename(target, &version))
+                } else {
+                    archive_package(&staged, &out)?
+                });
             }
             if let Some(manifest) = &report.ios {
                 manifest.verify_release_archive(
@@ -101,6 +122,7 @@ pub fn run(inv: &Inventory, target: &str, component: &str, path: &Path) -> Resul
         report.reason = Some(format!("{e:#}"));
         report.artifact = None;
         report.ios = None;
+        report.ohos = None;
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;

@@ -16,7 +16,7 @@ fn installed_file(root: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 /// An installed Manager image may be an extracted DSO or a member of a HAP.
-/// The compiled roster supplies the native basename, never the manifest.
+/// The signed application roster supplies the native basename.
 pub(super) fn resolve(
     root: &Path,
     manager: &Path,

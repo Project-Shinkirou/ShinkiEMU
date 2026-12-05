@@ -136,8 +136,15 @@ impl ManagerController for ShinkiEmuManagerController {
         ShinkiEmuManagerController::add_game_directory(self, path)
     }
 
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
-    fn add_optical_game_directory(&mut self, volume: OpticalVolume) -> Result<ManagerViewModel, String> {
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
+    fn add_optical_game_directory(
+        &mut self,
+        volume: OpticalVolume,
+    ) -> Result<ManagerViewModel, String> {
         self.scan_optical_volume(volume)?;
         self.model()
     }
@@ -299,7 +306,10 @@ impl ManagerController for ShinkiEmuManagerController {
     fn filter_settings(&self) -> shinki_emu_manager_core::FilterSettings {
         self.filter_settings.clone()
     }
-    fn finish_filter_activation(&mut self, accepted: bool) -> Result<Option<ManagerViewModel>, String> {
+    fn finish_filter_activation(
+        &mut self,
+        accepted: bool,
+    ) -> Result<Option<ManagerViewModel>, String> {
         ShinkiEmuManagerController::finish_filter_activation(self, accepted)
     }
     fn set_filter_preset(
@@ -587,8 +597,36 @@ impl ManagerController for ShinkiEmuManagerController {
         ShinkiEmuManagerController::install_core(self, source)
     }
 
-    fn install_online_core(&mut self, plugin_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::install_online_core(self, plugin_id)
+    fn install_online_core(
+        &mut self,
+        package_id: &str,
+        origin: &str,
+    ) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::install_online_core(self, package_id, origin)
+    }
+
+    fn add_core_source(&mut self, url: &str) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::add_core_source(self, url)
+    }
+
+    fn toggle_core_source(&mut self, id: &str, enabled: bool) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::toggle_core_source(self, id, enabled)
+    }
+
+    fn remove_core_source(&mut self, id: &str) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::remove_core_source(self, id)
+    }
+
+    fn refresh_core_sources(&mut self) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::refresh_core_sources(self)
+    }
+
+    fn confirm_core_replacement(&mut self) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::confirm_core_replacement(self)
+    }
+
+    fn cancel_core_replacement(&mut self) -> Result<ManagerViewModel, String> {
+        ShinkiEmuManagerController::cancel_core_replacement(self)
     }
 
     fn update_all_cores(&mut self) -> Result<ManagerViewModel, String> {

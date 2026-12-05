@@ -14,6 +14,10 @@ mod android_diagnostics;
 mod android_storage;
 #[cfg(target_os = "android")]
 pub mod android_tree;
+#[cfg(any(target_os = "ios", target_env = "ohos", test))]
+mod bundle_receipt;
+#[cfg(any(target_os = "ios", target_env = "ohos"))]
+pub use bundle_receipt::VerifiedBundledCore;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
 mod desktop;
 #[cfg(any(
@@ -115,19 +119,14 @@ pub fn bundled_resource_dir() -> Option<PathBuf> {
     imp::bundled_resource_dir()
 }
 
-#[cfg(target_os = "ios")]
-pub fn bundled_core_ids() -> &'static [&'static str] {
-    ios::BUNDLED_CORE_IDS
+#[cfg(any(target_os = "ios", target_env = "ohos"))]
+pub fn verified_bundled_cores() -> Result<Vec<VerifiedBundledCore>, String> {
+    imp::verified_bundled_cores()
 }
 
 #[cfg(target_os = "ios")]
 pub fn bundled_core_library(plugin_id: &str) -> Option<PathBuf> {
     ios::bundled_core_library(plugin_id)
-}
-
-#[cfg(target_os = "ios")]
-pub fn bundled_core_manifest_dir(plugin_id: &str) -> Option<PathBuf> {
-    ios::bundled_core_manifest_dir(plugin_id)
 }
 
 /// Start a new Manager process once this one exits.

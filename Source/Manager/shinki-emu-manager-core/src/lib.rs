@@ -6,8 +6,8 @@
 //! the former Family service interfaces.
 
 mod appearance;
-pub mod core_catalog;
 pub mod detection;
+pub mod engine_families;
 pub mod extensions;
 mod family;
 mod family_loader;

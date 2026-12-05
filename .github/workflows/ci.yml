@@ -50,6 +50,7 @@ jobs:
           SINCE: ${{ inputs.since }}
           TARGETS: ${{ inputs.targets }}
           RELEASE_SCOPE: ${{ inputs.release_scope || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           args=(--json --ci)
           if [[ "$RELEASE_SCOPE" != all ]]; then
@@ -61,6 +62,10 @@ jobs:
           fi
           if [[ -n "$SINCE" ]]; then args+=(--since "$SINCE"); fi
           matrix=$(cargo xtask matrix "${args[@]}" | jq -c '.include |= map(select(.component == "manager"))')
+          # The OHOS device row uses the pinned SDK, as in the release workflow.
+          if [[ "$RELEASE_SCOPE" == all && "$EVENT_NAME" == workflow_dispatch && -z "$SINCE" ]]; then
+            matrix=$(jq -c '.include += [{component:"manager",target:"aarch64-unknown-linux-ohos",platform:"ohos",runner:"windows-2025"}]' <<< "$matrix")
+          fi
           if [[ -n "$TARGETS" ]]; then
             matrix=$(jq -ce --arg targets "$TARGETS" '
               ($targets | split(",")) as $ids
@@ -147,6 +152,14 @@ jobs:
       - name: Install cargo-ndk
         if: matrix.platform == 'android'
         run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: actions/setup-java@v6
+        if: matrix.platform == 'ohos'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up the pinned HarmonyOS command-line SDK
+        if: matrix.platform == 'ohos'
+        run: ./.github/scripts/setup-ohos.ps1
       - name: Install Rust target
         env:
           TARGET: ${{ matrix.target }}
@@ -159,7 +172,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           COMPONENT: ${{ matrix.component }}
-        run: cargo xtask ci --target $env:TARGET --component $env:COMPONENT --report .work/ci-report.json
+        run: cargo xtask ci --target $env:TARGET --component $env:COMPONENT --bundled-cores none --report .work/ci-report.json
       - name: Smoke packaged Linux Manager
         continue-on-error: true
         if: matrix.target == 'x86_64-unknown-linux-gnu' && matrix.component == 'manager'

@@ -136,6 +136,7 @@ fn producer_core(
         version: version.into(),
         identity,
         recognition,
+        runtime: None,
         abi: shinki_emu_build::ABI.into(),
         files,
     };
@@ -495,8 +496,16 @@ fn manager_entrypoints_reject_cores_before_target_validation() {
         build::package_artifact(&inv, target, core, "1.0.0")
             .err()
             .expect("standalone core build must be rejected"),
-        package(&inv, target, core, "1.0.0", &out).unwrap_err(),
-        ci::run(&inv, target, core, &report).unwrap_err(),
+        package(
+            &inv,
+            target,
+            core,
+            "1.0.0",
+            &out,
+            crate::cli::BundledCores::None,
+        )
+        .unwrap_err(),
+        ci::run(&inv, target, core, &report, crate::cli::BundledCores::None).unwrap_err(),
     ];
     for error in errors {
         assert!(

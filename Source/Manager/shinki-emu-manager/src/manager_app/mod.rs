@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use metadata_runtime::{MetadataCommand, MetadataCommandKind, MetadataPayload, MetadataRuntime, WorkMetadata};
+use metadata_runtime::{
+    MetadataCommand, MetadataCommandKind, MetadataPayload, MetadataRuntime, WorkMetadata,
+};
 use platform_secret::ManagerSecretStore;
 use shinki_emu_manager::modal_service::ModalBridge;
 use shinki_emu_manager::{HostExit, HostWake, ManagerController, run_manager_with_initial_state};
@@ -17,17 +19,16 @@ use shinki_emu_manager_core::model::{
     FamilyEvent, FamilyStatus, KeyCode, KeyModifiers, KeyState, ProbeRequest, WindowState,
 };
 use shinki_emu_manager_core::{
-    FamilyPluginDescriptor, FamilyProbeSelection, FamilyProviderRegistry,
-    GameRecord, GameRelease, GamepadDeadzone, GamepadInput, Library, NativeOpenRequest,
-    NativeSession, PlaySessionEndReason, default_vn_preset, input_key_code as key_code,
+    FamilyPluginDescriptor, FamilyProbeSelection, FamilyProviderRegistry, GameRecord, GameRelease,
+    GamepadDeadzone, GamepadInput, Library, NativeOpenRequest, NativeSession, PlaySessionEndReason,
+    default_vn_preset, input_key_code as key_code,
 };
 use shinki_emu_manager_ui_slint::{
     AppearanceViewModel, ConfigFieldViewModel, GamepadBindingViewModel, ManagerViewModel,
 };
 use shinki_emu_metadata::{
-    BangumiPlayStatus, BangumiPlayUpdate, CompatibilityEntry, CoverAsset,
-    DEFAULT_METADATA_BASE_URL, MetadataProviderId, MetadataRecord, MetadataRelease,
-    MetadataSearchQuery, plain_description, unique_exact_match,
+    BangumiPlayStatus, BangumiPlayUpdate, CompatibilityEntry, CoverAsset, MetadataProviderId,
+    MetadataRecord, MetadataRelease, MetadataSearchQuery, plain_description, unique_exact_match,
 };
 use shinki_emu_translation::{OpenAiApi, SecretResolver, TranslationProfile, TranslationProvider};
 use stage_renderer::{FrameMailbox, ManagerStageRenderer};
@@ -37,6 +38,7 @@ const MAX_SCAN_DEPTH: usize = 5;
 mod background;
 mod connection_test;
 mod controller;
+mod core_sources;
 mod cores;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 mod extensions;
@@ -55,9 +57,17 @@ mod metadata_sync;
 mod metadata_tests;
 mod model;
 mod navigation;
-#[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 mod optical;
-#[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
 use shinki_emu_manager::platform::{OPTICAL_MEDIA_UNAVAILABLE, OpticalVolume};
 mod owner;
 mod owner_worker;
@@ -70,15 +80,15 @@ mod probe_state_tests;
 mod probe_worker;
 mod recognition;
 use recognition::Candidate;
-mod render_extent;
 #[cfg(test)]
 mod recognition_tests;
+mod render_extent;
 mod runtime;
+mod self_update;
 mod session;
 #[cfg(test)]
 mod session_finish_tests;
 mod snackbar;
-mod self_update;
 mod store;
 mod support;
 mod translation;
@@ -120,11 +130,7 @@ struct ShinkiEmuManagerController {
     pending_config_path: Option<family_config::PendingConfigPath>,
     config_path_error: Option<family_config::ConfigPathError>,
     probe_choices: BTreeMap<String, Vec<Candidate>>,
-    /// Games without rule detections; their choices are the eligible official cores.
-    manual_games: BTreeSet<String>,
     missing_local_games: BTreeSet<String>,
-    /// `(epoch, game, core)` of a manual launch, saved after its first valid frame.
-    manual_launch: Option<(u64, String, String)>,
     selected_case_id: Option<String>,
     search_query: String,
     diagnostic: String,
@@ -183,8 +189,11 @@ struct ShinkiEmuManagerController {
     translation_saved: u32,
     connection_test: Option<connection_test::ConnectionTest>,
     core_downloads: crate::core_download::CoreDownloads,
+    core_sources: core_sources::State,
+    core_replacement: Option<cores::PendingReplacement>,
     /// Last download error of each core, by plugin id, until it is retried.
     core_failures: BTreeMap<String, String>,
+    core_download_sources: BTreeMap<String, String>,
     core_batch: Option<cores::CoreBatch>,
     held_controls: BTreeSet<String>,
     key_modifiers: KeyModifiers,
@@ -204,9 +213,17 @@ struct ShinkiEmuManagerController {
     library_scan: Option<background::LibraryScan>,
     prepare_progress: Option<owner::PrepareProgress>,
     scan_cancel: Option<shinki_emu_manager_core::NativeCancellation>,
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     optical_games: BTreeMap<String, optical::OpticalGame>,
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     opened_optical: BTreeMap<PathBuf, OpticalVolume>,
     #[cfg(target_os = "android")]
     saf_paths: BTreeMap<String, PathBuf>,
@@ -218,7 +235,9 @@ struct ShinkiEmuManagerController {
 
 impl Drop for ShinkiEmuManagerController {
     fn drop(&mut self) {
-        if let Some(cancel) = &self.scan_cancel { cancel.cancel(); }
+        if let Some(cancel) = &self.scan_cancel {
+            cancel.cancel();
+        }
         if let Some(mut job) = self.patch_job.take() {
             job.cancel();
             if let Err(error) = job.join() {

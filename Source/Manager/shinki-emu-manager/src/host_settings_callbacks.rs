@@ -283,11 +283,6 @@ fn install_cores<C: ManagerController>(
     restart: &std::rc::Rc<dyn Fn()>,
 ) {
     let cores = window.global::<Cores>();
-    cores.on_package_supports_engine(|package, engine| {
-        shinki_emu_manager_core::core_catalog::entries()
-            .iter()
-            .any(|entry| entry.package_id == package.as_str() && entry.family_id == engine.as_str())
-    });
     let w = wiring.clone();
     cores.on_install_local(move || {
         let w = w.clone();
@@ -301,7 +296,31 @@ fn install_cores<C: ManagerController>(
         );
     });
     let w = wiring.clone();
-    cores.on_install_online(move |plugin_id| w.run(|c| c.install_online_core(plugin_id.as_str())));
+    cores.on_install_online(move |id, origin| {
+        w.run(|c| c.install_online_core(id.as_str(), origin.as_str()))
+    });
+    let w = wiring.clone();
+    cores.on_add_source(move |url| w.run(|c| c.add_core_source(url.as_str())));
+    let w = wiring.clone();
+    cores
+        .on_toggle_source(move |id, enabled| w.run(|c| c.toggle_core_source(id.as_str(), enabled)));
+    let w = wiring.clone();
+    cores.on_remove_source(move |id| w.run(|c| c.remove_core_source(id.as_str())));
+    let w = wiring.clone();
+    cores.on_refresh_sources(move || w.run(|c| c.refresh_core_sources()));
+    let w = wiring.clone();
+    cores.on_confirm_replacement(move || {
+        let result = w.controller.borrow_mut().confirm_core_replacement();
+        if result.is_err() {
+            let model = w.controller.borrow_mut().model();
+            if model.is_ok() {
+                w.show(model);
+            }
+        }
+        w.show(result);
+    });
+    let w = wiring.clone();
+    cores.on_cancel_replacement(move || w.run(|c| c.cancel_core_replacement()));
     let w = wiring.clone();
     cores.on_update_all(move || w.run(|c| c.update_all_cores()));
     let w = wiring.clone();

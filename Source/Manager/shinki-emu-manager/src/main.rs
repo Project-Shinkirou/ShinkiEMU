@@ -1,5 +1,5 @@
-mod core_package;
 mod core_download;
+mod core_package;
 mod manager_app;
 mod metadata_cache;
 mod metadata_runtime;
@@ -88,7 +88,7 @@ fn main() -> ExitCode {
         return match command {
             Command::Patch { command } => patch_cli::run(command),
             #[cfg(not(target_os = "ios"))]
-            Command::Headless(arguments) => shinki_emu_headless::run_cli(arguments),
+            Command::Headless(arguments) => shinki_emu_headless::run_manager_cli(arguments),
             Command::HeadlessUi(arguments) => shinki_emu_headless::ui::run_cli(arguments),
             Command::Extension(command) => match manager_app::run_extension_command(command) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -133,13 +133,15 @@ fn android_main(app: slint::android::AndroidApp) {
     }
 }
 
-/// Target of the ArkTS shell's NAPI `start(filesDir, cacheDir)`. The Manager
+/// Target of the ArkTS shell's NAPI `start(filesDir, cacheDir, receipt)`. The Manager
 /// runs on its own thread; ArkTS forwards XComponent and ability events.
 #[cfg(target_env = "ohos")]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn shinki_ohos_start(
     files: *const std::ffi::c_char,
     cache: *const std::ffi::c_char,
+    receipt: *const u8,
+    receipt_len: usize,
 ) {
     // Slint layouts and Luau extensions recurse deeply; match desktop main threads.
     const UI_THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
@@ -147,6 +149,8 @@ unsafe extern "C" fn shinki_ohos_start(
         shinki_emu_manager::platform::ohos::start(
             files,
             cache,
+            receipt,
+            receipt_len,
             UI_THREAD_STACK_BYTES,
             manager_app::run_application,
         )

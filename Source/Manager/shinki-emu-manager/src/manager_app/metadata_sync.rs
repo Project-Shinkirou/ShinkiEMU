@@ -3,19 +3,31 @@
 
 use super::*;
 use crate::metadata_cache::{MetadataCatalog, MetadataSource};
-use shinki_emu_manager_ui_slint::{CompatViewModel, NetworkViewModel};
-use shinki_emu_metadata::{Preset, SyncOutcome};
 use serde::{Deserialize, Serialize};
 use shinki_emu_manager_ui_slint::tr;
+use shinki_emu_manager_ui_slint::{CompatViewModel, NetworkViewModel};
+use shinki_emu_metadata::{OFFICIAL_CORE_REPOSITORY, Preset, SyncOutcome};
 
-pub(super) const METADATA_SYNC_KEY: &str = "metadata.sync";
+pub(super) const METADATA_SYNC_KEY: &str = "metadata.v2.sync";
 const REPORT_URL: &str =
     "https://github.com/Project-Shinkirou/shinki-metadata/issues/new?template=compatibility.yml";
 
 fn host_compatibility_target() -> (&'static str, &'static str, &'static str) {
-    let platform = if cfg!(target_env = "ohos") { "ohos" } else { std::env::consts::OS };
-    let variant = if cfg!(all(target_os = "ios", any(target_abi = "sim", target_arch = "x86_64"))) { "simulator" }
-        else if matches!(platform, "windows" | "linux" | "macos") { "desktop" } else { "device" };
+    let platform = if cfg!(target_env = "ohos") {
+        "ohos"
+    } else {
+        std::env::consts::OS
+    };
+    let variant = if cfg!(all(
+        target_os = "ios",
+        any(target_abi = "sim", target_arch = "x86_64")
+    )) {
+        "simulator"
+    } else if matches!(platform, "windows" | "linux" | "macos") {
+        "desktop"
+    } else {
+        "device"
+    };
     (platform, std::env::consts::ARCH, variant)
 }
 
@@ -103,15 +115,16 @@ impl ShinkiEmuManagerController {
             return CompatibilityMatch::NoEmulator { release_id };
         };
         let (platform, architecture, variant) = host_compatibility_target();
-        match self
-            .metadata_catalog
-            .as_ref()
-            .and_then(|catalog| {
-                catalog
-                    .compatibility
-                    .entry(vn_id, &release_id, emulator, platform, architecture, variant)
-            })
-        {
+        match self.metadata_catalog.as_ref().and_then(|catalog| {
+            catalog.compatibility.entry(
+                vn_id,
+                &release_id,
+                emulator,
+                platform,
+                architecture,
+                variant,
+            )
+        }) {
             Some(entry) => CompatibilityMatch::Found(entry),
             None => CompatibilityMatch::NoRecord { release_id },
         }
@@ -181,7 +194,9 @@ impl ShinkiEmuManagerController {
         };
         match self.compatibility_match(game_id, identities) {
             CompatibilityMatch::NotLinked => view.hint = tr!("先关联 VNDB 作品").into(),
-            CompatibilityMatch::ReleaseUndecided => view.hint = tr!("选择发行版本以查看兼容性").into(),
+            CompatibilityMatch::ReleaseUndecided => {
+                view.hint = tr!("选择发行版本以查看兼容性").into()
+            }
             CompatibilityMatch::NoEmulator { release_id }
             | CompatibilityMatch::NoRecord { release_id } => view.release_id = release_id,
             CompatibilityMatch::Found(entry) => {
@@ -203,9 +218,10 @@ impl ShinkiEmuManagerController {
         let Some(vn_id) = Self::vndb_id(&identities) else {
             return Ok(None);
         };
-        let (Some(release_id), Some(emulator)) =
-            (self.matched_release(game_id, vn_id), self.game_emulator(game_id))
-        else {
+        let (Some(release_id), Some(emulator)) = (
+            self.matched_release(game_id, vn_id),
+            self.game_emulator(game_id),
+        ) else {
             return Ok(None);
         };
         Ok(self
@@ -232,9 +248,10 @@ impl ShinkiEmuManagerController {
             .family_overrides(&plugin, game_id)
             .map_err(|error| error.to_string())?;
         let applied = preset.configuration.iter().try_for_each(|(field, raw)| {
-            let entry = family_config::parse_config_entries(&schema, [(field.as_str(), raw.as_str())])?
-                .pop()
-                .ok_or_else(|| "SHINKI_EMU_PRESET_INVALID".to_owned())?;
+            let entry =
+                family_config::parse_config_entries(&schema, [(field.as_str(), raw.as_str())])?
+                    .pop()
+                    .ok_or_else(|| "SHINKI_EMU_PRESET_INVALID".to_owned())?;
             self.library
                 .set_family_override(&plugin, game_id, &schema, entry)
                 .map_err(|error| error.to_string())
@@ -278,7 +295,9 @@ impl ShinkiEmuManagerController {
         let cached = self
             .metadata_catalog
             .as_ref()
-            .filter(|catalog| catalog.source == MetadataSource::Synchronized)
+            .filter(|catalog| {
+                catalog.source == MetadataSource::Synchronized && catalog.runtime_cores.is_some()
+            })
             .map(MetadataCatalog::cached_files)
             .unwrap_or_default();
         let etag = if cached.is_empty() {
@@ -294,7 +313,7 @@ impl ShinkiEmuManagerController {
             access_token: None,
             allow_sensitive_cover: false,
             kind: MetadataCommandKind::Sync {
-                base_url: DEFAULT_METADATA_BASE_URL.into(),
+                base_url: OFFICIAL_CORE_REPOSITORY.into(),
                 etag,
                 cached,
             },
@@ -304,7 +323,10 @@ impl ShinkiEmuManagerController {
         }
         self.pending_metadata.insert(
             request_id.clone(),
-            PendingMetadata { game_id: None, fetching_releases: false },
+            PendingMetadata {
+                game_id: None,
+                fetching_releases: false,
+            },
         );
         self.metadata_sync.request = Some(request_id);
         self.metadata_sync.error = None;
@@ -321,23 +343,17 @@ impl ShinkiEmuManagerController {
         let etag = match outcome {
             SyncOutcome::Unchanged => self.metadata_sync.record.etag.clone(),
             SyncOutcome::Updated { index, etag, files } => {
-                let current = self
-                    .metadata_catalog
-                    .as_ref()
-                    .filter(|catalog| catalog.source == MetadataSource::Synchronized);
-                let catalog = metadata_cache::store_synchronized(&self.data_dir, current, &index, files)?;
+                let current = self.metadata_catalog.as_ref().filter(|catalog| {
+                    catalog.source == MetadataSource::Synchronized
+                        && catalog.runtime_cores.is_some()
+                });
+                let catalog =
+                    metadata_cache::store_runtime(&self.data_dir, current, &index, files)?;
                 let changed = self
                     .metadata_catalog
                     .as_ref()
                     .is_none_or(|previous| previous.index != catalog.index);
-                if catalog.index.generated_at_unix_ms
-                    >= self
-                        .metadata_catalog
-                        .as_ref()
-                        .map_or(i64::MIN, |previous| previous.index.generated_at_unix_ms)
-                {
-                    self.metadata_catalog = Some(catalog);
-                }
+                self.metadata_catalog = Some(catalog);
                 if changed {
                     self.show_snackbar(tr!("元数据已更新"), None);
                 }
@@ -359,9 +375,14 @@ impl ShinkiEmuManagerController {
         } else if let Some(error) = &self.metadata_sync.error {
             tr!("同步失败：{error}", error = error)
         } else {
-            match (&self.metadata_catalog, self.metadata_sync.record.synced_at_unix_ms) {
+            match (
+                &self.metadata_catalog,
+                self.metadata_sync.record.synced_at_unix_ms,
+            ) {
                 (None, _) => tr!("未同步").into(),
-                (Some(_), Some(synced)) => tr!("已同步 · {when}", when = human_relative(synced, now_ms)),
+                (Some(_), Some(synced)) => {
+                    tr!("已同步 · {when}", when = human_relative(synced, now_ms))
+                }
                 (Some(catalog), None) if catalog.source == MetadataSource::Bundled => {
                     tr!("使用随包数据").into()
                 }
@@ -371,7 +392,7 @@ impl ShinkiEmuManagerController {
         NetworkViewModel {
             syncing: self.metadata_sync.request.is_some(),
             sync_status,
-            source: DEFAULT_METADATA_BASE_URL.into(),
+            source: OFFICIAL_CORE_REPOSITORY.into(),
         }
     }
 

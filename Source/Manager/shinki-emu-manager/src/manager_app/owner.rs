@@ -1,10 +1,10 @@
 use super::*;
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use parking_lot::Mutex;
+use shinki_emu_manager_core::SessionMenuEntry;
 use shinki_emu_manager_core::model::{
     ConfigEntry, ConfigField, FamilyPointerRequest, FamilyWindowIcon,
 };
-use shinki_emu_manager_core::SessionMenuEntry;
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use parking_lot::Mutex;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -37,7 +37,10 @@ impl PatchDispatch {
 
         let check_cancelled = || {
             if cancelled.load(Ordering::Acquire) {
-                Err(PatchError::new(PatchErrorKind::Cancelled, "conversion cancelled"))
+                Err(PatchError::new(
+                    PatchErrorKind::Cancelled,
+                    "conversion cancelled",
+                ))
             } else {
                 Ok(())
             }
@@ -45,9 +48,15 @@ impl PatchDispatch {
         check_cancelled()?;
         // The queued call may outlive the Lua borrow when cancellation wins.
         let mut owned_input = Vec::new();
-        owned_input.try_reserve_exact(input.len()).map_err(|error| {
-            PatchError::with_source(PatchErrorKind::Memory, "cannot dispatch transform input", error)
-        })?;
+        owned_input
+            .try_reserve_exact(input.len())
+            .map_err(|error| {
+                PatchError::with_source(
+                    PatchErrorKind::Memory,
+                    "cannot dispatch transform input",
+                    error,
+                )
+            })?;
         owned_input.extend_from_slice(input);
         check_cancelled()?;
         let (reply, result) = bounded(1);
@@ -59,14 +68,16 @@ impl PatchDispatch {
             cancelled: cancelled.clone(),
             reply,
         };
-        self.0.try_send(Command::PatchTransform(request)).map_err(|error| {
-            let message = if error.is_full() {
-                "native core owner queue is full"
-            } else {
-                "native core owner disconnected"
-            };
-            PatchError::new(PatchErrorKind::TransformFailed, message)
-        })?;
+        self.0
+            .try_send(Command::PatchTransform(request))
+            .map_err(|error| {
+                let message = if error.is_full() {
+                    "native core owner queue is full"
+                } else {
+                    "native core owner disconnected"
+                };
+                PatchError::new(PatchErrorKind::TransformFailed, message)
+            })?;
         loop {
             check_cancelled()?;
             match result.recv_timeout(Duration::from_millis(25)) {
@@ -84,7 +95,8 @@ impl PatchDispatch {
 }
 
 #[cfg(test)]
-type RegistryJob = Box<dyn FnOnce(&mut FamilyProviderRegistry) -> (String, Result<CoreMetadata, String>) + Send>;
+type RegistryJob =
+    Box<dyn FnOnce(&mut FamilyProviderRegistry) -> (String, Result<CoreMetadata, String>) + Send>;
 #[derive(Clone)]
 pub(super) struct CoreMetadata {
     pub(super) descriptor: FamilyPluginDescriptor,
@@ -102,8 +114,11 @@ pub(super) enum PrepareProgress {
 }
 
 pub(super) enum BackgroundEvent {
-    Ready(Result<(BTreeMap<String, recognition::InstalledCore>, BTreeMap<String, String>), String>),
-    Activated { plugin_id: String, result: Result<CoreMetadata, String> },
+    Ready(Result<(recognition::RuntimeInventory, BTreeMap<String, String>), String>),
+    Activated {
+        plugin_id: String,
+        result: Result<CoreMetadata, String>,
+    },
     Progress(PrepareProgress),
     Scanned(
         super::probe_worker::ScanKind,
@@ -145,7 +160,11 @@ pub(super) enum Command {
 pub(super) struct OpenSession {
     pub(super) epoch: u64,
     pub(super) game: GameRecord,
-    #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    #[cfg(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     pub(super) optical: Option<OpticalVolume>,
     pub(super) candidate: Candidate,
     pub(super) configuration: Vec<ConfigEntry>,
@@ -213,7 +232,7 @@ pub(super) struct FamilyOwner {
     exit_reported: bool,
     metadata: Metadata,
     modal: Mutex<Option<ModalBridge>>,
-    installed: BTreeMap<String, recognition::InstalledCore>,
+    installed: recognition::RuntimeInventory,
     window_service: Mutex<Option<shinki_emu_manager::window_service::WindowBridge>>,
     text: Mutex<Option<TextReplacementBridge>>,
     cancellation: Mutex<Option<shinki_emu_manager_core::NativeCancellation>>,
@@ -228,7 +247,7 @@ impl FamilyOwner {
             .and_then(|directories| recognition::installed(&directories))
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "initial core inventory unavailable");
-                BTreeMap::new()
+                recognition::RuntimeInventory::default()
             });
         Self {
             commands,
@@ -306,7 +325,11 @@ impl FamilyOwner {
                     self.installed.clone_from(installed);
                 }
             }
-            if let BackgroundEvent::Activated { plugin_id, result: Ok(metadata) } = &event {
+            if let BackgroundEvent::Activated {
+                plugin_id,
+                result: Ok(metadata),
+            } = &event
+            {
                 self.metadata.insert(plugin_id.clone(), metadata.clone());
             }
             if matches!(&event, BackgroundEvent::Exited(_)) {
@@ -362,7 +385,7 @@ impl FamilyOwner {
     pub(super) fn core_metadata(&self) -> impl Iterator<Item = &CoreMetadata> {
         self.metadata.values()
     }
-    pub(super) fn installed(&self) -> &BTreeMap<String, recognition::InstalledCore> {
+    pub(super) fn installed(&self) -> &recognition::RuntimeInventory {
         &self.installed
     }
 
@@ -425,7 +448,9 @@ impl FamilyOwner {
         self.send(Command::Registry(Box::new(move |registry| {
             let provider = factory();
             let plugin_id = provider.manager_descriptor().plugin_id.clone();
-            let result = registry.register_provider(provider).map_err(|error| error.to_string())
+            let result = registry
+                .register_provider(provider)
+                .map_err(|error| error.to_string())
                 .and_then(|()| collect_metadata(registry, &plugin_id));
             (plugin_id, result)
         })))
@@ -623,10 +648,14 @@ pub(super) fn collect_metadata(
     registry: &FamilyProviderRegistry,
     plugin_id: &str,
 ) -> Result<CoreMetadata, String> {
-    let descriptor = registry.descriptor(plugin_id).ok_or("SHINKI_EMU_CORE_MISSING")?;
+    let descriptor = registry
+        .descriptor(plugin_id)
+        .ok_or("SHINKI_EMU_CORE_MISSING")?;
     Ok(CoreMetadata {
         descriptor: descriptor.clone(),
-        configuration: registry.configuration(plugin_id).map_err(|error| error.to_string())?,
+        configuration: registry
+            .configuration(plugin_id)
+            .map_err(|error| error.to_string())?,
         menu: registry.session_menu(plugin_id).to_vec(),
         config_paths: registry.config_path_options(plugin_id),
         extensions: registry.extensions(plugin_id).to_vec(),

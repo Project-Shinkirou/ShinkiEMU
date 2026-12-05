@@ -1,5 +1,4 @@
 use super::*;
-use crate::core_catalog::CoreCatalogEntry;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +22,8 @@ struct Node {
 }
 
 struct Rule {
-    core: &'static CoreCatalogEntry,
+    plugin_id: String,
+    family_id: String,
     offset: u64,
     magic: Vec<u8>,
 }
@@ -43,7 +43,8 @@ impl DeclaredRules {
     /// `path` and `magic` must come from the validated core recognition schema.
     pub fn add(
         &mut self,
-        core: &'static CoreCatalogEntry,
+        plugin_id: &str,
+        family_id: &str,
         path: &str,
         offset: u64,
         magic: Vec<u8>,
@@ -59,7 +60,8 @@ impl DeclaredRules {
                 .expect("declared path component");
         }
         node.rules.push(Rule {
-            core,
+            plugin_id: plugin_id.into(),
+            family_id: family_id.into(),
             offset,
             magic,
         });
@@ -158,15 +160,15 @@ impl DeclaredRules {
         let mut buffer = Vec::new();
         for rule in rules {
             scan.checkpoint()?;
-            let core = rule.core;
             let prior = scan
                 .matches
                 .iter_mut()
-                .find(|found| found.family_id == core.family_id);
+                .find(|found| found.family_id == rule.family_id);
             if prior.as_ref().is_some_and(|found| {
-                found.declared.as_ref().is_none_or(|declared| {
-                    declared.plugin_ids.iter().any(|id| id == core.plugin_id)
-                })
+                found
+                    .declared
+                    .as_ref()
+                    .is_none_or(|declared| declared.plugin_ids.contains(&rule.plugin_id))
             }) {
                 // A built-in match already offers the whole family.
                 continue;
@@ -195,21 +197,21 @@ impl DeclaredRules {
             if let Some(found) = scan
                 .matches
                 .iter_mut()
-                .find(|found| found.family_id == core.family_id)
+                .find(|found| found.family_id == rule.family_id)
             {
                 found
                     .declared
                     .as_mut()
                     .expect("declared family match")
                     .plugin_ids
-                    .push(core.plugin_id.into());
+                    .push(rule.plugin_id.clone());
             } else {
                 scan.matches.push(EngineDetection {
-                    family_id: core.family_id.into(),
+                    family_id: rule.family_id.clone(),
                     format: String::new(),
                     declared: Some(DeclaredMatch {
                         rules_key: self.key.clone(),
-                        plugin_ids: vec![core.plugin_id.into()],
+                        plugin_ids: vec![rule.plugin_id.clone()],
                     }),
                 });
             }

@@ -56,6 +56,18 @@ impl Fixture {
         .unwrap()
     }
 
+    fn repository_client(&self, base_url: &str) -> CoreRepositorySyncClient {
+        let certificate = reqwest::Certificate::from_pem(&self.certificate_pem).unwrap();
+        CoreRepositorySyncClient::with_builder(
+            base_url,
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .no_proxy()
+                .tls_certs_only([certificate]),
+        )
+        .unwrap()
+    }
+
     fn take_requests(&self) -> Vec<Request> {
         std::mem::take(&mut *self.requests.lock())
     }
@@ -83,6 +95,13 @@ fn index_bytes() -> Vec<u8> {
 }
 
 async fn spawn_server(routes: BTreeMap<String, Vec<u8>>) -> Fixture {
+    spawn_server_with_redirects(routes, BTreeMap::new()).await
+}
+
+async fn spawn_server_with_redirects(
+    routes: BTreeMap<String, Vec<u8>>,
+    redirects: BTreeMap<String, String>,
+) -> Fixture {
     if tokio_rustls::rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
@@ -102,11 +121,13 @@ async fn spawn_server(routes: BTreeMap<String, Vec<u8>>) -> Fixture {
     let port = listener.local_addr().unwrap().port();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let routes = Arc::new(routes);
+    let redirects = Arc::new(redirects);
     let log = requests.clone();
     let task = tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let acceptor = acceptor.clone();
             let routes = routes.clone();
+            let redirects = redirects.clone();
             let log = log.clone();
             tokio::spawn(async move {
                 let Ok(mut stream) = acceptor.accept(stream).await else {
@@ -137,16 +158,20 @@ async fn spawn_server(routes: BTreeMap<String, Vec<u8>>) -> Fixture {
                     path: path.clone(),
                     if_none_match: if_none_match.clone(),
                 });
-                let (status, body): (&str, &[u8]) =
-                    if path == "/v1/index.json" && if_none_match.as_deref() == Some(ETAG_VALUE) {
-                        ("304 Not Modified", b"")
+                let (status, body, extra): (&str, &[u8], String) =
+                    if let Some(location) = redirects.get(&path) {
+                        ("302 Found", b"", format!("Location: {location}\r\n"))
+                    } else if path.ends_with("/index.json")
+                        && if_none_match.as_deref() == Some(ETAG_VALUE)
+                    {
+                        ("304 Not Modified", b"", String::new())
                     } else if let Some(body) = routes.get(&path) {
-                        ("200 OK", body)
+                        ("200 OK", body, String::new())
                     } else {
-                        ("404 Not Found", b"")
+                        ("404 Not Found", b"", String::new())
                     };
                 let header = format!(
-                    "HTTP/1.1 {status}\r\nETag: {ETAG_VALUE}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nETag: {ETAG_VALUE}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
                     body.len()
                 );
                 if stream.write_all(header.as_bytes()).await.is_ok()
@@ -314,4 +339,259 @@ fn base_url_must_be_https_directory_without_credentials() {
             "{url}"
         );
     }
+}
+
+const REPOSITORY: &[u8] = br#"{"schema":"shinki.emu.core_repository.v2","entries":[]}"#;
+
+fn repository_routes(
+    directory: &str,
+    bytes: &[u8],
+    increment_size: bool,
+) -> BTreeMap<String, Vec<u8>> {
+    let mut index = parse_metadata_index(&index_bytes()).unwrap();
+    let cores = index
+        .files
+        .iter_mut()
+        .find(|file| file.path == CORE_REPOSITORY_FILE)
+        .unwrap();
+    cores.size = bytes.len() as u64 + u64::from(increment_size);
+    cores.sha256 = sha256(bytes);
+    BTreeMap::from([
+        (
+            format!("{directory}/index.json"),
+            serde_json::to_vec(&index).unwrap(),
+        ),
+        (format!("{directory}/cores.json"), bytes.to_vec()),
+    ])
+}
+
+#[tokio::test]
+async fn third_party_sync_reads_only_indexed_cores_and_isolates_cache_by_source() {
+    let mut routes = repository_routes("/v1", REPOSITORY, false);
+    routes.extend(repository_routes("/another", REPOSITORY, false));
+    let fixture = spawn_server(routes).await;
+    let primary = fixture.repository_client(fixture.base_url.trim_end_matches('/'));
+    let CoreRepositorySyncOutcome::Updated { etag, snapshot } =
+        primary.sync(None, None).await.unwrap()
+    else {
+        panic!("first sync did not produce a snapshot");
+    };
+    assert_eq!(snapshot.source, fixture.base_url);
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        ["/v1/index.json", "/v1/cores.json"]
+    );
+    assert_eq!(
+        primary
+            .sync(etag.as_deref(), Some(&snapshot))
+            .await
+            .unwrap(),
+        CoreRepositorySyncOutcome::Unchanged,
+    );
+    assert_eq!(
+        fixture.take_requests(),
+        [Request {
+            path: "/v1/index.json".into(),
+            if_none_match: etag.clone(),
+        }]
+    );
+    assert_eq!(
+        primary.sync(None, Some(&snapshot)).await.unwrap(),
+        CoreRepositorySyncOutcome::Updated {
+            etag: etag.clone(),
+            snapshot: snapshot.clone()
+        },
+    );
+    assert_eq!(paths(&fixture.take_requests()), ["/v1/index.json"]);
+    // A matching ETag alone cannot supply a catalog after the cache was removed.
+    assert!(matches!(
+        primary.sync(etag.as_deref(), None).await.unwrap(),
+        CoreRepositorySyncOutcome::Updated { .. }
+    ));
+    assert_eq!(
+        fixture.take_requests(),
+        [
+            Request {
+                path: "/v1/index.json".into(),
+                if_none_match: None
+            },
+            Request {
+                path: "/v1/cores.json".into(),
+                if_none_match: None
+            },
+        ]
+    );
+
+    let secondary = fixture.repository_client(&fixture.base_url.replace("/v1/", "/another/"));
+    assert!(
+        matches!(secondary.sync(etag.as_deref(), Some(&snapshot)).await.unwrap(),
+        CoreRepositorySyncOutcome::Updated { snapshot, .. } if snapshot.source == secondary.base_url())
+    );
+    assert_eq!(
+        fixture.take_requests(),
+        [
+            Request {
+                path: "/another/index.json".into(),
+                if_none_match: None
+            },
+            Request {
+                path: "/another/cores.json".into(),
+                if_none_match: None
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn third_party_sync_never_fetches_unindexed_cores() {
+    let mut routes = repository_routes("/v1", REPOSITORY, false);
+    let mut index = parse_metadata_index(routes.get("/v1/index.json").unwrap()).unwrap();
+    index
+        .files
+        .retain(|entry| entry.path != CORE_REPOSITORY_FILE);
+    routes.insert("/v1/index.json".into(), serde_json::to_vec(&index).unwrap());
+    let fixture = spawn_server(routes).await;
+    let client = fixture.repository_client(&fixture.base_url);
+    assert!(matches!(
+        client.sync(None, None).await,
+        Err(MetadataError::SchemaMismatch("index.cores.json"))
+    ));
+    assert_eq!(paths(&fixture.take_requests()), ["/v1/index.json"]);
+}
+
+#[tokio::test]
+async fn third_party_sync_rejects_tampering_and_cached_index_size_mismatch() {
+    let mut routes = repository_routes("/v1", REPOSITORY, false);
+    routes.get_mut("/v1/cores.json").unwrap()[0] = b' ';
+    let fixture = spawn_server(routes).await;
+    let client = fixture.repository_client(&fixture.base_url);
+    assert!(matches!(client.sync(None, None).await,
+        Err(MetadataError::HashMismatch(path)) if path == CORE_REPOSITORY_FILE));
+
+    let fixture = spawn_server(repository_routes("/v1", REPOSITORY, true)).await;
+    let client = fixture.repository_client(&fixture.base_url);
+    let cached = CoreRepositorySnapshot {
+        source: fixture.base_url.clone(),
+        sha256: sha256(REPOSITORY),
+        size: REPOSITORY.len() as u64,
+        repository: parse_core_repository(REPOSITORY).unwrap(),
+    };
+    assert!(matches!(client.sync(None, Some(&cached)).await,
+        Err(MetadataError::HashMismatch(path)) if path == CORE_REPOSITORY_FILE));
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        ["/v1/index.json", "/v1/cores.json"]
+    );
+}
+
+#[tokio::test]
+async fn third_party_sync_rejects_cross_origin_assets_even_with_official_attribution() {
+    let repository = serde_json::to_vec(&serde_json::json!({
+        "schema": crate::CORE_REPOSITORY_SCHEMA,
+        "entries": [{
+            "plugin_id": "demo.fvp", "version": "0.2.0", "abi": "shinki.emu.native.c.v3",
+            "platform": "windows-x86_64", "size": 1, "sha256": "a".repeat(64),
+            "url": "https://github.com/Project-Shinkirou/Demo/releases/download/demo-v0.2.0/core.zip",
+            "release_tag": "demo-v0.2.0", "license": "MIT", "repo": "https://github.com/Project-Shinkirou/Demo",
+            "runtime": {
+                "display_name": "Demo", "target": "x86_64-pc-windows-msvc", "android_context": "optional",
+                "implementations": [{"plugin_id": "demo.fvp", "family_id": "fvp"}],
+            },
+        }],
+    })).unwrap();
+    assert!(parse_core_repository(&repository).is_ok());
+    let fixture = spawn_server(repository_routes("/v1", &repository, false)).await;
+    assert!(matches!(
+        fixture
+            .repository_client(&fixture.base_url)
+            .sync(None, None)
+            .await,
+        Err(MetadataError::SchemaMismatch("runtime_release.url"))
+    ));
+}
+
+#[tokio::test]
+async fn third_party_sync_checks_each_redirect_and_stops_after_five() {
+    let other = spawn_server(repository_routes("/v1", REPOSITORY, false)).await;
+    let mut redirects = BTreeMap::from([
+        ("/v1/index.json".into(), "/hop1".into()),
+        ("/cross/index.json".into(), "/cross/hop1".into()),
+        (
+            "/cross/hop1".into(),
+            format!("{}index.json", other.base_url),
+        ),
+        ("/excess/index.json".into(), "/excess/hop1".into()),
+        (
+            "/catalog-cross/cores.json".into(),
+            format!("{}cores.json", other.base_url),
+        ),
+    ]);
+    for hop in 1..5 {
+        redirects.insert(format!("/hop{hop}"), format!("/hop{}", hop + 1));
+    }
+    for hop in 1..=5 {
+        redirects.insert(
+            format!("/excess/hop{hop}"),
+            format!("/excess/hop{}", hop + 1),
+        );
+    }
+    let mut routes = repository_routes("/v1", REPOSITORY, false);
+    let index = routes.remove("/v1/index.json").unwrap();
+    routes.insert("/hop5".into(), index);
+    routes.extend(repository_routes("/catalog-cross", REPOSITORY, false));
+    let fixture = spawn_server_with_redirects(routes, redirects).await;
+    let client = fixture.repository_client(&fixture.base_url);
+    assert!(client.sync(None, None).await.is_ok());
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        [
+            "/v1/index.json",
+            "/hop1",
+            "/hop2",
+            "/hop3",
+            "/hop4",
+            "/hop5",
+            "/v1/cores.json"
+        ]
+    );
+
+    let cross = fixture.repository_client(&fixture.base_url.replace("/v1/", "/cross/"));
+    assert!(matches!(
+        cross.sync(None, None).await,
+        Err(MetadataError::Network(_))
+    ));
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        ["/cross/index.json", "/cross/hop1"]
+    );
+    assert!(other.take_requests().is_empty());
+
+    let cross_catalog =
+        fixture.repository_client(&fixture.base_url.replace("/v1/", "/catalog-cross/"));
+    assert!(matches!(
+        cross_catalog.sync(None, None).await,
+        Err(MetadataError::Network(_))
+    ));
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        ["/catalog-cross/index.json", "/catalog-cross/cores.json"]
+    );
+    assert!(other.take_requests().is_empty());
+
+    let excess = fixture.repository_client(&fixture.base_url.replace("/v1/", "/excess/"));
+    assert!(matches!(
+        excess.sync(None, None).await,
+        Err(MetadataError::Network(_))
+    ));
+    assert_eq!(
+        paths(&fixture.take_requests()),
+        [
+            "/excess/index.json",
+            "/excess/hop1",
+            "/excess/hop2",
+            "/excess/hop3",
+            "/excess/hop4",
+            "/excess/hop5"
+        ]
+    );
 }

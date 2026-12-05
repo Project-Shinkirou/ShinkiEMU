@@ -1,5 +1,5 @@
 use super::*;
-use shinki_emu_manager_core::LibraryError;
+use shinki_emu_manager_core::{LibraryError, detection::EngineDetection, engine_families};
 use shinki_emu_manager_ui_slint::tr;
 
 #[cfg(target_os = "android")]
@@ -24,7 +24,8 @@ pub(super) fn provider_access(location: &str) -> &'static str {
 fn android_game_paths(games: &[GameRecord]) -> BTreeMap<String, PathBuf> {
     use shinki_emu_manager::platform::android_tree::{is_library_uri, local_path};
 
-    games.iter()
+    games
+        .iter()
         .filter(|game| is_library_uri(&game.location))
         .filter_map(|game| {
             let path = local_path(&game.location).ok().flatten()?;
@@ -37,7 +38,10 @@ impl ShinkiEmuManagerController {
     /// Persist a root and recognize its directories without native activation.
     pub(super) fn add_game_directory(&mut self, path: &Path) -> Result<ManagerViewModel, String> {
         #[cfg(target_os = "android")]
-        if path.to_str().is_some_and(shinki_emu_manager::platform::android_tree::is_library_uri) {
+        if path
+            .to_str()
+            .is_some_and(shinki_emu_manager::platform::android_tree::is_library_uri)
+        {
             self.register_library_root(path.to_owned(), true)?;
             return self.model();
         }
@@ -48,13 +52,18 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    pub(super) fn register_library_root(&mut self, root: PathBuf, interactive: bool) -> Result<(), String> {
+    pub(super) fn register_library_root(
+        &mut self,
+        root: PathBuf,
+        interactive: bool,
+    ) -> Result<(), String> {
         if shinki_emu_patch::is_staging_path(&root) {
             return Err(
                 "SHINKI_EMU_PATCH_INVALID_REQUEST: private staging cannot be imported".into(),
             );
         }
-        if self.library
+        if self
+            .library
             .add_library_root(root.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?)
             .map_err(|error| error.to_string())?
         {
@@ -65,7 +74,8 @@ impl ShinkiEmuManagerController {
 
     /// Stop scanning a root; its games stay in the library.
     pub(super) fn remove_library_root(&mut self, path: &str) -> Result<ManagerViewModel, String> {
-        if self.library
+        if self
+            .library
             .remove_library_root(path)
             .map_err(|error| error.to_string())?
         {
@@ -76,7 +86,10 @@ impl ShinkiEmuManagerController {
 
     #[cfg(target_os = "android")]
     pub(super) fn refresh_android_game_paths(&mut self) -> Result<(), String> {
-        let games = self.library.list_games().map_err(|error| error.to_string())?;
+        let games = self
+            .library
+            .list_games()
+            .map_err(|error| error.to_string())?;
         self.saf_paths = android_game_paths(&games);
         Ok(())
     }
@@ -102,9 +115,15 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn mapped_game_directory<'a>(&'a self, game: &'a GameRecord) -> Option<&'a Path> {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if optical::is_optical(&game.location) {
-            return self.available_optical_game(game).map(|binding| binding.path.as_path());
+            return self
+                .available_optical_game(game)
+                .map(|binding| binding.path.as_path());
         }
         #[cfg(target_os = "android")]
         if shinki_emu_manager::platform::android_tree::is_library_uri(&game.location) {
@@ -113,10 +132,18 @@ impl ShinkiEmuManagerController {
         Some(Path::new(&game.location))
     }
 
-    pub(super) fn native_game_directory<'a>(&'a self, game: &'a GameRecord) -> Result<&'a Path, String> {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+    pub(super) fn native_game_directory<'a>(
+        &'a self,
+        game: &'a GameRecord,
+    ) -> Result<&'a Path, String> {
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if optical::is_optical(&game.location) {
-            let binding = self.available_optical_game(game)
+            let binding = self
+                .available_optical_game(game)
                 .ok_or(OPTICAL_MEDIA_UNAVAILABLE)?;
             binding.volume.validate()?;
             return Ok(&binding.path);
@@ -124,15 +151,25 @@ impl ShinkiEmuManagerController {
         #[cfg(target_os = "android")]
         if shinki_emu_manager::platform::android_tree::is_library_uri(&game.location) {
             use shinki_emu_manager::platform::android_tree::local_path;
-            return self.mapped_game_directory(game)
+            return self
+                .mapped_game_directory(game)
                 .filter(|path| local_path(&game.location).ok().flatten().as_deref() == Some(*path))
-                .ok_or_else(|| format!("SHINKI_EMU_ANDROID_TREE_NATIVE_PATH: {}", saf_only_problem()));
+                .ok_or_else(|| {
+                    format!(
+                        "SHINKI_EMU_ANDROID_TREE_NATIVE_PATH: {}",
+                        saf_only_problem()
+                    )
+                });
         }
         Ok(Path::new(&game.location))
     }
 
     pub(super) fn display_game_location<'a>(&'a self, location: &'a str) -> &'a str {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if let Some(binding) = self.optical_games.get(location) {
             return binding.path.to_str().unwrap_or(location);
         }
@@ -192,14 +229,25 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    pub(super) fn apply_missing_local_games(&mut self, missing: BTreeSet<String>) -> Result<(), String> {
+    pub(super) fn apply_missing_local_games(
+        &mut self,
+        missing: BTreeSet<String>,
+    ) -> Result<(), String> {
         for id in &missing {
             self.clear_probe_state(id)?;
         }
-        if self.selected_case_id.as_ref().is_some_and(|id| missing.contains(id)) {
+        if self
+            .selected_case_id
+            .as_ref()
+            .is_some_and(|id| missing.contains(id))
+        {
             self.selected_case_id = None;
         }
-        if self.patch_game_id.as_ref().is_some_and(|id| missing.contains(id)) {
+        if self
+            .patch_game_id
+            .as_ref()
+            .is_some_and(|id| missing.contains(id))
+        {
             self.patch_game_id = None;
             self.patch_state = Default::default();
         }
@@ -303,16 +351,26 @@ impl ShinkiEmuManagerController {
             .filter(|value| matches!(value.as_str(), "auto" | "nextmoe" | "vndb"))
             .unwrap_or_else(|| "auto".into());
         let self_update = self_update::State::load(&library)?;
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
-        let optical_games = games.iter().filter(|game| optical::is_optical(&game.location))
+        let core_sources = core_sources::State::load(&library)?;
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        let optical_games = games
+            .iter()
+            .filter(|game| optical::is_optical(&game.location))
             .filter_map(|game| match library.app_state(&game.location) {
                 Ok(Some(binding)) => Some(Ok((game.location.clone(), binding))),
                 Ok(None) => None,
                 Err(error) => Some(Err(error.to_string())),
-            }).collect::<Result<_, _>>()?;
+            })
+            .collect::<Result<_, _>>()?;
         let mut controller = Self {
             library,
             self_update,
+            core_sources,
+            core_replacement: None,
             registry,
             candidates: BTreeMap::new(),
             startup_state: background::StartupState::Waiting,
@@ -322,9 +380,7 @@ impl ShinkiEmuManagerController {
             pending_config_path: None,
             config_path_error: None,
             probe_choices: BTreeMap::new(),
-            manual_games: BTreeSet::new(),
             missing_local_games: BTreeSet::new(),
-            manual_launch: None,
             selected_case_id: None,
             search_query: String::new(),
             diagnostic: String::new(),
@@ -379,8 +435,9 @@ impl ShinkiEmuManagerController {
             translation_test_for: String::new(),
             translation_saved: 0,
             connection_test: None,
-            core_downloads: crate::core_download::CoreDownloads::github(),
+            core_downloads: crate::core_download::CoreDownloads::online(),
             core_failures: BTreeMap::new(),
+            core_download_sources: BTreeMap::new(),
             core_batch: None,
             held_controls: BTreeSet::new(),
             key_modifiers: KeyModifiers {
@@ -405,9 +462,17 @@ impl ShinkiEmuManagerController {
             library_scan: None,
             prepare_progress: None,
             scan_cancel: None,
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             optical_games,
-            #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
             opened_optical: BTreeMap::new(),
             #[cfg(target_os = "android")]
             saf_paths: android_game_paths(&games),
@@ -436,44 +501,44 @@ impl ShinkiEmuManagerController {
     pub(super) fn set_probe_candidates(
         &mut self,
         game_id: &str,
-        choices: Vec<Candidate>,
+        detections: &[EngineDetection],
     ) -> Result<(), String> {
-        let detections = self.library.app_state::<Vec<shinki_emu_manager_core::detection::EngineDetection>>(&format!("recognition:{game_id}"))
-            .map_err(|error| error.to_string())?;
-        if choices.is_empty() && detections.as_ref().is_some_and(Vec::is_empty) {
-            return self.set_manual_candidates(game_id);
-        }
         self.clear_probe_state(game_id)?;
-        let saved = self
-            .library
-            .game_settings(game_id)
-            .map_err(|error| error.to_string())?
-            .and_then(|settings| settings.emulator_id);
-        let ambiguous_family = detections.as_deref().is_some_and(|detections| match detections {
-            [] => false,
-            [detection] => detection.is_candidate(),
-            _ => true,
-        });
-        let selected = match saved.as_deref() {
-            Some(id) => choices.iter().find(|choice| choice.plugin_id == id),
-            None if choices.len() == 1 && !ambiguous_family => choices.first(),
-            None => None,
+        if detections.is_empty() {
+            return Ok(());
         }
-        .map(|choice| choice.plugin_id.clone());
-        if saved.is_none() && selected.is_none() && !ambiguous_family
-            && let Some(first) = choices.first().filter(|first| {
-                choices
-                    .iter()
-                    .all(|choice| choice.family_id == first.family_id)
-            })
-        {
+        let game = self.game(game_id)?;
+        let choices = recognition::choices(self.registry.installed(), detections);
+        let saved = self.saved_emulator(game_id)?;
+        let detected_family = match detections {
+            [detection] if !detection.is_candidate() => Some(detection.family_id.as_str()),
+            _ => None,
+        };
+        let selected = match saved.as_deref() {
+            Some(id) => choices.iter().find(|choice| {
+                id == choice.plugin_id
+                    && game.family_id.as_deref() == Some(choice.family_id.as_str())
+            }),
+            None => match choices.as_slice() {
+                [choice] if detected_family == Some(choice.family_id.as_str()) => Some(choice),
+                _ => None,
+            },
+        };
+        if let Some(candidate) = selected {
+            if saved.is_none() {
+                self.library
+                    .select_game_emulator(game_id, &candidate.family_id, &candidate.plugin_id)
+                    .map_err(|error| error.to_string())?;
+            }
+            self.candidates
+                .insert(game_id.to_owned(), candidate.clone());
+        } else if saved.is_none() && game.family_id.as_deref() != detected_family {
             self.library
-                .set_game_family(game_id, Some(&first.family_id))
+                .set_game_family(game_id, detected_family)
                 .map_err(|error| error.to_string())?;
         }
-        self.probe_choices.insert(game_id.to_owned(), choices);
-        if let Some(plugin_id) = selected {
-            self.install_probe_choice(game_id, &plugin_id)?;
+        if !choices.is_empty() {
+            self.probe_choices.insert(game_id.to_owned(), choices);
         }
         Ok(())
     }
@@ -486,128 +551,97 @@ impl ShinkiEmuManagerController {
         let candidate = self
             .probe_choices
             .get(game_id)
-            .and_then(|choices| {
-                choices
-                    .iter()
-                    .find(|choice| choice.plugin_id == plugin_id)
-            })
+            .and_then(|choices| choices.iter().find(|choice| choice.plugin_id == plugin_id))
             .cloned()
             .ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_INVALID".to_owned())?;
+        if !self.installed_candidate(&candidate)
+            || !self
+                .game_detections(game_id)?
+                .iter()
+                .any(|hit| hit.family_id == candidate.family_id)
+        {
+            return Err("SHINKI_EMU_EMULATOR_SELECTION_INVALID".into());
+        }
         self.library
-            .select_game_emulator(
-                game_id,
-                &candidate.family_id,
-                &candidate.plugin_id,
-            )
+            .select_game_emulator(game_id, &candidate.family_id, &candidate.plugin_id)
             .map_err(|error| error.to_string())?;
         self.candidates.insert(game_id.to_owned(), candidate);
         Ok(())
     }
 
-    pub(super) fn probe_selection_for_game(
-        &self,
-        game_id: &str,
-    ) -> Option<&[Candidate]> {
+    pub(super) fn probe_selection_for_game(&self, game_id: &str) -> Option<&[Candidate]> {
         self.probe_choices.get(game_id).map(Vec::as_slice)
     }
 
     pub(super) fn clear_probe_state(&mut self, game_id: &str) -> Result<(), String> {
         self.candidates.remove(game_id);
         self.probe_choices.remove(game_id);
-        self.manual_games.remove(game_id);
         Ok(())
     }
 
-    /// A game without rule detections may run any eligible official core the
-    /// user picks. Nothing is picked for the user, even with one choice, and no
-    /// core is activated or probed before the launch itself.
-    fn set_manual_candidates(&mut self, game_id: &str) -> Result<(), String> {
-        let pending = self.manual_games.contains(game_id)
-            .then(|| self.candidates.get(game_id).map(|candidate| candidate.plugin_id.clone()))
-            .flatten();
-        self.clear_probe_state(game_id)?;
-        self.manual_games.insert(game_id.to_owned());
-        let choices: Vec<Candidate> = shinki_emu_manager_core::core_catalog::entries()
-            .iter()
-            .filter(|entry| self.plugin_available(entry.plugin_id))
-            .map(|entry| Candidate { plugin_id: entry.plugin_id.into(), family_id: entry.family_id.into() })
-            .collect();
-        // Without an eligible core the existing unavailable state stays; no picker.
-        if choices.is_empty() {
-            return Ok(());
-        }
-        let selected = match pending {
-            Some(id) => Some(id),
-            None => self.verified_manual_core(game_id)?,
-        };
-        if let Some(candidate) = selected.and_then(|id| choices.iter().find(|choice| choice.plugin_id == id)) {
-            self.candidates.insert(game_id.to_owned(), candidate.clone());
-        }
-        self.probe_choices.insert(game_id.to_owned(), choices);
-        Ok(())
-    }
-
-    /// The saved core of a game without rule detections, if a session with it
-    /// once produced a frame. Detector-era bindings are not carried over.
-    pub(super) fn verified_manual_core(&self, game_id: &str) -> Result<Option<String>, String> {
-        let verified = self.library.app_state::<String>(&manual_core_key(game_id)).map_err(|error| error.to_string())?;
-        let saved = self.library.game_settings(game_id).map_err(|error| error.to_string())?
-            .and_then(|settings| settings.emulator_id);
-        Ok(verified.filter(|id| saved.as_ref() == Some(id)))
-    }
-
-    /// The core shown as selected: for a manual game the pending or verified
-    /// manual choice, otherwise the saved binding.
-    pub(super) fn selected_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
-        if !self.manual_games.contains(game_id) {
-            return Ok(self.library.game_settings(game_id).map_err(|error| error.to_string())?
-                .and_then(|settings| settings.emulator_id));
-        }
-        match self.candidates.get(game_id) {
-            Some(candidate) => Ok(Some(candidate.plugin_id.clone())),
-            None => self.verified_manual_core(game_id),
-        }
-    }
-
-    /// Core whose settings may be prepared before attempting a launch.
-    pub(super) fn configurable_emulator(&self, game_id: &str) -> Result<String, String> {
-        self.selected_emulator(game_id)?
-            .ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_REQUIRED".into())
-    }
-
-    /// Remember a manual core only after the session it opened published a
-    /// valid frame. A failed probe/open or a close before that frame leaves the
-    /// previous saved choice untouched.
-    pub(super) fn commit_manual_launch(&mut self) -> Result<(), String> {
-        let Some(epoch) = self.manual_launch.as_ref().map(|launch| launch.0) else {
-            return Ok(());
-        };
-        if self.active.as_ref().is_none_or(|active| active.epoch != epoch) {
-            self.manual_launch = None;
-            return Ok(());
-        }
-        if self.mailbox.identity()?.is_none_or(|identity| identity.session_epoch != epoch) {
-            return Ok(());
-        }
-        let Some((_, game_id, plugin_id)) = self.manual_launch.take() else {
-            return Ok(());
-        };
-        let mut settings = self.library.game_settings(&game_id).map_err(|error| error.to_string())?
+    pub(super) fn game_detections(&self, game_id: &str) -> Result<Vec<EngineDetection>, String> {
+        let mut detections = self
+            .library
+            .app_state::<Vec<EngineDetection>>(&format!("recognition:{game_id}"))
+            .map_err(|error| error.to_string())?
             .unwrap_or_default();
-        if settings.emulator_id.as_deref() != Some(plugin_id.as_str()) {
-            settings.emulator_id = Some(plugin_id.clone());
-            self.library.set_game_settings(&game_id, &settings).map_err(|error| error.to_string())?;
-        }
-        let key = manual_core_key(&game_id);
-        if self.library.app_state::<String>(&key).map_err(|error| error.to_string())?.as_deref() != Some(plugin_id.as_str()) {
-            self.library.set_app_state(&key, &plugin_id).map_err(|error| error.to_string())?;
-        }
-        Ok(())
+        detections.retain(|hit| {
+            hit.declared.is_none() && engine_families::label(&hit.family_id).is_some()
+        });
+        Ok(detections)
     }
-}
 
-fn manual_core_key(game_id: &str) -> String {
-    format!("manual-core:{game_id}")
+    pub(super) fn installed_candidate(&self, candidate: &Candidate) -> bool {
+        self.registry
+            .installed()
+            .resolve(&candidate.plugin_id)
+            .is_some_and(|(_, entry)| entry.family_id == candidate.family_id)
+    }
+
+    fn saved_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .library
+            .game_settings(game_id)
+            .map_err(|error| error.to_string())?
+            .and_then(|settings| settings.emulator_id))
+    }
+
+    /// A saved binding is displayed only while its family still has host evidence.
+    /// Keep a missing logical implementation visible so the user can restore it.
+    pub(super) fn selected_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
+        let game = self.game(game_id)?;
+        self.recognized_emulator(&game, &self.game_detections(game_id)?)
+    }
+
+    pub(super) fn recognized_emulator(
+        &self,
+        game: &GameRecord,
+        detections: &[EngineDetection],
+    ) -> Result<Option<String>, String> {
+        let Some(family) = game
+            .family_id
+            .as_deref()
+            .filter(|family| detections.iter().any(|hit| hit.family_id == *family))
+        else {
+            return Ok(None);
+        };
+        Ok(self.saved_emulator(&game.game_id)?.filter(|id| {
+            self.registry
+                .installed()
+                .resolve(id)
+                .is_none_or(|(_, entry)| entry.family_id == family)
+        }))
+    }
+
+    pub(super) fn configurable_emulator(&self, game_id: &str) -> Result<String, String> {
+        let plugin = self
+            .selected_emulator(game_id)?
+            .ok_or("SHINKI_EMU_EMULATOR_SELECTION_REQUIRED")?;
+        if !self.plugin_available(&plugin) {
+            return Err("SHINKI_EMU_CORE_MISSING".into());
+        }
+        Ok(plugin)
+    }
 }
 
 #[cfg(test)]

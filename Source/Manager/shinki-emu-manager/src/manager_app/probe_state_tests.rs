@@ -1,19 +1,28 @@
+use super::recognition_tests::{hcb, write_game};
 use super::*;
 use crate::test_native::{self, Fixture};
-use super::recognition_tests::{hcb, write_game};
 use std::sync::Arc;
 
-fn provider(plugin_id: &'static str, confidence: u16) -> shinki_emu_manager_core::LoadedFamilyPlugin {
+fn provider(
+    plugin_id: &'static str,
+    confidence: u16,
+) -> shinki_emu_manager_core::LoadedFamilyPlugin {
     provider_with_marker(plugin_id, confidence, "native-marker")
 }
-fn provider_with_marker(plugin_id: &'static str, confidence: u16, marker: &'static str) -> shinki_emu_manager_core::LoadedFamilyPlugin {
+fn provider_with_marker(
+    plugin_id: &'static str,
+    confidence: u16,
+    marker: &'static str,
+) -> shinki_emu_manager_core::LoadedFamilyPlugin {
     let mut fixture = Fixture::new(plugin_id, "fvp", "fixture.native");
     fixture.confidence = u32::from(confidence);
     fixture.marker = Some(marker);
     test_native::install(if plugin_id == "test-a" { 0 } else { 1 }, fixture)
 }
 fn controller(root: &Path) -> ShinkiEmuManagerController {
-    let mut app = ShinkiEmuManagerController::open_library(root.into(), FrameMailbox::new(), Vec::new()).unwrap();
+    let mut app =
+        ShinkiEmuManagerController::open_library(root.into(), FrameMailbox::new(), Vec::new())
+            .unwrap();
     app.set_host_wake(Arc::new(|| {}));
     settle_background(&mut app);
     app
@@ -23,7 +32,9 @@ fn game(root: &Path) -> PathBuf {
     write_game(&path);
     fs::canonicalize(path).unwrap()
 }
-pub(super) fn settle_background(app: &mut ShinkiEmuManagerController) { super::recognition_tests::settle(app); }
+pub(super) fn settle_background(app: &mut ShinkiEmuManagerController) {
+    super::recognition_tests::settle(app);
+}
 fn settle_provider(app: &mut ShinkiEmuManagerController) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !app.cores_ready() {
@@ -34,20 +45,34 @@ fn settle_provider(app: &mut ShinkiEmuManagerController) {
 }
 fn scan_paths(app: &mut ShinkiEmuManagerController, paths: &[PathBuf]) -> Vec<String> {
     settle_provider(app);
-    app.begin_scan(probe_worker::ScanKind::Import, paths.to_vec()).unwrap();
+    app.begin_scan(probe_worker::ScanKind::Import, paths.to_vec())
+        .unwrap();
     settle_background(app);
-    app.library.list_games().unwrap().into_iter().map(|game| game.game_id).collect()
+    app.library
+        .list_games()
+        .unwrap()
+        .into_iter()
+        .map(|game| game.game_id)
+        .collect()
 }
-fn scan_once(app: &mut ShinkiEmuManagerController, path: &Path) { scan_paths(app, &[path.into()]); }
+fn scan_once(app: &mut ShinkiEmuManagerController, path: &Path) {
+    scan_paths(app, &[path.into()]);
+}
 fn import(app: &mut ShinkiEmuManagerController, path: &Path) -> ManagerViewModel {
     app.add_game_directory(path).unwrap();
     settle_background(app);
     app.model().unwrap()
 }
 fn record(id: &str, location: &Path) -> GameRecord {
-    GameRecord { game_id: id.into(), title: "Saved title".into(), user_title: Some("My game".into()),
-        location: location.to_str().unwrap().into(), family_id: Some("fvp".into()),
-        content_fingerprint: Some("saved-fingerprint".into()), added_at_unix_ms: 7 }
+    GameRecord {
+        game_id: id.into(),
+        title: "Saved title".into(),
+        user_title: Some("My game".into()),
+        location: location.to_str().unwrap().into(),
+        family_id: Some("fvp".into()),
+        content_fingerprint: Some("saved-fingerprint".into()),
+        added_at_unix_ms: 7,
+    }
 }
 
 #[test]
@@ -57,11 +82,16 @@ fn automatic_startup_preserves_legacy_identity_settings_and_metadata_without_nat
     let path = game(&root.path().join("library"));
     let saved = record("legacy", &path);
     {
-        let mut app = ShinkiEmuManagerController::open_library(data.clone(), FrameMailbox::new(), Vec::new()).unwrap();
+        let mut app =
+            ShinkiEmuManagerController::open_library(data.clone(), FrameMailbox::new(), Vec::new())
+                .unwrap();
         app.library.add_game(&saved).unwrap();
-        app.library.select_game_emulator("legacy", "fvp", "rfvp").unwrap();
+        app.library
+            .select_game_emulator("legacy", "fvp", "rfvp")
+            .unwrap();
     }
-    let mut app = ShinkiEmuManagerController::open_library(data, FrameMailbox::new(), Vec::new()).unwrap();
+    let mut app =
+        ShinkiEmuManagerController::open_library(data, FrameMailbox::new(), Vec::new()).unwrap();
     assert_eq!(app.game("legacy").unwrap(), saved);
     assert_eq!(app.model().unwrap().selection.game.emulator_id, "rfvp");
     assert_eq!(app.registry.descriptors().count(), 0);
@@ -92,7 +122,10 @@ fn scanning_stops_inside_a_recognized_game() {
     let assets = path.join("data/pack");
     write_game(&assets);
     let mut app = controller(&root.path().join("manager"));
-    assert_eq!(scan_paths(&mut app, &[root.path().into(), assets]), [path_id(&path)]);
+    assert_eq!(
+        scan_paths(&mut app, &[root.path().into(), assets]),
+        [path_id(&path)]
+    );
 }
 
 #[test]
@@ -103,12 +136,29 @@ fn importing_parent_keeps_existing_path_identity_and_settings() {
     let saved = record("legacy-path-id", &alias);
     let mut app = controller(&root.path().join("manager"));
     app.library.add_game(&saved).unwrap();
-    app.library.set_game_settings(&saved.game_id, &shinki_emu_manager_core::GameSettings {
-        emulator_id: Some("rfvp".into()), input_mapping: Some(default_vn_preset()), ..Default::default()
-    }).unwrap();
-    assert_eq!(scan_paths(&mut app, &[root.path().into()]), ["legacy-path-id"]);
+    app.library
+        .set_game_settings(
+            &saved.game_id,
+            &shinki_emu_manager_core::GameSettings {
+                emulator_id: Some("rfvp".into()),
+                input_mapping: Some(default_vn_preset()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        scan_paths(&mut app, &[root.path().into()]),
+        ["legacy-path-id"]
+    );
     assert_eq!(app.game("legacy-path-id").unwrap(), saved);
-    assert!(app.library.game_settings("legacy-path-id").unwrap().unwrap().input_mapping.is_some());
+    assert!(
+        app.library
+            .game_settings("legacy-path-id")
+            .unwrap()
+            .unwrap()
+            .input_mapping
+            .is_some()
+    );
 }
 
 #[test]
@@ -117,12 +167,20 @@ fn scanning_existing_aliases_keeps_both_records_without_location_conflict() {
     let path = game(root.path());
     let alias = root.path().join(".").join("title");
     let mut app = controller(&root.path().join("manager"));
-    for (id, path) in [("original", &alias), ("canonical", &path)] { app.library.add_game(&record(id, path)).unwrap(); }
+    for (id, path) in [("original", &alias), ("canonical", &path)] {
+        app.library.add_game(&record(id, path)).unwrap();
+    }
     app.refresh_library().unwrap();
     settle_background(&mut app);
     assert_eq!(app.library.list_games().unwrap().len(), 2);
-    assert_eq!(app.game("original").unwrap().location, alias.to_str().unwrap());
-    assert_eq!(app.game("canonical").unwrap().location, path.to_str().unwrap());
+    assert_eq!(
+        app.game("original").unwrap().location,
+        alias.to_str().unwrap()
+    );
+    assert_eq!(
+        app.game("canonical").unwrap().location,
+        path.to_str().unwrap()
+    );
     assert!(app.candidates.contains_key("original"));
     assert!(app.candidates.contains_key("canonical"));
     fs::remove_file(path.join("boot.hcb")).unwrap();
@@ -137,9 +195,12 @@ fn missing_local_directory_hides_only_the_game_and_restores_it_on_refresh() {
     let root = tempfile::tempdir().unwrap();
     let path = game(root.path());
     let data = root.path().join("manager");
+    super::recognition_tests::manifest(&data, "rfvp", "missing_path", b"refresh fixture");
     let mut app = controller(&data);
     let id = super::recognition_tests::import(&mut app, &path);
-    app.library.set_game_user_title(&id, Some("Saved title")).unwrap();
+    app.library
+        .set_game_user_title(&id, Some("Saved title"))
+        .unwrap();
     let saved = app.game(&id).unwrap();
     fs::remove_file(path.join("boot.hcb")).unwrap();
     scan_once(&mut app, &path);
@@ -194,13 +255,21 @@ fn roots_added_during_a_scan_are_coalesced_and_imported_after_it() {
     let mut app = controller(&root.path().join("manager"));
     let (release, gate) = std::sync::mpsc::channel();
     let (entered, receiver) = std::sync::mpsc::channel();
-    app.registry.register_provider(move || {
-        entered.send(()).unwrap();
-        gate.recv_timeout(Duration::from_secs(10)).unwrap();
-        provider("test-b", 8000)
-    }).unwrap();
+    app.registry
+        .register_provider(move || {
+            entered.send(()).unwrap();
+            gate.recv_timeout(Duration::from_secs(10)).unwrap();
+            provider("test-b", 8000)
+        })
+        .unwrap();
     receiver.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(app.add_game_directory(&path).unwrap().library.games.is_empty());
+    assert!(
+        app.add_game_directory(&path)
+            .unwrap()
+            .library
+            .games
+            .is_empty()
+    );
     assert!(app.startup_busy());
     let pending = app.add_game_directory(&later).unwrap();
     assert_eq!(pending.settings.roots.len(), 2);
@@ -211,10 +280,10 @@ fn roots_added_during_a_scan_are_coalesced_and_imported_after_it() {
     app.search("nonexistent title").unwrap();
     release.send(()).unwrap();
     settle_background(&mut app);
-    assert_eq!(visible_games(&app).into_iter().collect::<BTreeSet<_>>(), BTreeSet::from([
-        path_id(&path),
-        path_id(&later),
-    ]));
+    assert_eq!(
+        visible_games(&app).into_iter().collect::<BTreeSet<_>>(),
+        BTreeSet::from([path_id(&path), path_id(&later),])
+    );
     let filtered = app.model().unwrap();
     assert_eq!(filtered.library.query, "nonexistent title");
     assert!(filtered.library.games.is_empty());
@@ -354,18 +423,26 @@ fn a_metadata_failure_does_not_delay_or_restart_local_import() {
     app.search_metadata("title").unwrap();
     let request = commands.recv_timeout(Duration::from_secs(5)).unwrap();
     app.add_game_directory(&later).unwrap();
-    completions.send(metadata_runtime::MetadataCompletion {
-        request_id: request.request_id,
-        case_identity: request.case_identity,
-        provider: request.provider,
-        result: Err("SHINKI_EMU_METADATA_NETWORK".into()),
-    }).unwrap();
+    completions
+        .send(metadata_runtime::MetadataCompletion {
+            request_id: request.request_id,
+            case_identity: request.case_identity,
+            provider: request.provider,
+            result: Err("SHINKI_EMU_METADATA_NETWORK".into()),
+        })
+        .unwrap();
     settle_background(&mut app);
     assert!(visible_games(&app).contains(&path_id(&later)));
     assert!(matches!(app.startup_state, background::StartupState::Ready));
     assert!(app.model().unwrap().library.prepare_detail.is_empty());
-    assert!(matches!(app.metadata_status.get(&path_id(&first)), Some(MetadataStatus::Error(_))));
-    assert!(matches!(commands.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+    assert!(matches!(
+        app.metadata_status.get(&path_id(&first)),
+        Some(MetadataStatus::Error(_))
+    ));
+    assert!(matches!(
+        commands.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
 }
 
 #[test]
@@ -382,14 +459,30 @@ fn cold_core_inventory_failure_does_not_prevent_library_open() {
         fs::write(&blocker, b"not a directory").unwrap();
 
         let mut app = ShinkiEmuManagerController::open_library(
-            root.path().into(), FrameMailbox::new(), Vec::new(),
-        ).unwrap();
+            root.path().into(),
+            FrameMailbox::new(),
+            Vec::new(),
+        )
+        .unwrap();
         let model = app.model().unwrap();
         assert!(model.cores.items.is_empty());
         let engines = model.cores.engines;
-        assert_eq!(engines.iter().find(|engine| engine.id == "musica").unwrap().label, "Musica");
-        let inventory_error = app.cores_view().err().expect("core inventory is unreadable");
-        let notice = model.notices.priority.expect("core directory error must be visible");
+        assert_eq!(
+            engines
+                .iter()
+                .find(|engine| engine.id == "musica")
+                .unwrap()
+                .label,
+            "Musica"
+        );
+        let inventory_error = app
+            .cores_view()
+            .err()
+            .expect("core inventory is unreadable");
+        let notice = model
+            .notices
+            .priority
+            .expect("core directory error must be visible");
         assert!(notice.detail.ends_with(&inventory_error));
 
         fs::remove_file(blocker).unwrap();
@@ -397,7 +490,13 @@ fn cold_core_inventory_failure_does_not_prevent_library_open() {
         let model = app.model().unwrap();
         assert_eq!(model.cores.engines, engines);
         assert!(model.notices.priority.is_none());
-        assert!(!model.notices.items.iter().any(|notice| notice.id == "core-load:<pending>"));
+        assert!(
+            !model
+                .notices
+                .items
+                .iter()
+                .any(|notice| notice.id == "core-load:<pending>")
+        );
         app.registry.shutdown().unwrap();
     }
 }
@@ -405,7 +504,12 @@ fn cold_core_inventory_failure_does_not_prevent_library_open() {
 #[test]
 fn inventory_failure_requires_restart_and_shutdown_still_joins_owner() {
     let root = tempfile::tempdir().unwrap();
-    let mut app = ShinkiEmuManagerController::open_library(root.path().into(), FrameMailbox::new(), Vec::new()).unwrap();
+    let mut app = ShinkiEmuManagerController::open_library(
+        root.path().into(),
+        FrameMailbox::new(),
+        Vec::new(),
+    )
+    .unwrap();
     fs::remove_dir(root.path().join("cores")).unwrap();
     fs::write(root.path().join("cores"), b"not a directory").unwrap();
     app.set_host_wake(Arc::new(|| {}));
@@ -413,17 +517,28 @@ fn inventory_failure_requires_restart_and_shutdown_still_joins_owner() {
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.startup_busy() {
         app.poll_background();
-        assert!(Instant::now() < deadline, "failed inventory owner did not settle");
+        assert!(
+            Instant::now() < deadline,
+            "failed inventory owner did not settle"
+        );
         std::thread::yield_now();
     }
     assert!(!app.cores_ready());
-    assert!(app.startup_status().contains("SHINKI_EMU_CORES_DIRECTORY_CREATE"));
+    assert!(
+        app.startup_status()
+            .contains("SHINKI_EMU_CORES_DIRECTORY_CREATE")
+    );
     assert!(!app.can_refresh_library());
     assert!(app.refresh_library().is_err());
-    let inventory_error = app.cores_view().err().expect("core inventory is unreadable");
+    let inventory_error = app
+        .cores_view()
+        .err()
+        .expect("core inventory is unreadable");
     let model = app.model().unwrap();
     assert!(model.cores.items.is_empty());
-    let notice = model.notices.priority
+    let notice = model
+        .notices
+        .priority
         .expect("inventory failure is visible without losing the library model");
     assert!(notice.detail.ends_with(&inventory_error));
     // A valid selection remains persisted for the next successful startup.
@@ -641,22 +756,34 @@ fn only_actual_root_changes_trigger_automatic_scans() {
     let removed_root = fs::canonicalize(removed_root).unwrap();
 
     assert_eq!(
-        app.add_game_directory(&kept_root).unwrap().library.prepare_state,
+        app.add_game_directory(&kept_root)
+            .unwrap()
+            .library
+            .prepare_state,
         "ready"
     );
     assert_eq!(
-        app.remove_library_root("missing").unwrap().library.prepare_state,
+        app.remove_library_root("missing")
+            .unwrap()
+            .library
+            .prepare_state,
         "ready"
     );
     assert_eq!(visible_games(&app).len(), 2);
 
-    let updating = app.remove_library_root(removed_root.to_str().unwrap()).unwrap();
+    let updating = app
+        .remove_library_root(removed_root.to_str().unwrap())
+        .unwrap();
     assert_eq!(updating.library.prepare_state, "scanning");
     settle_background(&mut app);
     let games = visible_games(&app).into_iter().collect::<BTreeSet<_>>();
     assert_eq!(
         games,
-        BTreeSet::from([path_id(&kept_game), path_id(&removed_game), path_id(&new_kept_game)])
+        BTreeSet::from([
+            path_id(&kept_game),
+            path_id(&removed_game),
+            path_id(&new_kept_game)
+        ])
     );
 }
 
@@ -830,16 +957,23 @@ fn roots_chosen_during_initial_loading_survive_finishing_onboarding() {
 fn existing_onboarding_completion_does_not_read_old_notice_state() {
     let root = tempfile::tempdir().unwrap();
     let mut app = super::recognition_tests::open(root.path());
-    app.library.set_app_state(ONBOARDING_COMPLETED_KEY, &true).unwrap();
+    app.library
+        .set_app_state(ONBOARDING_COMPLETED_KEY, &true)
+        .unwrap();
     // An old or unreadable acknowledgement is no longer consulted or rewritten.
     let old = "obsolete acknowledgement";
-    app.library.set_app_state("onboarding.resale_notice", &old).unwrap();
+    app.library
+        .set_app_state("onboarding.resale_notice", &old)
+        .unwrap();
     drop(app);
 
     let app = super::recognition_tests::open(root.path());
     assert!(app.onboarding_completed().unwrap());
     assert_eq!(
-        app.library.app_state::<String>("onboarding.resale_notice").unwrap().as_deref(),
+        app.library
+            .app_state::<String>("onboarding.resale_notice")
+            .unwrap()
+            .as_deref(),
         Some(old),
     );
 }
@@ -871,8 +1005,14 @@ fn patch_selection_keeps_choices_and_reports_steps() {
     assert_eq!(model.patch.game.id, "source");
     assert!(!model.patch.game.linked);
     assert!(model.patch.recipes.is_empty());
-    assert_eq!(model.patch.hint, shinki_emu_manager_ui_slint::tr!("先在 游戏设置→作品资料 关联 VNDB 作品"));
-    assert_eq!(model.patch.state.patch_directory, dunce::simplified(Path::new(location)).to_str().unwrap());
+    assert_eq!(
+        model.patch.hint,
+        shinki_emu_manager_ui_slint::tr!("先在 游戏设置→作品资料 关联 VNDB 作品")
+    );
+    assert_eq!(
+        model.patch.state.patch_directory,
+        dunce::simplified(Path::new(location)).to_str().unwrap()
+    );
     assert_eq!(
         app.select_patch_recipe("missing").unwrap_err(),
         "SHINKI_EMU_PATCH_RECIPE_UNKNOWN"

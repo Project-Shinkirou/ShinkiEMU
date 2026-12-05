@@ -105,7 +105,7 @@ fn compatibility(
     fields: &BTreeMap<String, String>,
     number: u64,
     timestamp: i64,
-    inventory: &Inventory,
+    check_plugin: impl Fn(&str) -> Result<()>,
 ) -> Result<(String, Vec<u8>)> {
     let entry = CompatibilityEntry {
         vn_id: required(fields, "VNDB vID")?,
@@ -125,7 +125,7 @@ fn compatibility(
         updated_at_unix_ms: timestamp,
     };
     entry.validate()?;
-    inventory.core_for_plugin(&entry.emulator)?;
+    check_plugin(&entry.emulator)?;
     Ok((compat_path(&entry), pretty(&entry)?))
 }
 
@@ -192,7 +192,7 @@ fn patch(
     fields: &BTreeMap<String, String>,
     repo: &str,
     number: u64,
-    inventory: &Inventory,
+    check_plugin: impl Fn(&str) -> Result<()>,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
     let id = required(fields, "Patch id")?;
     ensure!(
@@ -256,7 +256,7 @@ fn patch(
     };
     entry.validate().context("invalid patch catalog entry")?;
     for id in &entry.emulators {
-        inventory.core_for_plugin(id)?;
+        check_plugin(id)?;
     }
     let text = required(fields, "Luau script")?;
     let script = unfence(&text)?;
@@ -273,7 +273,18 @@ fn patch(
     ]))
 }
 
+#[cfg(test)]
 pub(super) fn intake(kind: IntakeKind, repo: &str, event: &Path, out: &Path) -> Result<()> {
+    intake_with_root(kind, repo, event, out, None)
+}
+
+pub(super) fn intake_with_root(
+    kind: IntakeKind,
+    repo: &str,
+    event: &Path,
+    out: &Path,
+    root: Option<&Path>,
+) -> Result<()> {
     validate_repo(repo)?;
     let event: Value = parse_unique_json(&read(event)?)?;
     let issue = event.get("issue").context("missing issue")?;
@@ -287,13 +298,29 @@ pub(super) fn intake(kind: IntakeKind, repo: &str, event: &Path, out: &Path) -> 
     ensure!(timestamp >= 0, "negative timestamp");
     let fields = form(body)?;
     let inventory = publication_inventory()?;
+    let catalog = root.map(runtime_catalog).transpose()?;
+    let check_plugin = |id: &str| {
+        if catalog.as_ref().is_some_and(|catalog| {
+            catalog.entries.iter().any(|row| {
+                row.plugin_id == id
+                    || row
+                        .runtime
+                        .implementations
+                        .iter()
+                        .any(|item| item.plugin_id == id)
+            })
+        }) {
+            return Ok(());
+        }
+        inventory.core_for_plugin(id).map(|_| ())
+    };
     let (path, files) = match kind {
         IntakeKind::Compatibility => {
-            let (path, bytes) = compatibility(&fields, number, timestamp, &inventory)?;
+            let (path, bytes) = compatibility(&fields, number, timestamp, check_plugin)?;
             (path.clone(), BTreeMap::from([(path, bytes)]))
         }
         IntakeKind::Patch => {
-            let files = patch(&fields, repo, number, &inventory)?;
+            let files = patch(&fields, repo, number, check_plugin)?;
             let path = format!("patches/entries/{}.json", required(&fields, "Patch id")?);
             (path, files)
         }

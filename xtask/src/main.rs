@@ -13,6 +13,8 @@ mod ohos;
 mod package;
 mod release;
 mod rust_licenses;
+#[path = "../../build/signed_bundle.rs"]
+mod signed_bundle;
 mod temporary;
 #[cfg(test)]
 mod tests;
@@ -68,8 +70,16 @@ fn run() -> Result<()> {
             selection,
             version,
             out,
+            bundled_cores,
         } => {
-            let path = package::package(&inv, &target, selection.component(), &version, &out)?;
+            let path = package::package(
+                &inv,
+                &target,
+                selection.component(),
+                &version,
+                &out,
+                bundled_cores,
+            )?;
             println!("{}", path.display());
         }
         cli::Command::Release {
@@ -77,17 +87,18 @@ fn run() -> Result<()> {
             target,
             version,
             scope,
+            bundled_cores,
             verify: _,
             dry_run,
         } => {
             release::require_manager(&inv, &component)?;
             let scope = scope.unwrap_or_default();
             if dry_run {
-                release::dry_run(&inv, &version, scope)?;
+                release::dry_run(&inv, &version, scope, bundled_cores)?;
             } else if let Some(target) = target {
-                release::prepare(&inv, &target, &version, scope)?;
+                release::prepare(&inv, &target, &version, scope, bundled_cores)?;
             } else {
-                release::verify(&inv, &version, scope)?;
+                release::verify(&inv, &version, scope, bundled_cores)?;
             }
         }
         cli::Command::Metadata { cmd } => metadata::run(cmd)?,
@@ -95,7 +106,8 @@ fn run() -> Result<()> {
             target,
             component,
             report,
-        } => ci::run(&inv, &target, &component, &report)?,
+            bundled_cores,
+        } => ci::run(&inv, &target, &component, &report, bundled_cores)?,
     }
     Ok(())
 }

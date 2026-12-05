@@ -72,7 +72,8 @@ impl Platform for SoftwarePlatform {
         self.start.map_or(Duration::ZERO, |start| start.elapsed()) + self.clock_offset.get()
     }
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
-        self.cover_jobs.then(|| Box::new(Proxy) as Box<dyn EventLoopProxy>)
+        self.cover_jobs
+            .then(|| Box::new(Proxy) as Box<dyn EventLoopProxy>)
     }
     fn open_url(&self, url: &str) -> Result<(), slint::PlatformError> {
         self.opened_urls.borrow_mut().push(url.to_owned());
@@ -343,6 +344,7 @@ fn base() -> ManagerViewModel {
     m.library.can_refresh = true;
     m.library.prepare_label = shinki_emu_manager_ui_slint::tr!("刷新资料库").into();
     m.cores.online_downloads = true;
+    m.cores.local_install = true;
     m.settings.roots = vec!["D:/Games/Visual Novels".into(), "E:/Archive/Galgame".into()];
     m
 }
@@ -858,6 +860,7 @@ fn reset(a: &SlintManagerAdapter) {
     let cores = w.global::<shinki_emu_manager_ui_slint::Cores>();
     cores.set_engine_filter("".into());
     cores.set_detail_open(false);
+    cores.set_sources_open(false);
     w.global::<App>().set_page("library".into());
 }
 
@@ -1143,10 +1146,12 @@ fn library_detail_slides_in_and_out_at_each_width() {
             });
         };
         let position = || {
-            matching_label_with_visibility(&software, |text, _| text == "Motion detail", false).map(|item| {
-                let center = item.map_to_native_window(item.geometry().center());
-                if width < 600 { center.y } else { center.x }
-            })
+            matching_label_with_visibility(&software, |text, _| text == "Motion detail", false).map(
+                |item| {
+                    let center = item.map_to_native_window(item.geometry().center());
+                    if width < 600 { center.y } else { center.x }
+                },
+            )
         };
         model.app.appearance.reduce_motion = false;
         adapter.apply(&model);
@@ -1157,9 +1162,8 @@ fn library_detail_slides_in_and_out_at_each_width() {
         frame(0);
         let initial = position().expect("opening should mount the panel");
         frame(80);
-        let entering = position().unwrap_or_else(|| {
-            panic!("the panel did not enter the window at width {width}")
-        });
+        let entering = position()
+            .unwrap_or_else(|| panic!("the panel did not enter the window at width {width}"));
         frame(250);
         let opened = position().unwrap();
         let extent = if width < 600 { height } else { width } as f32;
@@ -1184,7 +1188,10 @@ fn library_detail_slides_in_and_out_at_each_width() {
         library.set_detail_open(true);
         frame(0);
         frame(80);
-        assert!(position().unwrap() < leaving, "reopening should reverse the exit");
+        assert!(
+            position().unwrap() < leaving,
+            "reopening should reverse the exit"
+        );
         frame(250);
         assert_eq!(position(), Some(opened));
         library.set_detail_open(false);
@@ -1281,9 +1288,14 @@ fn snackbar_closes_and_game_parameter_can_be_edited() {
     frame();
     let option = labeled_item(&software, |label| label == "GBK").expect("visible GBK option");
     let option_position = option.map_to_native_window(option.geometry().center());
-    click_at(&software, LogicalPosition::new(option_position.x, option_position.y));
+    click_at(
+        &software,
+        LogicalPosition::new(option_position.x, option_position.y),
+    );
     assert!(
-        WindowInner::from_pub(software.window()).active_popups().is_empty(),
+        WindowInner::from_pub(software.window())
+            .active_popups()
+            .is_empty(),
         "the option menu stayed open after selecting at {option_position:?}"
     );
     assert_eq!(
@@ -1561,14 +1573,17 @@ fn exercise_core_touch_scroll(
     );
     let installed = Rc::new(RefCell::new(SharedString::default()));
     let requested = installed.clone();
-    cores.on_install_online(move |id| *requested.borrow_mut() = id);
+    cores.on_install_online(move |id, _| *requested.borrow_mut() = id);
     let center = row_position(0).expect("core to open");
     let pos = LogicalPosition::new(center.x, center.y);
     touch(software, pos, TouchPhase::Started);
     touch(software, pos, TouchPhase::Ended);
     assert!(cores.get_detail_open());
     save("cores/touch-details", frame());
-    assert!(cores.get_detail_open(), "detail panel stays open after layout");
+    assert!(
+        cores.get_detail_open(),
+        "detail panel stays open after layout"
+    );
     let install = labeled_item(software, |text| text == tr!("安装")).expect("install button");
     let center = install.map_to_native_window(install.geometry().center());
     let pos = LogicalPosition::new(center.x, center.y);
@@ -1577,7 +1592,7 @@ fn exercise_core_touch_scroll(
     assert_eq!(installed.borrow().as_str(), "core-0");
     press(software, Key::Back);
     assert!(!cores.get_detail_open());
-    cores.on_install_online(|_| {});
+    cores.on_install_online(|_, _| {});
     material.set_touch(false);
     reset(adapter);
 }
@@ -2341,7 +2356,7 @@ fn exercise_core_list(
 
     let clicked = Rc::new(RefCell::new(Vec::new()));
     let calls = clicked.clone();
-    cores.on_install_online(move |id| calls.borrow_mut().push(id));
+    cores.on_install_online(move |id, _| calls.borrow_mut().push(id));
     let update_label = tr!("更新核心");
     assert!(labeled_item(software, |text| text == update_label).is_some());
     click_label(software, update_label);

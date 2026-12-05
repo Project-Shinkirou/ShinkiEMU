@@ -87,7 +87,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS テスト配布
 
-[`build/cores.toml`](../../build/cores.toml) の `ios_framework` が指定する全コアについて、対象に合わせた[リンク済み入力](#モバイル用の入力)を用意します。実機は `aarch64-apple-ios`、シミュレーターは `aarch64-apple-ios-sim` または `x86_64-apple-ios` を選びます。Manager はアプリ内の署名済み ABI v3 フレームワークだけをロードします。コアをダウンロードしたり、静的コアに切り替えたりはしません。
+実機は `aarch64-apple-ios`、シミュレーターは `aarch64-apple-ios-sim` または `x86_64-apple-ios` を選びます。既定では [`build/cores.toml`](../../build/cores.toml) の `ios_framework` が指定する全コアの v2 [リンク済み入力](#モバイル用の入力)を用意します。`--bundled-cores none` ではコアを含まない署名済みアプリを生成します。Manager は署名済みアプリの構成記録にある ABI v3 フレームワークだけを読み込みます。
 
 上記の手順で `cargo-about` を導入します。実機用とシミュレーター用のどちらも、アプリと内蔵フレームワークを ad hoc 署名します。ビルドに Apple の署名資格情報は不要で、プロビジョニングプロファイルも同梱しません。
 
@@ -108,7 +108,7 @@ DevEco Studio と付属の OpenHarmony Native SDK 5.0.5（API 17）を使いま�
 
 #### HAP のコア一覧と Musica の実機テスト
 
-[`build/cores.toml`](../../build/cores.toml) の `ohos_hap` でコアのライブラリ名を指定します。`abis` で `arm64-v8a` または `x86_64` に限定でき、省略すると両 ABI が対象になります。対象 ABI に含める全コアの[リンク済み入力](#モバイル用の入力)を用意します。外部コアを追加するのは上流が HarmonyOS に対応している場合だけです。Manager は自身に組み込まれた一覧から、OS がインストールした自身のライブラリと同じディレクトリ、または同じ署名済み HAP 内にある ABI v3 のコアを読み込みます。書き込み可能な展開済みリソースから実行パスを取得しません。[OpenHarmony の musl ローダー](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)が HAP から直接読む項目は、非圧縮でページ境界に整列している必要があります。共有依存はアプリのリンカー名前空間で `DT_NEEDED` に従って解決されます。
+既定の構成では [`build/cores.toml`](../../build/cores.toml) の `ohos_hap` にライブラリ名を記し、`abis` で `arm64-v8a` または `x86_64` に限定できます。`--bundled-cores none` ではコアを含まない署名済み HAP を生成します。Manager は構成記録にある ABI v3 コアを、OS がインストールした自身のライブラリと同じディレクトリか、同じ署名済み HAP から読み込みます。書き込み可能なリソースからは実行パスを取得しません。[OpenHarmony の musl ローダー](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)は HAP から直接読む項目に非圧縮とページ境界の整列を要求します。共有依存はアプリのリンカー名前空間で `DT_NEEDED` に従って解決されます。
 
 パッケージング時に署名証明書とプロファイル、バージョン、ソースコミット、ABI、ELF エントリーポイント、同梱ライブラリとリソースのハッシュを検証します。同じ名前と内容の共有依存は一度だけ収録し、同名で内容が異なる場合は拒否します。`ohos.json` とリリース記録は Manager のコミット、`bundled_cores` に各コアの出所とコミット、`native_libraries` に Manager とコアおよび共有依存のパスと SHA-256 を記録します。
 
@@ -164,7 +164,7 @@ Android のホストライブラリを単体でビルドする際は、cargo-ndk
 cargo ndk -t arm64-v8a -P 28 build --locked --release -p shinki-emu-manager --lib
 ```
 
-デスクトップと Android では各コアのリポジトリで作成した ZIP をインストールします。Android はプロセスの ABI、ABI v3、マニフェストのハッシュ、`android_dynamic` の最低リリースを照合します。自社コアは検証済みの `source-commit.txt` も必要です。ローカル ZIP の取り込みに公式カタログへの掲載は不要です。iOS と OHOS は署名済みパッケージ内のライブラリだけを読み込み、コアを追加インストールできません。対応ターゲットは [`build/cores.toml`](../../build/cores.toml) で確認できます。ビルド対応はゲームの動作確認とは別です。
+デスクトップと Android では、実行中のプロセスのターゲットに一致する v2 コア ZIP をインストールできます。パッケージが実装一覧と Android context の要否を宣言し、ローカル取り込みやサードパーティー配布に Manager 側の登録は不要です。iOS と OHOS は署名済みアプリに含まれる構成記録に従い、コアを一つも含まない構成も明示できます。[`build/cores.toml`](../../build/cores.toml) は公式ビルドの対応表で、実行時の許可リストではありません。ビルド対応はゲームの動作確認とは別です。
 
 ### コンパイル時に組み込むストア
 
@@ -179,7 +179,7 @@ cargo build --locked --release -p shinki-emu-core-shinki-emu-musica
 cargo test --locked -p shinki-emu-musica --lib
 ```
 
-アダプター、CoreKit の固定リビジョン、ネイティブ依存関係、ライセンス、`Cargo.lock` は各コアのリポジトリで管理します。ローカルの依存パッチもコアの作業ツリーに置き、リリース前に公開コミットへ戻します。Manager 側ではコアの ID、対応ターゲット、読み込み方針を `build/cores.toml`、外部コアの供給元と審査済みコミットを `build/core-producers.toml` で更新します。Manager の Cargo マニフェストにコアを追加する必要はありません。
+アダプター、CoreKit の固定リビジョン、ネイティブ依存関係、ライセンス、`Cargo.lock` は各コアのリポジトリで管理します。リリースには公開済みのコミットを使います。単体コアの追加に Manager の変更は不要です。公式ビルドの対応表や署名済みモバイル入力を更新する場合は、[`build/cores.toml`](../../build/cores.toml) や [`build/core-producers.toml`](../../build/core-producers.toml) を更新します。
 
 ## マトリクスと CI
 

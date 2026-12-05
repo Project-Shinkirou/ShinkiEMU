@@ -3159,3 +3159,126 @@ msgstr "Pending removal"
 
 msgid "核心已下载"
 msgstr "Core downloaded"
+
+msgid "不可用"
+msgstr "Unavailable"
+
+msgid "本地导入"
+msgstr "Local import"
+
+msgid "官方源"
+msgstr "Official source"
+
+msgid "第三方源"
+msgstr "Third-party source"
+
+msgid "软件源"
+msgstr "Sources"
+
+msgid "软件源：{}"
+msgstr "Source: {}"
+
+msgid "已忽略的未知引擎"
+msgstr "Ignored unknown engines"
+
+msgid "替换…"
+msgstr "Replace…"
+
+msgid "核心以原生代码运行，不提供沙箱隔离。请仅安装来自可信来源的核心包。"
+msgstr "Cores run as native code without sandboxing. Only install core packages from trusted sources."
+
+msgid "第三方软件源仅用于提供核心目录与下载，不提供补丁、预设或应用更新。移除软件源不会卸载已安装的核心。"
+msgstr "Third-party sources provide core catalogs and downloads only, never patches, presets, or app updates. Removing a source keeps already installed cores."
+
+msgid "添加软件源"
+msgstr "Add source"
+
+msgid "HTTPS 目录根地址"
+msgstr "HTTPS catalog root URL"
+
+msgid "例如：https://example.com/cores/"
+msgstr "Example: https://example.com/cores/"
+
+msgid "添加"
+msgstr "Add"
+
+msgid "已订阅的软件源"
+msgstr "Subscribed sources"
+
+msgid "尚未配置核心软件源。"
+msgstr "No core sources configured."
+
+msgid "已停用"
+msgstr "Disabled"
+
+msgid "正在同步"
+msgstr "Syncing"
+
+msgid "同步失败"
+msgstr "Sync failed"
+
+msgid "上次同步：{0} · {1} 个核心"
+msgstr "Last synced: {0} · {1} cores"
+
+msgid "上次同步：{}"
+msgstr "Last synced: {}"
+
+msgid "{} 个核心"
+msgstr "{} cores"
+
+msgid "启用软件源 {}"
+msgstr "Enable source {}"
+
+msgid "移除 {}"
+msgstr "Remove {}"
+
+msgid "此安装包未随附核心。"
+msgstr "This build does not bundle any cores."
+
+msgid "没有找到核心，可以从本地安装核心包。"
+msgstr "No cores found. You can install a core package from a local file."
+
+msgid "当前软件源没有可安装的核心。"
+msgstr "No installable cores in the active sources."
+
+msgid "当前没有可用核心，可配置软件源或从本地安装核心包。"
+msgstr "No cores available. Configure a source or install a core package from a local file."
+
+msgid "替换已安装的核心？"
+msgstr "Replace installed core?"
+
+msgid "当前来源"
+msgstr "Current origin"
+
+msgid "新来源"
+msgstr "New origin"
+
+msgid "确认后将改用新来源替换当前核心；已添加的游戏与存档会保留。"
+msgstr "Replacing switches this core to the new origin. Existing games and saves are kept."
+
+msgid "替换"
+msgstr "Replace"
+
+msgid "未识别游戏引擎"
+msgstr "Unrecognized game engine"
+
+msgid "无法识别这部作品的引擎，因此不能手动指定或配置模拟器。"
+msgstr "This game's engine could not be recognized, so a core cannot be manually selected or configured."
+
+msgid "逻辑核心"
+msgstr "Logical core"
+
+msgid "请输入有效的 HTTPS 目录根地址。"
+msgstr "Enter a valid HTTPS catalog root URL."
+
+msgid "该软件源已存在。"
+msgstr "This source already exists."
+
+msgid "最多可添加 {n} 个第三方软件源。"
+msgstr "You can add at most {n} third-party sources."
+
+msgid "ShinkiEMU 官方源"
+msgstr "ShinkiEMU Official"
+
+msgid "未识别到游戏引擎。仍可将所选文件夹加入库，但暂时无法启动。"
+msgstr "No game engine recognized. You can still add the folder to the library, but it cannot be launched."

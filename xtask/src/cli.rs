@@ -21,6 +21,34 @@ pub struct Selection {
     #[arg(long)]
     pub manager: bool,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum BundledCores {
+    /// Require the configured iOS/OHOS core inputs.
+    #[default]
+    Configured,
+    /// Package iOS/OHOS without native cores; other targets are unchanged.
+    None,
+}
+
+impl BundledCores {
+    pub fn selection(self, target: &str) -> crate::signed_bundle::Selection {
+        if self == Self::None
+            && (crate::apple::ios_frameworks::target_supported(target) || target.ends_with("-ohos"))
+        {
+            crate::signed_bundle::Selection::None
+        } else {
+            crate::signed_bundle::Selection::Configured
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Configured => "configured",
+            Self::None => "none",
+        }
+    }
+}
 impl Selection {
     pub fn component(&self) -> &str {
         self.core.as_deref().unwrap_or("manager")
@@ -58,6 +86,8 @@ pub enum Command {
         version: String,
         #[arg(long)]
         out: PathBuf,
+        #[arg(long, value_enum, default_value = "configured")]
+        bundled_cores: BundledCores,
     },
     /// Plan, prepare or verify Manager packages for the tag release workflow.
     Release {
@@ -77,6 +107,8 @@ pub enum Command {
         /// Print the release version and targets without building.
         #[arg(long)]
         dry_run: bool,
+        #[arg(long, value_enum, default_value = "configured")]
+        bundled_cores: BundledCores,
     },
     Metadata {
         #[command(subcommand)]
@@ -90,5 +122,7 @@ pub enum Command {
         component: String,
         #[arg(long)]
         report: PathBuf,
+        #[arg(long, value_enum, default_value = "configured")]
+        bundled_cores: BundledCores,
     },
 }

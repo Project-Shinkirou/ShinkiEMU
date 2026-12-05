@@ -6,6 +6,11 @@ use reqwest::header::{ETAG, IF_NONE_MATCH};
 use sha2::{Digest, Sha256};
 
 use crate::MetadataError;
+use crate::core_repository::{
+    CoreRepository, OFFICIAL_CORE_REPOSITORY, canonical_core_source, parse_core_repository,
+    same_https_origin,
+};
+use crate::fields::is_sha256_hex;
 use crate::index::{
     MAX_METADATA_FILE_BYTES, METADATA_INDEX_FILE, MetadataIndex, parse_metadata_index,
 };
@@ -13,6 +18,8 @@ use crate::index::{
 pub const DEFAULT_METADATA_BASE_URL: &str =
     "https://project-shinkirou.github.io/data/shinkiemu/v1/";
 const MAX_ETAG_BYTES: usize = 256;
+const CORE_REPOSITORY_FILE: &str = "cores.json";
+const MAX_REPOSITORY_REDIRECTS: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncOutcome {
@@ -111,6 +118,144 @@ impl MetadataSyncClient {
     fn url(&self, path: &str) -> Result<url::Url, MetadataError> {
         self.base_url
             .join(path)
+            .map_err(|_| MetadataError::InvalidRequest("metadata_path"))
+    }
+}
+
+/// The last verified catalog of a single repository. Persist it with that source's ETag.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CoreRepositorySnapshot {
+    pub source: String,
+    pub sha256: String,
+    pub size: u64,
+    pub repository: CoreRepository,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreRepositorySyncOutcome {
+    Unchanged,
+    Updated {
+        etag: Option<String>,
+        snapshot: CoreRepositorySnapshot,
+    },
+}
+
+/// A third-party v2 subscription. It reads only `index.json` and the indexed `cores.json`.
+#[derive(Debug, Clone)]
+pub struct CoreRepositorySyncClient {
+    client: reqwest::Client,
+    base_url: url::Url,
+}
+
+impl CoreRepositorySyncClient {
+    pub fn new(base_url: &str, timeout: Duration) -> Result<Self, MetadataError> {
+        Self::with_builder(base_url, reqwest::Client::builder().timeout(timeout))
+    }
+
+    fn with_builder(
+        base_url: &str,
+        builder: reqwest::ClientBuilder,
+    ) -> Result<Self, MetadataError> {
+        let base_url = canonical_core_source(base_url)?;
+        if base_url.as_str() == OFFICIAL_CORE_REPOSITORY {
+            return Err(MetadataError::InvalidRequest("core_repository_url"));
+        }
+        let source = base_url.clone();
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() <= MAX_REPOSITORY_REDIRECTS
+                && same_https_origin(&source, attempt.url())
+            {
+                attempt.follow()
+            } else {
+                attempt.error("core repository redirect")
+            }
+        });
+        let client = builder.redirect(policy).build().map_err(network)?;
+        Ok(Self { client, base_url })
+    }
+
+    pub fn base_url(&self) -> &str {
+        self.base_url.as_str()
+    }
+
+    /// Pass a previously verified snapshot and its ETag together. A snapshot
+    /// belonging to another source is ignored, including its ETag.
+    pub async fn sync(
+        &self,
+        cached_etag: Option<&str>,
+        cached: Option<&CoreRepositorySnapshot>,
+    ) -> Result<CoreRepositorySyncOutcome, MetadataError> {
+        let cached = cached.filter(|snapshot| {
+            snapshot.source == self.base_url()
+                && (1..=MAX_METADATA_FILE_BYTES).contains(&snapshot.size)
+                && is_sha256_hex(&snapshot.sha256)
+        });
+        let mut request = self.client.get(self.url(METADATA_INDEX_FILE)?);
+        let cached_etag = cached.and(cached_etag);
+        if let Some(etag) = cached_etag {
+            request = request.header(IF_NONE_MATCH, etag);
+        }
+        let response = request.send().await.map_err(network)?;
+        if cached_etag.is_some() && response.status() == StatusCode::NOT_MODIFIED {
+            return Ok(CoreRepositorySyncOutcome::Unchanged);
+        }
+        check_status(response.status())?;
+        let etag = response
+            .headers()
+            .get(ETAG)
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty() && value.len() <= MAX_ETAG_BYTES)
+            .map(str::to_owned);
+        let bytes = read_limited(response, MAX_METADATA_FILE_BYTES)
+            .await?
+            .ok_or(MetadataError::ResponseBounds("index"))?;
+        let index = parse_metadata_index(&bytes)?;
+        let entry = index
+            .file(CORE_REPOSITORY_FILE)
+            .ok_or(MetadataError::SchemaMismatch("index.cores.json"))?;
+        if let Some(snapshot) =
+            cached.filter(|snapshot| snapshot.sha256 == entry.sha256 && snapshot.size == entry.size)
+        {
+            return Ok(CoreRepositorySyncOutcome::Updated {
+                etag,
+                snapshot: snapshot.clone(),
+            });
+        }
+
+        let response = self
+            .client
+            .get(self.url(CORE_REPOSITORY_FILE)?)
+            .send()
+            .await
+            .map_err(network)?;
+        check_status(response.status())?;
+        let mismatch = || MetadataError::HashMismatch(CORE_REPOSITORY_FILE.into());
+        let bytes = read_limited(response, entry.size)
+            .await?
+            .ok_or_else(mismatch)?;
+        if bytes.len() as u64 != entry.size || hex::encode(Sha256::digest(&bytes)) != entry.sha256 {
+            return Err(mismatch());
+        }
+        let repository = parse_core_repository(&bytes)?;
+        for release in &repository.entries {
+            if !same_https_origin(&self.base_url, &release.asset_url()?) {
+                return Err(MetadataError::SchemaMismatch("runtime_release.url"));
+            }
+        }
+        Ok(CoreRepositorySyncOutcome::Updated {
+            etag,
+            snapshot: CoreRepositorySnapshot {
+                source: self.base_url().into(),
+                sha256: entry.sha256.clone(),
+                size: entry.size,
+                repository,
+            },
+        })
+    }
+
+    fn url(&self, file: &str) -> Result<url::Url, MetadataError> {
+        self.base_url
+            .join(file)
             .map_err(|_| MetadataError::InvalidRequest("metadata_path"))
     }
 }

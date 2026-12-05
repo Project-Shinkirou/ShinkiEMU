@@ -91,7 +91,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS 测试包
 
-为 [`build/cores.toml`](../../build/cores.toml) 中 `ios_framework` 选中的每个核心准备对应目标的[已链接输入](#移动端打包输入)。真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。Manager 只从应用包加载签名的 ABI v3 Framework，不下载核心，也不回退到静态核心。
+真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。默认按 [`build/cores.toml`](../../build/cores.toml) 的 `ios_framework` 准备同目标的全部 v2 [已链接输入](#移动端打包输入)；指定 `--bundled-cores none` 则生成签名的空组合。Manager 只加载应用包内签名凭据列出的 ABI v3 Framework。
 
 先按上文安装 `cargo-about`。真机和模拟器包都对应用和内置 Framework 做 ad hoc 签名，打包不读取 Apple 签名凭据，也不内置描述文件。
 
@@ -112,7 +112,7 @@ cargo xtask package \
 
 #### HAP 核心清单与 Musica 真机验收
 
-在 [`build/cores.toml`](../../build/cores.toml) 中用 `ohos_hap` 声明核心库文件名。`abis` 可只选 `arm64-v8a` 或 `x86_64`，省略则两者都打包。为当前 ABI 的每个核心准备[已链接输入](#移动端打包输入)。外部核心只有在上游已支持 HarmonyOS 时才可加入。Manager 用编译进自身的清单定位 ABI v3 核心，只从系统安装的同目录或同一签名 HAP 加载。解包后的可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) 要求直接加载的 HAP 成员不压缩、按页对齐；共享依赖由应用链接器命名空间按 `DT_NEEDED` 解析，无需 Manager 预加载。
+默认按 [`build/cores.toml`](../../build/cores.toml) 的 `ohos_hap` 打包：条目指定库文件名，`abis` 可限定为 `arm64-v8a` 或 `x86_64`。指定 `--bundled-cores none` 会生成不带核心的签名 HAP。Manager 按包内签名凭据从系统安装的同目录或同一 HAP 解析 ABI v3 核心；可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) 要求直接加载的 HAP 成员不压缩、按页对齐；应用链接器命名空间按 `DT_NEEDED` 解析共享依赖。
 
 打包时核对签名证书、签名配置、版本、源码提交、ABI、ELF 入口及全部随包库和资源的哈希。同名且内容一致的共享依赖只打包一次，同名但内容不同则拒绝打包。`ohos.json` 和发布记录通过 `bundled_cores` 数组记载各核心的来源，通过 `native_libraries` 列出 Manager、核心和共享依赖的路径及 SHA-256，并记录签名 HAP 的哈希。
 
@@ -172,7 +172,7 @@ cargo test --locked -p xtask
 cargo ndk -t arm64-v8a -P 28 build --locked --release -p shinki-emu-manager --lib
 ```
 
-桌面端和 Android 安装各核心仓库生成的独立 ZIP。Android 核对进程 ABI、ABI v3、清单哈希和 `android_dynamic` 的最低发行版本，自研核心还须带有通过校验的 `source-commit.txt`。导入本地 ZIP 无需上架官方目录。iOS 和 OHOS 只加载已签名应用包中的库，不下载安装核心。各目标的支持范围见 [`build/cores.toml`](../../build/cores.toml)。能构建不等于游戏已验证可玩。
+桌面端和 Android 可导入与当前进程目标一致的 v2 核心 ZIP。包内清单声明可用实现和 Android context 要求，本地导入和第三方分发均不需要修改 Manager 的核心清单。iOS 和 OHOS 只加载签名应用包内凭据列出的核心，也支持显式声明的空组合。[`build/cores.toml`](../../build/cores.toml) 记录官方构建目标，不参与运行时准入。能构建不等于游戏已验证可玩。
 
 ### 编译进程序的商店插件
 
@@ -187,7 +187,7 @@ cargo build --locked --release -p shinki-emu-core-shinki-emu-musica
 cargo test --locked -p shinki-emu-musica --lib
 ```
 
-适配器、CoreKit 固定提交、原生依赖、许可和 `Cargo.lock` 均由核心仓库维护。临时依赖补丁也放在核心的工作树，发布前切回公开提交。Manager 的 `build/cores.toml` 记录核心 ID、目标支持与加载策略，`build/core-producers.toml` 记录第三方核心的仓库和经审查的提交。更新核心时无需往 Manager 的 Cargo 清单添加依赖。
+适配器、CoreKit 固定提交、原生依赖、许可和 `Cargo.lock` 均由核心仓库维护。发布前须确保构建所用提交公开可取。独立核心不需要改 Manager；维护官方构建矩阵或签名移动端输入时，才更新 [`build/cores.toml`](../../build/cores.toml) 或 [`build/core-producers.toml`](../../build/core-producers.toml)。
 
 ## 矩阵与 CI
 

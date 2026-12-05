@@ -42,12 +42,11 @@ impl ShinkiEmuManagerController {
         Ok(())
     }
 
-    fn game_plugin(&self, game_id: &str) -> Result<String, String> {
-        self.game(game_id)?;
-        self.configurable_emulator(game_id)
-    }
-
-    fn schema_field(&self, plugin_id: &str, field_id: &str) -> Result<(Vec<ConfigField>, usize), String> {
+    fn schema_field(
+        &self,
+        plugin_id: &str,
+        field_id: &str,
+    ) -> Result<(Vec<ConfigField>, usize), String> {
         let schema = self.registry.configuration(plugin_id)?;
         let index = schema
             .iter()
@@ -79,20 +78,13 @@ impl ShinkiEmuManagerController {
         plugin_id: &str,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        if self.native_action.is_some() { return Err("SHINKI_EMU_PREPARE_BUSY".into()); }
-        if self.manual_games.contains(game_id) {
-            // Saved only after this core's session shows its first frame.
-            let candidate = self.probe_choices.get(game_id)
-                .and_then(|choices| choices.iter().find(|choice| choice.plugin_id == plugin_id))
-                .cloned()
-                .ok_or("SHINKI_EMU_EMULATOR_SELECTION_INVALID")?;
-            if self.candidates.get(game_id) != Some(&candidate) {
-                self.configuration_errors.remove(game_id);
-            }
-            self.candidates.insert(game_id.to_owned(), candidate);
-            return self.model();
+        if self.native_action.is_some() {
+            return Err("SHINKI_EMU_PREPARE_BUSY".into());
         }
-        let previous = self.library.game_settings(game_id).map_err(|error| error.to_string())?
+        let previous = self
+            .library
+            .game_settings(game_id)
+            .map_err(|error| error.to_string())?
             .and_then(|settings| settings.emulator_id);
         self.install_probe_choice(game_id, plugin_id)?;
         if previous.as_deref() != Some(plugin_id) {
@@ -108,7 +100,7 @@ impl ShinkiEmuManagerController {
         raw: &str,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        let plugin = self.game_plugin(game_id)?;
+        let plugin = self.configurable_emulator(game_id)?;
         self.store_config(&plugin, game_id, field_id, raw)?;
         self.clear_config_path_feedback(game_id, field_id);
         self.model()
@@ -120,7 +112,7 @@ impl ShinkiEmuManagerController {
         field_id: &str,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        let plugin = self.game_plugin(game_id)?;
+        let plugin = self.configurable_emulator(game_id)?;
         self.library
             .remove_family_override(&plugin, game_id, field_id)
             .map_err(|error| error.to_string())?;
@@ -172,7 +164,7 @@ impl ShinkiEmuManagerController {
         field_id: &str,
     ) -> Result<shinki_emu_manager::ConfigPathPick, String> {
         self.ensure_no_session()?;
-        let plugin = self.game_plugin(game_id)?;
+        let plugin = self.configurable_emulator(game_id)?;
         let (schema, index) = self.schema_field(&plugin, field_id)?;
         let field = &schema[index];
         let directory = if field.flags.directory_path {
@@ -201,7 +193,7 @@ impl ShinkiEmuManagerController {
         path: &Path,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        let plugin = self.game_plugin(game_id)?;
+        let plugin = self.configurable_emulator(game_id)?;
         let (schema, index) = self.schema_field(&plugin, field_id)?;
         let field = &schema[index];
         if !field.flags.directory_path && !field.flags.file_path {
@@ -276,14 +268,19 @@ impl ShinkiEmuManagerController {
         let PendingConfigPath {
             target, previous, ..
         } = self.pending_config_path.take().unwrap();
-        if self.game_plugin(&target.game_id).as_deref() != Ok(target.plugin_id.as_str()) {
+        if self.configurable_emulator(&target.game_id).as_deref() != Ok(target.plugin_id.as_str()) {
             return true;
         }
         let result = (|| {
             self.ensure_no_session()?;
             // A preset or other intervening edit takes precedence over this pick.
             if target.saved_value(&self.library)? == previous {
-                self.store_config(&target.plugin_id, &target.game_id, &target.field_id, &result?)?;
+                self.store_config(
+                    &target.plugin_id,
+                    &target.game_id,
+                    &target.field_id,
+                    &result?,
+                )?;
             }
             Ok::<_, String>(())
         })();
@@ -297,14 +294,19 @@ impl ShinkiEmuManagerController {
         &mut self,
         game_id: &str,
     ) -> Result<Vec<ConfigFieldViewModel>, String> {
-        let Some(plugin) = self.selected_emulator(game_id)? else {
+        let Some(plugin) = self
+            .selected_emulator(game_id)?
+            .filter(|id| self.plugin_available(id))
+        else {
             return Ok(Vec::new());
         };
         let mut fields = self.scope_fields(&plugin, game_id)?;
         if let Some(error) = &self.config_path_error
             && error.target.game_id == game_id
             && error.target.plugin_id == plugin
-            && let Some(field) = fields.iter_mut().find(|field| field.key == error.target.field_id)
+            && let Some(field) = fields
+                .iter_mut()
+                .find(|field| field.key == error.target.field_id)
         {
             field.error = shinki_emu_manager_ui_slint::describe_error(&error.message).title;
         }
@@ -335,7 +337,11 @@ impl ShinkiEmuManagerController {
             .library
             .family_overrides(plugin_id, game_id)
             .map_err(|error| error.to_string())?;
-        Ok(config_field_views(&schema, &configuration.values, &overrides))
+        Ok(config_field_views(
+            &schema,
+            &configuration.values,
+            &overrides,
+        ))
     }
 
     pub(super) fn report_retired_configuration(
@@ -443,9 +449,13 @@ pub(super) fn config_field_views(
         .map(|(field, entry)| {
             let (kind, min, max, option_values) = match &field.kind {
                 ConfigKind::Bool => ("bool", 0.0, 0.0, Vec::new()),
-                ConfigKind::Integer { min, max } => ("integer", *min as f64, *max as f64, Vec::new()),
+                ConfigKind::Integer { min, max } => {
+                    ("integer", *min as f64, *max as f64, Vec::new())
+                }
                 ConfigKind::Number { min, max } => ("float", *min, *max, Vec::new()),
-                ConfigKind::String { .. } if field.flags.file_path => ("file", 0.0, 0.0, Vec::new()),
+                ConfigKind::String { .. } if field.flags.file_path => {
+                    ("file", 0.0, 0.0, Vec::new())
+                }
                 ConfigKind::String { .. } if field.flags.directory_path => {
                     ("directory", 0.0, 0.0, Vec::new())
                 }

@@ -302,7 +302,7 @@ export component DetailPanel {
                                     overflow: clip;
                                 }
                             }
-                            if Selection.game.missing-core || (Selection.emulator-choices.length == 0 && Selection.game.engine != "") : HorizontalLayout {
+                            if Selection.game.missing-core || (Selection.emulator-choices.length == 0 && Selection.game.engine-id != "") : HorizontalLayout {
                                 alignment: start;
                                 padding-left: 26px;
                                 TextButton {

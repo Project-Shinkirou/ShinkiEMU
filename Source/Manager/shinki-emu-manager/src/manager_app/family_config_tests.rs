@@ -1,19 +1,21 @@
 use super::*;
-use std::sync::Arc;
 use shinki_emu_abi as abi;
+use std::sync::Arc;
 
 fn configuration_provider(
     configure: impl FnOnce(&mut crate::test_native::Fixture),
 ) -> shinki_emu_manager_core::LoadedFamilyPlugin {
-    let mut fixture =
-        crate::test_native::Fixture::new(PLUGIN, "musica", "config.test");
+    let mut fixture = crate::test_native::Fixture::new(PLUGIN, "musica", "config.test");
     fixture.config = true;
     configure(&mut fixture);
     crate::test_native::install(0, fixture)
 }
 
 fn configuration_candidate() -> Candidate {
-    Candidate { plugin_id: PLUGIN.into(), family_id: "musica".into() }
+    Candidate {
+        plugin_id: PLUGIN.into(),
+        family_id: "musica".into(),
+    }
 }
 
 fn configuration_controller(root: &std::path::Path) -> ShinkiEmuManagerController {
@@ -26,7 +28,12 @@ pub(in crate::manager_app) fn configured_controller(
     root: &std::path::Path,
     configure: impl FnOnce(&mut crate::test_native::Fixture) + Send + 'static,
 ) -> ShinkiEmuManagerController {
-    super::super::recognition_tests::manifest(root, PLUGIN, "configuration", b"explicitly registered ABI configuration fixture");
+    super::super::recognition_tests::manifest(
+        root,
+        PLUGIN,
+        "configuration",
+        b"explicitly registered ABI configuration fixture",
+    );
     let mut controller = ShinkiEmuManagerController::open_library(
         root.to_path_buf(),
         crate::stage_renderer::FrameMailbox::new(),
@@ -40,11 +47,7 @@ pub(in crate::manager_app) fn configured_controller(
         .register_provider(move || configuration_provider(configure))
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while controller
-        .registry
-        .descriptor(PLUGIN)
-        .is_none()
-    {
+    while controller.registry.descriptor(PLUGIN).is_none() {
         controller.poll_platform().unwrap();
         assert!(
             Instant::now() < deadline,
@@ -68,9 +71,15 @@ pub(in crate::manager_app) fn configured_controller(
         .unwrap();
     controller.selected_case_id = Some("game".into());
     controller
-        .probe_choices
-        .insert("game".into(), vec![configuration_candidate()]);
-    controller.install_probe_choice("game", PLUGIN).unwrap();
+        .set_recognition(
+            "game",
+            vec![shinki_emu_manager_core::detection::EngineDetection {
+                family_id: "musica".into(),
+                format: "config.test".into(),
+                declared: None,
+            }],
+        )
+        .unwrap();
     controller
 }
 
@@ -132,7 +141,10 @@ fn form_parses_full_width_numeric_values_and_rejects_non_finite_or_wrong_enum() 
 const PLUGIN: &str = "shinki.emu.musica";
 
 fn overrides(controller: &ShinkiEmuManagerController, game_id: &str) -> Vec<ConfigEntry> {
-    controller.library.family_overrides(PLUGIN, game_id).unwrap()
+    controller
+        .library
+        .family_overrides(PLUGIN, game_id)
+        .unwrap()
 }
 
 fn field<'a>(fields: &'a [ConfigFieldViewModel], key: &str) -> &'a ConfigFieldViewModel {
@@ -146,28 +158,61 @@ fn deferred_enum_profile_reaches_native_open_and_is_consumed_only_once() {
     let native_calls = calls.clone();
     let mut app = configured_controller(root.path(), move |fixture| fixture.calls = native_calls);
     let game = app.game("game").unwrap();
-    fs::write(Path::new(&game.location).join("shinki-patch-result.json"), serde_json::to_vec(&serde_json::json!({
-        "schema": "shinki.emu.file_patch.v1",
-        "profile": { "plugin_id": PLUGIN, "configuration": { "launch_mode": "title" } }
-    })).unwrap()).unwrap();
+    fs::write(
+        Path::new(&game.location).join("shinki-patch-result.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "schema": "shinki.emu.file_patch.v1",
+            "profile": { "plugin_id": PLUGIN, "configuration": { "launch_mode": "title" } }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     let profile = shinki_emu_patch::OutputProfile {
         plugin_id: PLUGIN.into(),
         configuration: BTreeMap::from([("launch_mode".into(), "title".into())]),
         required_capabilities: 0,
     };
-    app.apply_import_profile("game", vec![configuration_candidate()], 0, &profile).unwrap();
-    assert_eq!(app.model().unwrap().game_settings.configuration_state, "unprepared");
+    app.apply_import_profile("game", vec![configuration_candidate()], 0, &profile)
+        .unwrap();
+    assert_eq!(
+        app.model().unwrap().game_settings.configuration_state,
+        "unprepared"
+    );
     app.set_host_wake(Arc::new(|| {}));
-    app.window_state = Some(WindowState { width: 1, height: 1, scale_factor: 1.0, focused: true, visible: true, suspended: false });
+    app.window_state = Some(WindowState {
+        width: 1,
+        height: 1,
+        scale_factor: 1.0,
+        focused: true,
+        visible: true,
+        suspended: false,
+    });
     app.launch("game").unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !app.active.as_ref().is_some_and(|active| active.opened) {
         app.poll_platform().unwrap();
-        assert!(Instant::now() < deadline, "native open did not complete: {}", app.diagnostic);
+        assert!(
+            Instant::now() < deadline,
+            "native open did not complete: {}",
+            app.diagnostic
+        );
         std::thread::yield_now();
     }
-    assert_eq!(calls.lock().iter().find(|call| call.name == "open").unwrap().key, "launch_mode=title");
-    assert!(app.library.app_state::<BTreeMap<String, String>>("pending-patch-configuration:game").unwrap().is_none());
+    assert_eq!(
+        calls
+            .lock()
+            .iter()
+            .find(|call| call.name == "open")
+            .unwrap()
+            .key,
+        "launch_mode=title"
+    );
+    assert!(
+        app.library
+            .app_state::<BTreeMap<String, String>>("pending-patch-configuration:game")
+            .unwrap()
+            .is_none()
+    );
     app.leave_game().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.active.is_some() {
@@ -175,10 +220,14 @@ fn deferred_enum_profile_reaches_native_open_and_is_consumed_only_once() {
         assert!(Instant::now() < deadline, "native session did not close");
         std::thread::yield_now();
     }
-    app.set_game_config("game", "launch_mode", "direct").unwrap();
+    app.set_game_config("game", "launch_mode", "direct")
+        .unwrap();
     app.prepare_game_configuration("game").unwrap();
     super::super::recognition_tests::settle(&mut app);
-    assert_eq!(overrides(&app, "game")[0].value, ConfigValue::Enum("direct".into()));
+    assert_eq!(
+        overrides(&app, "game")[0].value,
+        ConfigValue::Enum("direct".into())
+    );
 }
 
 #[test]
@@ -189,7 +238,9 @@ fn game_config_uses_saved_selection_without_a_cached_candidate() {
     let settings = controller.model().unwrap().game_settings;
     assert_eq!(settings.configuration_state, "ready");
     assert_eq!(field(&settings.fields, "launch_mode").value, "direct");
-    let model = controller.set_game_config("game", "launch_mode", "title").unwrap();
+    let model = controller
+        .set_game_config("game", "launch_mode", "title")
+        .unwrap();
     assert_eq!(
         overrides(&controller, "game"),
         [ConfigEntry {
@@ -217,7 +268,9 @@ fn game_config_uses_saved_selection_without_a_cached_candidate() {
 fn invalid_or_unknown_values_leave_storage_unchanged() {
     let root = tempfile::tempdir().unwrap();
     let mut controller = configuration_controller(root.path());
-    controller.set_game_config("game", "launch_mode", "title").unwrap();
+    controller
+        .set_game_config("game", "launch_mode", "title")
+        .unwrap();
     let before = overrides(&controller, "game");
     assert_eq!(
         controller
@@ -244,7 +297,9 @@ fn emulator_defaults_are_inherited_by_games_without_marking_them_overridden() {
     assert!(!inherited.overridden);
     assert!(overrides(&controller, "game").is_empty());
 
-    controller.reset_emulator_default(PLUGIN, "launch_mode").unwrap();
+    controller
+        .reset_emulator_default(PLUGIN, "launch_mode")
+        .unwrap();
     assert!(overrides(&controller, "").is_empty());
 }
 
@@ -266,7 +321,10 @@ fn configuration_changes_are_rejected_while_a_game_runs() {
     ];
     controller.active = None;
     for result in results {
-        assert_eq!(result.unwrap_err(), "SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE");
+        assert_eq!(
+            result.unwrap_err(),
+            "SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE"
+        );
     }
     assert!(overrides(&controller, "game").is_empty());
 }
@@ -278,8 +336,14 @@ fn custom_render_outside_the_emulator_range_is_rejected_without_storing() {
     let mut controller = configured_controller(root.path(), |fixture| {
         fixture.capabilities |= shinki_emu_abi::CAP_RENDER_EXTENT;
         fixture.render = shinki_emu_abi::RenderExtentSupport {
-            min: shinki_emu_abi::Extent { width: 320, height: 180 },
-            max: shinki_emu_abi::Extent { width: 3840, height: 2160 },
+            min: shinki_emu_abi::Extent {
+                width: 320,
+                height: 180,
+            },
+            max: shinki_emu_abi::Extent {
+                width: 3840,
+                height: 2160,
+            },
             default: shinki_emu_abi::Extent::default(),
             flags: 0,
             reserved: 0,
@@ -301,7 +365,10 @@ fn custom_render_outside_the_emulator_range_is_rejected_without_storing() {
         "SHINKI_EMU_RENDER_EXTENT_UNSUPPORTED"
     );
     let stored = controller.library.game_settings("game").unwrap().unwrap();
-    assert_eq!(stored.render, Some(RenderPreference::Preset { height: 1440 }));
+    assert_eq!(
+        stored.render,
+        Some(RenderPreference::Preset { height: 1440 })
+    );
     let model = controller
         .set_render_preference(
             "game",
@@ -317,7 +384,12 @@ fn custom_render_outside_the_emulator_range_is_rejected_without_storing() {
     assert_eq!(model.game_settings.render.max, "3840×2160");
     controller.set_render_preference("game", None).unwrap();
     assert_eq!(
-        controller.library.game_settings("game").unwrap().unwrap().render,
+        controller
+            .library
+            .game_settings("game")
+            .unwrap()
+            .unwrap()
+            .render,
         None
     );
 }
@@ -354,7 +426,9 @@ fn emulator_render_default_is_validated_and_followed_by_games() {
         ..settings
     };
     assert_eq!(
-        controller.effective_render_preference(PLUGIN, &pinned).unwrap(),
+        controller
+            .effective_render_preference(PLUGIN, &pinned)
+            .unwrap(),
         RenderPreference::Default
     );
 }
@@ -399,13 +473,19 @@ unsafe extern "C" fn validate_palette(path: abi::Bytes, error: *mut abi::Error) 
             .map(Path::new)
             .filter(|path| path.is_absolute())
             .and_then(|path| fs::read_to_string(path).ok())
-            .and_then(|text| text.strip_prefix('#').and_then(|hex| u32::from_str_radix(hex, 16).ok()))
+            .and_then(|text| {
+                text.strip_prefix('#')
+                    .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            })
             .is_some_and(|color| color <= 0xffffff);
     if valid {
         abi::OK
     } else {
         if let Some(error) = unsafe { error.as_mut() } {
-            error.set("SHINKI_EMU_TEST_PALETTE", "expected a hexadecimal RGB color");
+            error.set(
+                "SHINKI_EMU_TEST_PALETTE",
+                "expected a hexadecimal RGB color",
+            );
         }
         abi::INVALID_ARGUMENT
     }
@@ -423,21 +503,30 @@ fn config_path_picker_waits_for_the_core_before_overwriting_the_saved_path() {
     assert_eq!(pick.filter.unwrap().extensions, ["pal"]);
 
     let (wake, woken) = crossbeam_channel::unbounded();
-    controller.set_host_wake(Arc::new(move || { let _ = wake.send(()); }));
+    controller.set_host_wake(Arc::new(move || {
+        let _ = wake.send(());
+    }));
     let valid = root.path().join("game").join("valid.pal");
     fs::write(&valid, "#112233").unwrap();
-    controller.set_config_path("game", "palette_file", &valid).unwrap();
+    controller
+        .set_config_path("game", "palette_file", &valid)
+        .unwrap();
     assert!(overrides(&controller, "game").is_empty());
     pump_until(&mut controller, &woken, |c| c.pending_config_path.is_none());
     let accepted = overrides(&controller, "game");
-    assert_eq!(accepted, [ConfigEntry {
-        id: "palette_file".into(),
-        value: ConfigValue::String("valid.pal".into()),
-    }]);
+    assert_eq!(
+        accepted,
+        [ConfigEntry {
+            id: "palette_file".into(),
+            value: ConfigValue::String("valid.pal".into()),
+        }]
+    );
 
     let invalid = root.path().join("invalid.pal");
     fs::write(&invalid, "not a palette").unwrap();
-    controller.set_config_path("game", "palette_file", &invalid).unwrap();
+    controller
+        .set_config_path("game", "palette_file", &invalid)
+        .unwrap();
     pump_until(&mut controller, &woken, |c| c.pending_config_path.is_none());
     assert_eq!(overrides(&controller, "game"), accepted);
     let fields = controller.game_config_fields("game").unwrap();
@@ -453,11 +542,16 @@ fn config_path_picker_preserves_v3_paths_without_optional_metadata() {
 
     let arbitrary_file = root.path().join("game").join("unfiltered.data");
     fs::write(&arbitrary_file, "no format to check").unwrap();
-    controller.set_config_path("game", "palette_file", &arbitrary_file).unwrap();
-    assert_eq!(overrides(&controller, "game"), [ConfigEntry {
-        id: "palette_file".into(),
-        value: ConfigValue::String("unfiltered.data".into()),
-    }]);
+    controller
+        .set_config_path("game", "palette_file", &arbitrary_file)
+        .unwrap();
+    assert_eq!(
+        overrides(&controller, "game"),
+        [ConfigEntry {
+            id: "palette_file".into(),
+            value: ConfigValue::String("unfiltered.data".into()),
+        }]
+    );
 }
 
 #[test]
@@ -467,7 +561,11 @@ fn gamepad_changes_persist_and_game_overrides_copy_the_global_mapping() {
         let mut controller = configuration_controller(root.path());
         controller.set_gamepad_binding("south", "space").unwrap();
         controller.set_gamepad_deadzone("high").unwrap();
-        assert!(controller.set_gamepad_binding("south", "not-a-key").is_err());
+        assert!(
+            controller
+                .set_gamepad_binding("south", "not-a-key")
+                .is_err()
+        );
         assert!(controller.set_gamepad_deadzone("huge").is_err());
         let model = controller.set_game_input_override("game", true).unwrap();
         assert!(model.game_settings.input_override);
@@ -492,7 +590,10 @@ fn gamepad_changes_persist_and_game_overrides_copy_the_global_mapping() {
     let game = controller.game_input_mapping("game").unwrap();
     assert_eq!(game.gamepad[&GamepadInput::South], "enter");
     controller.reset_gamepad_bindings().unwrap();
-    assert_eq!(controller.input_mapping().gamepad, default_vn_preset().gamepad);
+    assert_eq!(
+        controller.input_mapping().gamepad,
+        default_vn_preset().gamepad
+    );
     controller.set_game_input_override("game", false).unwrap();
     assert_eq!(
         controller.game_input_mapping("game").unwrap(),
@@ -509,40 +610,88 @@ fn filter_changes_keep_the_last_accepted_chain_after_activation_failure() {
     let mut controller = configuration_controller(root.path());
     let mut applied = |_: &FilterSettings| Ok(FilterApplyState::Applied);
     let mut defer = |_: &FilterSettings| Ok(FilterApplyState::Deferred);
-    controller.set_filter_preset("sharpen", &mut applied).unwrap();
-    controller.set_filter_parameter("filter.strength", "0.6", &mut applied).unwrap();
+    controller
+        .set_filter_preset("sharpen", &mut applied)
+        .unwrap();
+    controller
+        .set_filter_parameter("filter.strength", "0.6", &mut applied)
+        .unwrap();
     let saved = controller.library.filter_settings().unwrap().unwrap();
 
-    assert!(controller.set_filter_parameter("filter.strength", "0.8", &mut |_| {
-        Err("SHINKI_EMU_FILTER_COMPILE: rejected".into())
-    }).is_err());
+    assert!(
+        controller
+            .set_filter_parameter("filter.strength", "0.8", &mut |_| {
+                Err("SHINKI_EMU_FILTER_COMPILE: rejected".into())
+            })
+            .is_err()
+    );
     assert_eq!(controller.filter_settings, saved);
-    assert_eq!(controller.library.filter_settings().unwrap().unwrap(), saved);
+    assert_eq!(
+        controller.library.filter_settings().unwrap().unwrap(),
+        saved
+    );
 
-    controller.edit_filter_chain(FilterChainEdit::Add("scale2x"), &mut defer).unwrap();
-    controller.edit_filter_chain(FilterChainEdit::Move { from: 1, to: 0 }, &mut defer).unwrap();
-    assert_eq!(controller.filter_settings.stages, [
-        FilterStage::Scale2x, FilterStage::Sharpen { strength: 0.6 },
-    ]);
+    controller
+        .edit_filter_chain(FilterChainEdit::Add("scale2x"), &mut defer)
+        .unwrap();
+    controller
+        .edit_filter_chain(FilterChainEdit::Move { from: 1, to: 0 }, &mut defer)
+        .unwrap();
+    assert_eq!(
+        controller.filter_settings.stages,
+        [FilterStage::Scale2x, FilterStage::Sharpen { strength: 0.6 },]
+    );
     assert_eq!(controller.filter_selected_stage, 0);
-    assert!(controller.finish_filter_activation(false).unwrap().is_some());
+    assert!(
+        controller
+            .finish_filter_activation(false)
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(controller.filter_settings, saved);
-    assert_eq!(controller.library.filter_settings().unwrap().unwrap(), saved);
+    assert_eq!(
+        controller.library.filter_settings().unwrap().unwrap(),
+        saved
+    );
 
-    controller.edit_filter_chain(FilterChainEdit::Add("scale"), &mut applied).unwrap();
-    controller.set_filter_parameter("filter.scale", "1.5", &mut applied).unwrap();
-    assert!(controller.set_filter_parameter("filter.scale", "9", &mut applied).is_err());
-    controller.edit_filter_chain(FilterChainEdit::Select(0), &mut applied).unwrap();
+    controller
+        .edit_filter_chain(FilterChainEdit::Add("scale"), &mut applied)
+        .unwrap();
+    controller
+        .set_filter_parameter("filter.scale", "1.5", &mut applied)
+        .unwrap();
+    assert!(
+        controller
+            .set_filter_parameter("filter.scale", "9", &mut applied)
+            .is_err()
+    );
+    controller
+        .edit_filter_chain(FilterChainEdit::Select(0), &mut applied)
+        .unwrap();
     controller.reset_filter_parameters(&mut applied).unwrap();
-    assert_eq!(controller.filter_settings.stages, [
-        FilterStage::Sharpen { strength: 0.35 }, FilterStage::Scale { scale: 1.5 },
-    ]);
-    controller.edit_filter_chain(FilterChainEdit::Remove(0), &mut applied).unwrap();
+    assert_eq!(
+        controller.filter_settings.stages,
+        [
+            FilterStage::Sharpen { strength: 0.35 },
+            FilterStage::Scale { scale: 1.5 },
+        ]
+    );
+    controller
+        .edit_filter_chain(FilterChainEdit::Remove(0), &mut applied)
+        .unwrap();
     assert_eq!(controller.filter_selected_stage, 0);
-    controller.set_filter_preset("anime4k", &mut applied).unwrap();
-    assert_eq!(controller.library.filter_settings().unwrap().unwrap().stages, [
-        FilterStage::LegacyAnime4k,
-    ]);
+    controller
+        .set_filter_preset("anime4k", &mut applied)
+        .unwrap();
+    assert_eq!(
+        controller
+            .library
+            .filter_settings()
+            .unwrap()
+            .unwrap()
+            .stages,
+        [FilterStage::LegacyAnime4k,]
+    );
 }
 
 fn install_preset(controller: &mut ShinkiEmuManagerController, configuration: &str) {
@@ -610,7 +759,10 @@ fn recommended_configuration_with_unknown_field_restores_overrides() {
         .set_game_config("game", "launch_mode", "title")
         .unwrap();
     let before = overrides(&controller, "game");
-    install_preset(&mut controller, r#"{"launch_mode":"direct","zz_unknown_field":"1"}"#);
+    install_preset(
+        &mut controller,
+        r#"{"launch_mode":"direct","zz_unknown_field":"1"}"#,
+    );
     assert_eq!(
         controller.apply_recommended_config("game").unwrap_err(),
         "SHINKI_EMU_PRESET_INVALID"
@@ -666,16 +818,27 @@ fn assert_configurable(controller: &mut ShinkiEmuManagerController, south: &str)
         .unwrap();
     controller.set_game_emulator("game", PLUGIN).unwrap();
     controller
-        .set_render_preference("game", Some(shinki_emu_manager_core::RenderPreference::Adaptive))
+        .set_render_preference(
+            "game",
+            Some(shinki_emu_manager_core::RenderPreference::Adaptive),
+        )
         .unwrap();
     controller.set_gamepad_binding("south", south).unwrap();
     controller.select_case("game").unwrap();
     assert_eq!(overrides(controller, "game").len(), 1);
     assert_eq!(
-        controller.library.game_settings("game").unwrap().unwrap().render,
+        controller
+            .library
+            .game_settings("game")
+            .unwrap()
+            .unwrap()
+            .render,
         Some(shinki_emu_manager_core::RenderPreference::Adaptive)
     );
-    assert_eq!(controller.input_mapping().gamepad[&GamepadInput::South], south);
+    assert_eq!(
+        controller.input_mapping().gamepad[&GamepadInput::South],
+        south
+    );
 }
 
 enum Leave {
@@ -693,14 +856,19 @@ fn configuration_follows_leaving(leave: Leave) {
     let woken = launch_fixture(&mut controller);
     if !matches!(leave, Leave::Opening) {
         pump_until(&mut controller, &woken, |controller| {
-            controller.active.as_ref().is_some_and(|active| active.opened)
+            controller
+                .active
+                .as_ref()
+                .is_some_and(|active| active.opened)
         });
         assert_eq!(
             controller.input_mapping().gamepad[&GamepadInput::South],
             "enter"
         );
         assert_eq!(
-            controller.set_game_config("game", "launch_mode", "title").unwrap_err(),
+            controller
+                .set_game_config("game", "launch_mode", "title")
+                .unwrap_err(),
             "SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE"
         );
     }
@@ -715,7 +883,9 @@ fn configuration_follows_leaving(leave: Leave) {
         controller.refresh_library().unwrap_err(),
         "SHINKI_EMU_SESSION_CLOSING"
     );
-    pump_until(&mut controller, &woken, |controller| controller.active.is_none());
+    pump_until(&mut controller, &woken, |controller| {
+        controller.active.is_none()
+    });
     assert_configurable(&mut controller, "enter");
 }
 

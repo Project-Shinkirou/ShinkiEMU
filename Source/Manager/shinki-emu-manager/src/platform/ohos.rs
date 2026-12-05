@@ -71,6 +71,7 @@ type InputHandler = Rc<dyn Fn(Option<u64>, FamilyEvent) -> bool>;
 struct AbilityDirectories {
     files: Arc<str>,
     cache: Arc<str>,
+    receipt: super::bundle_receipt::Receipt,
 }
 
 static EVENTS: OnceLock<mpsc::Sender<Event>> = OnceLock::new();
@@ -504,9 +505,12 @@ unsafe extern "C" fn shinki_ohos_pick_result(id: u32, path: *const c_char, error
 ///
 /// # Safety
 /// `files` and `cache` are NUL-terminated strings valid for this call.
+/// `receipt` points to `receipt_len` bytes read from the installed HAP rawfile.
 pub unsafe fn start(
     files: *const c_char,
     cache: *const c_char,
+    receipt: *const u8,
+    receipt_len: usize,
     stack_bytes: usize,
     run: fn() -> Result<(), Box<dyn std::error::Error>>,
 ) {
@@ -527,12 +531,32 @@ pub unsafe fn start(
         report_startup_error("SHINKI_EMU_OHOS_CONTEXT_PATH: invalid Ability directory");
         return;
     };
+    use super::bundle_receipt;
+    if receipt.is_null()
+        || receipt_len == 0
+        || receipt_len as u64 > bundle_receipt::RECEIPT_MAX_BYTES
+    {
+        report_startup_error(&bundle_receipt::invalid("missing signed HAP receipt"));
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(receipt, receipt_len) };
+    let receipt = match bundle_receipt::parse_receipt(bytes) {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            report_startup_error(&error);
+            return;
+        }
+    };
     if let Err(error) = tempfile::tempfile_in(Path::new(cache.as_ref())) {
         report_startup_error(&format!("SHINKI_EMU_OHOS_CACHE: {error}"));
         return;
     }
     if DIRECTORIES
-        .set(AbilityDirectories { files, cache })
+        .set(AbilityDirectories {
+            files,
+            cache,
+            receipt,
+        })
         .is_err()
     {
         return;
@@ -697,31 +721,20 @@ pub(super) fn bundled_resource_dir() -> Option<PathBuf> {
     Some(files_directory().ok()?.join("bundled"))
 }
 
+pub(super) fn verified_bundled_cores()
+-> Result<Vec<super::bundle_receipt::VerifiedBundledCore>, String> {
+    bundled::discover()
+}
+
 pub mod bundled {
     use super::{CStr, Path, PathBuf, c_void};
+    use crate::platform::bundle_receipt::{self, VerifiedBundledCore};
     use crate::platform::ohos_bundle_path;
     use shinki_emu_manager_core::LoadedFamilyPlugin;
     use std::os::unix::ffi::OsStringExt;
 
-    const CORES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/ohos-hap-cores.rs"));
     const BUNDLE_CODE: &str = "/data/storage/el1/bundle";
     const ARCHIVE_LIBS: &str = concat!("libs/", env!("SHINKI_EMU_OHOS_ABI"), "/");
-
-    pub fn configured_cores() -> &'static [(&'static str, &'static str)] {
-        CORES
-    }
-
-    fn basename(plugin_id: &str) -> Option<&'static str> {
-        CORES
-            .iter()
-            .find(|(id, _)| *id == plugin_id)
-            .map(|&(_, name)| name)
-    }
-
-    pub fn manifest_dir(plugin_id: &str) -> Option<PathBuf> {
-        basename(plugin_id)?;
-        Some(super::bundled_resource_dir()?.join("cores").join(plugin_id))
-    }
 
     fn image_path(address: *const c_void) -> Option<PathBuf> {
         let mut image = std::mem::MaybeUninit::<libc::Dl_info>::uninit();
@@ -738,19 +751,82 @@ pub mod bundled {
         )
     }
 
-    /// Resolve a compiled-in basename beside this installed Manager image.
-    /// Discovery resolves provenance without running any core code.
-    pub fn library(plugin_id: &str) -> Option<PathBuf> {
-        let basename = basename(plugin_id)?;
-        let manager = image_path(library as *const c_void)?;
-        ohos_bundle_path::resolve(Path::new(BUNDLE_CODE), &manager, ARCHIVE_LIBS, basename)
+    /// Resolve solely beside the installed Manager image, without loading any core.
+    pub(super) fn discover() -> Result<Vec<VerifiedBundledCore>, String> {
+        let receipt = &super::DIRECTORIES
+            .get()
+            .ok_or_else(|| bundle_receipt::invalid("missing installed HAP receipt"))?
+            .receipt;
+        if receipt.cores.is_empty() {
+            return Ok(Vec::new());
+        }
+        let root = super::bundled_resource_dir()
+            .ok_or_else(|| bundle_receipt::invalid("missing extracted HAP resources"))?;
+        let manager = image_path(discover as *const c_void)
+            .ok_or_else(|| bundle_receipt::invalid("cannot locate installed Manager image"))?;
+        receipt
+            .cores
+            .iter()
+            .map(|entry| {
+                let basename = entry
+                    .library
+                    .strip_prefix(ARCHIVE_LIBS)
+                    .ok_or_else(|| bundle_receipt::invalid("wrong HAP library ABI path"))?;
+                let library = ohos_bundle_path::resolve(
+                    Path::new(BUNDLE_CODE),
+                    &manager,
+                    ARCHIVE_LIBS,
+                    basename,
+                )
+                .ok_or_else(|| bundle_receipt::invalid("core path is outside the installed HAP"))?;
+                let actual = if let Some((hap, member)) =
+                    library.to_str().and_then(|path| path.split_once("!/"))
+                {
+                    let file = std::fs::File::open(hap).map_err(bundle_receipt::invalid)?;
+                    let mut archive =
+                        zip::ZipArchive::new(file).map_err(bundle_receipt::invalid)?;
+                    if archive.has_duplicate_names() {
+                        return Err(bundle_receipt::invalid("duplicate installed HAP entries"));
+                    }
+                    let image = archive.by_name(member).map_err(bundle_receipt::invalid)?;
+                    if !image.is_file() || image.is_symlink() {
+                        return Err(bundle_receipt::invalid(
+                            "invalid installed HAP library member",
+                        ));
+                    }
+                    bundle_receipt::digest(image)?
+                } else {
+                    bundle_receipt::digest(
+                        std::fs::File::open(&library).map_err(bundle_receipt::invalid)?,
+                    )?
+                };
+                if actual != entry.sha256 {
+                    return Err(bundle_receipt::invalid(format!(
+                        "changed HAP image for {}",
+                        entry.package_id
+                    )));
+                }
+                bundle_receipt::verify_sidecar(&root, entry, library, &receipt.target)
+            })
+            .collect()
     }
 
     pub fn load(package_id: &str, plugin_id: &str) -> Result<LoadedFamilyPlugin, String> {
         let directories = super::DIRECTORIES
             .get()
             .ok_or("SHINKI_EMU_OHOS_CONTEXT_MISSING")?;
-        let path = library(package_id).ok_or("SHINKI_EMU_OHOS_BUNDLED_CORE_ORIGIN")?;
+        let core = discover()?
+            .into_iter()
+            .find(|core| {
+                core.package_id == package_id
+                    && core
+                        .runtime
+                        .implementations
+                        .iter()
+                        .any(|entry| entry.plugin_id == plugin_id)
+            })
+            .ok_or("SHINKI_EMU_OHOS_BUNDLED_CORE_ORIGIN")?;
+        let path = core.library;
         // An absolute installed path skips basename search (env, RPATH and
         // inherited namespaces). The caller's existing namespace still applies.
         // OpenHarmony resolves DT_NEEDED in that namespace; package verification

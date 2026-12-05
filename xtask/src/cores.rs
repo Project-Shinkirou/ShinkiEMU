@@ -204,7 +204,6 @@ impl Inventory {
             targets: t.targets,
         };
         result.validate()?;
-        crate::apple::ios_frameworks::validate_inventory(&result)?;
         Ok(result)
     }
     fn validate(&self) -> Result<()> {

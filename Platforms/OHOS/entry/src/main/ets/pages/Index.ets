@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import manager from 'libshinki_emu_manager.so';
-import { extractBundled, listen, reportConfiguration } from '../bridge/ManagerBridge';
+import { extractBundled, listen, reportConfiguration, startManager } from '../bridge/ManagerBridge';
 
 // OH_NativeXComponent_KeyCode KEY_BACK; the Manager maps it to Escape.
 const KEY_BACK = 2;
@@ -38,7 +38,7 @@ struct Index {
     }
     try {
       // Set up the native event queue before mounting the XComponent.
-      manager.start(this.context.filesDir, this.context.cacheDir);
+      startManager(this.context);
       reportConfiguration(this.context.config.colorMode);
       this.ready = true;
     } catch (error) {

@@ -57,6 +57,13 @@ pub enum MetadataCommand {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    /// Build the v2 runtime feed, without publishing legacy core packages.
+    BuildRuntime {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
     /// Resolve an installable published core without downloading or publishing it.
     ResolveCore {
         #[arg(long)]
@@ -77,6 +84,8 @@ pub enum MetadataCommand {
         event: PathBuf,
         #[arg(long)]
         out: PathBuf,
+        #[arg(long)]
+        root: Option<PathBuf>,
     },
 }
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -99,7 +108,9 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
         }
         MetadataCommand::Validate { root } => {
             let root = resolve_metadata_root(root.as_deref())?;
-            collect(&root, 0, true)?;
+            let catalog = runtime_catalog(&root)?;
+            collect_snapshot(&root, 0, true, &catalog, false)?;
+            collect_snapshot(&root, 0, false, &catalog, true)?;
             Ok(())
         }
         MetadataCommand::ResolveCore {
@@ -121,34 +132,88 @@ pub fn run(cmd: MetadataCommand) -> Result<()> {
             println!("{}", serde_json::to_string(entry)?);
             Ok(())
         }
-        MetadataCommand::Build { out, root } => {
-            let root = resolve_metadata_root(root.as_deref())?;
-            let (commit, timestamp) = revision(&root)?;
-            let mut files = collect(&root, timestamp, true)?;
-            let index = MetadataIndex {
-                schema: METADATA_INDEX_SCHEMA_VERSION.into(),
-                generated_at_unix_ms: timestamp,
-                source_commit: commit,
-                files: files
-                    .iter()
-                    .map(|(p, b)| IndexedFile {
-                        path: p.clone(),
-                        sha256: digest(b),
-                        size: b.len() as u64,
-                    })
-                    .collect(),
-            };
-            index.validate()?;
-            files.insert("index.json".into(), pretty(&index)?);
-            write_new_tree(&out, &files)
-        }
+        MetadataCommand::Build { out, root } => build_snapshot(&out, root.as_deref(), false),
+        MetadataCommand::BuildRuntime { out, root } => build_snapshot(&out, root.as_deref(), true),
         MetadataCommand::Intake {
             kind,
             repo,
             event,
             out,
-        } => intake(kind, &repo, &event, &out),
+            root,
+        } => intake::intake_with_root(kind, &repo, &event, &out, root.as_deref()),
     }
+}
+
+fn build_snapshot(out: &Path, root: Option<&Path>, runtime: bool) -> Result<()> {
+    let root = resolve_metadata_root(root)?;
+    let (commit, timestamp) = revision(&root)?;
+    let mut files = if runtime {
+        collect_runtime(&root, timestamp, true)?
+    } else {
+        collect(&root, timestamp, true)?
+    };
+    let index = MetadataIndex {
+        schema: METADATA_INDEX_SCHEMA_VERSION.into(),
+        generated_at_unix_ms: timestamp,
+        source_commit: commit,
+        files: files
+            .iter()
+            .map(|(p, b)| IndexedFile {
+                path: p.clone(),
+                sha256: digest(b),
+                size: b.len() as u64,
+            })
+            .collect(),
+    };
+    index.validate()?;
+    files.insert("index.json".into(), pretty(&index)?);
+    write_new_tree(out, &files)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeProducer {
+    repo: String,
+}
+
+fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
+    let mut producers = BTreeMap::new();
+    for (path, producer) in entries::<RuntimeProducer>(root, "engines/producers")? {
+        ensure!(
+            official_repo_name(&producer.repo).is_some(),
+            "invalid producer repository: {path}"
+        );
+        let id = path
+            .strip_prefix("engines/producers/")
+            .and_then(|name| name.strip_suffix(".json"))
+            .filter(|id| is_core_id(id))
+            .context("invalid runtime producer path")?;
+        ensure!(
+            producers.insert(id.to_owned(), producer.repo).is_none(),
+            "duplicate producer: {path}"
+        );
+    }
+    let mut catalog = CoreRepository {
+        schema: CORE_REPOSITORY_SCHEMA.into(),
+        entries: Vec::new(),
+    };
+    for (path, row) in entries::<RuntimeRelease>(root, "engines/runtime-cores")? {
+        let repo = producers
+            .get(&row.plugin_id)
+            .with_context(|| format!("no reviewed producer: {path}"))?;
+        row.validate_official(repo)
+            .with_context(|| format!("invalid official release: {path}"))?;
+        ensure!(
+            path == format!(
+                "engines/runtime-cores/{}/{}/{}.json",
+                row.plugin_id, row.platform, row.version
+            ),
+            "runtime release path/content mismatch: {path}"
+        );
+        catalog.entries.push(row);
+    }
+    catalog.validate()?;
+    Ok(catalog)
 }
 fn pretty(value: &impl Serialize) -> Result<Vec<u8>> {
     let mut b = serde_json::to_vec_pretty(value)?;
@@ -257,6 +322,25 @@ fn publication_inventory() -> Result<Inventory> {
     Inventory::load(root).context("loading the metadata publication core inventory")
 }
 fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String, Vec<u8>>> {
+    collect_snapshot(root, timestamp, schemas, &runtime_catalog(root)?, false)
+}
+
+fn collect_runtime(
+    root: &Path,
+    timestamp: i64,
+    schemas: bool,
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    let catalog = runtime_catalog(root)?;
+    collect_snapshot(root, timestamp, schemas, &catalog, true)
+}
+
+fn collect_snapshot(
+    root: &Path,
+    timestamp: i64,
+    schemas: bool,
+    runtime: &CoreRepository,
+    publish_runtime: bool,
+) -> Result<BTreeMap<String, Vec<u8>>> {
     let metadata_root = fs::symlink_metadata(root)?;
     ensure!(
         metadata_root.is_dir()
@@ -280,6 +364,25 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         }
     }
     let inventory = publication_inventory()?;
+    let runtime_ids: BTreeSet<&str> = runtime
+        .entries
+        .iter()
+        .flat_map(|row| {
+            std::iter::once(row.plugin_id.as_str()).chain(
+                row.runtime
+                    .implementations
+                    .iter()
+                    .map(|item| item.plugin_id.as_str()),
+            )
+        })
+        .collect();
+    let check_plugin = |id: &str| -> Result<bool> {
+        match inventory.core_for_plugin(id) {
+            Ok(_) => Ok(true),
+            Err(_) if runtime_ids.contains(id) => Ok(publish_runtime),
+            Err(error) => Err(error),
+        }
+    };
     let mut compatibility = CompatibilityDatabase {
         schema: COMPATIBILITY_SCHEMA_VERSION.into(),
         generated_at_unix_ms: timestamp,
@@ -287,7 +390,9 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
     };
     for (path, e) in entries::<CompatibilityEntry>(root, "compatibility/entries")? {
         e.validate()?;
-        inventory.core_for_plugin(&e.emulator)?;
+        if !check_plugin(&e.emulator)? {
+            continue;
+        }
         ensure!(
             path == compat_path(&e),
             "compatibility path/content mismatch: {path}"
@@ -317,7 +422,9 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
     };
     for (path, p) in entries::<Preset>(root, "engines/presets")? {
         p.validate()?;
-        inventory.core_for_plugin(&p.emulator)?;
+        if !check_plugin(&p.emulator)? {
+            continue;
+        }
         ensure!(
             path == format!(
                 "engines/presets/{}/{}/{}.json",
@@ -367,10 +474,18 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
         schema: PATCH_CATALOG_SCHEMA_VERSION.into(),
         entries: Vec::new(),
     };
-    for (path, p) in entries::<PatchCatalogEntry>(root, "patches/entries")? {
+    for (path, mut p) in entries::<PatchCatalogEntry>(root, "patches/entries")? {
         p.validate()?;
-        for id in &p.emulators {
-            inventory.core_for_plugin(id)?;
+        p.emulators = p
+            .emulators
+            .into_iter()
+            .map(|id| check_plugin(&id).map(|keep| keep.then_some(id)))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        if p.emulators.is_empty() {
+            continue;
         }
         ensure!(
             path == format!("patches/entries/{}.json", p.id),
@@ -408,7 +523,10 @@ fn collect(root: &Path, timestamp: i64, schemas: bool) -> Result<BTreeMap<String
             read(&root.join("legacy/patches/catalog.json"))?,
         ),
     ]);
-    if let Some(cores_v3) = cores_v3 {
+    if publish_runtime {
+        files.remove("cores-v2.json");
+        files.insert("cores.json".into(), pretty(runtime)?);
+    } else if let Some(cores_v3) = cores_v3 {
         files.insert("cores-v3.json".into(), cores_v3);
     }
     let mut script_paths = Vec::new();
@@ -531,6 +649,7 @@ fn write_new_tree(out: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
     result
 }
 mod intake;
+#[cfg(test)]
 use intake::intake;
 
 #[cfg(test)]
@@ -549,6 +668,52 @@ mod tests {
         .unwrap();
         fs::write(path.join("legacy/patches/catalog.json"), b"[]").unwrap();
     }
+
+    #[test]
+    fn runtime_release_requires_its_reviewed_repository_and_stays_out_of_v1() {
+        let temp = crate::temporary::directory().unwrap();
+        let root_path = temp.path();
+        root(root_path);
+        let legacy = collect(root_path, 0, true).unwrap();
+        let relative = "engines/runtime-cores/demo.fvp/windows-x86_64/1.0.0.json";
+        let release = root_path.join(relative);
+        fs::create_dir_all(release.parent().unwrap()).unwrap();
+        let repository = "https://github.com/Project-Shinkirou/demo";
+        let row = json!({
+            "plugin_id":"demo.fvp", "version":"1.0.0", "abi":"shinki.emu.native.c.v3",
+            "platform":"windows-x86_64", "url":format!("{repository}/releases/download/1.0.0/demo.zip"),
+            "size":1, "sha256":"a".repeat(64), "license":"MIT", "release_tag":"1.0.0", "repo":repository,
+            "runtime":{"display_name":"Demo", "target":"x86_64-pc-windows-msvc", "android_context":"optional",
+                       "implementations":[{"plugin_id":"demo.fvp", "family_id":"fvp"}]}
+        });
+        fs::write(&release, pretty(&row).unwrap()).unwrap();
+        assert!(
+            collect_runtime(root_path, 0, true)
+                .unwrap_err()
+                .to_string()
+                .contains("no reviewed producer")
+        );
+        let producer = root_path.join("engines/producers/demo.fvp.json");
+        fs::create_dir_all(producer.parent().unwrap()).unwrap();
+        fs::write(
+            &producer,
+            pretty(&json!({"repo":"https://github.com/Project-Shinkirou/other"})).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            collect_runtime(root_path, 0, true)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid official release")
+        );
+        fs::write(&producer, pretty(&json!({"repo":repository})).unwrap()).unwrap();
+        let runtime = collect_runtime(root_path, 0, true).unwrap();
+        let catalog = parse_core_repository(&runtime["cores.json"]).unwrap();
+        assert_eq!(catalog.entries[0].plugin_id, "demo.fvp");
+        assert!(!runtime.contains_key("cores-v2.json"));
+        assert_eq!(legacy, collect(root_path, 0, true).unwrap());
+    }
+
     fn event(path: &Path, platform: &str, core: &str) {
         let body = format!(
             "### VNDB vID\r\n\r\nv1\r\n### VNDB rID\r\nr2\r\n### Core\r\n{core}\r\n### Status\r\nflawed\r\n### Platform\r\n{platform}\r\n### Architecture\r\nx86_64\r\n### Variant\r\ndesktop\r\n### Core version\r\n0.1.0\r\n### Manager version\r\n0.1.0\r\n### Notes / reproduction\r\n_No response_\r\n"

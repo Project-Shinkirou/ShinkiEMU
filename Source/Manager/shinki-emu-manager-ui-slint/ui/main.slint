@@ -6,13 +6,13 @@ import { Icons } from "./icons.slint";
 import {
     AdapterSource, Appearance, Choice, App, Network, SelfUpdate, GameCard, Library, SelectedGame, CompatInfo, PlaySession,
     MatchReview, BangumiProgress, Selection, ConfigField, GamepadBinding, Recipe, PatchState,
-    PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreBatch, Logs,
+    PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreSource, CoreReplacement, CoreBatch, Logs,
     Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, Performance, PerformanceStats, FilterPerfRow, EngineAction, Session, Onboarding,
     StoreGame, StoreDepot, StoreTransfer, Store,
 } from "./globals.slint";
 import { NoticeStack, SnackbarHost } from "./components/notices.slint";
 import { UpdateBanner } from "./components/update-banner.slint";
-import { LogsOverlay, EngineModal, FatalOverlay } from "./components/dialogs.slint";
+import { LogsOverlay, EngineModal, FatalOverlay, CoreReplacementDialog } from "./components/dialogs.slint";
 import { LibraryImportDialog, OpticalDiscDialog } from "./components/library-scan.slint";
 import { CompactRail } from "./components/compact-rail.slint";
 import { LibraryPage } from "./pages/library.slint";
@@ -31,7 +31,7 @@ export {
     MaterialWindowAdapter,
     AdapterSource, Appearance, Choice, App, Network, SelfUpdate, GameCard, Library, SelectedGame, CompatInfo, PlaySession,
     MatchReview, BangumiProgress, Selection, ConfigField, GamepadBinding, Recipe, PatchState,
-    PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreBatch, Logs,
+    PatchGame, Patch, RenderState, TranslationForm, TranslationProvider, ProviderEditor, Excluded, Settings, GameSettings, CoreInfo, CoreSource, CoreReplacement, CoreBatch, Logs,
     Cores, Notice, Notices, Dialogs, Filters, FilterStageItem, Performance, PerformanceStats, FilterPerfRow, EngineAction, Session, Onboarding,
     StoreGame, StoreDepot, StoreTransfer, Store,
 }
@@ -62,7 +62,8 @@ export component ManagerWindow inherits MaterialWindow {
     property <bool> importing: Library.prepare-state == "importing";
     property <bool> show-import-dialog: root.importing && !root.onboarding && !Session.active
         && !Logs.open && !Dialogs.modal-active && !Dialogs.fatal-active
-        && !ProviderEditor.open && ProviderEditor.confirm-delete.id == "";
+        && !ProviderEditor.open && ProviderEditor.confirm-delete.id == ""
+        && Cores.pending-replacement.package-id == "";
     property <bool> import-cancel-requested;
     changed importing => {
         if !root.importing {
@@ -153,6 +154,10 @@ export component ManagerWindow inherits MaterialWindow {
     changed optical-open => {
         if !root.optical-open && !root.show-import-dialog { keys.focus(); }
     }
+    property <bool> replacement-open: Cores.pending-replacement.package-id != "" && !root.onboarding && !Session.active;
+    changed replacement-open => {
+        if !root.replacement-open && !root.show-import-dialog && !root.optical-open { keys.focus(); }
+    }
     property <float> watch-pointer-x: Session.pointer-x;
     changed watch-pointer-x => { Session.pointer-state-changed(); }
     property <float> watch-pointer-y: Session.pointer-y;
@@ -203,6 +208,7 @@ export component ManagerWindow inherits MaterialWindow {
         root.nav-driven = false;
         if App.page != "cores" {
             Cores.detail-open = false;
+            Cores.sources-open = false;
         }
         Settings.cancel-capture();
         GameSettings.cancel-capture();
@@ -249,9 +255,10 @@ export component ManagerWindow inherits MaterialWindow {
                 return accept;
             }
             if (event.text == Key.Escape || event.text == Key.Back)
-                && App.page == "cores" && Cores.detail-open
-                && !Logs.open && !Dialogs.modal-active && !Dialogs.fatal-active && !Session.active {
+                && App.page == "cores" && (Cores.detail-open || Cores.sources-open)
+                && !Logs.open && !Dialogs.modal-active && !Dialogs.fatal-active && !Session.active && !root.replacement-open {
                 Cores.detail-open = false;
+                Cores.sources-open = false;
                 return accept;
             }
             if event.text != Key.Back {
@@ -280,6 +287,10 @@ export component ManagerWindow inherits MaterialWindow {
             }
             if root.optical-open {
                 Library.close-optical();
+                return accept;
+            }
+            if root.replacement-open {
+                Cores.cancel-replacement();
                 return accept;
             }
             if Dialogs.modal-active {
@@ -492,6 +503,14 @@ export component ManagerWindow inherits MaterialWindow {
             width: root.usable-width;
             height: root.usable-height;
             OpticalDiscDialog { width: parent.width; height: parent.height; }
+        }
+
+        if root.replacement-open : FadeIn {
+            x: root.usable-x;
+            y: root.usable-y;
+            width: root.usable-width;
+            height: root.usable-height;
+            CoreReplacementDialog { width: parent.width; height: parent.height; }
         }
 
         if logs-motion.present : LogsOverlay {

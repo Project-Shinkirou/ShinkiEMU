@@ -1,5 +1,5 @@
-/** Starts the Manager once per process with the Ability's private directories. */
-export const start: (filesDir: string, cacheDir: string) => void;
+/** Starts the Manager with the Ability's private directories and the signed rawfile receipt. */
+export const start: (filesDir: string, cacheDir: string, receipt: Uint8Array) => void;
 /** Ability moved to the foreground (true) or background. */
 export const foreground: (active: boolean) => void;
 /** System color mode and the vp-to-px ratio of the default display. */
