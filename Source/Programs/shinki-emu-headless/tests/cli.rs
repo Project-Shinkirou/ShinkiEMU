@@ -27,7 +27,10 @@ fn actual_png_comparison_controls_process_exit_and_reports_pixel_difference() {
     let tolerant = compare("2");
     assert!(tolerant.status.success());
     image::save_buffer(&baseline, &[20, 40, 60, 255], 1, 1, image::ColorType::Rgba8).unwrap();
-    assert!(compare("0").status.success());
+    let exact = compare("0");
+    assert!(exact.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&exact.stdout).unwrap();
+    assert_eq!(report["exact"], true);
 }
 
 #[test]

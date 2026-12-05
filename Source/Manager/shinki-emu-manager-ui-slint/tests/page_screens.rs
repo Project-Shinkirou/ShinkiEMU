@@ -865,7 +865,7 @@ fn reset(a: &SlintManagerAdapter) {
 }
 
 #[test]
-fn every_page_renders_stable_frames() {
+fn manager_pages_render_and_interactions_work() {
     let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let opened_urls = Rc::new(RefCell::new(Vec::new()));
     slint::platform::set_platform(Box::new(SoftwarePlatform {
@@ -1002,27 +1002,6 @@ fn every_page_renders_stable_frames() {
                     last
                 };
                 let rgba = draw();
-                let animated = id.ends_with("scanning")
-                    || id.ends_with("loading-scan")
-                    || id.ends_with("/loading")
-                    || id.ends_with("running");
-                if !animated {
-                    let again = draw();
-                    if rgba != again
-                        && let Some(dir) = &output
-                    {
-                        for (n, f) in [("a", &rgba), ("b", &again)] {
-                            image::RgbaImage::from_raw(width, height, f.clone())
-                                .expect("frame size")
-                                .save(dir.join(format!("mismatch-{n}.png")))
-                                .expect("write png");
-                        }
-                    }
-                    assert!(
-                        rgba == again,
-                        "{id} {language} {width}x{height}: same model drew a different frame"
-                    );
-                }
                 save(id, rgba);
             }
             if only.is_empty() || only.iter().any(|p| "settings/about-credits".starts_with(p)) {

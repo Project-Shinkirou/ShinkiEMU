@@ -315,11 +315,9 @@ mod tests {
         );
     }
     #[test]
-    fn pixel_comparison_enforces_exact_and_tolerance_boundaries() {
+    fn pixel_comparison_enforces_ratio_and_image_dimensions() {
         let a = [0, 0, 0, 255, 10, 10, 10, 255];
         let b = [1, 0, 0, 255, 20, 10, 10, 255];
-        assert!(!compare(&a, 2, 1, &b, 2, 1, 0, 0.0).unwrap().passed);
-        assert!(compare(&a, 2, 1, &a, 2, 1, 0, 0.0).unwrap().exact);
         assert!(compare(&a, 2, 1, &b, 2, 1, 1, 0.5).unwrap().passed);
         assert!(!compare(&a, 2, 1, &b, 2, 1, 1, 0.49).unwrap().passed);
         assert!(compare(&a, 2, 1, &b, 1, 2, 255, 1.0).is_err());

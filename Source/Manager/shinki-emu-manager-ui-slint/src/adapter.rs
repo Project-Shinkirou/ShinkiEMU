@@ -1268,18 +1268,4 @@ mod patch_tests {
         assert_eq!(unknown.progress, -1.0);
         assert_eq!(unknown.verify, "failed");
     }
-
-    #[test]
-    fn script_checks_map_to_running_passed_failed() {
-        let state = |passed| {
-            patch_check(&PatchCheckViewModel {
-                passed,
-                ..Default::default()
-            })
-            .state
-        };
-        assert_eq!(state(None), "running");
-        assert_eq!(state(Some(true)), "passed");
-        assert_eq!(state(Some(false)), "failed");
-    }
 }

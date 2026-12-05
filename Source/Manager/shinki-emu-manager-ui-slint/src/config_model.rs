@@ -68,7 +68,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refresh_preserves_enum_models_and_applies_changed_values() {
+    fn refresh_updates_values_and_enum_choices() {
         let model = VecModel::default();
         let previous = RefCell::default();
         let mut fields = vec![ConfigFieldViewModel {
@@ -82,18 +82,13 @@ mod tests {
             ..ConfigFieldViewModel::default()
         }];
         update(&model, &previous, &fields);
-        let options = model.row_data(0).unwrap().options;
-        let values = model.row_data(0).unwrap().option_values;
-        update(&model, &previous, &fields);
-        assert_eq!(model.row_data(0).unwrap().options, options);
         fields[0].value = "gbk".into();
         fields[0].overridden = true;
         update(&model, &previous, &fields);
         let row = model.row_data(0).unwrap();
         assert_eq!(row.value, "gbk");
         assert!(row.overridden);
-        assert_eq!(row.options, options);
-        assert_eq!(row.option_values, values);
+        assert_eq!(row.option_values.row_data(1).unwrap(), "gbk");
         fields[0].options.push("UTF-8".into());
         fields[0].option_values.push("utf8".into());
         update(&model, &previous, &fields);

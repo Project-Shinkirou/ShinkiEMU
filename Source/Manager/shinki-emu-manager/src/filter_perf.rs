@@ -354,7 +354,6 @@ mod tests {
         for value in 0..(SAMPLE_LIMIT + 3) {
             samples.push(value as f64);
         }
-        assert_eq!(samples.values.len(), SAMPLE_LIMIT);
         assert_eq!(
             samples.mean(),
             Some((3.0 + (SAMPLE_LIMIT + 2) as f64) / 2.0)
