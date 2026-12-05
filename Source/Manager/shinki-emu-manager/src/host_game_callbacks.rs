@@ -493,7 +493,10 @@ mod tests {
         let bottom = game_rows.last().unwrap_or(top);
         // A 360-pixel-wide 16:9 texture occupies about 203 centered rows.
         assert!((297..=300).contains(&top), "unexpected top row: {top}");
-        assert!((499..=502).contains(&bottom), "unexpected bottom row: {bottom}");
+        assert!(
+            (499..=502).contains(&bottom),
+            "unexpected bottom row: {bottom}"
+        );
         let middle = &pixels[HEIGHT * 400..HEIGHT * 401];
         let game_pixels = middle.iter().filter(|pixel| **pixel == GAME).count();
         assert_eq!(middle[HEIGHT / 2], GAME);
