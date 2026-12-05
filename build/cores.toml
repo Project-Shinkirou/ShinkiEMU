@@ -474,7 +474,8 @@ family_name = "CrySirror"
 license = "MPL-2.0"
 resources = []
 adapter_licenses = ["LICENSE", "crates/crysirror-shinkiemu/MODIFICATIONS.md", "crates/crysirror-formats-arc/LICENSE.md"]
-supported_targets = ["x86_64-pc-windows-msvc"]
+supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
+android_dynamic = { minimum_release = 2, requires_context = true }
 logical_cores = [
     { id = "crysirror-qlie", family_id = "qlie", family_name = "QLIE" },
     { id = "crysirror-avg32", family_id = "avg32", family_name = "AVG32" },
@@ -512,32 +513,17 @@ logical_cores = [
 ]
 [cores.attribution]
 adapter_branch = "codex/shinkiemu-all-engines"
-release_sequence = 1
+release_sequence = 2
 upstream_identity = { repo = "https://github.com/xmoezzz/CrySirror", ref_kind = "branch", ref_name = "main", commit = "f15fe4f1d84a921350b6ede15b718c940c54f922" }
 [[cores.blocked]]
-target = "x86_64-unknown-linux-gnu"
-reason = "Standalone CrySirror package is currently built for Windows x64."
-[[cores.blocked]]
-target = "x86_64-apple-darwin"
-reason = "Standalone CrySirror package is currently built for Windows x64."
-[[cores.blocked]]
-target = "aarch64-apple-darwin"
-reason = "Standalone CrySirror package is currently built for Windows x64."
-[[cores.blocked]]
-target = "aarch64-linux-android"
-reason = "Standalone CrySirror package is currently built for Windows x64."
-[[cores.blocked]]
-target = "x86_64-linux-android"
-reason = "Standalone CrySirror package is currently built for Windows x64."
-[[cores.blocked]]
 target = "aarch64-apple-ios"
-reason = "Standalone CrySirror package is currently built for Windows x64."
+reason = "No signed iOS Framework."
 [[cores.blocked]]
 target = "aarch64-apple-ios-sim"
-reason = "Standalone CrySirror package is currently built for Windows x64."
+reason = "No signed iOS Framework."
 [[cores.blocked]]
 target = "x86_64-apple-ios"
-reason = "Standalone CrySirror package is currently built for Windows x64."
+reason = "No signed iOS Framework."
 [[cores.blocked]]
 target = "aarch64-unknown-linux-ohos"
-reason = "Standalone CrySirror package is currently built for Windows x64."
+reason = "No OHOS core build."
