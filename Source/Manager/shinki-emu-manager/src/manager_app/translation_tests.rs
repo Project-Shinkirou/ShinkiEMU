@@ -20,8 +20,11 @@ impl ProviderSecrets for MemorySecrets {
     }
 
     fn delete(&self, reference: &str) -> Result<(), String> {
-        self.0.borrow_mut().remove(reference);
-        Ok(())
+        self.0
+            .borrow_mut()
+            .remove(reference)
+            .map(drop)
+            .ok_or_else(|| "SHINKI_EMU_TRANSLATION_SECRET_UNAVAILABLE".into())
     }
 }
 
@@ -114,7 +117,7 @@ fn cards_save_switch_duplicate_and_delete_with_their_keys() {
         "a new card needs a key"
     );
     let first = app
-        .save_translation_provider_with(&secrets, "", "OpenAI", "openai", &openai, "key-a")
+        .save_translation_provider_with(&secrets, "", "OpenAI", "openai", &openai, " key-a\n")
         .unwrap();
     let second = app
         .save_translation_provider_with(&secrets, "", "DeepSeek", "deepseek", &deepseek, "key-b")
@@ -134,13 +137,9 @@ fn cards_save_switch_duplicate_and_delete_with_their_keys() {
     assert_eq!(secrets.resolve(&reference(&app, &first)).unwrap(), "key-a");
     assert_eq!(secrets.resolve(&reference(&app, &second)).unwrap(), "key-b");
 
-    // Switching changes the profile sessions use and the mirrored row.
+    // Switching changes the profile used by game sessions.
     app.activate_translation_provider(&second).unwrap();
     assert_eq!(app.profile().unwrap().unwrap().model, "deepseek-chat");
-    assert_eq!(
-        app.library.translation_profile().unwrap().unwrap().model,
-        "deepseek-chat"
-    );
     let views = app.translation_provider_views().unwrap();
     assert_eq!(
         views.iter().map(|view| view.active).collect::<Vec<_>>(),
@@ -161,9 +160,15 @@ fn cards_save_switch_duplicate_and_delete_with_their_keys() {
     assert_eq!(secrets.resolve(&after).unwrap(), "key-c");
     assert!(secrets.resolve(&before).is_err());
     assert_eq!(
-        app.library.translation_profile().unwrap().unwrap().secret_reference,
+        app.profile().unwrap().unwrap().secret_reference,
         after
     );
+
+    // Re-entering a key repairs a card whose previous credential is missing.
+    secrets.delete(&after).unwrap();
+    app.save_translation_provider_with(&secrets, &second, "DeepSeek R", "deepseek", &renamed, "key-d")
+        .unwrap();
+    assert_eq!(secrets.resolve(&reference(&app, &second)).unwrap(), "key-d");
 
     // A copy carries its own copy of the key and starts disabled.
     let copy = app.duplicate_translation_provider_with(&secrets, &first).unwrap();

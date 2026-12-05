@@ -39,7 +39,7 @@ pub struct MetadataSyncClient {
 
 impl MetadataSyncClient {
     pub fn new(base_url: &str, timeout: Duration) -> Result<Self, MetadataError> {
-        Self::with_builder(base_url, reqwest::Client::builder().timeout(timeout))
+        Self::with_builder(base_url, shinki_emu_http::client_builder().timeout(timeout))
     }
 
     fn with_builder(
@@ -149,7 +149,7 @@ pub struct CoreRepositorySyncClient {
 
 impl CoreRepositorySyncClient {
     pub fn new(base_url: &str, timeout: Duration) -> Result<Self, MetadataError> {
-        Self::with_builder(base_url, reqwest::Client::builder().timeout(timeout))
+        Self::with_builder(base_url, shinki_emu_http::client_builder().timeout(timeout))
     }
 
     fn with_builder(

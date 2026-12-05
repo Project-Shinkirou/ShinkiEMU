@@ -55,7 +55,7 @@ impl NextmoeProvider {
         if base_url.scheme() != "https" && base_url.scheme() != "http" {
             return Err(MetadataError::InvalidRequest("nextmoe-base-url"));
         }
-        let client = reqwest::Client::builder()
+        let client = shinki_emu_http::client_builder()
             .timeout(config.timeout)
             .user_agent(USER_AGENT)
             .build()

@@ -4,14 +4,13 @@
 //! key lives in the platform secret store under its own reference.
 //!
 //! A Manager that only knew the single `translation_profile` row migrates it
-//! into the first card, keeping its secret reference, and still mirrors the
-//! enabled card into that row.
+//! into the first card, keeping its secret reference.
 
 use super::*;
 use serde::{Deserialize, Serialize};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{TranslationFormViewModel, TranslationProviderViewModel};
-use shinki_emu_translation::TranslationError;
+use shinki_emu_translation::{TranslationError, normalize_api_key};
 use std::sync::Arc;
 
 pub(super) const TRANSLATION_PROVIDERS_KEY: &str = "translation.providers";
@@ -166,6 +165,9 @@ pub(super) fn connection_failure(error: &TranslationError) -> String {
         TranslationError::Timeout => tr!("连接超时，请检查网络或调大超时时间").into(),
         TranslationError::Transport => tr!("无法连接到服务，请检查网络和 Base URL").into(),
         TranslationError::SecretUnavailable => tr!("读取 API Key 失败，请重新填写").into(),
+        TranslationError::InvalidApiKey => {
+            tr!("API Key 格式无效，请检查密钥中是否包含空格或换行").into()
+        }
         other => other.to_string(),
     }
 }
@@ -187,17 +189,10 @@ impl ShinkiEmuManagerController {
             .unwrap_or_default())
     }
 
-    /// Persist the cards, then mirror the enabled one into the profile row
-    /// older Manager builds read.
     fn write_provider_book(&mut self, book: &ProviderBook) -> Result<(), String> {
         self.library
             .set_app_state(TRANSLATION_PROVIDERS_KEY, book)
-            .map_err(|error| error.to_string())?;
-        match book.active() {
-            Some(active) => self.library.set_translation_profile(&active.profile),
-            None => self.library.clear_translation_profile(),
-        }
-        .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())
     }
 
     /// The enabled card's profile.
@@ -365,7 +360,8 @@ impl ShinkiEmuManagerController {
                 previous.as_ref().map(|old| old.secret_reference.as_str()),
             );
             profile.validate().map_err(|error| error.to_string())?;
-            secrets.store(&profile.secret_reference, secret)?;
+            let key = normalize_api_key(secret).map_err(|error| connection_failure(&error))?;
+            secrets.store(&profile.secret_reference, key)?;
             previous.map(|old| old.secret_reference)
         };
         let stored = StoredProvider {
@@ -389,10 +385,10 @@ impl ShinkiEmuManagerController {
             }
             return Err(error);
         }
-        if let Some(old) = replaced_secret {
-            secrets
-                .delete(&old)
-                .map_err(|_| "SHINKI_EMU_TRANSLATION_SAVED_OLD_SECRET_CLEANUP_FAILED")?;
+        if let Some(old) = replaced_secret
+            && secrets.delete(&old).is_err()
+        {
+            tracing::warn!(event = "shinki.emu.manager.translation_old_secret_cleanup_failed");
         }
         self.translation_saved = self.translation_saved.wrapping_add(1);
         tracing::info!(event = "shinki.emu.manager.translation_provider_saved", provider = %id);

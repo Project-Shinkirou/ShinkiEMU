@@ -94,7 +94,7 @@ struct AccessToken {
 }
 
 fn http_client() -> Result<Client, StoreError> {
-    Client::builder()
+    shinki_emu_http::client_builder()
         .redirect(Policy::none())
         .timeout(std::time::Duration::from_secs(60))
         .build()

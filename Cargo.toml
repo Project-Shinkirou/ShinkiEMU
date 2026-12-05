@@ -13,6 +13,7 @@ members = [
     "Source/Providers/shinki-emu-dmm",
     "Source/Providers/shinki-emu-store",
     "Source/Providers/shinki-emu-dlsite",
+    "Source/Providers/shinki-emu-http",
     "Source/Manager/shinki-emu-manager-ui-slint",
     "Source/Manager/shinki-emu-manager",
 ]
@@ -24,6 +25,7 @@ rust-version = "1.99"
 version = "0.1.0"
 
 [workspace.dependencies]
+shinki-emu-http = { path = "Source/Providers/shinki-emu-http" }
 base64 = "0.23.1"
 blowfish = "=0.10.0"
 clap = { version = "4.6.7", features = ["derive"] }

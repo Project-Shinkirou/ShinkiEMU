@@ -25,9 +25,6 @@ impl State {
             startup_pending: true, retry_at: None,
         })
     }
-    fn available(&self) -> bool {
-        self.latest.as_ref().is_some_and(|latest| latest.version.cmp_precedence(&self.current).is_gt())
-    }
     fn view(&self) -> SelfUpdateViewModel {
         let ignored = self.latest.as_ref().is_some_and(|latest| self.settings.is_ignored(&latest.version));
         SelfUpdateViewModel {
@@ -48,12 +45,13 @@ impl State {
             now.year(), u8::from(now.month()), now.day(), now.hour(), now.minute());
         match result {
             Ok(latest) => {
+                let latest = latest.filter(|release| updates::is_update(&self.current, &release.version));
                 if self.latest.as_ref().map(|release| &release.version)
                     != latest.as_ref().map(|release| &release.version) {
                     self.dismissed = false;
                 }
                 self.latest = latest;
-                self.status = if self.available() { "available" } else { "up-to-date" };
+                self.status = if self.latest.is_some() { "available" } else { "up-to-date" };
                 self.failure.clear();
                 self.retry_at = None;
                 tracing::info!(event = "shinki.emu.manager.self_update_checked", current = updates::CURRENT_VERSION,
@@ -91,7 +89,7 @@ impl ShinkiEmuManagerController {
         self.self_update.manual = manual;
         self.self_update.failure.clear();
         let prerelease = self.self_update.settings.include_prerelease(&self.self_update.current);
-        match updates::Job::start(prerelease, wake) {
+        match updates::Job::start(self.self_update.current.clone(), prerelease, wake) {
             Ok(job) => { self.self_update.job = Some(job); self.self_update.status = "checking"; }
             Err(error) => self.self_update.accept(Err(updates::CheckError { reason: error, retry_at: None })),
         }

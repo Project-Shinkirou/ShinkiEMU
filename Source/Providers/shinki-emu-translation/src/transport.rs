@@ -11,7 +11,7 @@ use crate::{
     MAX_CONTEXT_CHARS, MAX_LISTED_MODELS, MAX_RESPONSE_BYTES,
     model::{
         ConnectionTestResult, OpenAiApi, SecretResolver, TranslationError, TranslationProfile,
-        TranslationProvider, TranslationRequest, TranslationResult,
+        TranslationProvider, TranslationRequest, TranslationResult, normalize_api_key,
     },
     prompt::{build_prompt, prompt_segment_count},
 };
@@ -35,7 +35,7 @@ pub struct TranslationClient<R: ?Sized> {
 impl<R: SecretResolver + ?Sized> TranslationClient<R> {
     pub fn new(profile: TranslationProfile, secrets: Arc<R>) -> Result<Self, TranslationError> {
         profile.validate()?;
-        let client = reqwest::Client::builder()
+        let client = shinki_emu_http::client_builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_millis(profile.timeout_ms))
             .user_agent("ShinkiEMU/0.1")
@@ -143,8 +143,7 @@ fn secret_header(
     name: HeaderName,
     value: &str,
 ) -> Result<(HeaderName, HeaderValue), TranslationError> {
-    let mut value =
-        HeaderValue::from_str(value).map_err(|_| TranslationError::SecretUnavailable)?;
+    let mut value = HeaderValue::from_str(value).map_err(|_| TranslationError::InvalidApiKey)?;
     value.set_sensitive(true);
     Ok((name, value))
 }
@@ -153,6 +152,7 @@ fn auth_headers(
     provider: TranslationProvider,
     secret: &str,
 ) -> Result<Vec<(HeaderName, HeaderValue)>, TranslationError> {
+    let secret = normalize_api_key(secret)?;
     Ok(match provider {
         TranslationProvider::OpenAi => {
             vec![secret_header(AUTHORIZATION, &format!("Bearer {secret}"))?]
@@ -593,6 +593,17 @@ mod tests {
             .iter()
             .find(|(key, _)| key.as_str() == name)
             .and_then(|(_, value)| value.to_str().ok())
+    }
+
+    #[test]
+    fn api_keys_trim_pasted_whitespace_and_reject_internal_whitespace() {
+        let headers = auth_headers(TranslationProvider::OpenAi, "\r\n key \t").unwrap();
+        assert_eq!(headers[0].1, "Bearer key");
+        assert!(headers[0].1.is_sensitive());
+        assert!(matches!(
+            auth_headers(TranslationProvider::Google, "bad\nkey"),
+            Err(TranslationError::InvalidApiKey)
+        ));
     }
 
     #[test]

@@ -2,6 +2,7 @@ package org.shinkirou.shinkiemu
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -29,7 +30,7 @@ object ShinkiPlatformBridge {
     private const val MAX_TREE_ENTRIES = 100_000
 
     @JvmStatic
-    fun storeSecret(activity: Activity, reference: String, secret: String): String {
+    fun storeSecret(context: Context, reference: String, secret: String): String {
         validateSecretReference(reference)
         require(secret.isNotEmpty() && secret.toByteArray(Charsets.UTF_8).size <= MAX_SECRET_BYTES)
         val key = secretKey(reference, create = true)
@@ -39,7 +40,7 @@ object ShinkiPlatformBridge {
         val encrypted = cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
         val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "." +
             Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        val committed = activity.getSharedPreferences(SECRET_PREFERENCES, Activity.MODE_PRIVATE)
+        val committed = context.getSharedPreferences(SECRET_PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .putString(reference, encoded)
             .commit()
@@ -48,9 +49,9 @@ object ShinkiPlatformBridge {
     }
 
     @JvmStatic
-    fun resolveSecret(activity: Activity, reference: String): String {
+    fun resolveSecret(context: Context, reference: String): String {
         validateSecretReference(reference)
-        val encoded = activity.getSharedPreferences(SECRET_PREFERENCES, Activity.MODE_PRIVATE)
+        val encoded = context.getSharedPreferences(SECRET_PREFERENCES, Context.MODE_PRIVATE)
             .getString(reference, null)
             ?: throw SecurityException("secure reference is missing")
         val parts = encoded.split('.', limit = 2)
@@ -67,9 +68,9 @@ object ShinkiPlatformBridge {
 
     /** Remove the stored ciphertext and its Keystore key; missing entries are not an error. */
     @JvmStatic
-    fun deleteSecret(activity: Activity, reference: String): String {
+    fun deleteSecret(context: Context, reference: String): String {
         validateSecretReference(reference)
-        val committed = activity.getSharedPreferences(SECRET_PREFERENCES, Activity.MODE_PRIVATE)
+        val committed = context.getSharedPreferences(SECRET_PREFERENCES, Context.MODE_PRIVATE)
             .edit()
             .remove(reference)
             .commit()

@@ -2497,6 +2497,9 @@ msgstr "Cannot reach the service; check the network and Base URL"
 msgid "读取 API Key 失败，请重新填写"
 msgstr "Could not read the API key; enter it again"
 
+msgid "API Key 格式无效，请检查密钥中是否包含空格或换行"
+msgstr "The API key format is invalid. Check for spaces or line breaks."
+
 msgid "测试中断，请重试"
 msgstr "The test stopped; try again"
 

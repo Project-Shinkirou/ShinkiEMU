@@ -30,7 +30,7 @@ pub struct CoverFetcher {
 
 impl CoverFetcher {
     pub fn new(policy: CoverPolicy) -> Result<Self, MetadataError> {
-        let client = reqwest::Client::builder()
+        let client = shinki_emu_http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(15))
             .build()

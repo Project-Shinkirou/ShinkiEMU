@@ -9,6 +9,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+shinki-emu-http.workspace = true
 roukaku-byte-source = { workspace = true }
 shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
 shinki-emu-abi.workspace = true

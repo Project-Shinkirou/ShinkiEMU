@@ -9,7 +9,14 @@ fn release(version: &str) -> serde_json::Value {
 }
 fn selected(entries: Vec<serde_json::Value>, preview: bool) -> Option<Release> {
     let mut latest = None;
-    select_release(entries, preview, "windows", "x86_64", &mut latest);
+    select_release(
+        entries,
+        preview,
+        &Version::new(0, 0, 0),
+        "windows",
+        "x86_64",
+        &mut latest,
+    );
     latest
 }
 #[test]
@@ -48,6 +55,29 @@ fn compares_numeric_prerelease_and_stable_precedence() {
         "1.10.0"
     );
 }
+#[test]
+fn local_test_build_skips_its_base_release() {
+    let current = Version::parse("0.1.0-test.2").unwrap();
+    let mut latest = None;
+    let same_base = vec![release("0.1.0"), release("0.1.0-test.1")];
+    select_release(same_base, true, &current, "windows", "x86_64", &mut latest);
+    assert!(latest.is_none());
+    for next in ["0.1.0-test.3", "0.1.1"] {
+        let mut latest = None;
+        select_release(
+            vec![release("0.1.0"), release(next)],
+            true,
+            &current,
+            "windows",
+            "x86_64",
+            &mut latest,
+        );
+        assert_eq!(latest.unwrap().version.to_string(), next);
+    }
+    let beta = Version::parse("0.1.0-beta.2").unwrap();
+    assert!(is_update(&beta, &Version::new(0, 1, 0)));
+}
+
 #[test]
 fn filters_channels_drafts_and_unrelated_tags() {
     let mut draft = release("10.0.0");
@@ -128,6 +158,7 @@ fn bare_release_uses_universal_dmg_and_skips_unrelated_semver_tags() {
             release("1.0.0"),
         ],
         false,
+        &Version::new(0, 0, 0),
         "macos",
         "aarch64",
         &mut latest,
@@ -151,7 +182,14 @@ fn ios_links_directly_to_device_ipa() {
         { "name": ipa, "browser_download_url": url },
     ]);
     let mut latest = None;
-    select_release(vec![entry], false, "ios", "aarch64", &mut latest);
+    select_release(
+        vec![entry],
+        false,
+        &Version::new(0, 0, 0),
+        "ios",
+        "aarch64",
+        &mut latest,
+    );
     assert_eq!(latest.unwrap().download_url, url);
 }
 
@@ -200,9 +238,16 @@ async fn malformed_remote_data_returns_errors_and_skips_broken_entries() {
     for body in ["not json", "{}", "null"] {
         let (endpoint, worker) = serve(vec![response(body)]);
         assert!(
-            fetch(&client(), &endpoint, true, "windows", "x86_64")
-                .await
-                .is_err()
+            fetch(
+                &client(),
+                &endpoint,
+                true,
+                &Version::new(0, 0, 0),
+                "windows",
+                "x86_64"
+            )
+            .await
+            .is_err()
         );
         worker.join().unwrap();
     }
@@ -213,10 +258,17 @@ async fn malformed_remote_data_returns_errors_and_skips_broken_entries() {
     ])
     .unwrap();
     let (endpoint, worker) = serve(vec![response(&body)]);
-    let result = fetch(&client(), &endpoint, true, "windows", "x86_64")
-        .await
-        .unwrap()
-        .unwrap();
+    let result = fetch(
+        &client(),
+        &endpoint,
+        true,
+        &Version::new(0, 0, 0),
+        "windows",
+        "x86_64",
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(result.version.to_string(), "0.1.0-beta.7");
     assert!(
         result
@@ -235,12 +287,19 @@ async fn paginates_past_unrelated_core_releases() {
     let second = serde_json::to_string(&vec![release("0.1.0-beta.7")]).unwrap();
     let (endpoint, worker) = serve(vec![response(&first), response(&second)]);
     assert_eq!(
-        fetch(&client(), &endpoint, true, "windows", "x86_64")
-            .await
-            .unwrap()
-            .unwrap()
-            .version
-            .to_string(),
+        fetch(
+            &client(),
+            &endpoint,
+            true,
+            &Version::new(0, 0, 0),
+            "windows",
+            "x86_64"
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .version
+        .to_string(),
         "0.1.0-beta.7"
     );
     let requests = worker.join().unwrap();
@@ -251,10 +310,17 @@ async fn paginates_past_unrelated_core_releases() {
 async fn reports_rate_limit_without_retrying_and_bounds_response() {
     let (endpoint, worker) = serve(vec!["HTTP/1.1 403 Forbidden\r\nX-RateLimit-Reset: 9999999999\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()]);
     assert_eq!(
-        fetch(&client(), &endpoint, true, "windows", "x86_64")
-            .await
-            .unwrap_err()
-            .retry_at,
+        fetch(
+            &client(),
+            &endpoint,
+            true,
+            &Version::new(0, 0, 0),
+            "windows",
+            "x86_64"
+        )
+        .await
+        .unwrap_err()
+        .retry_at,
         Some(9999999999)
     );
     assert_eq!(worker.join().unwrap().len(), 1);
@@ -263,9 +329,16 @@ async fn reports_rate_limit_without_retrying_and_bounds_response() {
         MAX_RESPONSE_BYTES + 1
     )]);
     assert!(
-        fetch(&client(), &endpoint, true, "windows", "x86_64")
-            .await
-            .is_err()
+        fetch(
+            &client(),
+            &endpoint,
+            true,
+            &Version::new(0, 0, 0),
+            "windows",
+            "x86_64"
+        )
+        .await
+        .is_err()
     );
     worker.join().unwrap();
 }

@@ -121,6 +121,18 @@ fn manager_version(tag: &str) -> Option<Version> {
     Version::parse(version).ok()
 }
 
+/// Local test builds already represent their base release for update prompts.
+pub fn is_update(current: &Version, candidate: &Version) -> bool {
+    if current.pre.as_str().split('.').next() == Some("test")
+        && candidate.pre.is_empty()
+        && (current.major, current.minor, current.patch)
+            == (candidate.major, candidate.minor, candidate.patch)
+    {
+        return false;
+    }
+    candidate.cmp_precedence(current).is_gt()
+}
+
 fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
     let current = name.starts_with("ShinkiEMU-Manager-");
     if !(current || name.starts_with("shinki-emu-manager-")) || name.contains("sources") {
@@ -139,6 +151,7 @@ fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
 fn select_release(
     entries: Vec<serde_json::Value>,
     include_prerelease: bool,
+    current: &Version,
     platform: &str,
     architecture: &str,
     latest: &mut Option<Release>,
@@ -159,6 +172,7 @@ fn select_release(
             continue;
         }
         if entry.draft
+            || !is_update(current, &version)
             || (!include_prerelease && (entry.prerelease || !version.pre.is_empty()))
             || latest
                 .as_ref()
@@ -242,6 +256,7 @@ async fn fetch(
     client: &reqwest::Client,
     endpoint: &str,
     include_prerelease: bool,
+    current: &Version,
     platform: &str,
     architecture: &str,
 ) -> Result<Option<Release>, CheckError> {
@@ -285,6 +300,7 @@ async fn fetch(
         select_release(
             entries,
             include_prerelease,
+            current,
             platform,
             architecture,
             &mut latest,
@@ -309,7 +325,11 @@ impl Drop for Job {
     }
 }
 impl Job {
-    pub fn start(include_prerelease: bool, wake: crate::HostWake) -> Result<Self, String> {
+    pub fn start(
+        current: Version,
+        include_prerelease: bool,
+        wake: crate::HostWake,
+    ) -> Result<Self, String> {
         let (sender, receiver) = crossbeam_channel::bounded(1);
         let (cancel, cancelled) = tokio::sync::oneshot::channel();
         std::thread::Builder::new().name("manager-self-update".into()).spawn(move || {
@@ -317,13 +337,13 @@ impl Job {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
                     .map_err(|error| CheckError::invalid(&error.to_string()))?;
                 runtime.block_on(async {
-                    let client = reqwest::Client::builder().timeout(Duration::from_secs(20))
+                    let client = shinki_emu_http::client_builder().timeout(Duration::from_secs(20))
                         .redirect(reqwest::redirect::Policy::none()).build()
                         .map_err(|error| CheckError::invalid(&error.without_url().to_string()))?;
                     tokio::select! {
                         biased;
                         _ = cancelled => Err(CheckError::invalid("cancelled")),
-                        result = fetch(&client, RELEASES_API, include_prerelease, platform(), std::env::consts::ARCH) => result,
+                        result = fetch(&client, RELEASES_API, include_prerelease, &current, platform(), std::env::consts::ARCH) => result,
                     }
                 })
             })();

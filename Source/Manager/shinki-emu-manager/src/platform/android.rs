@@ -25,7 +25,7 @@ use std::{
 
 use jni::{
     Env, EnvUnowned, JavaVM, jni_sig, jni_str,
-    objects::{JObject, JString, JValue},
+    objects::{JClass, JObject, JString, JValue},
     refs::{Global, LoaderContext},
     strings::JNIStr,
 };
@@ -56,6 +56,7 @@ static CONTEXT: RwLock<Option<Arc<AndroidContext>>> = RwLock::new(None);
 struct AndroidProcess {
     vm: JavaVM,
     application: Global<JObject<'static>>,
+    bridge: Global<JClass<'static>>,
 }
 
 static PROCESS: OnceLock<Result<AndroidProcess, String>> = OnceLock::new();
@@ -102,14 +103,14 @@ pub fn initialize(app: AndroidApp) -> Result<(), String> {
 }
 
 fn initialize_process(app: &AndroidApp, vm: &JavaVM) -> Result<AndroidProcess, String> {
-    let application = vm
+    let (application, bridge) = vm
         .attach_current_thread(|env| -> jni::errors::Result<_> {
             let result = (|| {
                 // SAFETY: android-activity owns this global reference while the Activity is live.
                 let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
                 let application = env
                     .call_method(
-                        activity,
+                        &activity,
                         jni_str!("getApplicationContext"),
                         jni_sig!("()Landroid/content/Context;"),
                         &[],
@@ -119,9 +120,12 @@ fn initialize_process(app: &AndroidApp, vm: &JavaVM) -> Result<AndroidProcess, S
                     return Err(jni::errors::Error::NullPtr("Application context"));
                 }
                 let global = env.new_global_ref(&application)?;
+                let bridge =
+                    LoaderContext::FromObject(&activity).find_class(env, BRIDGE_CLASS, false)?;
+                let bridge = env.new_global_ref(&bridge)?;
                 // The verifier also retains its context for the lifetime of the process.
                 rustls_platform_verifier::android::init_with_env(env, application)?;
-                Ok(global)
+                Ok((global, bridge))
             })();
             result.inspect_err(|_| clear_jni_exception(env))
         })
@@ -129,6 +133,7 @@ fn initialize_process(app: &AndroidApp, vm: &JavaVM) -> Result<AndroidProcess, S
     Ok(AndroidProcess {
         vm: vm.clone(),
         application,
+        bridge,
     })
 }
 
@@ -172,14 +177,18 @@ fn context() -> Result<Arc<AndroidContext>, String> {
         .ok_or_else(|| "SHINKI_EMU_ANDROID_CONTEXT_MISSING".to_owned())
 }
 
-/// A dynamic core can retain these JNI handles until process exit. The
-/// Application context does not pin the Activity across recreation.
-pub(crate) fn core_application_context() -> Result<(*mut c_void, *mut c_void), String> {
-    let process = PROCESS
+fn process() -> Result<&'static AndroidProcess, String> {
+    PROCESS
         .get()
         .ok_or("SHINKI_EMU_ANDROID_CORE_CONTEXT: process not initialized")?
         .as_ref()
-        .map_err(Clone::clone)?;
+        .map_err(Clone::clone)
+}
+
+/// A dynamic core can retain these JNI handles until process exit. The
+/// Application context does not pin the Activity across recreation.
+pub(crate) fn core_application_context() -> Result<(*mut c_void, *mut c_void), String> {
+    let process = process()?;
     Ok((
         process.vm.get_raw().cast(),
         process.application.as_raw().cast(),
@@ -743,45 +752,40 @@ fn nullable_string(env: &mut Env<'_>, object: JObject<'_>) -> jni::errors::Resul
         .map(Some)
 }
 
-/// `ShinkiPlatformBridge.<method>(Activity, String[, String]): String`.
+/// `ShinkiPlatformBridge.<method>(Context, String[, String]): String`.
 fn call_bridge_secret(
     method: &'static JNIStr,
     reference: &str,
     secret: Option<&str>,
 ) -> Result<String, String> {
-    call_activity("ShinkiPlatformBridge", |env, activity| {
-        // Native threads see only the system class loader; resolve the app
-        // class through the activity's loader.
-        let bridge = LoaderContext::FromObject(activity).find_class(env, BRIDGE_CLASS, false)?;
-        let reference = env.new_string(reference)?;
-        let result = match secret {
-            Some(secret) => {
-                let secret = env.new_string(secret)?;
-                env.call_static_method(
-                    &bridge,
-                    method,
-                    jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
-                    &[
-                        JValue::Object(activity),
-                        JValue::Object(&reference),
-                        JValue::Object(&secret),
-                    ],
-                )
+    let process = process()?;
+    let result = process.vm.attach_current_thread(|env| -> jni::errors::Result<String> {
+        let result = (|| {
+            let reference = env.new_string(reference)?;
+            let secret = secret.map(|secret| env.new_string(secret)).transpose()?;
+            let args = [
+                JValue::Object(&process.application),
+                JValue::Object(&reference),
+            ];
+            let object = if let Some(secret) = &secret {
+                let signature = jni_sig!(
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+                );
+                let args = [args[0], args[1], JValue::Object(secret)];
+                env.call_static_method(&*process.bridge, method, signature, &args)?
+            } else {
+                let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
+                env.call_static_method(&*process.bridge, method, signature, &args)?
             }
-            None => env.call_static_method(
-                &bridge,
-                method,
-                jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;"),
-                &[JValue::Object(activity), JValue::Object(&reference)],
-            ),
-        }?;
-        let object = result.l()?;
-        if object.as_raw().is_null() {
-            return Ok(String::new());
+            .l()?;
+            nullable_string(env, object).map(Option::unwrap_or_default)
+        })();
+        if env.exception_check() {
+            env.exception_clear();
         }
-        env.cast_local::<JString>(object)?.try_to_string(env)
-    })
-    .map_err(|error| format!("SHINKI_EMU_ANDROID_SECRET_STORE: {error}"))
+        result
+    });
+    result.map_err(|error| format!("SHINKI_EMU_ANDROID_SECRET_STORE: {error}"))
 }
 
 /// Kotlin `MainActivity.nativeOnPickResult(requestId: Long, path: String?, error: String?)`.

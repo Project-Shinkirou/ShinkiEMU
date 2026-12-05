@@ -128,7 +128,7 @@ fn is_dlsite_host(url: &Url) -> bool {
 
 impl Http {
     fn new(jar: CookieJar) -> Result<Self, StoreError> {
-        let client = Client::builder()
+        let client = shinki_emu_http::client_builder()
             .user_agent("ShinkiEMU")
             .redirect(reqwest::redirect::Policy::none())
             .build()
