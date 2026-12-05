@@ -2467,7 +2467,6 @@ fn exercise_about_credits(
         opened_urls.borrow().is_empty(),
         "About and Acknowledgments are in-app pages"
     );
-    click_label(software, "Project Shinkirou");
     click_label(software, licenses);
     assert_eq!(app.get_settings_category(), "about-licenses");
     frame();
@@ -2532,8 +2531,8 @@ fn exercise_about_credits(
     {
         let opened = opened_urls.borrow();
         let fork = "https://github.com/Project-Shinkirou/ethornell-rs";
-        assert_eq!(opened.len(), 9);
-        let revision = opened[6]
+        assert_eq!(opened.len(), 8);
+        let revision = opened[5]
             .strip_prefix(&format!("{fork}/commit/"))
             .expect("adapter attribution links to a fork commit");
         assert_eq!(revision.len(), 40);
@@ -2541,13 +2540,12 @@ fn exercise_about_credits(
         assert_eq!(
             opened.as_slice(),
             [
-                "https://github.com/Project-Shinkirou/ShinkiEMU/graphs/contributors",
                 "https://github.com/Alphaly2K/art3m1s-core",
                 "https://github.com/Alphaly2K/art3m1s-core/blob/ad90a62cb192b119b7cf8589aa7f87a94bd747c8/LICENSE",
                 "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-MIT",
                 "https://github.com/Shizuku-in/cmvs-rs/blob/b9fed68ba05f80444338331bb3999f14c8f4f976/LICENSE-APACHE",
                 &format!("{fork}/blob/{revision}/LICENSE-MPL-2.0"),
-                &opened[6],
+                &opened[5],
                 "https://github.com/xmoezzz/rfvp",
                 "https://github.com/xmoezzz/sena-rs",
             ]
