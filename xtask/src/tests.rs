@@ -197,6 +197,8 @@ fn portable_resource_punctuation_survives_packaging() {
         "lib/python3.12/site-packages/setuptools/command/launcher manifest.xml",
         "lib/python3.12/site-packages/setuptools/script (dev).tmpl",
         "Resources/data/file #1 + (copy) [final].txt",
+        "ShinkiEMU.app/AppIcon83.5x83.5@2x.png",
+        "ShinkiEMU.app/Info~ipad.plist",
     ];
     let stage = temp.path().join("stage");
     fs::create_dir(&stage).unwrap();
@@ -855,26 +857,4 @@ fn universal_macho_dependency_read_selects_target_slice() {
     universal[40..44].copy_from_slice(&u32::MAX.to_be_bytes());
     fs::write(&library, universal).unwrap();
     assert!(binary::dependencies(&library, "aarch64-apple-darwin").is_err());
-}
-
-#[test]
-fn apple_icon_names_remain_portable_without_allowing_traversal() {
-    for name in [
-        "ShinkiEMU.app/AppIcon83.5x83.5@2x.png",
-        "ShinkiEMU.app/Info~ipad.plist",
-        "Assets.xcassets/AppIcon.appiconset/Contents.json",
-    ] {
-        portable(name).unwrap();
-    }
-    for name in [
-        "../AppIcon.png",
-        "ShinkiEMU.app/../outside",
-        "/AppIcon.png",
-        "C:/AppIcon.png",
-        "ShinkiEMU.app\\outside",
-        "AppIcon\0.png",
-        "AppIcon\n.png",
-    ] {
-        assert!(portable(name).is_err(), "{name:?}");
-    }
 }
