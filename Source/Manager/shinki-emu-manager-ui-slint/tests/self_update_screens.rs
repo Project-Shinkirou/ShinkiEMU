@@ -9,7 +9,6 @@
 
 use std::{
     cell::Cell,
-    collections::HashMap,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -210,7 +209,7 @@ fn self_update_states_render_distinct_frames_and_banner_dismisses() {
         i18n::apply(language);
         for &size in sizes {
             let (width, height) = size;
-            let mut frames = HashMap::new();
+            let mut settings_frames = Vec::new();
             for (id, page, category, state) in states() {
                 let rgba = show(&adapter, &software, language, page, category, &state, size);
                 if id == "banner-library" {
@@ -231,24 +230,17 @@ fn self_update_states_render_distinct_frames_and_banner_dismisses() {
                         .save(&path)
                         .expect("write png");
                 }
-                frames.insert(id, rgba);
+                if page == "settings" && category == "updates" {
+                    settings_frames.push((id, rgba));
+                }
                 // Leave the page so the next state starts from a fresh settings view.
                 adapter.window().global::<App>().set_page("library".into());
             }
-            let distinct = [
-                "settings-idle",
-                "settings-checking",
-                "settings-up-to-date",
-                "settings-available",
-                "settings-ignored",
-                "settings-failed",
-                "settings-offline",
-            ];
-            for (i, a) in distinct.iter().enumerate() {
-                for b in &distinct[i + 1..] {
+            for (index, (id, frame)) in settings_frames.iter().enumerate() {
+                for (other_id, other_frame) in &settings_frames[index + 1..] {
                     assert!(
-                        frames[a] != frames[b],
-                        "{language} {width}x{height}: {a} and {b} drew the same frame"
+                        frame != other_frame,
+                        "{language} {width}x{height}: {id} and {other_id} drew the same frame"
                     );
                 }
             }
