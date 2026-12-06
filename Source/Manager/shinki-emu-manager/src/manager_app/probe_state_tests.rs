@@ -1,4 +1,4 @@
-use super::recognition_tests::{hcb, write_game};
+use super::recognition_tests::{hcb, manifest, write_game};
 use super::*;
 use crate::test_native::{self, Fixture};
 use std::sync::Arc;
@@ -81,6 +81,7 @@ fn automatic_startup_preserves_legacy_identity_settings_and_metadata_without_nat
     let data = root.path().join("manager");
     let path = game(&root.path().join("library"));
     let saved = record("legacy", &path);
+    manifest(&data, "rfvp", "startup", b"startup fixture");
     {
         let mut app =
             ShinkiEmuManagerController::open_library(data.clone(), FrameMailbox::new(), Vec::new())
@@ -89,16 +90,35 @@ fn automatic_startup_preserves_legacy_identity_settings_and_metadata_without_nat
         app.library
             .select_game_emulator("legacy", "fvp", "rfvp")
             .unwrap();
+        let evidence = shinki_emu_manager_core::detection::detect_game_directory(
+            &path,
+            &shinki_emu_manager_core::NativeCancellation::new(0),
+        )
+        .unwrap();
+        app.set_recognition("legacy", evidence).unwrap();
+        app.link_work(
+            "legacy",
+            WorkMetadata {
+                vndb: super::metadata_tests::record(),
+                nextmoe: None,
+                bangumi_subject_id: None,
+                cover: None,
+            },
+        )
+        .unwrap();
     }
     let mut app =
         ShinkiEmuManagerController::open_library(data, FrameMailbox::new(), Vec::new()).unwrap();
     assert_eq!(app.game("legacy").unwrap(), saved);
-    assert_eq!(app.model().unwrap().selection.game.emulator_id, "rfvp");
+    let selection = app.model().unwrap().selection;
+    assert_eq!(selection.game.emulator_id, "rfvp");
+    assert_eq!(selection.vndb_id, "v1");
     assert_eq!(app.registry.descriptors().count(), 0);
     app.set_host_wake(Arc::new(|| {}));
     settle_background(&mut app);
     assert_eq!(app.game("legacy").unwrap(), saved);
     assert_eq!(app.library.list_games().unwrap().len(), 1);
+    assert_eq!(app.candidates["legacy"].plugin_id, "rfvp");
     assert_eq!(app.registry.descriptors().count(), 0);
 }
 
@@ -166,7 +186,9 @@ fn scanning_existing_aliases_keeps_both_records_without_location_conflict() {
     let root = tempfile::tempdir().unwrap();
     let path = game(root.path());
     let alias = root.path().join(".").join("title");
-    let mut app = controller(&root.path().join("manager"));
+    let data = root.path().join("manager");
+    manifest(&data, "rfvp", "aliases", b"alias fixture");
+    let mut app = controller(&data);
     for (id, path) in [("original", &alias), ("canonical", &path)] {
         app.library.add_game(&record(id, path)).unwrap();
     }
@@ -181,8 +203,8 @@ fn scanning_existing_aliases_keeps_both_records_without_location_conflict() {
         app.game("canonical").unwrap().location,
         path.to_str().unwrap()
     );
-    assert!(app.candidates.contains_key("original"));
-    assert!(app.candidates.contains_key("canonical"));
+    assert_eq!(app.candidates["original"].plugin_id, "rfvp");
+    assert_eq!(app.candidates["canonical"].plugin_id, "rfvp");
     fs::remove_file(path.join("boot.hcb")).unwrap();
     app.refresh_library().unwrap();
     settle_background(&mut app);
@@ -222,7 +244,7 @@ fn missing_local_directory_hides_only_the_game_and_restores_it_on_refresh() {
     drop(app);
 
     let mut reopened = controller(&data);
-    assert!(reopened.model().unwrap().library.games.is_empty());
+    assert!(prepared(&mut reopened).library.games.is_empty());
     fs::rename(moved, &path).unwrap();
     let restored = prepared(&mut reopened);
     assert_eq!(restored.library.games.len(), 1);
