@@ -71,6 +71,8 @@ Select.ini の最初の有効な TAB 区切り append も解決し、範囲外�
 | `mages` | MPK v2 の有界な完全索引とリソース範囲 | family 識別は Impacto の実行 profile 対応を保証しない |
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC の完全な pickle opcode 列が示す renpy.ast オブジェクト | バイトだけを調べ、pickle の import・構築・実行はしない。汎用 zlib/pickle、RPA1、ソースのみは未識別 |
 
+YU-RIS の YPF、Yuka System の YKC、Shiina Rio の WARC、LiveMaker の VF、EntisGLS の CSX、LC-Script Engine のアーカイブと索引なども識別します。シグネチャ、索引範囲、関連ファイルを確認します。表示名には [VNDB のエンジン一覧](https://dl.vndb.org/dump/)を使用します。形式の参照元は [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts) です。
+
 CrySirror パッケージの 33 個の論理コアは、1 つの動的ライブラリを共有します。Manager は次のインストール構成を認識します。各チェックにはディレクトリ走査と共通の上限が適用されます。
 
 | エンジン | 確認するリソース |

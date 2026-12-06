@@ -36,7 +36,7 @@ fn nul_name(bytes: &[u8]) -> bool {
         .position(|b| *b == 0)
         .is_some_and(|end| end > 0 && bytes[..end].iter().all(|b| *b >= 32))
 }
-fn extension(path: &Path, value: &str) -> bool {
+pub(super) fn extension(path: &Path, value: &str) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(value))
 }
@@ -184,6 +184,10 @@ impl<T: DetectionTree> Scan<'_, T> {
             && u16::from_be_bytes([head[0], head[1]]) % 31 == 0
         {
             return self.legacy_rpyc(source);
+        }
+        if let Some((family, format)) = public_formats::identify(self, path, source, head)? {
+            self.matched(family, format)?;
+            return Ok(());
         }
         if source.length >= 0x804 {
             return self.softpal_pac(source, head);

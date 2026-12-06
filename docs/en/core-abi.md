@@ -74,6 +74,8 @@ The registered families from `build/cores.toml` use these checks:
 | `mages` | MPK v2 complete bounded index and resource ranges | MPK alone identifies the family, not Impacto's selected runtime profile |
 | `renpy` | RPA2/3 header/index, RPC2 slots, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized renpy.ast object | Pickle is inspected as bytes, never imported/constructed/executed. Generic zlib/pickle, RPA1 and source-only layouts remain unidentified |
 
+Additional checks identify classic formats such as YU-RIS YPF, Yuka System YKC, Shiina Rio WARC, LiveMaker VF, EntisGLS CSX and LC-Script Engine archive/index pairs. They verify signatures, index geometry or companion files independently of core installation. Display names follow the [VNDB engine table](https://dl.vndb.org/dump/). The format references are [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts).
+
 The CrySirror package shares one dynamic library across its 33 logical engines. Additional recognition uses the installed bootstrap layouts below. Each check shares the directory scan budget.
 
 | Families | Resource checks |
