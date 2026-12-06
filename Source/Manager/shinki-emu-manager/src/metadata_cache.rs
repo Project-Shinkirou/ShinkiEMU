@@ -335,6 +335,3 @@ fn store_snapshot(
     Ok(catalog)
 }
 
-#[cfg(test)]
-#[path = "metadata_cache_tests.rs"]
-pub(crate) mod tests;

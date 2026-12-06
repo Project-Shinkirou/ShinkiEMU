@@ -308,25 +308,7 @@ async fn verify_or_retry(
 }
 
 fn valid_content_range(header: &str, offset: u64, size: u64) -> bool {
-    let Some((range, total)) = header
-        .strip_prefix("bytes ")
-        .and_then(|value| value.split_once('/'))
-    else {
-        return false;
-    };
-    let Some((start, end)) = range.split_once('-') else {
-        return false;
-    };
-    match (
-        start.parse::<u64>(),
-        end.parse::<u64>(),
-        total.parse::<u64>(),
-    ) {
-        (Ok(start), Ok(end), Ok(total)) => {
-            start == offset && end >= start && end < total && total == size
-        }
-        _ => false,
-    }
+    shinki_emu_store::parse_content_range_total(header, offset) == Some(size)
 }
 
 fn map_request_error(error: reqwest::Error) -> StoreError {

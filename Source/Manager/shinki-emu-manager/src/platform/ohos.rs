@@ -142,19 +142,34 @@ impl Platform for OhosPlatform {
                 Ok(Event::Quit) => return Ok(()),
                 Ok(Event::Frame) => {
                     if self.frame() {
-                        // Keep the vsync chain alive while frames keep changing;
-                        // an idle Manager stops requesting callbacks.
+                        // Keep the vsync chain alive only while animations or
+                        // a failed present retry still need the next vsync.
                         request_frame();
                     }
                     continue;
                 }
-                Ok(event) => self.dispatch(event),
+                Ok(event) => {
+                    self.dispatch(event);
+                    while let Ok(next) = self.events.try_recv() {
+                        match next {
+                            Event::Quit => return Ok(()),
+                            Event::Frame => {
+                                if self.frame() {
+                                    request_frame();
+                                }
+                            }
+                            other => self.dispatch(other),
+                        }
+                    }
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
             }
-            // Events and timers may have requested a redraw; the next vsync
-            // draws only when Slint marked the window dirty.
-            request_frame();
+            if FOREGROUND.load(Ordering::Acquire) && SURFACE.load(Ordering::Acquire) {
+                // Events and timers may have requested a redraw; the next vsync
+                // draws only when Slint marked the window dirty.
+                request_frame();
+            }
         }
     }
 }
@@ -165,6 +180,7 @@ impl OhosPlatform {
             return false;
         }
         slint::platform::update_timers_and_animations();
+        let mut present_failed = false;
         let drawn = self.window.draw_if_needed(|renderer| {
             run_hook(0);
             let result = unsafe {
@@ -176,13 +192,14 @@ impl OhosPlatform {
                     diagnostic_code = "SHINKI_EMU_OHOS_PRESENT",
                     result
                 );
+                present_failed = true;
                 self.window.request_redraw();
             }
         });
         if drawn {
             run_hook(1);
         }
-        drawn || self.window.has_active_animations()
+        present_failed || self.window.has_active_animations()
     }
 
     fn dispatch(&self, event: Event) {
@@ -197,20 +214,22 @@ impl OhosPlatform {
             }
             Event::Surface(present) => {
                 SURFACE.store(present, Ordering::Release);
-                if !present {
+                if present {
+                    self.window.request_redraw();
+                } else {
                     set_text_target(None);
                 }
-                self.window.request_redraw();
                 lifecycle(LifecycleEvent::Surface(present));
             }
             Event::Foreground(active) => {
                 FOREGROUND.store(active, Ordering::Release);
-                if !active {
+                if active {
+                    self.window.request_redraw();
+                } else {
                     set_text_target(None);
                 }
                 self.window
                     .dispatch_event(WindowEvent::WindowActiveChanged(active));
-                self.window.request_redraw();
                 lifecycle(LifecycleEvent::Foreground(active));
             }
             Event::Configuration { dark, scale } => {

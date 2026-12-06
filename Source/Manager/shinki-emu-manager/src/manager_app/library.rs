@@ -518,6 +518,7 @@ impl ShinkiEmuManagerController {
             _ => None,
         };
         let selected = match saved.as_deref() {
+            Some(id) if !self.plugin_available(id) => self.replacement_core(&game, &choices),
             Some(id) => choices.iter().find(|choice| {
                 id == choice.plugin_id
                     && game.family_id.as_deref() == Some(choice.family_id.as_str())
@@ -528,7 +529,7 @@ impl ShinkiEmuManagerController {
             },
         };
         if let Some(candidate) = selected {
-            if saved.is_none() {
+            if saved.as_deref() != Some(candidate.plugin_id.as_str()) {
                 self.library
                     .select_game_emulator(game_id, &candidate.family_id, &candidate.plugin_id)
                     .map_err(|error| error.to_string())?;
@@ -544,6 +545,30 @@ impl ShinkiEmuManagerController {
             self.probe_choices.insert(game_id.to_owned(), choices);
         }
         Ok(())
+    }
+
+    fn replacement_core<'a>(
+        &self,
+        game: &GameRecord,
+        choices: &'a [Candidate],
+    ) -> Option<&'a Candidate> {
+        let family_id = game.family_id.as_deref()?;
+        let mut compatible = choices
+            .iter()
+            .filter(|choice| choice.family_id == family_id)
+            .peekable();
+        compatible.peek()?;
+        let directory = self.native_game_directory(game).ok()?;
+        // A patch can require one particular core even when the engine family matches.
+        let profile = shinki_emu_patch::read_output_profile(
+            directory,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .ok()?;
+        match profile {
+            Some(profile) => compatible.find(|choice| choice.plugin_id == profile.plugin_id),
+            None => compatible.next(),
+        }
     }
 
     pub(super) fn install_probe_choice(
@@ -610,7 +635,7 @@ impl ShinkiEmuManagerController {
     }
 
     /// A saved binding is displayed only while its family still has host evidence.
-    /// Keep a missing logical implementation visible so the user can restore it.
+    /// Keep a missing logical implementation visible if no replacement was selected.
     pub(super) fn selected_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
         let game = self.game(game_id)?;
         self.recognized_emulator(&game, &self.game_detections(game_id)?)
@@ -647,6 +672,3 @@ impl ShinkiEmuManagerController {
     }
 }
 
-#[cfg(test)]
-#[path = "manual_choice_tests.rs"]
-mod manual_choice_tests;

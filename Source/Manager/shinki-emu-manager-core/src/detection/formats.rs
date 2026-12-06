@@ -186,7 +186,7 @@ impl<T: DetectionTree> Scan<'_, T> {
             return self.legacy_rpyc(source);
         }
         if source.length >= 0x804 {
-            return self.softpal_pac(source);
+            return self.softpal_pac(source, head);
         }
         Ok(())
     }

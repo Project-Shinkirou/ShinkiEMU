@@ -169,13 +169,14 @@ impl ShinkiEmuManagerController {
             };
             rows.push((card, stats.total_duration_ms, stats.last_played_unix_ms));
         }
+        let cmp_ascii = |left: &str, right: &str| {
+            left.bytes()
+                .map(|b| b.to_ascii_lowercase())
+                .cmp(right.bytes().map(|b| b.to_ascii_lowercase()))
+        };
         rows.sort_by(
             |(left, left_duration, left_played), (right, right_duration, right_played)| {
-                let by_title = || {
-                    left.title
-                        .to_ascii_lowercase()
-                        .cmp(&right.title.to_ascii_lowercase())
-                };
+                let by_title = || cmp_ascii(&left.title, &right.title);
                 left.missing_core.cmp(&right.missing_core).then_with(|| {
                     match self.library_sort.as_str() {
                         "recent" => right_played
@@ -232,10 +233,7 @@ impl ShinkiEmuManagerController {
             None => GameSettingsViewModel::default(),
         };
         patch_games.sort_by(|left, right| {
-            left.title
-                .to_ascii_lowercase()
-                .cmp(&right.title.to_ascii_lowercase())
-                .then_with(|| left.id.cmp(&right.id))
+            cmp_ascii(&left.title, &right.title).then_with(|| left.id.cmp(&right.id))
         });
         patch.games = patch_games;
         let (prepare_state, prepare_label, can_cancel_prepare) = self.prepare_view();

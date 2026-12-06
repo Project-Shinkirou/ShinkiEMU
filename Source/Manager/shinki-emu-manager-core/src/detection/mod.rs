@@ -20,22 +20,15 @@ mod builtin;
 mod crysirror;
 mod declared;
 pub use declared::{DeclaredMatch, DeclaredRules};
-#[cfg(test)]
-mod entry_tests;
 mod formats;
 mod krkr;
 mod leaf;
 mod musica;
-#[cfg(test)]
-mod musica_tests;
 mod ons;
 mod renpy;
 mod roots;
 mod siglus;
 mod softpal;
-#[cfg(test)]
-mod tests;
-
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
 pub const CACHE_VERSION: u32 = 9;

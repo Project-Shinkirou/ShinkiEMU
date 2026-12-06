@@ -56,6 +56,7 @@ pub struct SlintManagerAdapter {
     filter_choices: ListModel<FilterStageViewModel, FilterStageItem>,
     actions: ListModel<EngineActionViewModel, EngineAction>,
     onboarding_roots: ListModel<String, SharedString>,
+    store_providers: ListModel<ChoiceViewModel, Choice>,
     store_games: ListModel<StoreGameViewModel, StoreGame>,
     store_depots: ListModel<StoreDepotViewModel, StoreDepot>,
     store_language_depots: ListModel<StoreDepotViewModel, StoreDepot>,
@@ -122,6 +123,7 @@ impl SlintManagerAdapter {
             filter_choices: ListModel::new(filter_stage),
             actions: ListModel::new(engine_action),
             onboarding_roots: ListModel::strings(),
+            store_providers: ListModel::new(choice),
             store_games: ListModel::new(store_game),
             store_depots: ListModel::new(store_depot),
             store_language_depots: ListModel::new(store_depot),
@@ -149,7 +151,11 @@ impl SlintManagerAdapter {
         let window = &self.window;
         window
             .global::<crate::MaterialWindowAdapter>()
-            .set_touch(cfg!(any(target_os = "android", target_os = "ios")));
+            .set_touch(cfg!(any(
+                target_os = "android",
+                target_os = "ios",
+                target_env = "ohos"
+            )));
         window
             .global::<Session>()
             .set_android_game_window(cfg!(target_os = "android"));
@@ -202,6 +208,7 @@ impl SlintManagerAdapter {
             .set_roots(self.onboarding_roots.model());
 
         let store = window.global::<Store>();
+        store.set_providers(self.store_providers.model());
         store.set_games(self.store_games.model());
         store.set_depots(self.store_depots.model());
         store.set_language_depots(self.store_language_depots.model());
@@ -258,72 +265,45 @@ impl SlintManagerAdapter {
     pub fn set_on_store_action(&self, handler: impl Fn(StoreAction) + 'static) {
         let handler = Rc::new(handler);
         let store = self.window.global::<Store>();
-        let h = handler.clone();
-        store.on_open(move || h(StoreAction::Open));
-        let h = handler.clone();
-        store.on_select_provider(move |id| h(StoreAction::SelectProvider { id: id.to_string() }));
-        let h = handler.clone();
-        store.on_web_login(move || h(StoreAction::WebLogin));
-        let h = handler.clone();
-        store.on_cancel_web_login(move || h(StoreAction::CancelWebLogin));
-        let h = handler.clone();
-        store.on_open_destination(move || h(StoreAction::OpenDestination));
-        let h = handler.clone();
-        store.on_login(move |account, password| {
-            h(StoreAction::Login {
-                account: account.trim().to_owned(),
-                password: password.as_str().to_owned(),
-            })
+        macro_rules! bind {
+            ($on:ident, |$($arg:ident),+| $action:expr) => {{
+                let h = handler.clone();
+                store.$on(move |$($arg),+| h($action));
+            }};
+            ($on:ident, $action:expr) => {{
+                let h = handler.clone();
+                store.$on(move || h($action));
+            }};
+        }
+        bind!(on_open, StoreAction::Open);
+        bind!(on_select_provider, |id| StoreAction::SelectProvider { id: id.to_string() });
+        bind!(on_web_login, StoreAction::WebLogin);
+        bind!(on_cancel_web_login, StoreAction::CancelWebLogin);
+        bind!(on_open_destination, StoreAction::OpenDestination);
+        bind!(on_login, |account, password| StoreAction::Login {
+            account: account.trim().to_owned(),
+            password: password.as_str().to_owned(),
         });
-        let h = handler.clone();
-        store.on_qr_login(move || h(StoreAction::QrLogin));
-        let h = handler.clone();
-        store.on_import_local(move || h(StoreAction::ImportLocal));
-        let h = handler.clone();
-        store.on_submit_guard(move |code| {
-            h(StoreAction::SubmitGuard {
-                code: code.trim().to_owned(),
-            })
-        });
-        let h = handler.clone();
-        store.on_logout(move || h(StoreAction::Logout));
-        let h = handler.clone();
-        store.on_refresh_library(move || h(StoreAction::RefreshLibrary));
-        let h = handler.clone();
-        store.on_search(move |query| {
-            h(StoreAction::Search {
-                query: query.as_str().to_owned(),
-            })
-        });
-        let h = handler.clone();
+        bind!(on_qr_login, StoreAction::QrLogin);
+        bind!(on_import_local, StoreAction::ImportLocal);
+        bind!(on_submit_guard, |code| StoreAction::SubmitGuard { code: code.trim().to_owned() });
+        bind!(on_logout, StoreAction::Logout);
+        bind!(on_refresh_library, StoreAction::RefreshLibrary);
+        bind!(on_search, |query| StoreAction::Search { query: query.as_str().to_owned() });
         // Store IDs stay opaque strings across the UI boundary.
-        store.on_select_game(move |title_id| {
-            h(StoreAction::SelectGame {
-                title_id: title_id.to_string(),
-            })
+        bind!(on_select_game, |title_id| StoreAction::SelectGame { title_id: title_id.to_string() });
+        bind!(on_select_depot, |depot_id, selected| StoreAction::SelectDepot {
+            depot_id: depot_id.to_string(),
+            selected,
         });
-        let h = handler.clone();
-        store.on_select_depot(move |depot_id, selected| {
-            h(StoreAction::SelectDepot {
-                depot_id: depot_id.to_string(),
-                selected,
-            })
+        bind!(on_select_branch, |branch, password| StoreAction::SelectBranch {
+            branch: branch.as_str().to_owned(),
+            password: password.as_str().to_owned(),
         });
-        let h = handler.clone();
-        store.on_select_branch(move |branch, password| {
-            h(StoreAction::SelectBranch {
-                branch: branch.as_str().to_owned(),
-                password: password.as_str().to_owned(),
-            })
-        });
-        let h = handler.clone();
-        store.on_choose_library_root(move || h(StoreAction::ChooseLibraryRoot));
-        let h = handler.clone();
-        store.on_download(move || h(StoreAction::Download));
-        let h = handler.clone();
-        store.on_cancel(move || h(StoreAction::Cancel));
-        let h = handler.clone();
-        store.on_check_updates(move || h(StoreAction::CheckUpdates));
+        bind!(on_choose_library_root, StoreAction::ChooseLibraryRoot);
+        bind!(on_download, StoreAction::Download);
+        bind!(on_cancel, StoreAction::Cancel);
+        bind!(on_check_updates, StoreAction::CheckUpdates);
         store.on_verify(move || handler(StoreAction::Verify));
     }
 
@@ -654,9 +634,7 @@ impl SlintManagerAdapter {
     fn apply_store(&self, model: &ManagerViewModel) {
         let store = self.window.global::<Store>();
         let view = &model.store;
-        store.set_providers(ModelRc::new(VecModel::from(
-            view.providers.iter().map(choice).collect::<Vec<_>>(),
-        )));
+        self.store_providers.update(&view.providers);
         store.set_provider_id(view.provider_id.as_str().into());
         store.set_provider_name(view.provider_name.as_str().into());
         store.set_can_qr(view.can_qr);

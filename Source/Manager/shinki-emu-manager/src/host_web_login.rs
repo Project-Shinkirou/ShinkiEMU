@@ -16,8 +16,14 @@ use shinki_emu_manager_ui_slint::{ManagerWindow, Store};
 use shinki_emu_store::{WebCookie, WebLogin};
 use std::{cell::RefCell, path::Path, time::Duration};
 
-/// Page area, closing and GTK events are handled every tick.
-const TICK: Duration = Duration::from_millis(16);
+/// Page area, closing and GTK events are handled every tick. Android hosts a
+/// standalone dialog WebView and only checks URL transitions, so a gentler poll
+/// avoids 62.5 Hz JNI chatter.
+const TICK: Duration = if cfg!(target_os = "android") {
+    Duration::from_millis(150)
+} else {
+    Duration::from_millis(16)
+};
 /// On a completion page the cookie store is read at most this often.
 const COOKIE_INTERVAL: Duration = Duration::from_millis(500);
 

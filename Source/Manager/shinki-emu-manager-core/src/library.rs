@@ -198,7 +198,28 @@ impl Library {
             Self { connection }.compatible_schema_version()?;
         }
         let connection = Connection::open(path)?;
+        // WAL + NORMAL eliminates per-statement rollback journal fsync storms
+        // while keeping crash durability and matching the open() WAL guard.
+        let _ = connection.pragma_update(None, "journal_mode", "WAL");
+        let _ = connection.pragma_update(None, "synchronous", "NORMAL");
         Self::from_connection(connection)
+    }
+
+    pub fn begin_batch(&mut self) -> Result<(), LibraryError> {
+        self.connection.execute_batch("SAVEPOINT shinki_batch")?;
+        Ok(())
+    }
+
+    pub fn commit_batch(&mut self) -> Result<(), LibraryError> {
+        self.connection
+            .execute_batch("RELEASE SAVEPOINT shinki_batch")?;
+        Ok(())
+    }
+
+    pub fn rollback_batch(&mut self) -> Result<(), LibraryError> {
+        self.connection
+            .execute_batch("ROLLBACK TO SAVEPOINT shinki_batch; RELEASE SAVEPOINT shinki_batch")?;
+        Ok(())
     }
 
     pub fn in_memory() -> Result<Self, LibraryError> {
@@ -242,7 +263,10 @@ impl Library {
             }
             _ => return Err(LibraryError::SchemaIncompatible),
         };
-        if self.user_table_count()? != required.len() || !self.tables_present(required)? {
+        let tables = self.user_tables()?;
+        if tables.len() != required.len()
+            || !required.iter().all(|table| tables.contains(*table))
+        {
             return Err(LibraryError::SchemaCorrupt);
         }
         Ok(version)
@@ -274,27 +298,16 @@ impl Library {
         Ok(())
     }
 
-    fn user_table_count(&self) -> Result<usize, LibraryError> {
-        let count: i64 = self.connection.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-            [],
-            |row| row.get(0),
+    pub(crate) fn user_tables(&self) -> Result<std::collections::HashSet<String>, LibraryError> {
+        let mut statement = self.connection.prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
         )?;
-        usize::try_from(count).map_err(|_| LibraryError::SchemaCorrupt)
-    }
-
-    fn tables_present(&self, tables: &[&str]) -> Result<bool, LibraryError> {
-        for table in tables {
-            let present: bool = self.connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |row| row.get(0),
-            )?;
-            if !present {
-                return Ok(false);
-            }
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut names = std::collections::HashSet::new();
+        for name in rows {
+            names.insert(name?);
         }
-        Ok(true)
+        Ok(names)
     }
 
     pub fn add_game(&mut self, game: &GameRecord) -> Result<(), LibraryError> {

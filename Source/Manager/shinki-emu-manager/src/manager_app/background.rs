@@ -880,6 +880,8 @@ impl ShinkiEmuManagerController {
         }
         let mut imported = BTreeSet::new();
         let mut added = 0;
+        let batch_started = report.games.len() > 1 && self.library.begin_batch().is_ok();
+        let loop_result: Result<(), String> = (|| {
         for result in report.games {
             let mut ids = result.game_ids;
             let profile = result.patch_profile.transpose()?;
@@ -986,6 +988,18 @@ impl ShinkiEmuManagerController {
                 imported.insert(id);
             }
         }
+        Ok(())
+        })();
+        if batch_started {
+            if loop_result.is_ok() {
+                self.library
+                    .commit_batch()
+                    .map_err(|error| error.to_string())?;
+            } else {
+                let _ = self.library.rollback_batch();
+            }
+        }
+        loop_result?;
         #[cfg(any(
             windows,
             target_os = "macos",

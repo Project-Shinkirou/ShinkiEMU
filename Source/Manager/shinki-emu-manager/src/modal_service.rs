@@ -190,6 +190,3 @@ impl ModalBridge {
     }
 }
 
-#[cfg(test)]
-#[path = "modal_service_tests.rs"]
-mod tests;

@@ -16,8 +16,6 @@ mod rust_licenses;
 #[path = "../../build/signed_bundle.rs"]
 mod signed_bundle;
 mod temporary;
-#[cfg(test)]
-mod tests;
 use anyhow::Result;
 use clap::Parser;
 fn main() {

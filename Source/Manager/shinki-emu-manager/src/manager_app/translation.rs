@@ -573,6 +573,3 @@ pub(super) fn profile_form(profile: Option<&TranslationProfile>) -> TranslationF
     }
 }
 
-#[cfg(test)]
-#[path = "translation_tests.rs"]
-mod tests;

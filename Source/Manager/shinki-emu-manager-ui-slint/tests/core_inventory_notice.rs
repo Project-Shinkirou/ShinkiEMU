@@ -1,48 +1,20 @@
-use std::{path::PathBuf, rc::Rc};
+mod common;
+
+use std::path::PathBuf;
 
 use shinki_emu_manager_ui_slint::{
     ManagerViewModel, NoticeViewModel, Notices, SlintManagerAdapter, describe_error, i18n,
     report_error,
 };
-use slint::{
-    ComponentHandle,
-    platform::{
-        Platform, WindowAdapter, WindowEvent,
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-    },
-};
-
-struct SoftwarePlatform(Rc<MinimalSoftwareWindow>);
-
-impl Platform for SoftwarePlatform {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-        Ok(self.0.clone())
-    }
-}
+use slint::{ComponentHandle, platform::software_renderer::MinimalSoftwareWindow};
 
 fn render(window: &MinimalSoftwareWindow, width: u32, height: u32) -> Vec<u8> {
-    window.set_size(slint::PhysicalSize::new(width, height));
-    window.dispatch_event(WindowEvent::Resized {
-        size: slint::LogicalSize::new(width as f32, height as f32),
-    });
-    let mut pixels = vec![slint::Rgb8Pixel { r: 0, g: 0, b: 0 }; width as usize * height as usize];
-    for _ in 0..3 {
-        slint::platform::update_timers_and_animations();
-        window.request_redraw();
-        assert!(window.draw_if_needed(|renderer| {
-            renderer.render(&mut pixels, width as usize);
-        }));
-    }
-    pixels
-        .iter()
-        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b])
-        .collect()
+    common::render_rgb(window, width, height, true)
 }
 
 #[test]
 fn inventory_detail_renders_with_three_host_notices_and_clears_after_repair() {
-    let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(SoftwarePlatform(software.clone()))).unwrap();
+    let software = common::SoftwarePlatform::install(false);
     let adapter = SlintManagerAdapter::new().unwrap();
     let window = adapter.window();
     window.show().unwrap();

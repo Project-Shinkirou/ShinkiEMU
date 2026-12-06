@@ -1,6 +1,9 @@
 //! Capability-relative download host, migrated from Manager's fd9c78a4 downloader.
 //! Only verified, hash-named files are published under `game/.shinki/patch`.
-use crate::{PatchError, PatchErrorKind, PatchProgress, PatchVerification, error::check_cancelled};
+use crate::{
+    PatchError, PatchErrorKind, PatchProgress, PatchVerification, error::check_cancelled,
+    paths::is_link,
+};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, DirBuilder, Metadata, OpenOptions};
 use sha2::{Digest, Sha256};
@@ -126,19 +129,6 @@ fn network(cause: reqwest::Error) -> PatchError {
         "download network request failed",
         cause.without_url(),
     )
-}
-
-fn is_link(metadata: &Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use cap_std::fs::MetadataExt;
-        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.is_symlink()
-    }
 }
 
 fn private_patch_dir(game: &Dir) -> Result<Dir, PatchError> {

@@ -177,6 +177,7 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn set_host_wake(&mut self, wake: HostWake) {
+        self.mailbox.set_wake(wake.clone());
         self.registry.set_wake(wake.clone());
         self.store.set_wake(wake.clone());
         self.host_wake = Some(wake.clone());
@@ -192,10 +193,22 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn runtime_deadline(&self) -> Option<Instant> {
-        // Presentation/input servicing only. Native deadlines are owned by FamilyOwner.
-        self.active
-            .as_ref()
-            .map(|_| Instant::now() + Duration::from_millis(8))
+        // Frame delivery and owner updates wake the host directly via HostWake.
+        // Keep only a low-frequency housekeeping cadence while active (and flush
+        // queued input immediately when present).
+        self.active.as_ref()?;
+        if !self.pending_events.is_empty() {
+            return Some(Instant::now());
+        }
+        let backgrounded = self
+            .window_state
+            .is_some_and(|state| state.suspended || !state.visible);
+        let interval = if backgrounded {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_millis(50)
+        };
+        Some(Instant::now() + interval)
     }
 
     pub(super) fn advance_runtime(&mut self) -> Result<Option<ManagerViewModel>, String> {

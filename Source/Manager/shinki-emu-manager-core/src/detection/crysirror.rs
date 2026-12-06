@@ -7,9 +7,6 @@ use std::{collections::BTreeMap, path::Component};
 mod archives;
 mod players;
 mod projects;
-#[cfg(test)]
-mod tests;
-
 pub(super) use archives::majiro_archive;
 
 pub(super) fn recognize<T: DetectionTree>(

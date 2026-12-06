@@ -245,7 +245,7 @@ pub(super) fn scan(
         roots.insert(path);
     }
     let mut visited = BTreeSet::new();
-    let mut recognized = Vec::<PathBuf>::new();
+    let mut recognized = std::collections::HashSet::<PathBuf>::new();
     let mut saw_file = false;
     for root in roots {
         let mut queue = vec![(root, 0_usize)];
@@ -255,7 +255,7 @@ pub(super) fn scan(
             }
             if excluded.contains(&path)
                 || (!known.contains_key(&path)
-                    && recognized.iter().any(|game| path.starts_with(game)))
+                    && path.ancestors().any(|ancestor| recognized.contains(ancestor)))
                 || visited.contains(&path)
             {
                 continue;
@@ -318,7 +318,7 @@ pub(super) fn scan(
                 });
             }
             if matched || has_receipt {
-                recognized.push(path);
+                recognized.insert(path);
             } else {
                 let mut children = Vec::new();
                 let Ok(entries) = fs::read_dir(&path) else {

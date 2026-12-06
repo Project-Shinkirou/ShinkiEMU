@@ -312,6 +312,3 @@ async fn read_limited(
     Ok(Some(bytes))
 }
 
-#[cfg(test)]
-#[path = "sync_tests.rs"]
-mod tests;

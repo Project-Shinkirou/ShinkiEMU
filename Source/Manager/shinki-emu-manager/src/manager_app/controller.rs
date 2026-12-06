@@ -1,89 +1,180 @@
 use super::*;
+use shinki_emu_manager::{
+    ConfigPathPick, FilterApply, FilterChainEdit, KeyCaptureState, SnackbarOutcome,
+    modal_service::{ModalId, ModalUiUpdate},
+    window_service::{WindowCommand, WindowOutcome, WindowPresentation},
+};
+use shinki_emu_manager_core::{
+    AppearanceSettings, FilterSettings, InputMapping, RenderPreference,
+    model::{FamilyPointerRequest, FamilyWindowIcon, ModalResponse},
+};
+use shinki_emu_manager_ui_slint::{SelfUpdateAction, StoreAction, TranslationFormViewModel};
+use shinki_emu_store::{WebCookie, WebLogin};
+
+type ModelResult = Result<ManagerViewModel, String>;
+
+macro_rules! delegate_methods {
+    ($(
+        fn $name:ident(&mut self $(, $arg:ident : $ty:ty)* $(,)?) $(-> $ret:ty)? $(=> $target:ident)?;
+    )*) => {
+        $(
+            fn $name(&mut self $(, $arg: $ty)*) $(-> $ret)? {
+                delegate_methods!(@call self, $name $(, $target)? ; $($arg),*)
+            }
+        )*
+    };
+    (@call $self:ident, $name:ident, $target:ident ; $($arg:ident),*) => {
+        ShinkiEmuManagerController::$target($self $(, $arg)*)
+    };
+    (@call $self:ident, $name:ident ; $($arg:ident),*) => {
+        ShinkiEmuManagerController::$name($self $(, $arg)*)
+    };
+}
+
+macro_rules! delegate_ref_methods {
+    ($(
+        fn $name:ident(&self $(, $arg:ident : $ty:ty)* $(,)?) -> $ret:ty $(=> $target:ident)?;
+    )*) => {
+        $(
+            fn $name(&self $(, $arg: $ty)*) -> $ret {
+                delegate_ref_methods!(@call self, $name $(, $target)? ; $($arg),*)
+            }
+        )*
+    };
+    (@call $self:ident, $name:ident, $target:ident ; $($arg:ident),*) => {
+        ShinkiEmuManagerController::$target($self $(, $arg)*)
+    };
+    (@call $self:ident, $name:ident ; $($arg:ident),*) => {
+        ShinkiEmuManagerController::$name($self $(, $arg)*)
+    };
+}
 
 impl ManagerController for ShinkiEmuManagerController {
-    fn self_update_action(
-        &mut self,
-        action: shinki_emu_manager_ui_slint::SelfUpdateAction,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::self_update_action(self, action)
-    }
-    fn store_action(
-        &mut self,
-        action: shinki_emu_manager_ui_slint::StoreAction,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::store_action(self, action)
-    }
-    fn store_web_login(&self) -> Result<&'static shinki_emu_store::WebLogin, String> {
-        ShinkiEmuManagerController::store_web_login(self)
+    delegate_methods! {
+        fn self_update_action(&mut self, action: SelfUpdateAction) -> ModelResult;
+        fn store_action(&mut self, action: StoreAction) -> ModelResult;
+        fn store_web_signed_in(&mut self, cookies: Vec<WebCookie>) -> ModelResult;
+        fn refresh_library(&mut self) -> ModelResult;
+        fn cancel_library_scan(&mut self) -> ModelResult;
+        fn remove_from_library(&mut self, game_id: &str) -> ModelResult;
+        fn restore_game(&mut self, game_id: &str) -> ModelResult;
+        fn snackbar_action(&mut self) -> Result<SnackbarOutcome, String>;
+        fn begin_key_capture(&mut self, button: &str, game_id: Option<&str>) -> ModelResult;
+        fn cancel_key_capture(&mut self) -> ModelResult;
+        fn capture_key(&mut self, code: KeyCode) -> ModelResult;
+        fn add_game_directory(&mut self, path: &Path) -> ModelResult;
+        fn remove_library_root(&mut self, path: &str) -> ModelResult;
+        fn finish_onboarding(&mut self) -> ModelResult;
+        fn search_patch_games(&mut self, query: &str) -> ModelResult;
+        fn select_patch_game(&mut self, game_id: &str) -> ModelResult;
+        fn select_patch_recipe(&mut self, id: &str) -> ModelResult;
+        fn set_patch_mode(&mut self, in_place: bool) -> ModelResult;
+        fn restore_patch(&mut self) -> ModelResult;
+        fn set_patch_script(&mut self, path: &Path) -> ModelResult;
+        fn set_patch_directory(&mut self, kind: &str, path: &Path) -> ModelResult;
+        fn start_patch(&mut self) -> ModelResult;
+        fn cancel_file_patch(&mut self) -> ModelResult;
+        fn open_patch_output(&mut self) -> ModelResult;
+        fn test_translation_connection(&mut self, provider_id: &str, form: &TranslationFormViewModel, secret: &str) -> ModelResult;
+        fn set_window_state(&mut self, state: WindowState) -> Result<(), String> => update_window_state;
+        fn physical_event(&mut self, event: FamilyEvent) -> Result<(), String> => handle_physical_event;
+        fn model(&mut self) -> ModelResult;
+        fn select_case(&mut self, case_id: &str) -> ModelResult;
+        fn search(&mut self, query: &str) -> ModelResult;
+        fn save_translation_provider(&mut self, provider_id: &str, name: &str, preset: &str, form: &TranslationFormViewModel, secret: &str) -> ModelResult;
+        fn activate_translation_provider(&mut self, provider_id: &str) -> ModelResult;
+        fn duplicate_translation_provider(&mut self, provider_id: &str) -> ModelResult;
+        fn delete_translation_provider(&mut self, provider_id: &str) -> ModelResult;
+        fn set_translation_enabled(&mut self, enabled: bool) -> ModelResult;
+        fn set_sensitive_covers(&mut self, enabled: bool) -> ModelResult;
+        fn set_metadata_provider(&mut self, provider: &str) -> ModelResult => set_primary_metadata_provider;
+        fn save_bangumi_token(&mut self, token: &str) -> ModelResult;
+        fn clear_bangumi_token(&mut self) -> ModelResult;
+        fn finish_filter_activation(&mut self, accepted: bool) -> Result<Option<ManagerViewModel>, String>;
+        fn set_filter_preset(&mut self, id: &str, apply: FilterApply<'_>) -> ModelResult;
+        fn edit_filter_chain(&mut self, edit: FilterChainEdit<'_>, apply: FilterApply<'_>) -> ModelResult;
+        fn set_filter_parameter(&mut self, key: &str, value: &str, apply: FilterApply<'_>) -> ModelResult;
+        fn reset_filter_parameters(&mut self, apply: FilterApply<'_>) -> ModelResult;
+        fn load_filter_source(&mut self, path: &Path, apply: FilterApply<'_>) -> ModelResult;
+        fn game_input(&mut self, control: &str, pressed: bool, value: f32) -> Result<(), String>;
+        fn flush_game_input(&mut self) -> Result<(), String> => flush_owner_events;
+        fn release_inputs(&mut self) -> Result<(), String>;
+        fn launch(&mut self, case_id: &str) -> ModelResult;
+        fn leave_game(&mut self) -> ModelResult;
+        fn search_metadata(&mut self, query: &str) -> ModelResult;
+        fn refresh_metadata(&mut self) -> ModelResult;
+        fn accept_match(&mut self, candidate_id: &str) -> ModelResult;
+        fn unlink_identity(&mut self) -> ModelResult;
+        fn update_bangumi_play_status(&mut self, status: &str, rating: i32, note: &str) -> ModelResult;
+        fn poll_platform(&mut self) -> Result<Option<ManagerViewModel>, String>;
+        fn set_host_wake(&mut self, wake: HostWake);
+        fn advance_runtime(&mut self) -> Result<Option<ManagerViewModel>, String>;
+        fn set_game_emulator(&mut self, game_id: &str, plugin_id: &str) -> ModelResult;
+        fn set_game_config(&mut self, game_id: &str, field_id: &str, raw: &str) -> ModelResult;
+        fn reset_game_config(&mut self, game_id: &str, field_id: &str) -> ModelResult;
+        fn set_emulator_default(&mut self, plugin_id: &str, field_id: &str, raw: &str) -> ModelResult;
+        fn reset_emulator_default(&mut self, plugin_id: &str, field_id: &str) -> ModelResult;
+        fn select_emulator_defaults(&mut self, plugin_id: &str) -> ModelResult;
+        fn prepare_game_configuration(&mut self, game_id: &str) -> ModelResult;
+        fn diagnose_core(&mut self, plugin_id: &str) -> ModelResult;
+        fn set_config_path(&mut self, game_id: &str, field_id: &str, path: &Path) -> ModelResult;
+        fn set_render_preference(&mut self, game_id: &str, preference: Option<RenderPreference>) -> ModelResult;
+        fn set_emulator_render_default(&mut self, plugin_id: &str, preference: RenderPreference) -> ModelResult;
+        fn set_library_sort(&mut self, mode: &str) -> ModelResult;
+        fn set_compatibility_filter(&mut self, filter: &str) -> ModelResult;
+        fn sync_metadata(&mut self) -> ModelResult;
+        fn apply_recommended_config(&mut self, game_id: &str) -> ModelResult;
+        fn fetch_releases(&mut self) -> ModelResult;
+        fn pin_release(&mut self, release_id: &str) -> ModelResult;
+        fn set_gamepad_enabled(&mut self, enabled: bool) -> ModelResult;
+        fn set_gamepad_deadzone(&mut self, deadzone: &str) -> ModelResult;
+        fn set_gamepad_binding(&mut self, button: &str, key: &str) -> ModelResult;
+        fn reset_gamepad_bindings(&mut self) -> ModelResult;
+        fn set_game_input_override(&mut self, game_id: &str, enabled: bool) -> ModelResult;
+        fn set_game_gamepad_binding(&mut self, game_id: &str, button: &str, key: &str) -> ModelResult;
+        fn set_appearance(&mut self, appearance: AppearanceSettings) -> ModelResult;
+        fn install_core(&mut self, source: &Path) -> ModelResult;
+        fn install_online_core(&mut self, package_id: &str, origin: &str) -> ModelResult;
+        fn add_core_source(&mut self, url: &str) -> ModelResult;
+        fn toggle_core_source(&mut self, id: &str, enabled: bool) -> ModelResult;
+        fn remove_core_source(&mut self, id: &str) -> ModelResult;
+        fn refresh_core_sources(&mut self) -> ModelResult;
+        fn confirm_core_replacement(&mut self) -> ModelResult;
+        fn cancel_core_replacement(&mut self) -> ModelResult;
+        fn update_all_cores(&mut self) -> ModelResult;
+        fn retry_failed_cores(&mut self) -> ModelResult;
+        fn cancel_core_download(&mut self, plugin_id: &str) -> ModelResult;
+        fn cancel_core_batch(&mut self) -> ModelResult;
+        fn dismiss_core_batch(&mut self) -> ModelResult;
+        fn uninstall_core(&mut self, stem: &str) -> ModelResult;
+        fn engine_action(&mut self, control: u32) -> Result<(), String>;
     }
 
-    fn store_web_signed_in(
-        &mut self,
-        cookies: Vec<shinki_emu_store::WebCookie>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::store_web_signed_in(self, cookies)
+    delegate_ref_methods! {
+        fn store_web_login(&self) -> Result<&'static WebLogin, String>;
+        fn key_capture(&self) -> Option<KeyCaptureState<'_>>;
+        fn onboarding_completed(&self) -> Result<bool, String>;
+        fn game_location(&self, game_id: &str) -> Result<PathBuf, String>;
+        fn is_game_active(&self) -> bool => session_running;
+        fn runtime_deadline(&self) -> Option<Instant>;
+        fn config_path_pick(&self, game_id: &str, field_id: &str) -> Result<ConfigPathPick, String>;
+        fn input_mapping(&self) -> InputMapping;
+        fn log_text(&self, core: &str) -> Result<(String, usize), String>;
     }
 
-    fn refresh_library(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::refresh_library(self)
-    }
-
-    fn cancel_library_scan(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_library_scan(self)
-    }
-
-    fn remove_from_library(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::remove_from_library(self, game_id)
-    }
-
-    fn restore_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::restore_game(self, game_id)
-    }
-
-    fn snackbar_action(&mut self) -> Result<shinki_emu_manager::SnackbarOutcome, String> {
-        ShinkiEmuManagerController::snackbar_action(self)
-    }
-
-    fn begin_key_capture(
-        &mut self,
-        button: &str,
-        game_id: Option<&str>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::begin_key_capture(self, button, game_id)
-    }
-
-    fn cancel_key_capture(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_key_capture(self)
-    }
-
-    fn key_capture(&self) -> Option<shinki_emu_manager::KeyCaptureState<'_>> {
-        ShinkiEmuManagerController::key_capture(self)
-    }
-
-    fn capture_key(&mut self, code: KeyCode) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::capture_key(self, code)
-    }
-
-    fn take_modal_update(&mut self) -> Option<shinki_emu_manager::modal_service::ModalUiUpdate> {
+    fn take_modal_update(&mut self) -> Option<ModalUiUpdate> {
         self.registry.take_modal_update()
     }
-
-    fn respond_modal(
-        &mut self,
-        id: shinki_emu_manager::modal_service::ModalId,
-        response: shinki_emu_manager_core::model::ModalResponse,
-    ) -> Result<(), String> {
+    fn respond_modal(&mut self, id: ModalId, response: ModalResponse) -> Result<(), String> {
         self.registry.respond_modal(id, response)
     }
-    fn take_window_request(
-        &mut self,
-    ) -> Option<shinki_emu_manager::window_service::WindowPresentation> {
+    fn take_window_request(&mut self) -> Option<WindowPresentation> {
         self.registry.take_window_request()
     }
     fn respond_window(
         &mut self,
-        request: &shinki_emu_manager::window_service::WindowPresentation,
-        result: Result<shinki_emu_manager::window_service::WindowOutcome, String>,
+        request: &WindowPresentation,
+        result: Result<WindowOutcome, String>,
     ) -> Result<(), String> {
         if let Ok(outcome) = &result
             && let Some(active) = self
@@ -91,9 +182,7 @@ impl ManagerController for ShinkiEmuManagerController {
                 .as_mut()
                 .filter(|active| active.epoch == request.session_epoch)
         {
-            if let shinki_emu_manager::window_service::WindowCommand::Title(title) =
-                &request.command
-            {
+            if let WindowCommand::Title(title) = &request.command {
                 active.title = Some(title.clone());
             }
             if outcome.valid_fields & shinki_emu_abi::WINDOW_RESULT_MODE != 0 {
@@ -132,95 +221,30 @@ impl ManagerController for ShinkiEmuManagerController {
         Ok(())
     }
 
-    fn add_game_directory(&mut self, path: &Path) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::add_game_directory(self, path)
-    }
-
     #[cfg(any(
         windows,
         target_os = "macos",
         all(target_os = "linux", not(target_env = "ohos"))
     ))]
-    fn add_optical_game_directory(
-        &mut self,
-        volume: OpticalVolume,
-    ) -> Result<ManagerViewModel, String> {
+    fn add_optical_game_directory(&mut self, volume: OpticalVolume) -> ModelResult {
         self.scan_optical_volume(volume)?;
         self.model()
     }
 
     #[cfg(target_os = "android")]
-    fn android_storage_access_changed(&mut self) -> Result<ManagerViewModel, String> {
+    fn android_storage_access_changed(&mut self) -> ModelResult {
         self.refresh_android_game_paths()?;
         self.model()
     }
-    fn remove_library_root(&mut self, path: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::remove_library_root(self, path)
-    }
+
     fn language(&self) -> String {
         self.appearance.language.clone()
-    }
-    fn onboarding_completed(&self) -> Result<bool, String> {
-        ShinkiEmuManagerController::onboarding_completed(self)
-    }
-    fn finish_onboarding(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::finish_onboarding(self)
-    }
-    fn game_location(&self, game_id: &str) -> Result<PathBuf, String> {
-        ShinkiEmuManagerController::game_location(self, game_id)
     }
     fn data_dir(&self) -> &Path {
         &self.data_dir
     }
-    fn search_patch_games(&mut self, query: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::search_patch_games(self, query)
-    }
-    fn select_patch_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::select_patch_game(self, game_id)
-    }
-    fn select_patch_recipe(&mut self, id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::select_patch_recipe(self, id)
-    }
-    fn set_patch_mode(&mut self, in_place: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_patch_mode(self, in_place)
-    }
-    fn restore_patch(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::restore_patch(self)
-    }
-    fn set_patch_script(&mut self, path: &Path) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_patch_script(self, path)
-    }
-    fn set_patch_directory(&mut self, kind: &str, path: &Path) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_patch_directory(self, kind, path)
-    }
-    fn start_patch(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::start_patch(self)
-    }
-    fn cancel_file_patch(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_file_patch(self)
-    }
-    fn open_patch_output(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::open_patch_output(self)
-    }
-    fn test_translation_connection(
-        &mut self,
-        provider_id: &str,
-        form: &shinki_emu_manager_ui_slint::TranslationFormViewModel,
-        secret: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::test_translation_connection(self, provider_id, form, secret)
-    }
-    fn set_window_state(&mut self, state: WindowState) -> Result<(), String> {
-        self.update_window_state(state)
-    }
     fn set_game_viewport(&mut self, viewport: Option<(u32, u32)>) {
         self.game_viewport = viewport;
-    }
-    fn physical_event(&mut self, event: FamilyEvent) -> Result<(), String> {
-        self.handle_physical_event(event)
-    }
-    fn is_game_active(&self) -> bool {
-        self.session_running()
     }
     #[cfg(target_env = "ohos")]
     fn input_session_epoch(&self) -> Option<u64> {
@@ -252,432 +276,30 @@ impl ManagerController for ShinkiEmuManagerController {
     fn take_deferred_game_launch(&mut self) -> Option<String> {
         self.deferred_game_launch.take()
     }
-    fn model(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::model(self)
-    }
-
-    fn select_case(&mut self, case_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::select_case(self, case_id)
-    }
-
-    fn search(&mut self, query: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::search(self, query)
-    }
-
-    fn save_translation_provider(
-        &mut self,
-        provider_id: &str,
-        name: &str,
-        preset: &str,
-        form: &shinki_emu_manager_ui_slint::TranslationFormViewModel,
-        secret: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::save_translation_provider(
-            self,
-            provider_id,
-            name,
-            preset,
-            form,
-            secret,
-        )
-    }
-
-    fn activate_translation_provider(
-        &mut self,
-        provider_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::activate_translation_provider(self, provider_id)
-    }
-
-    fn duplicate_translation_provider(
-        &mut self,
-        provider_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::duplicate_translation_provider(self, provider_id)
-    }
-
-    fn delete_translation_provider(
-        &mut self,
-        provider_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::delete_translation_provider(self, provider_id)
-    }
-
-    fn set_translation_enabled(&mut self, enabled: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_translation_enabled(self, enabled)
-    }
-
-    fn set_sensitive_covers(&mut self, enabled: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_sensitive_covers(self, enabled)
-    }
-
-    fn set_metadata_provider(&mut self, provider: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_primary_metadata_provider(self, provider)
-    }
-
-    fn save_bangumi_token(&mut self, token: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::save_bangumi_token(self, token)
-    }
-
-    fn clear_bangumi_token(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::clear_bangumi_token(self)
-    }
-
-    fn filter_settings(&self) -> shinki_emu_manager_core::FilterSettings {
+    fn filter_settings(&self) -> FilterSettings {
         self.filter_settings.clone()
     }
-    fn finish_filter_activation(
-        &mut self,
-        accepted: bool,
-    ) -> Result<Option<ManagerViewModel>, String> {
-        ShinkiEmuManagerController::finish_filter_activation(self, accepted)
-    }
-    fn set_filter_preset(
-        &mut self,
-        id: &str,
-        apply: shinki_emu_manager::FilterApply<'_>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_filter_preset(self, id, apply)
-    }
-    fn edit_filter_chain(
-        &mut self,
-        edit: shinki_emu_manager::FilterChainEdit<'_>,
-        apply: shinki_emu_manager::FilterApply<'_>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::edit_filter_chain(self, edit, apply)
-    }
-    fn set_filter_parameter(
-        &mut self,
-        key: &str,
-        value: &str,
-        apply: shinki_emu_manager::FilterApply<'_>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_filter_parameter(self, key, value, apply)
-    }
-    fn reset_filter_parameters(
-        &mut self,
-        apply: shinki_emu_manager::FilterApply<'_>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::reset_filter_parameters(self, apply)
-    }
-    fn load_filter_source(
-        &mut self,
-        path: &Path,
-        apply: shinki_emu_manager::FilterApply<'_>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::load_filter_source(self, path, apply)
-    }
-
-    fn game_input(&mut self, control: &str, pressed: bool, value: f32) -> Result<(), String> {
-        ShinkiEmuManagerController::game_input(self, control, pressed, value)
-    }
-
-    fn flush_game_input(&mut self) -> Result<(), String> {
-        self.flush_owner_events()
-    }
-
-    fn release_inputs(&mut self) -> Result<(), String> {
-        ShinkiEmuManagerController::release_inputs(self)
-    }
-
-    fn launch(&mut self, case_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::launch(self, case_id)
-    }
-
-    fn leave_game(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::leave_game(self)
-    }
-
-    fn search_metadata(&mut self, query: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::search_metadata(self, query)
-    }
-
-    fn refresh_metadata(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::refresh_metadata(self)
-    }
-
-    fn accept_match(&mut self, candidate_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::accept_match(self, candidate_id)
-    }
-
-    fn unlink_identity(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::unlink_identity(self)
-    }
-
-    fn update_bangumi_play_status(
-        &mut self,
-        status: &str,
-        rating: i32,
-        note: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::update_bangumi_play_status(self, status, rating, note)
-    }
-
-    fn poll_platform(&mut self) -> Result<Option<ManagerViewModel>, String> {
-        ShinkiEmuManagerController::poll_platform(self)
-    }
-
-    fn set_host_wake(&mut self, wake: HostWake) {
-        ShinkiEmuManagerController::set_host_wake(self, wake)
-    }
-
-    fn runtime_deadline(&self) -> Option<Instant> {
-        ShinkiEmuManagerController::runtime_deadline(self)
-    }
-
-    fn advance_runtime(&mut self) -> Result<Option<ManagerViewModel>, String> {
-        ShinkiEmuManagerController::advance_runtime(self)
-    }
-
     fn game_fullscreen(&self) -> bool {
         self.active
             .as_ref()
             .is_some_and(|active| active.closing.is_none() && active.fullscreen)
     }
-
-    fn take_game_icon(&mut self) -> Option<shinki_emu_manager_core::model::FamilyWindowIcon> {
+    fn take_game_icon(&mut self) -> Option<FamilyWindowIcon> {
         self.active
             .as_mut()
             .filter(|active| active.closing.is_none())
             .and_then(|active| active.pending_icon.take())
     }
-
-    fn take_game_pointer(
-        &mut self,
-    ) -> Option<shinki_emu_manager_core::model::FamilyPointerRequest> {
+    fn take_game_pointer(&mut self) -> Option<FamilyPointerRequest> {
         self.active
             .as_mut()
             .filter(|active| active.closing.is_none())
             .and_then(|active| active.pending_pointer.take())
     }
-
     fn game_title(&self) -> Option<&str> {
         self.active
             .as_ref()
             .filter(|active| active.closing.is_none())
             .and_then(|active| active.title.as_deref())
-    }
-
-    fn set_game_emulator(
-        &mut self,
-        game_id: &str,
-        plugin_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_game_emulator(self, game_id, plugin_id)
-    }
-
-    fn set_game_config(
-        &mut self,
-        game_id: &str,
-        field_id: &str,
-        raw: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_game_config(self, game_id, field_id, raw)
-    }
-
-    fn reset_game_config(
-        &mut self,
-        game_id: &str,
-        field_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::reset_game_config(self, game_id, field_id)
-    }
-
-    fn set_emulator_default(
-        &mut self,
-        plugin_id: &str,
-        field_id: &str,
-        raw: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_emulator_default(self, plugin_id, field_id, raw)
-    }
-
-    fn reset_emulator_default(
-        &mut self,
-        plugin_id: &str,
-        field_id: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::reset_emulator_default(self, plugin_id, field_id)
-    }
-
-    fn select_emulator_defaults(&mut self, plugin_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::select_emulator_defaults(self, plugin_id)
-    }
-
-    fn prepare_game_configuration(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::prepare_game_configuration(self, game_id)
-    }
-
-    fn diagnose_core(&mut self, plugin_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::diagnose_core(self, plugin_id)
-    }
-
-    fn config_path_pick(
-        &self,
-        game_id: &str,
-        field_id: &str,
-    ) -> Result<shinki_emu_manager::ConfigPathPick, String> {
-        ShinkiEmuManagerController::config_path_pick(self, game_id, field_id)
-    }
-
-    fn set_config_path(
-        &mut self,
-        game_id: &str,
-        field_id: &str,
-        path: &std::path::Path,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_config_path(self, game_id, field_id, path)
-    }
-
-    fn set_render_preference(
-        &mut self,
-        game_id: &str,
-        preference: Option<shinki_emu_manager_core::RenderPreference>,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_render_preference(self, game_id, preference)
-    }
-
-    fn set_emulator_render_default(
-        &mut self,
-        plugin_id: &str,
-        preference: shinki_emu_manager_core::RenderPreference,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_emulator_render_default(self, plugin_id, preference)
-    }
-
-    fn set_library_sort(&mut self, mode: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_library_sort(self, mode)
-    }
-
-    fn set_compatibility_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_compatibility_filter(self, filter)
-    }
-
-    fn sync_metadata(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::sync_metadata(self)
-    }
-
-    fn apply_recommended_config(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::apply_recommended_config(self, game_id)
-    }
-
-    fn fetch_releases(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::fetch_releases(self)
-    }
-
-    fn pin_release(&mut self, release_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::pin_release(self, release_id)
-    }
-
-    fn input_mapping(&self) -> shinki_emu_manager_core::InputMapping {
-        ShinkiEmuManagerController::input_mapping(self)
-    }
-
-    fn set_gamepad_enabled(&mut self, enabled: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_gamepad_enabled(self, enabled)
-    }
-
-    fn set_gamepad_deadzone(&mut self, deadzone: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_gamepad_deadzone(self, deadzone)
-    }
-
-    fn set_gamepad_binding(&mut self, button: &str, key: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_gamepad_binding(self, button, key)
-    }
-
-    fn reset_gamepad_bindings(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::reset_gamepad_bindings(self)
-    }
-
-    fn set_game_input_override(
-        &mut self,
-        game_id: &str,
-        enabled: bool,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_game_input_override(self, game_id, enabled)
-    }
-
-    fn set_game_gamepad_binding(
-        &mut self,
-        game_id: &str,
-        button: &str,
-        key: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_game_gamepad_binding(self, game_id, button, key)
-    }
-
-    fn set_appearance(
-        &mut self,
-        appearance: shinki_emu_manager_core::AppearanceSettings,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::set_appearance(self, appearance)
-    }
-
-    fn install_core(&mut self, source: &std::path::Path) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::install_core(self, source)
-    }
-
-    fn install_online_core(
-        &mut self,
-        package_id: &str,
-        origin: &str,
-    ) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::install_online_core(self, package_id, origin)
-    }
-
-    fn add_core_source(&mut self, url: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::add_core_source(self, url)
-    }
-
-    fn toggle_core_source(&mut self, id: &str, enabled: bool) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::toggle_core_source(self, id, enabled)
-    }
-
-    fn remove_core_source(&mut self, id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::remove_core_source(self, id)
-    }
-
-    fn refresh_core_sources(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::refresh_core_sources(self)
-    }
-
-    fn confirm_core_replacement(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::confirm_core_replacement(self)
-    }
-
-    fn cancel_core_replacement(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_core_replacement(self)
-    }
-
-    fn update_all_cores(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::update_all_cores(self)
-    }
-
-    fn retry_failed_cores(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::retry_failed_cores(self)
-    }
-
-    fn cancel_core_download(&mut self, plugin_id: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_core_download(self, plugin_id)
-    }
-
-    fn cancel_core_batch(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::cancel_core_batch(self)
-    }
-
-    fn dismiss_core_batch(&mut self) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::dismiss_core_batch(self)
-    }
-
-    fn uninstall_core(&mut self, stem: &str) -> Result<ManagerViewModel, String> {
-        ShinkiEmuManagerController::uninstall_core(self, stem)
-    }
-
-    fn log_text(&self, core: &str) -> Result<(String, usize), String> {
-        ShinkiEmuManagerController::log_text(self, core)
-    }
-
-    fn engine_action(&mut self, control: u32) -> Result<(), String> {
-        ShinkiEmuManagerController::engine_action(self, control)
     }
 }

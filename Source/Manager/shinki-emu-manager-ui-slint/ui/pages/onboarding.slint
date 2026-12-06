@@ -151,9 +151,15 @@ export component OnboardingPage {
     init => { keys.focus(); }
 
     keys := FocusScope {
+        width: root.width;
+        height: root.height;
         key-pressed(event) => {
             if event.text == Key.Escape || event.text == Key.Back {
-                root.finish();
+                if root.step > 0 {
+                    root.step -= 1;
+                } else {
+                    root.finish();
+                }
                 return accept;
             }
             reject

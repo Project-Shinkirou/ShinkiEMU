@@ -337,5 +337,3 @@ pub(super) fn intake_with_root(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;

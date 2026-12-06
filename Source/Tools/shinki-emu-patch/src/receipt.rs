@@ -133,16 +133,21 @@ pub(crate) fn write(
         profile: &execution.profile,
     };
     check_cancelled(&cancelled)?;
-    let mut writer = CancelledWriter {
+    let mut writer = std::io::BufWriter::new(CancelledWriter {
         file: root.create(RECEIPT_FILE)?,
         cancelled: &cancelled,
-    };
+    });
     let result = serde_json::to_writer_pretty(&mut writer, &receipt);
     check_cancelled(&cancelled)?;
     result.map_err(|cause| {
         PatchError::with_source(PatchErrorKind::Io, "writing output receipt failed", cause)
     })?;
-    writer.file.sync_all()?;
+    writer.flush()?;
+    writer
+        .into_inner()
+        .map_err(|cause| cause.into_error())?
+        .file
+        .sync_all()?;
     check_cancelled(&cancelled)
 }
 

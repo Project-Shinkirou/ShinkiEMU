@@ -539,7 +539,7 @@ CREATE TABLE plugin_installation (
         );
         assert!(library.family_overrides("rfvp", "g").unwrap().is_empty());
         assert_eq!(user_version(&library), 7);
-        assert_eq!(library.user_table_count().unwrap(), REQUIRED_TABLES.len());
+        assert_eq!(library.user_tables().unwrap().len(), REQUIRED_TABLES.len());
         assert_eq!(
             library.app_state::<bool>("onboarding.completed").unwrap(),
             Some(true)
@@ -584,9 +584,10 @@ CREATE TABLE plugin_installation (
     fn empty_library_upgrade_drops_legacy_table_without_onboarding_flag() {
         let library = upgrade(schema_5_library(5));
         assert_eq!(user_version(&library), 7);
-        assert_eq!(library.user_table_count().unwrap(), 13);
-        assert!(library.tables_present(&REQUIRED_TABLES).unwrap());
-        assert!(!library.tables_present(&["plugin_installation"]).unwrap());
+        let tables = library.user_tables().unwrap();
+        assert_eq!(tables.len(), 13);
+        assert!(REQUIRED_TABLES.iter().all(|t| tables.contains(*t)));
+        assert!(!tables.contains("plugin_installation"));
         assert_eq!(
             library.app_state::<bool>("onboarding.completed").unwrap(),
             None

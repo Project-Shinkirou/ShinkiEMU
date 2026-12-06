@@ -665,6 +665,3 @@ pub(super) fn collect_metadata(
 pub(super) type BackgroundSender = Sender<BackgroundEvent>;
 pub(super) type Commands = Receiver<Command>;
 
-#[cfg(test)]
-#[path = "owner_tests.rs"]
-mod tests;

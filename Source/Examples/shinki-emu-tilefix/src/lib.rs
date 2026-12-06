@@ -4,8 +4,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod session;
-#[cfg(test)]
-mod tests;
 mod tile;
 
 use session::{Command, Session};

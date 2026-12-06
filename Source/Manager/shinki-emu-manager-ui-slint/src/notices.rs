@@ -475,6 +475,11 @@ impl NoticeModel {
     }
 
     pub(crate) fn set_model(&self, notices: &NoticesViewModel) {
+        if *self.priority.borrow() == notices.priority
+            && *self.model_items.borrow() == notices.items
+        {
+            return;
+        }
         let mut dismissed = self.dismissed.borrow_mut();
         let host = self.host_items.borrow();
         dismissed.retain(|id| {

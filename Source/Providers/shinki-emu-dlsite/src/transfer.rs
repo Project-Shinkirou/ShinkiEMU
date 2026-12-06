@@ -8,6 +8,7 @@ use reqwest::{
 use serde::Serialize;
 use shinki_emu_store::{
     CancelToken, InstallNotice, OwnedTitle, Progress, ProgressUpdates, StoreError, TransferSummary,
+    parse_content_range_total as range_total,
 };
 use std::{collections::HashSet, path::Path};
 use tokio::{fs, io::AsyncWriteExt};
@@ -210,15 +211,6 @@ fn transfer_status(status: StatusCode) -> StoreError {
         StatusCode::FORBIDDEN => StoreError::AccessDenied,
         _ => StoreError::TransferFailed,
     }
-}
-
-fn range_total(header: &str, offset: u64) -> Option<u64> {
-    let (range, total) = header.strip_prefix("bytes ")?.split_once('/')?;
-    let (first, last) = range.split_once('-')?;
-    let first = first.parse::<u64>().ok()?;
-    let last = last.parse::<u64>().ok()?;
-    let total = total.parse::<u64>().ok()?;
-    (first == offset && last >= first && last < total).then_some(total)
 }
 
 fn response_filename(response: &reqwest::Response) -> Result<String, StoreError> {

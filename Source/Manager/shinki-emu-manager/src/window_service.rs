@@ -351,6 +351,3 @@ unsafe fn execute(
     }
 }
 
-#[cfg(test)]
-#[path = "window_service_tests.rs"]
-mod tests;

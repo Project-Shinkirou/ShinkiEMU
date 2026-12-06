@@ -59,10 +59,16 @@ impl FrameMailboxInner {
         texture: wgpu::Texture,
         lease: Arc<()>,
     ) -> Result<(), shinki_emu_abi::Status> {
-        let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
-        let identity = state.next_scene_identity(session_epoch)?;
-        state.frame = Some(StageFrame::Gpu(GpuFrame { identity, info, texture, _lease: lease }));
-        state.scene_output = true;
+        let wake = {
+            let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
+            let identity = state.next_scene_identity(session_epoch)?;
+            state.frame = Some(StageFrame::Gpu(GpuFrame { identity, info, texture, _lease: lease }));
+            state.scene_output = true;
+            state.gpu_committed.then(|| state.wake.clone()).flatten()
+        };
+        if let Some(wake) = wake {
+            wake();
+        }
         Ok(())
     }
 
@@ -72,12 +78,18 @@ impl FrameMailboxInner {
         info: FrameInfo,
         pixels: roukaku_media_core::OwnedPixelBuffer,
     ) -> Result<(), shinki_emu_abi::Status> {
-        let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
-        let identity = state.next_scene_identity(session_epoch)?;
-        let frame = FrameLease::from_owner(pixels, |pixels| pixels.as_slice(), info, identity)
-            .map_err(|_| shinki_emu_abi::INVALID_ARGUMENT)?;
-        state.frame = Some(StageFrame::Cpu(frame));
-        state.scene_output = true;
+        let wake = {
+            let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
+            let identity = state.next_scene_identity(session_epoch)?;
+            let frame = FrameLease::from_owner(pixels, |pixels| pixels.as_slice(), info, identity)
+                .map_err(|_| shinki_emu_abi::INVALID_ARGUMENT)?;
+            state.frame = Some(StageFrame::Cpu(frame));
+            state.scene_output = true;
+            state.gpu_committed.then(|| state.wake.clone()).flatten()
+        };
+        if let Some(wake) = wake {
+            wake();
+        }
         Ok(())
     }
 }
@@ -90,6 +102,7 @@ struct FrameMailboxState {
     frame: Option<StageFrame>,
     displayed: Option<(FrameIdentity, FrameInfo)>,
     displayed_count: u64,
+    wake: Option<shinki_emu_manager::HostWake>,
 }
 
 impl FrameMailboxState {
@@ -117,6 +130,19 @@ impl FrameMailbox {
         Self::default()
     }
 
+    pub(crate) fn set_wake(&self, wake: shinki_emu_manager::HostWake) {
+        if let Ok(mut state) = self.inner.state.lock() {
+            state.wake = Some(wake);
+        }
+    }
+
+    pub(crate) fn has_unpresented_frame(&self) -> bool {
+        self.inner.state.lock().ok().is_some_and(|state| {
+            let visible = state.visible_frame().map(StageFrame::identity);
+            visible.is_some() && visible != state.displayed.map(|(id, _)| id)
+        })
+    }
+
     pub(crate) fn activate(&self, session_epoch: u64) -> FamilyResult<()> {
         FrameIdentity {
             session_epoch,
@@ -135,40 +161,46 @@ impl FrameMailbox {
 
     pub(crate) fn publish(&self, frame: FrameLease) -> FamilyResult<()> {
         frame.validate()?;
-        let mut state = self.inner.state.lock().map_err(|_| lock_error())?;
-        if state.session_epoch != Some(frame.identity.session_epoch) {
-            return Err(shinki_emu_manager_core::model::FamilyError::invalid(
-                "SHINKI_EMU_HOST_FRAME_EPOCH",
-                "frame belongs to an inactive session",
-            ));
-        }
-        if state.scene_output {
-            return Err(shinki_emu_manager_core::model::FamilyError::invalid(
-                "SHINKI_EMU_HOST_FRAME_TRANSPORT",
-                "frame transport changed during the session",
-            ));
-        }
-        if let Some(StageFrame::Cpu(previous)) = &state.frame {
-            if frame.identity.output_epoch < previous.identity.output_epoch
-                || (frame.identity.output_epoch == previous.identity.output_epoch
-                    && frame.identity.generation < previous.identity.generation)
-            {
+        let wake = {
+            let mut state = self.inner.state.lock().map_err(|_| lock_error())?;
+            if state.session_epoch != Some(frame.identity.session_epoch) {
                 return Err(shinki_emu_manager_core::model::FamilyError::invalid(
-                    "SHINKI_EMU_HOST_FRAME_GENERATION",
-                    "completed frame generation moved backwards",
+                    "SHINKI_EMU_HOST_FRAME_EPOCH",
+                    "frame belongs to an inactive session",
                 ));
             }
-            if frame.identity == previous.identity {
-                if frame.info != previous.info || !frame.same_storage(previous) {
+            if state.scene_output {
+                return Err(shinki_emu_manager_core::model::FamilyError::invalid(
+                    "SHINKI_EMU_HOST_FRAME_TRANSPORT",
+                    "frame transport changed during the session",
+                ));
+            }
+            if let Some(StageFrame::Cpu(previous)) = &state.frame {
+                if frame.identity.output_epoch < previous.identity.output_epoch
+                    || (frame.identity.output_epoch == previous.identity.output_epoch
+                        && frame.identity.generation < previous.identity.generation)
+                {
                     return Err(shinki_emu_manager_core::model::FamilyError::invalid(
                         "SHINKI_EMU_HOST_FRAME_GENERATION",
-                        "same frame generation refers to different output",
+                        "completed frame generation moved backwards",
                     ));
                 }
-                return Ok(());
+                if frame.identity == previous.identity {
+                    if frame.info != previous.info || !frame.same_storage(previous) {
+                        return Err(shinki_emu_manager_core::model::FamilyError::invalid(
+                            "SHINKI_EMU_HOST_FRAME_GENERATION",
+                            "same frame generation refers to different output",
+                        ));
+                    }
+                    return Ok(());
+                }
             }
+            state.frame = Some(StageFrame::Cpu(frame));
+            state.wake.clone()
+        };
+        if let Some(wake) = wake {
+            wake();
         }
-        state.frame = Some(StageFrame::Cpu(frame));
         Ok(())
     }
 
@@ -185,11 +217,17 @@ impl FrameMailbox {
     }
 
     pub(crate) fn commit_gpu_open(&self, epoch: u64) -> Result<(), String> {
-        let mut state = self.inner.state.lock().map_err(|_| "SHINKI_EMU_HOST_FRAME_LOCK")?;
-        if state.session_epoch != Some(epoch) {
-            return Err("SHINKI_EMU_HOST_FRAME_EPOCH".into());
+        let wake = {
+            let mut state = self.inner.state.lock().map_err(|_| "SHINKI_EMU_HOST_FRAME_LOCK")?;
+            if state.session_epoch != Some(epoch) {
+                return Err("SHINKI_EMU_HOST_FRAME_EPOCH".into());
+            }
+            state.gpu_committed = true;
+            state.frame.is_some().then(|| state.wake.clone()).flatten()
+        };
+        if let Some(wake) = wake {
+            wake();
         }
-        state.gpu_committed = true;
         Ok(())
     }
 

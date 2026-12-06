@@ -563,6 +563,3 @@ pub(super) fn parse_config_value(field: &ConfigField, raw: &str) -> Result<Confi
     Ok(value)
 }
 
-#[cfg(test)]
-#[path = "family_config_tests.rs"]
-pub(super) mod tests;

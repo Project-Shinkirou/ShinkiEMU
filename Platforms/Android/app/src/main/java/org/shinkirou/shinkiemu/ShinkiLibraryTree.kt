@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.system.Os
@@ -23,11 +24,18 @@ internal object ShinkiLibraryTree {
     private const val NAME = DocumentsContract.Document.COLUMN_DISPLAY_NAME
     private const val MIME = DocumentsContract.Document.COLUMN_MIME_TYPE
     private val PROJECTION = arrayOf(ID, NAME, MIME)
+    private const val GRANT_CACHE_MS = 2_000L
+
+    @Volatile
+    private var cachedGrantUris: Set<Uri>? = null
+    @Volatile
+    private var cachedGrantAtMs: Long = 0L
 
     fun remember(context: Context, selected: Uri): Uri {
         val tree = treeGrant(selected)
         require(tree == selected) { "picker did not return a canonical tree URI" }
         context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        cachedGrantUris = null
         return tree
     }
 
@@ -123,7 +131,17 @@ internal object ShinkiLibraryTree {
     private fun requireGrant(context: Context, raw: String): Uri {
         val uri = Uri.parse(raw)
         val tree = treeGrant(uri)
-        if (context.contentResolver.persistedUriPermissions.none { it.isReadPermission && it.uri == tree }) {
+        val now = SystemClock.elapsedRealtime()
+        val cached = cachedGrantUris
+        if (cached != null && now - cachedGrantAtMs < GRANT_CACHE_MS && tree in cached) {
+            return uri
+        }
+        val current = context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .mapTo(HashSet()) { it.uri }
+        cachedGrantUris = current
+        cachedGrantAtMs = now
+        if (tree !in current) {
             throw SecurityException("folder read permission was revoked; select it again")
         }
         return uri

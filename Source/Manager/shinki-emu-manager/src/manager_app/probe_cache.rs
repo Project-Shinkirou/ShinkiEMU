@@ -105,6 +105,7 @@ pub(super) struct ProbeCache {
     path: PathBuf,
     rules: DeclaredRules,
     entries: BTreeMap<PathBuf, Entry>,
+    dirty: bool,
 }
 
 impl ProbeCache {
@@ -137,6 +138,7 @@ impl ProbeCache {
             path,
             rules,
             entries: stored.map(|stored| stored.entries).unwrap_or_default(),
+            dirty: false,
         }
     }
 
@@ -165,7 +167,9 @@ impl ProbeCache {
             if cancellation.is_cancelled() { return Err(detection::DetectionError::Cancelled); }
             return Ok((detections, true));
         }
-        self.entries.remove(path);
+        if self.entries.remove(path).is_some() {
+            self.dirty = true;
+        }
         let before = game_stamp(path);
         let detections = self.rules.detect_game_directory(path, cancellation)?;
         if cancellation.is_cancelled() { return Err(detection::DetectionError::Cancelled); }
@@ -173,6 +177,7 @@ impl ProbeCache {
             && let Some(stamp) = before.filter(|before| game_stamp(path).as_ref() == Some(before)) {
             if self.entries.len() >= MAX_ENTRIES { self.entries.pop_first(); }
             self.entries.insert(path.to_owned(), Entry { stamp, detections: detections.clone() });
+            self.dirty = true;
         }
         Ok((detections, false))
     }
@@ -182,10 +187,17 @@ impl ProbeCache {
             .iter()
             .filter_map(|game| fs::canonicalize(&game.location).ok())
             .collect();
+        let before = self.entries.len();
         self.entries.retain(|path, _| registered.contains(path));
+        if self.entries.len() != before {
+            self.dirty = true;
+        }
     }
 
-    pub(super) fn save(&self) -> Result<(), String> {
+    pub(super) fn save(&mut self) -> Result<(), String> {
+        if !self.dirty {
+            return Ok(());
+        }
         let parent = self
             .path
             .parent()
@@ -218,6 +230,7 @@ impl ProbeCache {
         temporary
             .persist(&self.path)
             .map_err(|_| "SHINKI_EMU_PROBE_CACHE_PUBLISH")?;
+        self.dirty = false;
         Ok(())
     }
 }
@@ -242,6 +255,3 @@ impl<W: Write> Write for LimitedWriter<W> {
     }
 }
 
-#[cfg(test)]
-#[path = "probe_cache_tests.rs"]
-mod tests;

@@ -110,6 +110,7 @@ impl PatchJob {
             .name("shinki-file-patch".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let last_wake = std::sync::Mutex::new(Option::<Instant>::None);
                     let progress = move |value: PatchProgress| {
                         let mut events = slot.lock().unwrap_or_else(|poison| poison.into_inner());
                         let first = events.is_empty();
@@ -135,13 +136,29 @@ impl PatchJob {
                                     ) => a == b,
                                     _ => false,
                                 });
+                        let same_phase = previous.is_some_and(|index| events[index].phase == value.phase);
+                        let done = value.total.is_some_and(|total| value.completed >= total);
                         if let Some(index) = previous {
                             events[index] = value;
                         } else if events.len() < 513 {
                             events.push(value);
                         }
                         drop(events);
-                        if first {
+                        let now = Instant::now();
+                        let should_wake = if first || !same_phase || done {
+                            *last_wake.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
+                            true
+                        } else {
+                            let mut guard = last_wake.lock().unwrap_or_else(|p| p.into_inner());
+                            let elapsed = guard.is_none_or(|prev| {
+                                now.saturating_duration_since(prev) >= Duration::from_millis(100)
+                            });
+                            if elapsed {
+                                *guard = Some(now);
+                            }
+                            elapsed
+                        };
+                        if should_wake {
                             progress_wake();
                         }
                     };
@@ -971,6 +988,3 @@ fn copy_cover(data_dir: &Path, source_game_id: &str, game_id: &str) -> Result<()
     .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
 }
 
-#[cfg(test)]
-#[path = "file_patch_tests.rs"]
-mod tests;

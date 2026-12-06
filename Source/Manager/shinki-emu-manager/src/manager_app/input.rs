@@ -249,6 +249,9 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn release_inputs(&mut self) -> Result<(), String> {
+        if self.held_controls.is_empty() && self.physical_keys.is_empty() {
+            return Ok(());
+        }
         let held = self.held_controls.iter().cloned().collect::<Vec<_>>();
         let required = held.len() + self.physical_keys.len();
         if self.pending_events.len().saturating_add(required)

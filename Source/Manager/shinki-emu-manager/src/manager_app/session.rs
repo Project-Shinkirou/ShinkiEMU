@@ -23,6 +23,8 @@ pub(super) struct ActiveFamilySession {
     mailbox: FrameMailbox,
     pub(super) status: FamilyStatus,
     next_poll: Instant,
+    idle_polls: u8,
+    suspended: bool,
     observed_gpu_frame: Option<shinki_emu_manager_core::model::FrameIdentity>,
     pub(super) failure: Option<NativeFailure>,
     pub(super) surface: shinki_emu_manager_core::SurfaceRecord,
@@ -109,6 +111,8 @@ impl ActiveFamilySession {
             mailbox,
             status: FamilyStatus::Running,
             next_poll: Instant::now(),
+            idle_polls: 0,
+            suspended: initial_window.suspended,
             observed_gpu_frame: None,
             failure: None,
         };
@@ -127,13 +131,27 @@ impl ActiveFamilySession {
         self.next_poll
     }
     pub(super) fn input(&mut self, events: &[FamilyEvent]) -> Result<(), String> {
-        if events.iter().any(|event| matches!(event, FamilyEvent::Control { command } if *command == shinki_emu_abi::CONTROL_RETRY)) { self.failure = None; }
+        for event in events {
+            match event {
+                FamilyEvent::Control { command } if *command == shinki_emu_abi::CONTROL_RETRY => {
+                    self.failure = None;
+                }
+                FamilyEvent::WindowSuspended { suspended } => {
+                    self.suspended = *suspended;
+                }
+                _ => {}
+            }
+        }
+        self.idle_polls = 0;
+        self.next_poll = Instant::now();
         let displayed = self.mailbox.displayed_identity()?;
         let session = self.session.as_mut().ok_or("SHINKI_EMU_CORE_CLOSED")?;
         let result = session.input(events, displayed);
         self.unless_finished("input", result)
     }
     pub(super) fn control(&mut self, control: u32) -> Result<(), String> {
+        self.idle_polls = 0;
+        self.next_poll = Instant::now();
         let session = self.session.as_mut().ok_or("SHINKI_EMU_CORE_CLOSED")?;
         let result = session.control(control);
         self.unless_finished("control", result)
@@ -189,7 +207,7 @@ impl ActiveFamilySession {
                     can_retry,
                 });
             }
-            self.next_poll = Instant::now() + Duration::from_millis(10);
+            self.next_poll = Instant::now() + Duration::from_millis(250);
             return Ok(changed);
         } else {
             self.failure.take().is_some()
@@ -204,7 +222,7 @@ impl ActiveFamilySession {
         };
         if let Some(identity) = self.mailbox.scene_identity()? {
             let ready = self.observed_gpu_frame.replace(identity) != Some(identity);
-            self.next_poll = Instant::now() + Duration::from_millis(2);
+            self.schedule_next_poll(ready, true);
             return Ok(ready || failure_changed);
         }
         let after = self.mailbox.identity()?;
@@ -228,8 +246,44 @@ impl ActiveFamilySession {
                 );
             }
         }
-        self.next_poll = Instant::now() + Duration::from_millis(2);
+        self.schedule_next_poll(ready, false);
         Ok(ready || failure_changed)
+    }
+
+    /// Adaptive observation cadence: stays responsive during active animation or
+    /// input, and backs off on static VN frames, waiting states, or backgrounding.
+    fn schedule_next_poll(&mut self, frame_ready: bool, gpu_scene_pushed: bool) {
+        if frame_ready {
+            self.idle_polls = 0;
+        } else {
+            self.idle_polls = self.idle_polls.saturating_add(1);
+        }
+        let delay = if self.suspended {
+            Duration::from_millis(500)
+        } else if gpu_scene_pushed {
+            // GPU/scene frames wake the host directly from FrameMailbox; owner
+            // polling only observes session state transitions.
+            match (self.status, self.idle_polls) {
+                (FamilyStatus::Waiting, _) => Duration::from_millis(100),
+                (_, 0..=4) => Duration::from_millis(16),
+                (_, 5..=16) => Duration::from_millis(33),
+                _ => Duration::from_millis(66),
+            }
+        } else if self.status == FamilyStatus::Waiting {
+            match self.idle_polls {
+                0..=2 => Duration::from_millis(16),
+                3..=8 => Duration::from_millis(50),
+                _ => Duration::from_millis(100),
+            }
+        } else {
+            match self.idle_polls {
+                0..=8 => Duration::from_millis(4),
+                9..=20 => Duration::from_millis(16),
+                21..=40 => Duration::from_millis(33),
+                _ => Duration::from_millis(66),
+            }
+        };
+        self.next_poll = Instant::now() + delay;
     }
     pub(super) fn close(&mut self) -> Result<(), String> {
         // Native cancellation is independent of ordinary controls and wakes all

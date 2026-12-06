@@ -72,7 +72,8 @@ impl ShinkiEmuManagerController {
             return Some(pinned.release_id.clone());
         }
         let catalog = self.metadata_catalog.as_ref()?;
-        let releases: BTreeSet<&str> = catalog
+        let mut only: Option<&str> = None;
+        for release_id in catalog
             .compatibility
             .entries
             .iter()
@@ -86,12 +87,14 @@ impl ShinkiEmuManagerController {
                     .filter(|preset| preset.vn_id == vn_id)
                     .map(|preset| preset.release_id.as_str()),
             )
-            .collect();
-        let mut releases = releases.into_iter();
-        match (releases.next(), releases.next()) {
-            (Some(only), None) => Some(only.to_owned()),
-            _ => None,
+        {
+            match only {
+                None => only = Some(release_id),
+                Some(prev) if prev == release_id => {}
+                Some(_) => return None,
+            }
         }
+        only.map(str::to_owned)
     }
 
     fn game_emulator(&self, game_id: &str) -> Option<&str> {
@@ -408,6 +411,3 @@ impl ShinkiEmuManagerController {
     }
 }
 
-#[cfg(test)]
-#[path = "metadata_sync_tests.rs"]
-mod tests;

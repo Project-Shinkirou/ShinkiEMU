@@ -1,7 +1,7 @@
 import {
     MaterialPalette, MaterialText, MaterialTypography, ScrollView, IconButton, TextField,
 } from "@material";
-import { App, Library, Store } from "../globals.slint";
+import { App, GameCard, Library, Store } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 import { SlideLayer, OverlayMotion } from "../components/motion.slint";
@@ -90,6 +90,7 @@ export component LibraryPage {
     property <length> content-w: root.panel-mode == "docked" ? root.width - root.docked-width * detail-layer.progress : root.width;
     property <bool> narrow: root.content-w < 720px;
     property <bool> grid-mode: App.appearance.view-mode != "list";
+    property <[GameCard]> empty-games: [];
     property <length> gap: root.compact ? 16px : Theme.space-xl;
     property <length> avail: max(1px, root.content-w - 2 * root.pad);
     // Phones keep two columns by shrinking the card below the configured cover size.
@@ -189,6 +190,10 @@ export component LibraryPage {
         width: 100%;
         height: 100%;
         key-pressed(event) => {
+            if event.text == Key.F5 && Library.can-refresh {
+                Library.prepare();
+                return accept;
+            }
             if event.modifiers.control && (event.text == "f" || event.text == "F") {
                 root.open-search();
                 return accept;
@@ -314,7 +319,9 @@ export component LibraryPage {
                 }
 
                 if Library.prepare-state == "loading-cores" || Library.prepare-state == "scanning"
-                    || Library.prepare-state == "failed" : LibraryScanStatus { }
+                    || Library.prepare-state == "failed" : LibraryScanStatus {
+                    show-refresh: Library.prepare-state == "failed";
+                }
 
                 // A parent gesture recognizer passes taps, wheel events and other
                 // directions to the stock scrolling and card controls underneath.
@@ -346,7 +353,7 @@ export component LibraryPage {
                             spacing: root.gap;
                             alignment: start;
 
-                            for game[index] in Library.games : CoverCard {
+                            for game[index] in (root.grid-mode ? Library.games : root.empty-games) : CoverCard {
                                 width: root.card-width;
                                 height: root.card-width * 4 / 3 + 52px;
                                 game: game;
@@ -440,7 +447,7 @@ export component LibraryPage {
                             padding-bottom: 24px;
                             spacing: 2px;
 
-                            for game[index] in Library.games : GameListRow {
+                            for game[index] in (!root.grid-mode ? Library.games : root.empty-games) : GameListRow {
                                 game: game;
                                 selected: game.id == Library.selected-id;
                                 compact-row: !root.list-columns;

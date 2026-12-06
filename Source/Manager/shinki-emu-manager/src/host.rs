@@ -96,6 +96,9 @@ pub trait ShinkiUnderlayRenderer: 'static {
     fn supports_filter_perf(&self) -> bool {
         false
     }
+    fn has_pending_frame(&self) -> bool {
+        false
+    }
     fn displayed_frame_count(&self) -> Option<u64> {
         None
     }
@@ -622,15 +625,22 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     // ordinary Slint repaints must not turn into a hidden polling loop.
     let async_events_pending = Arc::new(AtomicBool::new(true));
     let async_events_for_wake = async_events_pending.clone();
+    let wake_queued = Arc::new(AtomicBool::new(false));
     let wake_window = adapter.window().as_weak();
     let host_wake: HostWake = Arc::new(move || {
         async_events_for_wake.store(true, Ordering::Release);
+        if wake_queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let weak = wake_window.clone();
+        let queued = wake_queued.clone();
         if let Err(error) = slint::invoke_from_event_loop(move || {
+            queued.store(false, Ordering::Release);
             if let Some(window) = weak.upgrade() {
                 window.window().request_redraw();
             }
         }) {
+            wake_queued.store(false, Ordering::Release);
             tracing::debug!(
                 event = "shinki.emu.host.wake_rejected",
                 diagnostic_code = "SHINKI_EMU_HOST_WAKE_REJECTED",
@@ -655,6 +665,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     let runtime_schedule_slot = std::rc::Rc::downgrade(&runtime_schedule);
     let runtime_weak = adapter.window().as_weak();
     let runtime_controller = controller.clone();
+    let runtime_renderer = renderer.clone();
     let runtime_adapter = std::rc::Rc::downgrade(&adapter);
     let schedule_timer = runtime_timer.clone();
     let runtime_pointer = pointer.clone();
@@ -666,6 +677,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let slot = runtime_schedule_slot.clone();
         let weak = runtime_weak.clone();
         let controller = runtime_controller.clone();
+        let renderer = runtime_renderer.clone();
         let adapter = runtime_adapter.clone();
         let pointer = runtime_pointer.clone();
         let gamepad = runtime_gamepad.clone();
@@ -683,19 +695,26 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let delay = deadline.saturating_duration_since(Instant::now());
         timer.start(slint::TimerMode::SingleShot, delay, move || {
             if let Some(window) = weak.upgrade() {
+                let mut needs_redraw = false;
                 let result = controller.borrow_mut().advance_runtime();
                 match result {
                     Ok(model) => {
+                        needs_redraw |= model.is_some();
                         let visible = game_window_active(&*controller.borrow());
                         apply_session_progress(&window, &adapter, model, visible);
                     }
                     Err(error) => {
+                        needs_redraw = true;
                         terminate_game(&controller, &adapter, &window, error);
                     }
                 }
                 let session = window.global::<Session>();
                 let running = controller.borrow().is_game_active();
-                session.set_active(game_window_active(&*controller.borrow()));
+                let visible = game_window_active(&*controller.borrow());
+                if session.get_active() != visible {
+                    session.set_active(visible);
+                    needs_redraw = true;
+                }
                 if !running {
                     release_session_mapping(&controller, &gamepad, &pad_session, &window);
                 }
@@ -703,30 +722,37 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                     slint::SharedString::from(controller.borrow().game_title().unwrap_or(""));
                 if session.get_title() != title {
                     session.set_title(title);
+                    needs_redraw = true;
                 }
                 let icon = controller.borrow_mut().take_game_icon();
                 if (icon.is_some() || !controller.borrow().is_game_active())
                     && let Err(error) = window_commands::set_icon(window.window(), icon)
                 {
+                    needs_redraw = true;
                     terminate_game(&controller, &adapter, &window, error);
                 }
                 let pointer_request = controller.borrow_mut().take_game_pointer();
                 if let Some(request) = pointer_request
                     && let Err(error) = pointer::HostPointer::apply(&pointer, &window, request)
                 {
+                    needs_redraw = true;
                     terminate_game(&controller, &adapter, &window, error);
                 }
                 let request = controller.borrow_mut().take_window_request();
                 if let Some(request) = request {
+                    needs_redraw = true;
                     let result = window_commands::execute(&window, &pointer, &request.command);
                     if let Err(error) = controller.borrow_mut().respond_window(&request, result) {
                         report_error(&window, &error);
                     }
                 }
                 if let Some((failure, can_retry)) = controller.borrow().native_failure() {
+                    needs_redraw = true;
                     apply_fatal(&window, failure, can_retry);
                 }
-                window.window().request_redraw();
+                if needs_redraw || renderer.borrow().has_pending_frame() {
+                    window.window().request_redraw();
+                }
             }
             if let Some(slot) = slot.upgrade() {
                 fire_host_callback(&slot);
@@ -1107,8 +1133,13 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
 #[cfg(not(target_env = "ohos"))]
 fn select_wgpu_backend() -> Result<(), HostError> {
     let mut settings = slint::wgpu_30::WGPUSettings::default();
-    settings.power_preference = wgpu::PowerPreference::HighPerformance;
-    settings.device_memory_hints = wgpu::MemoryHints::Performance;
+    if cfg!(target_os = "android") {
+        settings.power_preference = wgpu::PowerPreference::LowPower;
+        settings.device_memory_hints = wgpu::MemoryHints::MemoryUsage;
+    } else {
+        settings.power_preference = wgpu::PowerPreference::HighPerformance;
+        settings.device_memory_hints = wgpu::MemoryHints::Performance;
+    }
     // The final-frame effects use compute and storage textures; Slint's UI-only
     // WebGL2 defaults expose neither capability.
     #[cfg(not(target_os = "android"))]

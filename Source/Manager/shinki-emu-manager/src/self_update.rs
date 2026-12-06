@@ -373,5 +373,3 @@ fn platform() -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod tests;

@@ -263,15 +263,15 @@ export component ManagerWindow inherits MaterialWindow {
                 Cores.sources-open = false;
                 return accept;
             }
-            if event.text != Key.Back {
+            if event.text != Key.Back && event.text != Key.Escape {
                 return reject;
             }
             if Logs.open {
                 Logs.open = false;
                 return accept;
             }
-            // The provider editor and its confirmations handle Back themselves
-            // while focused; this catches Back when focus is elsewhere.
+            // The provider editor and its confirmations handle Back/Escape themselves
+            // while focused; this catches them when focus is elsewhere.
             if ProviderEditor.confirm-delete.id != "" {
                 ProviderEditor.confirm-delete = { };
                 return accept;
@@ -299,10 +299,6 @@ export component ManagerWindow inherits MaterialWindow {
                 Dialogs.modal-cancel();
                 return accept;
             }
-            if Session.active {
-                Session.menu-open = !Session.menu-open;
-                return accept;
-            }
             if (App.page == "library" || App.page == "library-search") && Library.detail-open {
                 Library.detail-open = false;
                 return accept;
@@ -310,6 +306,13 @@ export component ManagerWindow inherits MaterialWindow {
             // Store and its detail page step back one level at a time.
             if App.page == "store" && Store.detail-open && Store.selected.title-id != "" {
                 Store.detail-open = false;
+                return accept;
+            }
+            if event.text != Key.Back {
+                return reject;
+            }
+            if Session.active {
+                Session.menu-open = !Session.menu-open;
                 return accept;
             }
             if App.page != "library" && !root.onboarding {
@@ -479,11 +482,11 @@ export component ManagerWindow inherits MaterialWindow {
         }
 
         NoticeStack {
-            x: root.usable-x;
+            x: root.content-x;
             y: root.usable-y;
-            width: root.usable-width;
+            width: root.content-width;
             height: root.usable-height - root.nav-bottom;
-            bottom-inset: root.compact && Notices.snackbar-text != "" ? 88px : 16px;
+            bottom-inset: Notices.snackbar-text != "" ? 88px : 16px;
         }
 
         if root.show-import-dialog : FadeIn {

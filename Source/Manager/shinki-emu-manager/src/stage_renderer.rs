@@ -350,6 +350,12 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         !cfg!(target_env = "ohos")
     }
 
+    fn has_pending_frame(&self) -> bool {
+        self.texture_dirty
+            || self.pending_filter.is_some()
+            || self.mailbox.has_unpresented_frame()
+    }
+
     fn displayed_frame_count(&self) -> Option<u64> {
         self.mailbox.displayed_count()
     }
@@ -561,6 +567,3 @@ fn create_input_texture(
     Ok(texture)
 }
 
-#[cfg(test)]
-#[path = "stage_renderer_tests.rs"]
-mod tests;

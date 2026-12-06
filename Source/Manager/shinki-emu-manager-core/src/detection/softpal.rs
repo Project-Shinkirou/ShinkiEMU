@@ -49,7 +49,21 @@ impl<T: DetectionTree> Scan<'_, T> {
         }
         Ok(found)
     }
-    pub(super) fn softpal_pac(&mut self, source: &mut Source) -> Result<(), Rejected> {
+    pub(super) fn softpal_pac(&mut self, source: &mut Source, head: &[u8]) -> Result<(), Rejected> {
+        // Pre-screen the first 14 bucket entries already in `head` before
+        // paying for a 2052-byte disk read on unrelated files (PNG/OGG/DLL/etc).
+        if source.length < 0x804 {
+            return Err(Rejected::NoMatch);
+        }
+        if head.len() >= 20 {
+            for bucket in head[12..].chunks_exact(8) {
+                let first = u32::from_le_bytes(bucket[0..4].try_into().unwrap()) as u64;
+                let count = u32::from_le_bytes(bucket[4..8].try_into().unwrap()) as u64;
+                if count != 0 && 0x804 + (first + count) * 40 > source.length {
+                    return Err(Rejected::NoMatch);
+                }
+            }
+        }
         let Some((offset, size)) = self.pac_entry(source, b"Script.src")? else {
             return Err(Rejected::NoMatch);
         };

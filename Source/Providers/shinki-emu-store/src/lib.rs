@@ -273,6 +273,17 @@ impl From<std::io::Error> for StoreError {
     }
 }
 
+/// Validates a `Content-Range: bytes <offset>-<last>/<total>` header for a resumed transfer
+/// starting at `offset`, returning `<total>` when the range is well-formed and non-empty.
+pub fn parse_content_range_total(header: &str, offset: u64) -> Option<u64> {
+    let (range, total) = header.strip_prefix("bytes ")?.split_once('/')?;
+    let (first, last) = range.split_once('-')?;
+    let first = first.parse::<u64>().ok()?;
+    let last = last.parse::<u64>().ok()?;
+    let total = total.parse::<u64>().ok()?;
+    (first == offset && last >= first && last < total).then_some(total)
+}
+
 pub trait StoreProvider: Send + Sync {
     fn descriptor(&self) -> &'static ProviderDescriptor;
     fn login<'a>(

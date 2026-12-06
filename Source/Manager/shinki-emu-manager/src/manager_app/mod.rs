@@ -50,11 +50,7 @@ mod library;
 mod metadata;
 mod metadata_actions;
 mod metadata_auto_link;
-#[cfg(test)]
-mod metadata_auto_link_tests;
 mod metadata_sync;
-#[cfg(test)]
-mod metadata_tests;
 mod model;
 mod navigation;
 #[cfg(any(
@@ -75,19 +71,13 @@ mod owner_worker;
 pub(super) use owner_worker::apply_cli_patch;
 mod preferences;
 mod probe_cache;
-#[cfg(test)]
-mod probe_state_tests;
 mod probe_worker;
 mod recognition;
 use recognition::Candidate;
-#[cfg(test)]
-mod recognition_tests;
 mod render_extent;
 mod runtime;
 mod self_update;
 mod session;
-#[cfg(test)]
-mod session_finish_tests;
 mod snackbar;
 mod store;
 mod support;

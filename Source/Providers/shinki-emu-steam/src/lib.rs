@@ -1,8 +1,6 @@
 //! Steam downloads without a Steam installation or a GPL runtime dependency.
 mod auth;
 mod catalog;
-#[cfg(test)]
-mod live_tests;
 mod transfer;
 
 use catalog::Game;

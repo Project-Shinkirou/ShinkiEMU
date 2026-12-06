@@ -316,26 +316,6 @@ pub struct CorePackage {
     pub files: Vec<FileRecord>,
 }
 
-#[cfg(test)]
-const PRODUCT_SOURCE_COMMIT: &str = "source-commit.txt";
-
-#[cfg(test)]
-pub(crate) fn write_product_source_commit(dir: &Path, commit: &str) -> Result<FileRecord> {
-    use std::io::Write;
-
-    ensure!(
-        commit.len() == 40
-            && commit
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-        "invalid product source commit"
-    );
-    fs::File::create_new(dir.join(PRODUCT_SOURCE_COMMIT))?.write_all(commit.as_bytes())?;
-    Ok(FileRecord {
-        path: PRODUCT_SOURCE_COMMIT.into(),
-        sha256: hex::encode(Sha256::digest(commit)),
-    })
-}
 pub(super) fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
     let mut destination = PathBuf::new();
     for component in std::path::absolute(out)?.components() {
@@ -364,42 +344,6 @@ pub(super) fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
         bail!("output overlaps package input {}", source.display());
     }
     Ok(())
-}
-#[cfg(test)]
-pub fn verify_core(dir: &Path) -> Result<CorePackage> {
-    let m: CorePackage = serde_json::from_slice(&fs::read(dir.join("core.json"))?)?;
-    if m.schema != "shinki.emu.core_package.v1" || m.abi != shinki_emu_build::ABI {
-        bail!("invalid core package protocol");
-    }
-    portable(&m.plugin_id)?;
-    shinki_emu_metadata::validate_core_version(&m.version, m.identity.as_ref())?;
-    portable(&m.library)?;
-    if m.library.contains('/') || Path::new(&m.library).file_stem() != dir.file_name() {
-        bail!("core library/stem mismatch");
-    }
-    let mut expected = BTreeSet::from(["core.json".to_owned()]);
-    for f in &m.files {
-        portable(&f.path)?;
-        if !expected.insert(f.path.to_ascii_lowercase()) {
-            bail!("duplicate core file");
-        }
-        if sha256(&dir.join(&f.path))? != f.sha256 {
-            bail!("core file hash mismatch: {}", f.path);
-        }
-    }
-    if !expected.contains(&m.library.to_ascii_lowercase())
-        || !expected.iter().any(|s| s.starts_with("licenses/"))
-    {
-        bail!("core package omits library/licenses");
-    }
-    let actual = tree(dir)?
-        .into_iter()
-        .map(|(_, n)| n.to_ascii_lowercase())
-        .collect::<BTreeSet<_>>();
-    if actual != expected {
-        bail!("core package contains unlisted files");
-    }
-    Ok(m)
 }
 pub(crate) fn search_dirs(inv: &Inventory, result: &BuildArtifact) -> Result<Vec<PathBuf>> {
     let mut dirs = vec![

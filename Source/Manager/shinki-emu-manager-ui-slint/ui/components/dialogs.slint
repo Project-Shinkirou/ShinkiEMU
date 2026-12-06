@@ -38,6 +38,8 @@ export component DialogSurface inherits Rectangle {
     TouchArea { }
 
     keys := FocusScope {
+        width: 100%;
+        height: 100%;
         key-pressed(event) => {
             if event.text == Key.Escape || event.text == Key.Back {
                 root.escape();
@@ -45,32 +47,32 @@ export component DialogSurface inherits Rectangle {
             }
             reject
         }
-    }
 
-    layout := VerticalLayout {
-        padding: 24px;
-        spacing: 16px;
+        layout := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
 
-        if root.has-icon : HorizontalLayout {
-            alignment: center;
-            Image {
-                width: 24px;
-                height: 24px;
-                source: root.icon;
-                colorize: root.accent;
+            if root.has-icon : HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 24px;
+                    height: 24px;
+                    source: root.icon;
+                    colorize: root.accent;
+                }
             }
-        }
 
-        if root.title != "" : MaterialText {
-            text: root.title;
-            style: MaterialTypography.headline-small;
-            color: root.accent;
-            horizontal-alignment: root.has-icon ? center : left;
-            wrap: word-wrap;
-            overflow: clip;
-        }
+            if root.title != "" : MaterialText {
+                text: root.title;
+                style: MaterialTypography.headline-small;
+                color: root.accent;
+                horizontal-alignment: root.has-icon ? center : left;
+                wrap: word-wrap;
+                overflow: clip;
+            }
 
-        @children
+            @children
+        }
     }
 }
 
@@ -102,6 +104,8 @@ export component LogsOverlay inherits Rectangle {
         TouchArea { }
 
         keys := FocusScope {
+            width: 100%;
+            height: 100%;
             enabled: root.active;
             key-pressed(event) => {
                 if event.text == Key.Escape || event.text == Key.Back {
@@ -110,81 +114,81 @@ export component LogsOverlay inherits Rectangle {
                 }
                 reject
             }
-        }
 
-        VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-
-            HorizontalLayout {
+            VerticalLayout {
+                padding: 16px;
                 spacing: 12px;
-                IconButton {
-                    icon: Icons.close;
-                    tooltip: @tr("关闭");
-                    clicked => { Logs.open = false; }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    MaterialText {
-                        text: @tr("日志");
-                        style: MaterialTypography.title-large;
-                        color: MaterialPalette.on-surface;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    IconButton {
+                        icon: Icons.close;
+                        tooltip: @tr("关闭");
+                        clicked => { Logs.open = false; }
                     }
-                    MaterialText {
-                        text: Logs.scope == "core" && Logs.core != "" ? @tr("核心：{}", Logs.core) : @tr("全部记录");
-                        style: MaterialTypography.body-small;
-                        color: MaterialPalette.on-surface-variant;
-                        overflow: elide;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        MaterialText {
+                            text: @tr("日志");
+                            style: MaterialTypography.title-large;
+                            color: MaterialPalette.on-surface;
+                        }
+                        MaterialText {
+                            text: Logs.scope == "core" && Logs.core != "" ? @tr("核心：{}", Logs.core) : @tr("全部记录");
+                            style: MaterialTypography.body-small;
+                            color: MaterialPalette.on-surface-variant;
+                            overflow: elide;
+                        }
                     }
-                }
-                if Logs.core != "" : VerticalLayout {
-                    alignment: center;
-                    Segments {
-                        width: 208px;
-                        label: @tr("日志范围");
-                        items: [@tr("仅此核心"), @tr("全部")];
-                        index: Logs.scope == "core" ? 0 : 1;
-                        selected(index) => {
-                            if index == 0 {
-                                Logs.scope = "core";
-                                Logs.load(Logs.core);
-                            } else {
-                                Logs.scope = "all";
-                                Logs.load("");
+                    if Logs.core != "" : VerticalLayout {
+                        alignment: center;
+                        Segments {
+                            width: 208px;
+                            label: @tr("日志范围");
+                            items: [@tr("仅此核心"), @tr("全部")];
+                            index: Logs.scope == "core" ? 0 : 1;
+                            selected(index) => {
+                                if index == 0 {
+                                    Logs.scope = "core";
+                                    Logs.load(Logs.core);
+                                } else {
+                                    Logs.scope = "all";
+                                    Logs.load("");
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            log-text := TextEdit {
-                vertical-stretch: 1;
-                read-only: true;
-                font-family: "Consolas";
-                font-size: 12px;
-                text: Logs.text;
-            }
+                log-text := TextEdit {
+                    vertical-stretch: 1;
+                    read-only: true;
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    text: Logs.text;
+                }
 
-            HorizontalLayout {
-                spacing: 8px;
-                MaterialText {
-                    horizontal-stretch: 1;
-                    text: Logs.count > 0 ? @tr("最近 {n} 条" | "最近 {n} 条" % Logs.count) : "";
-                    style: MaterialTypography.body-small;
-                    color: MaterialPalette.on-surface-variant;
-                }
-                TextButton {
-                    text: @tr("刷新");
-                    clicked => { Logs.load(Logs.scope == "core" ? Logs.core : ""); }
-                }
-                TonalButton {
-                    text: @tr("复制日志");
-                    enabled: Logs.count > 0;
-                    clicked => {
-                        log-text.select-all();
-                        log-text.copy();
-                        log-text.clear-selection();
+                HorizontalLayout {
+                    spacing: 8px;
+                    MaterialText {
+                        horizontal-stretch: 1;
+                        text: Logs.count > 0 ? @tr("最近 {n} 条" | "最近 {n} 条" % Logs.count) : "";
+                        style: MaterialTypography.body-small;
+                        color: MaterialPalette.on-surface-variant;
+                    }
+                    TextButton {
+                        text: @tr("刷新");
+                        clicked => { Logs.load(Logs.scope == "core" ? Logs.core : ""); }
+                    }
+                    TonalButton {
+                        text: @tr("复制日志");
+                        enabled: Logs.count > 0;
+                        clicked => {
+                            log-text.select-all();
+                            log-text.copy();
+                            log-text.clear-selection();
+                        }
                     }
                 }
             }

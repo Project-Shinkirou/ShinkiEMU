@@ -221,13 +221,26 @@ fn prune_directory(root: &AuthorizedRoot, path: &str, must_remove: bool) -> Resu
     Ok(())
 }
 
+fn has_ancestor_in(path: &str, set: &std::collections::HashSet<&str>) -> bool {
+    let mut rest = path;
+    while let Some((parent, _)) = rest.rsplit_once('/') {
+        if set.contains(parent) {
+            return true;
+        }
+        rest = parent;
+    }
+    false
+}
+
 fn prune_created(root: &AuthorizedRoot, manifest: &Manifest) -> Result<(), PatchError> {
+    let original_paths: std::collections::HashSet<&str> = manifest
+        .entries
+        .iter()
+        .filter(|entry| entry.original_sha256 != ABSENT)
+        .map(|entry| entry.relpath.as_str())
+        .collect();
     for dir in manifest.created_directories.iter().rev() {
-        if !manifest
-            .entries
-            .iter()
-            .any(|entry| entry.relpath == *dir && entry.original_sha256 != ABSENT)
-        {
+        if !original_paths.contains(dir.as_str()) {
             prune_directory(root, dir, false)?;
         }
     }
@@ -336,9 +349,11 @@ fn commit_inner(
     let created_directories = replacement_directories
         .difference(&original_directories)
         .filter(|dir| {
+            let prefix = format!("{dir}/");
             replacements
-                .keys()
-                .any(|path| path.starts_with(&format!("{dir}/")))
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|(path, _)| path.starts_with(&prefix))
         })
         .cloned()
         .collect();
@@ -356,12 +371,13 @@ fn commit_inner(
         created_directories,
     };
     let write_result = (|| -> Result<(), PatchError> {
-        let mut file = backup.create("manifest.json")?;
-        serde_json::to_writer_pretty(&mut file, &manifest).map_err(|e| {
+        let file = backup.create("manifest.json")?;
+        let mut writer = std::io::BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut writer, &manifest).map_err(|e| {
             PatchError::with_source(PatchErrorKind::Io, "cannot write backup manifest", e)
         })?;
-        file.flush()?;
-        file.sync_all()?;
+        writer.flush()?;
+        writer.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         Ok(())
     })();
     if let Err(error) = write_result {
@@ -453,10 +469,11 @@ fn newest_backup(parent: &Dir) -> Result<Option<(String, Manifest)>, PatchError>
         paths::relative(&name, false)?;
         let dir = parent.open_dir_nofollow(&name)?;
         let root = AuthorizedRoot::from_input_dir(dir);
-        let manifest: Manifest = serde_json::from_reader(root.open_read("manifest.json")?)
-            .map_err(|e| {
-                PatchError::with_source(PatchErrorKind::Integrity, "invalid backup manifest", e)
-            })?;
+        let manifest: Manifest =
+            serde_json::from_reader(std::io::BufReader::new(root.open_read("manifest.json")?))
+                .map_err(|e| {
+                    PatchError::with_source(PatchErrorKind::Integrity, "invalid backup manifest", e)
+                })?;
         if manifest.schema != SCHEMA {
             return Err(PatchError::new(
                 PatchErrorKind::Integrity,
@@ -536,21 +553,27 @@ pub fn restore_latest(
     let backup = parent.open_dir_nofollow(&name)?;
     let root = AuthorizedRoot::from_input_dir(game.try_clone()?);
     let backup_root = AuthorizedRoot::from_input_dir(backup.try_clone()?);
+    let new_paths: std::collections::HashSet<&str> = manifest
+        .entries
+        .iter()
+        .filter(|entry| entry.new_sha256 != ABSENT)
+        .map(|entry| entry.relpath.as_str())
+        .collect();
+    let created_dir_set: std::collections::HashSet<&str> = manifest
+        .created_directories
+        .iter()
+        .map(String::as_str)
+        .collect();
     for entry in &manifest.entries {
         check_cancelled(&cancelled)?;
         let current = match root.checked_file(&entry.relpath) {
             Ok(file) => hash(file, &cancelled)?,
             Err(error) => {
-                if entry.new_sha256 == ABSENT
-                    && manifest.created_directories.contains(&entry.relpath)
-                {
+                if entry.new_sha256 == ABSENT && created_dir_set.contains(entry.relpath.as_str()) {
                     root.checked_directory(&paths::relative(&entry.relpath, false)?, false)?;
                     ABSENT.into()
                 } else if (entry.new_sha256 == ABSENT
-                    && manifest.entries.iter().any(|other| {
-                        other.new_sha256 != ABSENT
-                            && entry.relpath.starts_with(&format!("{}/", other.relpath))
-                    }))
+                    && has_ancestor_in(&entry.relpath, &new_paths))
                     || !root.exists(&entry.relpath)?
                 {
                     ABSENT.into()
@@ -620,13 +643,21 @@ pub fn restore_latest(
                 move_file(&root, &entry.relpath, &backup_root, &entry.relpath)?;
             }
         }
+        let original_paths: BTreeSet<&str> = manifest
+            .entries
+            .iter()
+            .filter(|old| old.original_sha256 != ABSENT)
+            .map(|old| old.relpath.as_str())
+            .collect();
         for index in (0..manifest.entries.len()).rev() {
             let entry = &manifest.entries[index];
             if moved_new[index] {
-                if manifest.entries.iter().any(|old| {
-                    old.original_sha256 != ABSENT
-                        && old.relpath.starts_with(&format!("{}/", entry.relpath))
-                }) {
+                let prefix = format!("{}/", entry.relpath);
+                if original_paths
+                    .range(prefix.as_str()..)
+                    .next()
+                    .is_some_and(|old| old.starts_with(&prefix))
+                {
                     prune_directory(&root, &entry.relpath, true)?;
                 }
                 move_file(&scratch_root, &entry.relpath, &root, &entry.relpath)?;

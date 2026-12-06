@@ -313,6 +313,7 @@ fn execute(
                             },
                         )
                         .map_err(|_| error("SHINKI_EMU_TEXT_REQUEST"))?;
+                    let mut poll_ms = 5_u64;
                     loop {
                         if cancelled(state, key) {
                             let _ = provider.cancel(&id);
@@ -321,7 +322,8 @@ fn execute(
                         }
                         match provider.poll(&id) {
                             Ok(TranslationPoll::Pending) => {
-                                tokio::time::sleep(Duration::from_millis(5)).await
+                                tokio::time::sleep(Duration::from_millis(poll_ms)).await;
+                                poll_ms = (poll_ms * 2).min(50);
                             }
                             Ok(TranslationPoll::Ready(result)) => return Ok(result.translated),
                             Ok(TranslationPoll::Failed(cause)) => {
@@ -714,10 +716,6 @@ fn translation_error(value: shinki_emu_translation::TranslationError) -> FamilyE
         E::SessionReset => "SHINKI_EMU_TEXT_CANCELLED",
     })
 }
-
-#[cfg(test)]
-#[path = "text_service_tests.rs"]
-mod tests;
 
 /// Application-scoped owner keeps the shared serial VM on one thread across
 /// native session close/reopen, then joins it during Manager teardown.

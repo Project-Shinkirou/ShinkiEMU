@@ -49,7 +49,7 @@ export component GameMenu {
             { icon: Icons.play-arrow, text: @tr("开始游戏"), enabled: root.ready },
             { icon: Icons.tune, text: @tr("游戏设置"), enabled: true },
             { icon: Icons.build, text: @tr("补丁"), enabled: true },
-            { icon: Icons.folder-open, text: @tr("打开所在目录"), enabled: true },
+            { icon: Icons.folder-open, text: @tr("打开所在目录"), enabled: !App.android-about },
             { icon: Icons.delete, text: @tr("从资料库移除"), enabled: true },
         ];
         activated(index) => {
