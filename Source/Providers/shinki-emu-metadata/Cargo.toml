@@ -9,6 +9,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+shinki-emu-http.workspace = true
 hex.workspace = true
 image.workspace = true
 reqwest.workspace = true

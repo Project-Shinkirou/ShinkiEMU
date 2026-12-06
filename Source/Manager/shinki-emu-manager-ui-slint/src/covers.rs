@@ -11,6 +11,7 @@ use std::{
 };
 
 use crate::{App, GameCard, Library, ManagerWindow, Patch, PatchGame, Selection, Session};
+use image::Pixel;
 use parking_lot::{Condvar, Mutex};
 use slint::{ComponentHandle, Model, ModelRc, ModelTracker, SharedString, VecModel};
 
@@ -29,8 +30,14 @@ struct Request {
     revision: u64,
     row: usize,
     case_id: String,
-    locator: String,
+    source: CoverSource,
     previous: Option<Stamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CoverSource {
+    locator: String,
+    grayscale: bool,
 }
 
 struct Pixels {
@@ -93,7 +100,7 @@ impl Shared {
 }
 
 struct Cached {
-    locator: String,
+    source: CoverSource,
     stamp: Stamp,
     image: slint::Image,
     tint: slint::Color,
@@ -119,10 +126,14 @@ impl Demand {
         }
     }
 
-    fn accepts(&self, request: &Request, card: Option<(&str, &str)>) -> bool {
+    fn accepts(&self, request: &Request, card: Option<(&str, &str, bool)>) -> bool {
         request.revision == self.revision
             && self.desired.contains(&request.row)
-            && card.is_some_and(|(id, locator)| id == request.case_id && locator == request.locator)
+            && card.is_some_and(|(id, locator, grayscale)| {
+                id == request.case_id
+                    && locator == request.source.locator
+                    && grayscale == request.source.grayscale
+            })
     }
 
     fn next_rows(&self) -> impl Iterator<Item = usize> + '_ {
@@ -149,6 +160,9 @@ pub(crate) trait CoverRow: Clone + 'static {
     /// Covers decode only on these pages.
     const PAGES: &'static [&'static str];
     fn id(&self) -> &str;
+    fn grayscale(&self) -> bool {
+        false
+    }
     fn cover(&self) -> (slint::Image, slint::Color);
     fn set_cover(&mut self, image: slint::Image, tint: slint::Color);
     fn model(window: &ManagerWindow) -> ModelRc<Self>;
@@ -163,6 +177,9 @@ impl CoverRow for GameCard {
     const PAGES: &'static [&'static str] = &["library", "library-search"];
     fn id(&self) -> &str {
         self.id.as_str()
+    }
+    fn grayscale(&self) -> bool {
+        self.missing_core
     }
     fn cover(&self) -> (slint::Image, slint::Color) {
         (self.cover.clone(), self.tint)
@@ -395,16 +412,20 @@ impl<T: CoverRow> CoverModel<T> {
                 demand.completed.insert(row);
                 continue;
             }
+            let source = CoverSource {
+                locator,
+                grayscale: card.grayscale(),
+            };
             let previous = demand
                 .cache
                 .iter()
-                .find(|entry| entry.locator == locator)
+                .find(|entry| entry.source == source)
                 .map(|entry| entry.stamp.clone());
             self.shared.push(Request {
                 revision: demand.revision,
                 row,
                 case_id: card.id().to_owned(),
-                locator,
+                source,
                 previous,
             });
             demand.in_flight.insert(row);
@@ -426,7 +447,7 @@ impl<T: CoverRow> CoverModel<T> {
                 self.locators
                     .borrow()
                     .get(request.row)
-                    .map(|locator| (card.id(), locator.as_str())),
+                    .map(|locator| (card.id(), locator.as_str(), card.grayscale())),
             );
             if !accepted {
                 drop(demand);
@@ -443,11 +464,13 @@ impl<T: CoverRow> CoverModel<T> {
                     );
                     let image = slint::Image::from_rgba8(buffer);
                     let tint = pixels.tint;
-                    demand
-                        .cache
-                        .retain(|entry| entry.locator != request.locator);
+                    demand.cache.retain(|entry| {
+                        entry.source.locator != request.source.locator
+                            || (entry.source.grayscale != request.source.grayscale
+                                && entry.stamp == stamp)
+                    });
                     demand.cache.push_back(Cached {
-                        locator: request.locator,
+                        source: request.source,
                         stamp,
                         image: image.clone(),
                         tint,
@@ -461,7 +484,7 @@ impl<T: CoverRow> CoverModel<T> {
                     if let Some(index) = demand
                         .cache
                         .iter()
-                        .position(|entry| entry.locator == request.locator && entry.stamp == stamp)
+                        .position(|entry| entry.source == request.source && entry.stamp == stamp)
                     {
                         let entry = demand.cache.remove(index).unwrap();
                         let image = entry.image.clone();
@@ -476,7 +499,7 @@ impl<T: CoverRow> CoverModel<T> {
                 Decoded::Missing | Decoded::Failed(_) => {
                     demand
                         .cache
-                        .retain(|entry| entry.locator != request.locator);
+                        .retain(|entry| entry.source.locator != request.source.locator);
                     (slint::Image::default(), slint::Color::default())
                 }
             }
@@ -592,7 +615,7 @@ fn cover_tint(rgba: &[u8]) -> slint::Color {
 }
 
 fn decode(request: &Request) -> Decoded {
-    let before = match resolve(&request.locator) {
+    let before = match resolve(&request.source.locator) {
         Ok(Some(stamp)) => stamp,
         Ok(None) => return Decoded::Missing,
         Err(code) => return Decoded::Failed(code),
@@ -617,22 +640,27 @@ fn decode(request: &Request) -> Decoded {
         limits.max_alloc = Some(64 * 1024 * 1024);
         reader.limits(limits);
         let image = reader.decode().map_err(|_| "cover_decode")?;
-        let rgba = if image.width() <= 384 && image.height() <= 512 {
+        let mut rgba = if image.width() <= 384 && image.height() <= 512 {
             image.into_rgba8()
         } else {
             image.thumbnail(384, 512).into_rgba8()
         };
-        if resolve(&request.locator)?.as_ref() != Some(&before) {
+        if resolve(&request.source.locator)?.as_ref() != Some(&before) {
             return Err("cover_changed_during_decode");
         }
         let width = rgba.width();
         let height = rgba.height();
-        let raw = rgba.into_raw();
-        let tint = cover_tint(&raw);
+        let tint = cover_tint(rgba.as_raw());
+        if request.source.grayscale {
+            for pixel in rgba.pixels_mut() {
+                let [luma] = pixel.to_luma().0;
+                pixel.0[..3].fill(luma);
+            }
+        }
         Ok(Pixels {
             width,
             height,
-            rgba: raw,
+            rgba: rgba.into_raw(),
             tint,
         })
     })();
@@ -652,7 +680,10 @@ mod tests {
             revision,
             row,
             case_id: format!("game-{row}"),
-            locator: format!("cover-{row}"),
+            source: CoverSource {
+                locator: format!("cover-{row}"),
+                grayscale: false,
+            },
             previous: None,
         }
     }
@@ -697,7 +728,7 @@ mod tests {
             .save(&png)
             .unwrap();
         let mut request = request(0, 1);
-        request.locator = locator.to_str().unwrap().to_owned();
+        request.source.locator = locator.to_str().unwrap().to_owned();
         let Decoded::Image(stamp, pixels) = decode(&request) else {
             panic!("Expected decoded PNG")
         };
@@ -717,6 +748,35 @@ mod tests {
         assert_eq!(&pixels.rgba[..4], &[98, 76, 54, 255]);
         std::fs::remove_file(bmp).unwrap();
         assert!(matches!(decode(&request), Decoded::Missing));
+    }
+
+    #[test]
+    fn grayscale_cover_preserves_luminance_alpha_and_the_original_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cover.png");
+        let original = vec![255, 0, 0, 128, 0, 255, 0, 255];
+        image::RgbaImage::from_raw(2, 1, original.clone())
+            .unwrap()
+            .save(&path)
+            .unwrap();
+        let mut request = request(0, 1);
+        request.source.locator = path.to_str().unwrap().into();
+        request.source.grayscale = true;
+        let Decoded::Image(_, pixels) = decode(&request) else {
+            panic!("Expected grayscale cover");
+        };
+        let [red, green] = pixels.rgba.as_chunks::<4>().0 else {
+            panic!("Expected two pixels");
+        };
+        assert_eq!(*red, [red[0], red[0], red[0], 128]);
+        assert_eq!(*green, [green[0], green[0], green[0], 255]);
+        assert!(red[0] > 0 && red[0] < green[0] && green[0] < 255);
+
+        request.source.grayscale = false;
+        let Decoded::Image(_, pixels) = decode(&request) else {
+            panic!("Expected color cover");
+        };
+        assert_eq!(pixels.rgba, original);
     }
 
     #[test]
@@ -749,21 +809,22 @@ mod tests {
             desired: [0].into(),
             ..Demand::default()
         };
-        assert!(demand.accepts(&request, Some(("game-0", "cover-0"))));
+        assert!(demand.accepts(&request, Some(("game-0", "cover-0", false))));
+        assert!(!demand.accepts(&request, Some(("game-0", "cover-0", true))));
         assert!(!demand.accepts(&request, None));
-        assert!(!demand.accepts(&request, Some(("game-1", "cover-0"))));
-        assert!(!demand.accepts(&request, Some(("game-0", "replacement"))));
+        assert!(!demand.accepts(&request, Some(("game-1", "cover-0", false))));
+        assert!(!demand.accepts(&request, Some(("game-0", "replacement", false))));
         demand.revision += 1;
-        assert!(!demand.accepts(&request, Some(("game-0", "cover-0"))));
+        assert!(!demand.accepts(&request, Some(("game-0", "cover-0", false))));
         demand.revision = 3;
         demand.desired.clear();
-        assert!(!demand.accepts(&request, Some(("game-0", "cover-0"))));
+        assert!(!demand.accepts(&request, Some(("game-0", "cover-0", false))));
     }
 
     #[test]
     fn refresh_during_decode_revalidates_after_the_current_batch() {
         let old = request(0, 3);
-        let card = Some(("game-0", "cover-0"));
+        let card = Some(("game-0", "cover-0", false));
         let mut demand = Demand {
             revision: 3,
             desired: [0, 1].into(),

@@ -3,6 +3,10 @@
 //! logs, reports, or the translation cache.
 
 use crate::model::{SecretResolver, TranslationError, validate_secret_reference};
+#[cfg(not(target_os = "ios"))]
+use keyring::Error as CredentialError;
+#[cfg(target_os = "ios")]
+use keyring_core::Error as CredentialError;
 
 const MAX_SECRET_BYTES: usize = 16 * 1024;
 
@@ -34,9 +38,10 @@ impl PlatformSecretStore {
 
     pub fn delete(&self, reference: &str) -> Result<(), TranslationError> {
         validate_secret_reference(reference)?;
-        self.entry(reference)?
-            .delete_credential()
-            .map_err(|_| TranslationError::SecretUnavailable)
+        match self.entry(reference)?.delete_credential() {
+            Ok(()) | Err(CredentialError::NoEntry) => Ok(()),
+            Err(_) => Err(TranslationError::SecretUnavailable),
+        }
     }
 
     #[cfg(not(target_os = "ios"))]

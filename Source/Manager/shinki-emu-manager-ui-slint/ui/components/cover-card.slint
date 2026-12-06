@@ -327,7 +327,8 @@ export component CoverCard {
             y: 0px;
             width: poster.width;
             height: poster.height;
-            background: @linear-gradient(160deg, MaterialPalette.primary-container 0%, MaterialPalette.surface-container-highest 100%);
+            background: root.game.missing-core ? MaterialPalette.surface-container-highest
+                : @linear-gradient(160deg, MaterialPalette.primary-container 0%, MaterialPalette.surface-container-highest 100%);
 
             Image {
                 x: (poster.width - self.width) / 2;

@@ -147,6 +147,9 @@ struct ShinkiEmuManagerController {
     active_play_session: Option<String>,
     pending_events: Vec<FamilyEvent>,
     window_state: Option<WindowState>,
+    game_viewport: Option<(u32, u32)>,
+    #[cfg(target_os = "android")]
+    deferred_game_launch: Option<String>,
     host_wake: Option<HostWake>,
     physical_keys: Vec<KeyCode>,
     library_sort: String,

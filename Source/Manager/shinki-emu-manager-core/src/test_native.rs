@@ -256,7 +256,15 @@ unsafe extern "C" fn probe<const N: usize>(
         abi::OK
     })
 }
-fn info() -> abi::SurfaceInfo {
+fn info(raster: abi::Extent) -> abi::SurfaceInfo {
+    let raster = if raster == abi::Extent::default() {
+        abi::Extent {
+            width: 1,
+            height: 1,
+        }
+    } else {
+        raster
+    };
     abi::SurfaceInfo {
         kind: abi::SURFACE_CPU,
         pixel_format: abi::PIXEL_RGBA8,
@@ -267,15 +275,14 @@ fn info() -> abi::SurfaceInfo {
             width: 1,
             height: 1,
         },
-        raster: abi::Extent {
-            width: 1,
-            height: 1,
-        },
-        stride: 4,
+        raster,
+        stride: u64::from(raster.width) * 4,
     }
 }
 struct Session {
     epoch: u64,
+    surface: abi::SurfaceInfo,
+    pixels: Arc<[u8]>,
     generation: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -361,14 +368,14 @@ unsafe extern "C" fn open<const N: usize>(
             }
             return abi::INVALID_ARGUMENT;
         }
-        if abi::RenderExtentSupport::default()
-            .validate_request(abi::CAP_CPU_SURFACE, raw.render_extent)
+        if v.render
+            .validate_request(v.capabilities, raw.render_extent)
             .is_err()
         {
             unsafe {
                 (*error).set(
                     "SHINKI_EMU_TEST_RENDER_EXTENT",
-                    "render extent requested from a core without render support",
+                    "requested render extent is outside fixture support",
                 );
             }
             return abi::INVALID_ARGUMENT;
@@ -387,8 +394,12 @@ unsafe extern "C" fn open<const N: usize>(
                 producer_generation.fetch_add(1, Ordering::AcqRel);
             }
         });
+        let surface = info(raw.render_extent);
+        let pixel_count = surface.raster.width as usize * surface.raster.height as usize;
         let session = Box::new(Session {
             epoch: raw.session_epoch,
+            surface,
+            pixels: [23, 45, 67, 255].repeat(pixel_count).into(),
             generation,
             stop,
             worker: Some(worker),
@@ -415,7 +426,7 @@ unsafe extern "C" fn open<const N: usize>(
                 session: Box::into_raw(session).cast(),
                 context_epoch: 1,
                 output_epoch: 1,
-                surface: info(),
+                surface,
             });
         }
         abi::OK
@@ -503,7 +514,7 @@ unsafe extern "C" fn state(
     abi::OK
 }
 unsafe extern "C" fn release(owner: *mut std::ffi::c_void) {
-    drop(unsafe { Box::from_raw(owner.cast::<[u8; 4]>()) });
+    drop(unsafe { Box::from_raw(owner.cast::<Arc<[u8]>>()) });
 }
 unsafe extern "C" fn frame(
     handle: abi::Session,
@@ -528,8 +539,8 @@ unsafe extern "C" fn frame(
             },
         )
     } else {
-        let bytes = Box::new([23, 45, 67, 255]);
-        let pixels = abi::Bytes::new(bytes.as_ref());
+        let bytes = Box::new(session.pixels.clone());
+        let pixels = abi::Bytes::new(&bytes);
         (
             abi::FRAME_READY,
             abi::CpuLease {
@@ -545,7 +556,7 @@ unsafe extern "C" fn frame(
             reserved: 0,
             identity,
             timestamp_ns: identity.generation * 2_000_000,
-            info: info(),
+            info: session.surface,
             cpu,
         });
     }

@@ -30,6 +30,7 @@ pub use cache::{TranslationSession, TranslationSessionCache};
 pub use model::{
     ConnectionTestResult, OpenAiApi, SecretResolver, TranslationError, TranslationProfile,
     TranslationProvider, TranslationRequest, TranslationResult, TranslationSegment,
+    normalize_api_key,
 };
 pub use prompt::build_prompt;
 #[cfg(not(target_os = "android"))]

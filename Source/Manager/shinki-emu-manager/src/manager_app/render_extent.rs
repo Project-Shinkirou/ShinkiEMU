@@ -1,9 +1,9 @@
 use super::*;
 use shinki_emu_manager_core::{
-    GameSettings, RenderPreference, RenderSupport, SurfaceRecord, RENDER_PRESET_HEIGHTS,
+    GameSettings, RENDER_PRESET_HEIGHTS, RenderPreference, RenderSupport, SurfaceRecord,
 };
-use shinki_emu_manager_ui_slint::{ChoiceViewModel, RenderViewModel};
 use shinki_emu_manager_ui_slint::tr;
+use shinki_emu_manager_ui_slint::{ChoiceViewModel, RenderViewModel};
 
 const RENDER_UNSUPPORTED: &str = "SHINKI_EMU_RENDER_EXTENT_UNSUPPORTED";
 
@@ -11,13 +11,36 @@ pub(super) fn render_default_key(plugin_id: &str) -> String {
     format!("render.default.{plugin_id}")
 }
 
-fn aspect(support: Option<&RenderSupport>, logical_hint: Option<(u32, u32)>) -> f64 {
+fn aspect_extent(
+    support: Option<&RenderSupport>,
+    logical_hint: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
     logical_hint
+        .filter(|&(width, height)| width > 0 && height > 0)
         .or_else(|| support.and_then(|support| support.default))
         .filter(|&(width, height)| width > 0 && height > 0)
-        .map_or(16.0 / 9.0, |(width, height)| {
-            f64::from(width) / f64::from(height)
-        })
+}
+
+fn preset_aspect(support: Option<&RenderSupport>, logical_hint: Option<(u32, u32)>) -> f64 {
+    aspect_extent(support, logical_hint).map_or(16.0 / 9.0, |(width, height)| {
+        f64::from(width) / f64::from(height)
+    })
+}
+
+fn fit_aspect(window: (u32, u32), logical: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (u64::from(window.0), u64::from(window.1));
+    let (logical_width, logical_height) = (u64::from(logical.0), u64::from(logical.1));
+    if width * logical_height > height * logical_width {
+        (
+            (height * logical_width / logical_height).max(1) as u32,
+            window.1,
+        )
+    } else {
+        (
+            window.0,
+            (width * logical_height / logical_width).max(1) as u32,
+        )
+    }
 }
 
 fn scaled(width: f64, height: f64, scale: f64) -> (u32, u32) {
@@ -53,7 +76,6 @@ pub(super) fn resolve_render_extent(
     let Some(support) = support else {
         return Ok(None);
     };
-    let ratio = aspect(Some(support), logical_hint);
     let extent = match *pref {
         RenderPreference::Default => return Ok(None),
         RenderPreference::Custom { width, height } => {
@@ -64,15 +86,16 @@ pub(super) fn resolve_render_extent(
             };
         }
         RenderPreference::Preset { height } => {
+            let ratio = preset_aspect(Some(support), logical_hint);
             ((f64::from(height) * ratio).round().max(1.0) as u32, height)
         }
         RenderPreference::Adaptive => {
-            let (width, height) = (f64::from(window.0), f64::from(window.1));
-            if width / height > ratio {
-                ((height * ratio).floor().max(1.0) as u32, window.1.max(1))
-            } else {
-                (window.0.max(1), (width / ratio).floor().max(1.0) as u32)
+            if window.0 == 0 || window.1 == 0 {
+                return Ok(None);
             }
+            aspect_extent(Some(support), logical_hint)
+                .filter(|_| support.preserve_aspect)
+                .map_or(window, |logical| fit_aspect(window, logical))
         }
     };
     Ok(Some(fit_into(support, extent)))
@@ -81,14 +104,16 @@ pub(super) fn resolve_render_extent(
 fn validate_for(support: Option<&RenderSupport>, pref: &RenderPreference) -> Result<(), String> {
     pref.validate()?;
     if let RenderPreference::Custom { width, height } = *pref
-        && !support.is_some_and(|support| support.contains((width, height))) {
-            return Err(RENDER_UNSUPPORTED.into());
-        }
+        && !support.is_some_and(|support| support.contains((width, height)))
+    {
+        return Err(RENDER_UNSUPPORTED.into());
+    }
     Ok(())
 }
 
-fn render_mode(pref: Option<&RenderPreference>) -> String {
+fn render_mode(pref: Option<&RenderPreference>, game_scope: bool) -> String {
     match pref {
+        None if !game_scope => "adaptive".into(),
         None | Some(RenderPreference::Default) => "default".into(),
         Some(RenderPreference::Adaptive) => "adaptive".into(),
         Some(RenderPreference::Preset { height }) => format!("preset-{height}"),
@@ -118,23 +143,26 @@ pub(super) fn render_view(
             ..RenderViewModel::default()
         };
     };
-    let ratio = aspect(
+    let ratio = preset_aspect(
         Some(support),
         last_surface.map(|surface| (surface.logical_width, surface.logical_height)),
     );
     let choice = |id: String, label: String| ChoiceViewModel { id, label };
-    let mut options = vec![
-        choice(
-            "default".into(),
-            if game_scope {
-                tr!("默认（跟随模拟器设置）")
-            } else {
-                tr!("默认（核心原生）")
-            }
-            .into(),
-        ),
-        choice("adaptive".into(), tr!("适应窗口").into()),
-    ];
+    let default = choice(
+        "default".into(),
+        if game_scope {
+            tr!("默认（跟随模拟器设置）")
+        } else {
+            tr!("核心原生")
+        }
+        .into(),
+    );
+    let adaptive = choice("adaptive".into(), tr!("适应窗口").into());
+    let mut options = if game_scope {
+        vec![default, adaptive]
+    } else {
+        vec![adaptive, default]
+    };
     for height in RENDER_PRESET_HEIGHTS {
         let width = (f64::from(height) * ratio).round() as u32;
         if width <= support.max.0 && height <= support.max.1 {
@@ -152,7 +180,7 @@ pub(super) fn render_view(
     RenderViewModel {
         supported: true,
         options,
-        mode: render_mode(pref),
+        mode: render_mode(pref, game_scope),
         custom_width,
         custom_height,
         min: format!("{}×{}", support.min.0, support.min.1),
@@ -172,7 +200,7 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())
     }
 
-    /// Game preference, then the emulator default, then the core's native size.
+    /// Game preference, then the emulator default, then the game viewport.
     pub(super) fn effective_render_preference(
         &self,
         plugin_id: &str,
@@ -182,7 +210,7 @@ impl ShinkiEmuManagerController {
             Some(pref) => Ok(pref),
             None => Ok(self
                 .emulator_render_default(plugin_id)?
-                .unwrap_or(RenderPreference::Default)),
+                .unwrap_or(RenderPreference::Adaptive)),
         }
     }
 
@@ -310,7 +338,7 @@ mod tests {
 
     #[test]
     fn adaptive_fits_the_largest_extent_inside_the_window() {
-        let support = support((320, 180), (16384, 16384), false);
+        let support = support((320, 180), (16384, 16384), true);
         assert_eq!(
             resolve_render_extent(
                 Some(&support),
@@ -320,6 +348,47 @@ mod tests {
             ),
             Ok(Some((2133, 1600)))
         );
+    }
+
+    #[test]
+    fn adaptive_uses_the_viewport_when_the_core_aspect_is_unknown_or_unrestricted() {
+        let preserving = support((320, 180), (3840, 2160), true);
+        assert_eq!(
+            resolve_render_extent(
+                Some(&preserving),
+                &RenderPreference::Adaptive,
+                (2320, 1000),
+                None,
+            ),
+            Ok(Some((2320, 1000)))
+        );
+        let unrestricted = support((320, 180), (3840, 2160), false);
+        assert_eq!(
+            resolve_render_extent(
+                Some(&unrestricted),
+                &RenderPreference::Adaptive,
+                (2320, 1000),
+                Some((800, 600)),
+            ),
+            Ok(Some((2320, 1000)))
+        );
+    }
+
+    #[test]
+    fn a_game_inherits_its_emulator_default_and_an_unset_emulator_is_adaptive() {
+        let support = support((320, 180), (3840, 2160), true);
+        let emulator = render_view(Some(&support), None, None, false);
+        assert_eq!(emulator.mode, "adaptive");
+        assert_eq!(emulator.options[0].id, "adaptive");
+        let game = render_view(Some(&support), None, None, true);
+        assert_eq!(game.mode, "default");
+        let native = render_view(
+            Some(&support),
+            Some(&RenderPreference::Default),
+            None,
+            false,
+        );
+        assert_eq!(native.mode, "default");
     }
 
     #[test]
@@ -403,7 +472,10 @@ mod tests {
         assert_eq!(view.options[3].label, "1080p · 1920×1080");
         assert_eq!(view.mode, "custom");
         assert_eq!((view.custom_width, view.custom_height), (1600, 900));
-        assert_eq!((view.min.as_str(), view.max.as_str()), ("320×180", "1920×1080"));
+        assert_eq!(
+            (view.min.as_str(), view.max.as_str()),
+            ("320×180", "1920×1080")
+        );
         assert_eq!(view.note, "上次实际生效 1600×900");
     }
 }

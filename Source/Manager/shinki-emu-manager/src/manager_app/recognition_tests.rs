@@ -406,7 +406,9 @@ fn recognized_missing_core_survives_reopen_and_install_without_duplicate_games()
     let id = import(&mut app, &game);
     let saved = app.game(&id).unwrap();
     assert_eq!(saved.family_id.as_deref(), Some("fvp"));
-    let selected = app.model().unwrap().selection.game;
+    let model = app.model().unwrap();
+    assert!(model.library.games[0].missing_core);
+    let selected = model.selection.game;
     assert_eq!(selected.engine_id, "fvp");
     assert!(selected.missing_core);
     assert!(!selected.launchable);
@@ -423,11 +425,54 @@ fn recognized_missing_core_survives_reopen_and_install_without_duplicate_games()
     assert_eq!(app.game(&id).unwrap(), saved);
     import(&mut app, &game);
     assert_eq!(app.library.list_games().unwrap().len(), 1);
-    let selected = app.model().unwrap().selection.game;
+    let model = app.model().unwrap();
+    assert!(!model.library.games[0].missing_core);
+    let selected = model.selection.game;
     assert_eq!(selected.emulator_id, "rfvp");
     assert!(!selected.missing_core);
     assert!(selected.launchable);
     assert!(app.registry.descriptor("rfvp").is_none());
+}
+
+#[test]
+fn library_groups_games_with_installed_cores_before_other_games_for_every_sort() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("manager");
+    manifest(&data, "rfvp", "fixture", b"installed core fixture");
+    let mut app = open(&data);
+    let mut ids = Vec::new();
+    for (title, has_core, start, end) in [
+        ("Alpha", false, 1_000, 2_000),
+        ("Bravo", true, 3_000, 3_100),
+        ("Charlie", false, 6_000, 6_100),
+        ("Delta", true, 4_000, 4_600),
+    ] {
+        let path = root.path().join(title);
+        if has_core {
+            write_game(&path);
+        } else {
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("0.txt"), b"*define\ngame\n*start\nend\n").unwrap();
+        }
+        let id = import(&mut app, &path);
+        app.library.set_game_user_title(&id, Some(title)).unwrap();
+        let session = app.library.start_play_session(&id, start).unwrap();
+        app.library
+            .end_play_session(&session, end, PlaySessionEndReason::Leave)
+            .unwrap();
+        ids.push(id);
+    }
+    for (mode, order) in [
+        ("title", [1, 3, 0, 2]),
+        ("recent", [3, 1, 2, 0]),
+        ("play_time", [3, 1, 0, 2]),
+    ] {
+        let games = app.set_library_sort(mode).unwrap().library.games;
+        let actual: Vec<_> = games.iter().map(|card| card.id.as_str()).collect();
+        assert_eq!(actual, order.map(|index| ids[index].as_str()), "{mode}");
+        assert!(games[..2].iter().all(|card| !card.missing_core));
+        assert!(games[2..].iter().all(|card| card.missing_core));
+    }
 }
 
 #[test]
@@ -528,6 +573,7 @@ fn candidate_layout_needs_explicit_selection_even_with_one_installed_core() {
     assert_eq!(model.selection.game.engine_id, "musica");
     assert_eq!(model.selection.emulator_choices[0].id, plugin);
     assert!(!model.selection.game.launchable);
+    assert!(!model.library.games[0].missing_core);
     assert!(model.selection.game.emulator_id.is_empty());
     assert!(app.prepare_game_configuration(&id).is_err());
     assert_eq!(

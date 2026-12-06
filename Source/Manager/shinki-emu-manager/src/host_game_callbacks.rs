@@ -1,5 +1,9 @@
 use super::*;
+#[cfg(target_os = "android")]
+use std::cell::RefCell;
 use std::rc::Rc;
+#[cfg(any(target_os = "android", test))]
+use std::time::{Duration, Instant};
 
 fn install_input(
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
@@ -52,6 +56,165 @@ fn install_input(
         });
 }
 
+fn launch_game<C: ManagerController>(
+    wiring: &Wiring<C>,
+    schedule: &HostCallbackSlot,
+    window: &shinki_emu_manager_ui_slint::ManagerWindow,
+    game_id: &str,
+) {
+    let result = window_events::current_window_state(window.window())
+        .and_then(|state| {
+            window_events::sync_game_window(window, &mut *wiring.controller.borrow_mut(), state)
+        })
+        .and_then(|()| wiring.controller.borrow_mut().launch(game_id));
+    match result {
+        Ok(model) => {
+            let mapping = wiring.controller.borrow().input_mapping();
+            if let Err(error) = wiring.gamepad.borrow_mut().set_mapping(mapping) {
+                terminate_game(&wiring.controller, &wiring.adapter, window, error);
+                return;
+            }
+            apply_model(&wiring.adapter, &model);
+            let session = window.global::<Session>();
+            session.set_active(true);
+            session.set_title("".into());
+            let dialogs = window.global::<Dialogs>();
+            dialogs.set_fatal_active(false);
+            dialogs.set_fatal_retryable(false);
+            fire_host_callback(schedule);
+        }
+        Err(error) => {
+            tracing::error!(event = "shinki.emu.manager.launch.failed", diagnostic_code = %error);
+            #[cfg(target_os = "android")]
+            terminate_game(&wiring.controller, &wiring.adapter, window, error);
+            #[cfg(not(target_os = "android"))]
+            report_error(window, &error);
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+#[derive(Clone, Copy, PartialEq)]
+struct AndroidLaunchGeometry {
+    surface: (u32, u32),
+    viewport: (u32, u32),
+    scale: f64,
+}
+
+#[cfg(any(target_os = "android", test))]
+struct AndroidLaunchViewport {
+    started: Instant,
+    sample: Option<(AndroidLaunchGeometry, Instant)>,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl AndroidLaunchViewport {
+    const ROTATION_WAIT: Duration = Duration::from_millis(1500);
+    const SETTLE_TIME: Duration = Duration::from_millis(96);
+
+    fn new(started: Instant) -> Self {
+        Self {
+            started,
+            sample: None,
+        }
+    }
+
+    fn ready(
+        &mut self,
+        state: shinki_emu_manager_core::model::WindowState,
+        viewport: Option<(u32, u32)>,
+        now: Instant,
+    ) -> bool {
+        // Rotation is an asynchronous request. Freeform windows and large
+        // screens may keep their original orientation.
+        let waiting_for_rotation =
+            state.width < state.height && now.duration_since(self.started) < Self::ROTATION_WAIT;
+        let Some(viewport) =
+            viewport.filter(|_| state.visible && !state.suspended && !waiting_for_rotation)
+        else {
+            self.sample = None;
+            return false;
+        };
+        let geometry = AndroidLaunchGeometry {
+            surface: (state.width, state.height),
+            viewport,
+            scale: state.scale_factor,
+        };
+        if let Some((previous, settled_since)) = self.sample
+            && geometry == previous
+        {
+            return now.duration_since(settled_since) >= Self::SETTLE_TIME;
+        }
+        self.sample = Some((geometry, now));
+        false
+    }
+}
+
+#[cfg(target_os = "android")]
+fn defer_android_launch<C: ManagerController>(
+    wiring: &Wiring<C>,
+    schedule: &HostCallbackSlot,
+    timer: &Rc<slint::Timer>,
+    window: &shinki_emu_manager_ui_slint::ManagerWindow,
+    game_id: &str,
+) {
+    let deferred = wiring.controller.borrow_mut().defer_game_launch(game_id);
+    if let Err(error) = deferred {
+        report_error(window, &error);
+        return;
+    }
+    if let Err(error) = window_commands::set_game_fullscreen(window, true) {
+        terminate_game(&wiring.controller, &wiring.adapter, window, error);
+        return;
+    }
+    let session = window.global::<Session>();
+    session.set_phase("opening".into());
+    session.set_title("".into());
+    session.set_active(true);
+
+    let wiring = wiring.clone();
+    let schedule = schedule.clone();
+    let weak_timer = Rc::downgrade(timer);
+    let viewport = RefCell::new(AndroidLaunchViewport::new(Instant::now()));
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(32),
+        move || {
+            let Some(timer) = weak_timer.upgrade() else {
+                return;
+            };
+            let Some(window) = wiring.window.upgrade() else {
+                timer.stop();
+                return;
+            };
+            if !wiring.controller.borrow().has_pending_game_launch() {
+                timer.stop();
+                return;
+            }
+            let state = match window_events::current_window_state(window.window()) {
+                Ok(state) => state,
+                Err(error) => {
+                    timer.stop();
+                    terminate_game(&wiring.controller, &wiring.adapter, &window, error);
+                    return;
+                }
+            };
+            if !viewport.borrow_mut().ready(
+                state,
+                window_events::game_viewport_pixels(&window, state),
+                Instant::now(),
+            ) {
+                return;
+            }
+            timer.stop();
+            let pending = wiring.controller.borrow_mut().take_deferred_game_launch();
+            if let Some(game_id) = pending {
+                launch_game(&wiring, &schedule, &window, &game_id);
+            }
+        },
+    );
+}
+
 pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     wiring: &Wiring<C>,
     renderer: &std::rc::Rc<std::cell::RefCell<R>>,
@@ -92,40 +255,25 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     });
     let w = wiring.clone();
     let launch_schedule = runtime_schedule.clone();
+    #[cfg(target_os = "android")]
+    let launch_timer = Rc::new(slint::Timer::default());
+    #[cfg(target_os = "android")]
+    let viewport_timer = launch_timer.clone();
     window.global::<Library>().on_launch(move |game_id| {
         tracing::info!(event = "shinki.emu.manager.launch.requested");
         let Some(window) = w.window.upgrade() else {
             return;
         };
-        let result = window_events::current_window_state(window.window())
-            .and_then(|state| w.controller.borrow_mut().set_window_state(state))
-            .and_then(|()| w.controller.borrow_mut().launch(game_id.as_str()));
-        match result {
-            Ok(model) => {
-                let mapping = w.controller.borrow().input_mapping();
-                if let Err(error) = w.gamepad.borrow_mut().set_mapping(mapping) {
-                    terminate_game(&w.controller, &w.adapter, &window, error);
-                    return;
-                }
-                #[cfg(target_os = "android")]
-                if let Err(error) = window_commands::set_game_fullscreen(&window, true) {
-                    terminate_game(&w.controller, &w.adapter, &window, error);
-                    return;
-                }
-                apply_model(&w.adapter, &model);
-                let session = window.global::<Session>();
-                session.set_active(true);
-                session.set_title("".into());
-                let dialogs = window.global::<Dialogs>();
-                dialogs.set_fatal_active(false);
-                dialogs.set_fatal_retryable(false);
-                fire_host_callback(&launch_schedule);
-            }
-            Err(error) => {
-                tracing::error!(event = "shinki.emu.manager.launch.failed", diagnostic_code = %error);
-                report_error(&window, &error);
-            }
-        }
+        #[cfg(target_os = "android")]
+        defer_android_launch(
+            &w,
+            &launch_schedule,
+            &viewport_timer,
+            &window,
+            game_id.as_str(),
+        );
+        #[cfg(not(target_os = "android"))]
+        launch_game(&w, &launch_schedule, &window, game_id.as_str());
     });
     let w = wiring.clone();
     let leave_schedule = runtime_schedule.clone();
@@ -133,6 +281,8 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
         let Some(window) = w.window.upgrade() else {
             return;
         };
+        #[cfg(target_os = "android")]
+        launch_timer.stop();
         let result = w.controller.borrow_mut().leave_game();
         finish_leave(&window, &w.adapter, result);
         fire_host_callback(&leave_schedule);
@@ -181,6 +331,56 @@ mod tests {
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     };
     use std::{cell::RefCell, sync::Mutex};
+
+    fn android_surface(width: u32, height: u32) -> shinki_emu_manager_core::model::WindowState {
+        shinki_emu_manager_core::model::WindowState {
+            width,
+            height,
+            scale_factor: 3.0,
+            focused: true,
+            visible: true,
+            suspended: false,
+        }
+    }
+
+    #[test]
+    fn android_launch_waits_for_rotation_and_updated_insets() {
+        let now = Instant::now();
+        let mut pending = AndroidLaunchViewport::new(now);
+        let portrait = android_surface(1080, 2400);
+        let landscape = android_surface(2400, 1080);
+        assert!(!pending.ready(portrait, Some((1080, 2328)), now));
+        assert!(!pending.ready(landscape, None, now + Duration::from_millis(160)));
+        assert!(!pending.ready(
+            landscape,
+            Some((2328, 1044)),
+            now + Duration::from_millis(200)
+        ));
+        assert!(!pending.ready(
+            landscape,
+            Some((2328, 1080)),
+            now + Duration::from_millis(240)
+        ));
+        assert!(pending.ready(
+            landscape,
+            Some((2328, 1080)),
+            now + Duration::from_millis(340)
+        ));
+    }
+
+    #[test]
+    fn android_launch_uses_the_actual_viewport_when_rotation_is_ignored() {
+        let now = Instant::now();
+        let retained = now + AndroidLaunchViewport::ROTATION_WAIT;
+        let mut pending = AndroidLaunchViewport::new(now);
+        let portrait = android_surface(1080, 2400);
+        assert!(!pending.ready(portrait, Some((1080, 2328)), retained));
+        assert!(pending.ready(
+            portrait,
+            Some((1080, 2328)),
+            retained + AndroidLaunchViewport::SETTLE_TIME,
+        ));
+    }
 
     type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 

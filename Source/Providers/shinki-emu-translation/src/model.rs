@@ -256,6 +256,8 @@ pub enum TranslationError {
     ContextLimit,
     #[error("SHINKI_EMU_TRANSLATION_SECRET_UNAVAILABLE")]
     SecretUnavailable,
+    #[error("SHINKI_EMU_TRANSLATION_API_KEY_FORMAT")]
+    InvalidApiKey,
     #[error("SHINKI_EMU_TRANSLATION_TIMEOUT")]
     Timeout,
     #[error("SHINKI_EMU_TRANSLATION_HTTP_{0}")]
@@ -270,6 +272,14 @@ pub enum TranslationError {
 
 pub trait SecretResolver: Send + Sync {
     fn resolve(&self, reference: &str) -> Result<String, TranslationError>;
+}
+
+pub fn normalize_api_key(secret: &str) -> Result<&str, TranslationError> {
+    let secret = secret.trim();
+    if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(TranslationError::InvalidApiKey);
+    }
+    Ok(secret)
 }
 
 pub(crate) fn validate_identifier(name: &'static str, value: &str) -> Result<(), TranslationError> {

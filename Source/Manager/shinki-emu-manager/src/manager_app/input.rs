@@ -13,6 +13,11 @@ impl ShinkiEmuManagerController {
         }
         state.validate().map_err(|error| error.to_string())?;
         if let Some(previous) = self.window_state {
+            if (previous.width, previous.height, previous.scale_factor)
+                != (state.width, state.height, state.scale_factor)
+            {
+                self.game_viewport = None;
+            }
             if previous.scale_factor != state.scale_factor {
                 self.handle_physical_event(FamilyEvent::WindowScale {
                     factor: state.scale_factor,

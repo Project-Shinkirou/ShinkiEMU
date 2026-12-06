@@ -399,6 +399,13 @@ fn emulator_render_default_is_validated_and_followed_by_games() {
     use shinki_emu_manager_core::RenderPreference;
     let root = tempfile::tempdir().unwrap();
     let mut controller = configuration_controller(root.path());
+    let settings = shinki_emu_manager_core::GameSettings::default();
+    assert_eq!(
+        controller
+            .effective_render_preference(PLUGIN, &settings)
+            .unwrap(),
+        RenderPreference::Adaptive
+    );
     assert_eq!(
         controller
             .set_emulator_render_default(
@@ -414,7 +421,6 @@ fn emulator_render_default_is_validated_and_followed_by_games() {
     controller
         .set_emulator_render_default(PLUGIN, RenderPreference::Adaptive)
         .unwrap();
-    let settings = shinki_emu_manager_core::GameSettings::default();
     assert_eq!(
         controller
             .effective_render_preference(PLUGIN, &settings)
@@ -431,6 +437,56 @@ fn emulator_render_default_is_validated_and_followed_by_games() {
             .unwrap(),
         RenderPreference::Default
     );
+}
+
+#[test]
+fn adaptive_launch_requests_the_physical_game_viewport_on_first_open() {
+    let root = tempfile::tempdir().unwrap();
+    let mut controller = configured_controller(root.path(), |fixture| {
+        fixture.capabilities |= shinki_emu_abi::CAP_RENDER_EXTENT;
+        fixture.render = shinki_emu_abi::RenderExtentSupport {
+            min: shinki_emu_abi::Extent {
+                width: 1,
+                height: 1,
+            },
+            max: shinki_emu_abi::Extent {
+                width: 640,
+                height: 480,
+            },
+            flags: shinki_emu_abi::RENDER_PRESERVE_ASPECT,
+            ..Default::default()
+        };
+    });
+    let (wake, woken) = crossbeam_channel::unbounded();
+    controller.set_host_wake(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    controller
+        .set_window_state(WindowState {
+            width: 240,
+            height: 108,
+            scale_factor: 3.0,
+            focused: true,
+            visible: true,
+            suspended: false,
+        })
+        .unwrap();
+    controller.set_game_viewport(Some((232, 104)));
+    controller.launch("game").unwrap();
+    pump_until(&mut controller, &woken, |controller| {
+        controller
+            .active
+            .as_ref()
+            .is_some_and(|active| active.opened)
+    });
+    let surface = controller
+        .library
+        .game_settings("game")
+        .unwrap()
+        .unwrap()
+        .last_surface
+        .unwrap();
+    assert_eq!((surface.raster_width, surface.raster_height), (232, 104));
 }
 
 #[test]

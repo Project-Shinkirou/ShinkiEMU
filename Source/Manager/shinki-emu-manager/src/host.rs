@@ -175,6 +175,7 @@ pub trait ManagerController: 'static {
         &mut self,
         state: shinki_emu_manager_core::model::WindowState,
     ) -> Result<(), String>;
+    fn set_game_viewport(&mut self, _viewport: Option<(u32, u32)>) {}
     fn physical_event(
         &mut self,
         event: shinki_emu_manager_core::model::FamilyEvent,
@@ -182,9 +183,14 @@ pub trait ManagerController: 'static {
     fn is_game_active(&self) -> bool;
     #[cfg(target_env = "ohos")]
     fn input_session_epoch(&self) -> Option<u64>;
-    /// Keep the Android launch view alive while its selected core activates.
+    /// A launch waiting for the game viewport or its selected core.
+    fn has_pending_game_launch(&self) -> bool {
+        false
+    }
     #[cfg(target_os = "android")]
-    fn has_pending_game_launch(&self) -> bool;
+    fn defer_game_launch(&mut self, game_id: &str) -> Result<(), String>;
+    #[cfg(target_os = "android")]
+    fn take_deferred_game_launch(&mut self) -> Option<String>;
     /// Refresh a ready library or retry a recoverable scan failure.
     fn refresh_library(&mut self) -> Result<ManagerViewModel, String>;
     /// Cancel a running scan; core loading cannot be cancelled.
@@ -794,6 +800,19 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             }
             if !pending.swap(false, Ordering::Acquire) {
                 return;
+            }
+            let launch_pending = controller.borrow().has_pending_game_launch();
+            if launch_pending
+                && let Ok(state) = window_events::current_window_state(window.window())
+                && state.width > 0
+                && state.height > 0
+            {
+                let synced =
+                    window_events::sync_game_window(&window, &mut *controller.borrow_mut(), state);
+                if let Err(error) = synced {
+                    terminate_game(&controller, &weak_adapter, &window, error);
+                    return;
+                }
             }
             let poll_result = controller.borrow_mut().poll_platform();
             match poll_result {

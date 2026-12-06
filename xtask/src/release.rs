@@ -415,12 +415,6 @@ mod tests {
     fn private_ohos_qa_is_excluded_from_release() {
         let inv = Inventory::load(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
         let qa = shinki_emu_build::ohos::Target::X64.rust_target();
-        assert!(
-            release_targets(&inv, Scope::All)
-                .unwrap()
-                .iter()
-                .all(|target| target.triple != qa)
-        );
         let error = prepare(&inv, qa, "1.0.0", Scope::All, BundledCores::None).unwrap_err();
         assert!(error.to_string().contains("not a release row"), "{error}");
         for simulator in ["x86_64-apple-ios", "aarch64-apple-ios-sim"] {

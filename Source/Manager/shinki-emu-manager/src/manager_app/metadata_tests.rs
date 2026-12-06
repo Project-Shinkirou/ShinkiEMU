@@ -31,8 +31,12 @@ fn damaged_core_keeps_manager_available_and_error_visible() {
     assert_eq!(app.registry.descriptors().count(), 0);
     let model = app.model().unwrap();
     let item = model.cores.items.iter().find(|item| item.stem == "shinki_emu_broken").unwrap();
-    assert_eq!(item.state, "failed");
-    assert!(item.message.contains("MANIFEST"));
+    assert_eq!(item.state, "unavailable");
+    assert_eq!(
+        item.message,
+        shinki_emu_manager_ui_slint::describe_error("SHINKI_EMU_CORE_PACKAGE_MANIFEST").title
+    );
+    assert!(item.removable);
     assert!(!model.cores.items.iter().any(|item| item.stem == "avcodec-62"));
 }
 
@@ -52,7 +56,7 @@ fn add_game(controller: &mut ShinkiEmuManagerController, id: &str) {
     controller.selected_case_id = Some(id.into());
 }
 
-fn record() -> MetadataRecord {
+pub(super) fn record() -> MetadataRecord {
     MetadataRecord {
         provider: MetadataProviderId::Vndb,
         remote_id: "v1".into(),

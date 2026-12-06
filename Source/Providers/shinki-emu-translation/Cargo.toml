@@ -9,6 +9,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+shinki-emu-http.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
 schemars.workspace = true

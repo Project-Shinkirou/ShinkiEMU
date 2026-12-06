@@ -135,81 +135,65 @@ impl ShinkiEmuManagerController {
             {
                 continue;
             }
-            rows.push((
-                game,
-                stats.total_duration_ms,
-                stats.last_played_unix_ms,
+            let has_core = emulator
+                .as_deref()
+                .is_some_and(|plugin| self.plugin_available(plugin))
+                || self
+                    .probe_selection_for_game(&game.game_id)
+                    .is_some_and(|choices| {
+                        choices
+                            .iter()
+                            .any(|choice| self.installed_candidate(choice))
+                    });
+            let (problem, provider_access) =
+                self.game_problem(&game, &detections, emulator.as_deref());
+            let card = GameCardViewModel {
+                subtitle: self.engine_and_emulator(&game, &detections, emulator.as_deref()),
+                version: versions
+                    .get(&game.game_id)
+                    .map(|(_, label)| label.clone())
+                    .unwrap_or_default(),
+                title: game.display_title().into(),
+                id: game.game_id,
                 cover_uri,
-                compatibility_status,
-                detections,
-                emulator,
-            ));
+                missing_core: !has_core,
+                ready: problem.is_empty(),
+                problem,
+                provider_access: provider_access.into(),
+                play_time: human_duration(stats.total_duration_ms),
+                last_played: stats
+                    .last_played_unix_ms
+                    .map(|value| human_relative(value, now_ms))
+                    .unwrap_or_default(),
+                compat: compatibility_status,
+            };
+            rows.push((card, stats.total_duration_ms, stats.last_played_unix_ms));
         }
-        match self.library_sort.as_str() {
-            "recent" => rows.sort_by(|left, right| {
-                right
-                    .2
-                    .unwrap_or(i64::MIN)
-                    .cmp(&left.2.unwrap_or(i64::MIN))
-                    .then_with(|| {
-                        left.0
-                            .display_title()
-                            .to_ascii_lowercase()
-                            .cmp(&right.0.display_title().to_ascii_lowercase())
-                    })
-            }),
-            "play_time" => rows.sort_by(|left, right| {
-                right
-                    .1
-                    .cmp(&left.1)
-                    .then_with(|| left.0.game_id.cmp(&right.0.game_id))
-            }),
-            _ => rows.sort_by(|left, right| {
-                left.0
-                    .display_title()
-                    .to_ascii_lowercase()
-                    .cmp(&right.0.display_title().to_ascii_lowercase())
-                    .then_with(|| left.0.game_id.cmp(&right.0.game_id))
-            }),
-        }
+        rows.sort_by(
+            |(left, left_duration, left_played), (right, right_duration, right_played)| {
+                let by_title = || {
+                    left.title
+                        .to_ascii_lowercase()
+                        .cmp(&right.title.to_ascii_lowercase())
+                };
+                left.missing_core.cmp(&right.missing_core).then_with(|| {
+                    match self.library_sort.as_str() {
+                        "recent" => right_played
+                            .unwrap_or(i64::MIN)
+                            .cmp(&left_played.unwrap_or(i64::MIN))
+                            .then_with(by_title),
+                        "play_time" => right_duration
+                            .cmp(left_duration)
+                            .then_with(|| left.id.cmp(&right.id)),
+                        _ => by_title().then_with(|| left.id.cmp(&right.id)),
+                    }
+                })
+            },
+        );
         if self.selected_case_id.is_some() && selected.is_none() {
             return Err("SHINKI_EMU_GAME_NOT_FOUND".into());
         }
-        let cards = rows
-            .into_iter()
-            .map(
-                |(
-                    game,
-                    duration_ms,
-                    last_played_ms,
-                    cover_uri,
-                    compatibility_status,
-                    detections,
-                    emulator,
-                )| {
-                    let (problem, provider_access) =
-                        self.game_problem(&game, &detections, emulator.as_deref());
-                    GameCardViewModel {
-                        subtitle: self.engine_and_emulator(&game, &detections, emulator.as_deref()),
-                        version: versions
-                            .get(&game.game_id)
-                            .map(|(_, label)| label.clone())
-                            .unwrap_or_default(),
-                        title: game.display_title().into(),
-                        id: game.game_id,
-                        cover_uri,
-                        ready: problem.is_empty(),
-                        problem,
-                        provider_access: provider_access.into(),
-                        play_time: human_duration(duration_ms),
-                        last_played: last_played_ms
-                            .map(|value| human_relative(value, now_ms))
-                            .unwrap_or_default(),
-                        compat: compatibility_status,
-                    }
-                },
-            )
-            .collect();
+        let cards = rows.into_iter().map(|(card, _, _)| card).collect();
         let selection = match &selected {
             Some((game, folder_name, detections, emulator)) => {
                 let linked = identities

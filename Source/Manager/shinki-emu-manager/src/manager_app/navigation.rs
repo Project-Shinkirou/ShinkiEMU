@@ -56,7 +56,7 @@ impl ShinkiEmuManagerController {
         result
     }
 
-    fn try_launch(&mut self, case_id: &str) -> Result<ManagerViewModel, String> {
+    pub(super) fn ensure_game_launch_ready(&self) -> Result<(), String> {
         if self.patch_busy() {
             return Err(format!(
                 "SHINKI_EMU_PATCH_INVALID_REQUEST: {}",
@@ -68,6 +68,11 @@ impl ShinkiEmuManagerController {
         if self.startup_busy() || !self.cores_ready() {
             return Err("SHINKI_EMU_FAMILY_INITIALIZING".into());
         }
+        Ok(())
+    }
+
+    fn try_launch(&mut self, case_id: &str) -> Result<ManagerViewModel, String> {
+        self.ensure_game_launch_ready()?;
         let game = self.game(case_id)?;
         #[cfg(target_os = "android")]
         let game = if shinki_emu_manager::platform::android_tree::is_library_uri(&game.location) {
@@ -203,7 +208,7 @@ impl ShinkiEmuManagerController {
         let render_extent = render_extent::resolve_render_extent(
             descriptor.render.as_ref(),
             &preference,
-            (window.width, window.height),
+            self.game_viewport.unwrap_or((window.width, window.height)),
             settings
                 .last_surface
                 .map(|surface| (surface.logical_width, surface.logical_height)),
@@ -250,6 +255,10 @@ impl ShinkiEmuManagerController {
 
     #[cfg(any(target_os = "android", test))]
     pub(super) fn cancel_pending_game_launch(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            self.deferred_game_launch = None;
+        }
         if self
             .native_action
             .as_ref()

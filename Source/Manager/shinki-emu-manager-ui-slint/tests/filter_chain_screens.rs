@@ -13,6 +13,7 @@ use slint::{
         Key, Platform, PointerEventButton, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     },
+    private_unstable_api::re_exports::{AccessibleStringProperty, ItemRc, WindowInner},
 };
 
 struct SoftwarePlatform(Rc<MinimalSoftwareWindow>, Instant);
@@ -140,6 +141,26 @@ fn render(window: &MinimalSoftwareWindow, (width, height): (u32, u32)) -> Vec<u8
     pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect()
 }
 
+fn toolbar_y(software: &MinimalSoftwareWindow) -> f32 {
+    let label = tr!("上移滤镜");
+    let window = WindowInner::from_pub(software.window());
+    let mut pending = vec![window.window_item_rc().expect("window item")];
+    while let Some(item) = pending.pop() {
+        if item.is_visible()
+            && item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .is_some_and(|name| name.as_str() == label)
+        {
+            return item.map_to_native_window(item.geometry().center()).y;
+        }
+        pending.extend(std::iter::successors(
+            item.first_child(),
+            ItemRc::next_sibling,
+        ));
+    }
+    panic!("visible filter toolbar not found");
+}
+
 #[test]
 fn live_filter_chain_screens_and_actions() {
     let software = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -208,14 +229,6 @@ fn live_filter_chain_screens_and_actions() {
                     104.0
                 };
                 let content_width = if game || narrow { 322.0 } else { 760.0 };
-                // The quick menu omits the explanatory line below its chain title.
-                let toolbar_y = if game {
-                    134.0
-                } else if narrow {
-                    164.0
-                } else {
-                    172.0
-                };
                 let mut model = ManagerViewModel::default();
                 model.app.appearance.language = language.into();
                 model.app.appearance.theme_mode = "dark".into();
@@ -249,6 +262,7 @@ fn live_filter_chain_screens_and_actions() {
                 adapter.apply(&model);
                 mount();
                 let populated = capture("populated");
+                let toolbar_y = toolbar_y(&software);
                 click(&software, origin_x + 80.0, toolbar_y + 96.0);
                 expect(Action::Select(1));
                 // Reflect the committed host view; a stage's parameters must follow selection.

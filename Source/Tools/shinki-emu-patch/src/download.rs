@@ -107,7 +107,7 @@ fn validate(url: &str, sha256: &str, size: u64) -> Result<reqwest::Url, PatchErr
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
+    shinki_emu_http::client_builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))

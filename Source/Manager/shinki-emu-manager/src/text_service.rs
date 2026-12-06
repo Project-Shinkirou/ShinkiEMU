@@ -706,7 +706,7 @@ fn translation_error(value: shinki_emu_translation::TranslationError) -> FamilyE
         E::InvalidProfile(_) => "SHINKI_EMU_TEXT_PROFILE",
         E::InvalidRequest(_) => "SHINKI_EMU_TEXT_REQUEST",
         E::ContextLimit => "SHINKI_EMU_TEXT_CONTEXT_LIMIT",
-        E::SecretUnavailable | E::HttpStatus(401 | 403) => "SHINKI_EMU_TEXT_AUTH",
+        E::SecretUnavailable | E::InvalidApiKey | E::HttpStatus(401 | 403) => "SHINKI_EMU_TEXT_AUTH",
         E::Timeout => "SHINKI_EMU_TEXT_TIMEOUT",
         E::HttpStatus(429) => "SHINKI_EMU_TEXT_RATE_LIMITED",
         E::HttpStatus(_) | E::Transport => "SHINKI_EMU_TEXT_NETWORK",

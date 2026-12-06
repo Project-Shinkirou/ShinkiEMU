@@ -25,6 +25,7 @@ store-dmm = ["dep:shinki-emu-dmm"]
 no-core-download = []
 
 [dependencies]
+shinki-emu-http.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 shinki-emu-headless = { path = "../../Programs/shinki-emu-headless" }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }

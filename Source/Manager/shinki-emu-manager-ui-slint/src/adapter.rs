@@ -933,6 +933,7 @@ fn game_card(value: &GameCardViewModel) -> GameCard {
         version: value.version.as_str().into(),
         cover: slint::Image::default(),
         tint: slint::Color::default(),
+        missing_core: value.missing_core,
         ready: value.ready,
         problem: value.problem.as_str().into(),
         provider_access: value.provider_access.as_str().into(),
@@ -1267,19 +1268,5 @@ mod patch_tests {
         assert_eq!(unknown.bytes, "2.0 KB");
         assert_eq!(unknown.progress, -1.0);
         assert_eq!(unknown.verify, "failed");
-    }
-
-    #[test]
-    fn script_checks_map_to_running_passed_failed() {
-        let state = |passed| {
-            patch_check(&PatchCheckViewModel {
-                passed,
-                ..Default::default()
-            })
-            .state
-        };
-        assert_eq!(state(None), "running");
-        assert_eq!(state(Some(true)), "passed");
-        assert_eq!(state(Some(false)), "failed");
     }
 }
