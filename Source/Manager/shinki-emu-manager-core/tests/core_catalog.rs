@@ -12,7 +12,7 @@ fn inventory() -> toml::Value {
 fn host_recognizes_canonical_families_independently_of_package_ids() {
     use shinki_emu_manager_core::engine_families::label;
 
-    assert_eq!(label("ethornell"), Some("Ethornell / BGI"));
+    assert_eq!(label("ethornell"), Some("BGI/Ethornell"));
     assert_eq!(label("qlie"), Some("QLIE"));
     assert_eq!(label("crysirror-qlie"), None);
     assert_eq!(label("QLIE"), None);

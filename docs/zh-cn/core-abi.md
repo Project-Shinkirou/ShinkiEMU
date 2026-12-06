@@ -71,6 +71,8 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 | `mages` | MPK v2 有界完整索引和资源范围 | MPK 证明家族，不代表 Impacto 选定运行 profile 可用 |
 | `renpy` | RPA2/3、RPC2，或旧 zlib-RPYC 中完整 pickle opcode 流声明的序列化 renpy.ast 对象 | 只检查字节，不导入、构造或执行 pickle；通用 zlib/pickle、RPA1、纯源码保持未知 |
 
+Manager 还识别 YU-RIS 的 YPF、Yuka System 的 YKC、Shiina Rio 的 WARC、LiveMaker 的 VF、EntisGLS 的 CSX，以及 LC-Script Engine 的配套归档和索引等经典格式。识别时检查签名、索引范围或配套文件，显示名称取自 [VNDB 引擎表](https://dl.vndb.org/dump/)。格式依据见 [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts)。
+
 CrySirror 的 33 个逻辑核心共用一个动态库。Manager 按下列安装布局识别游戏，所有规则共用目录扫描预算。
 
 | 引擎 | 识别方式 |

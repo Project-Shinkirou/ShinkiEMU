@@ -1,10 +1,11 @@
-//! Installed resource layouts used by the CrySirror launch detectors.
+//! Installed resource layouts, including the CrySirror launch detectors.
 //! These checks read only bootstrap metadata. The selected core validates and
 //! loads the actual archive, executable metadata and runtime profile at launch.
 use super::{formats::u32le, *};
 use std::{collections::BTreeMap, path::Component};
 
 mod archives;
+mod pairs;
 mod players;
 mod projects;
 pub(super) use archives::majiro_archive;
@@ -35,6 +36,7 @@ pub(super) fn recognize<T: DetectionTree>(
     };
     project.native_projects()?;
     project.player_projects()?;
+    project.public_archive_pairs()?;
     Ok(())
 }
 
