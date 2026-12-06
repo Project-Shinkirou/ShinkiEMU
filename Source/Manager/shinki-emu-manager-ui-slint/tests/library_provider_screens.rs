@@ -25,7 +25,7 @@ use shinki_emu_manager_ui_slint::{
     MaterialWindowAdapter, SelectedGameViewModel, Settings, SlintManagerAdapter, i18n, tr,
 };
 use slint::{
-    ComponentHandle,
+    ComponentHandle, Model,
     platform::{
         EventLoopProxy, Platform, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -354,6 +354,7 @@ fn library(covers: &[String], theme: &str) -> ManagerViewModel {
                     subtitle: engine.into(),
                     version: version.into(),
                     cover_uri: cover.map(|i| covers[i].clone()).unwrap_or_default(),
+                    missing_core: matches!(id, "g03" | "g05" | "g09"),
                     ready: problem.is_empty(),
                     problem,
                     provider_access: access.into(),
@@ -531,8 +532,40 @@ fn provider_only_games_use_card_icon_and_detail_cause() {
         for view in ["grid", "list"] {
             let rgba = show(None, view);
             assert_cards(&software, &format!("{view} {context}"));
+            let cards = window.global::<Library>().get_games();
+            for (id, grayscale) in [("g03", true), ("g04", false)] {
+                let card = cards.iter().find(|card| card.id == id).unwrap();
+                let cover = card.cover.to_rgba8().expect("decoded library cover");
+                assert_eq!(
+                    cover.as_slice().iter().all(|p| p.r == p.g && p.g == p.b),
+                    grayscale,
+                    "{view} {context}: cover for {id}"
+                );
+            }
             save(view, rgba);
         }
+
+        let mut with_core = library(&covers, theme);
+        let restored = with_core
+            .library
+            .games
+            .iter_mut()
+            .find(|card| card.id == "g03")
+            .unwrap();
+        restored.missing_core = false;
+        restored.ready = true;
+        restored.problem.clear();
+        with_core.library.games.swap(0, 2);
+        adapter.apply(&with_core);
+        render(&software, width, height);
+        let restored = window
+            .global::<Library>()
+            .get_games()
+            .iter()
+            .find(|card| card.id == "g03")
+            .unwrap();
+        let cover = restored.cover.to_rgba8().expect("restored color cover");
+        assert!(cover.as_slice().iter().any(|p| p.r != p.g || p.g != p.b));
 
         // External-storage provider: whether all-files access would map it is unknown here.
         let rgba = show(Some("g04"), "grid");

@@ -933,6 +933,7 @@ fn game_card(value: &GameCardViewModel) -> GameCard {
         version: value.version.as_str().into(),
         cover: slint::Image::default(),
         tint: slint::Color::default(),
+        missing_core: value.missing_core,
         ready: value.ready,
         problem: value.problem.as_str().into(),
         provider_access: value.provider_access.as_str().into(),

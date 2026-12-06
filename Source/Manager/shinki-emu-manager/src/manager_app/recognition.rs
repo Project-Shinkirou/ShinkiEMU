@@ -16,7 +16,6 @@ pub(super) enum NativeAction {
 }
 
 impl NativeAction {
-    #[cfg(any(target_os = "android", test))]
     pub(super) fn is_launch(&self) -> bool {
         matches!(self, Self::Launch { .. })
     }

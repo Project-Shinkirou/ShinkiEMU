@@ -396,6 +396,9 @@ impl ShinkiEmuManagerController {
             active_play_session: None,
             pending_events: Vec::new(),
             window_state: None,
+            game_viewport: None,
+            #[cfg(target_os = "android")]
+            deferred_game_launch: None,
             host_wake: None,
             physical_keys: Vec::new(),
             library_sort: "title".into(),

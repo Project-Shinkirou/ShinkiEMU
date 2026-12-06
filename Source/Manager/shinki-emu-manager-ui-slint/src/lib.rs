@@ -150,6 +150,8 @@ pub struct GameCardViewModel {
     /// title, else the install directory name. Empty for a work installed once.
     pub version: String,
     pub cover_uri: String,
+    /// No installed core matches the game's recognized engines.
+    pub missing_core: bool,
     pub ready: bool,
     pub problem: String,
     /// Set only when `problem` is the Android provider-only cause: `"unmappable"` when

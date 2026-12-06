@@ -54,6 +54,8 @@ export component ManagerWindow inherits MaterialWindow {
     property <length> usable-y: root.safe-area-insets.top;
     property <length> usable-width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
     property <length> usable-height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+    out property <length> game-viewport-width: max(root.usable-width, 0px);
+    out property <length> game-viewport-height: max(root.usable-height, 0px);
     // Phone portrait: bottom navigation bar. Medium widths and short heights
     // (landscape phones): compact rail. Expanded windows: the stock rail.
     property <bool> compact: root.usable-width < 600px;
@@ -441,8 +443,8 @@ export component ManagerWindow inherits MaterialWindow {
         if Session.active : GameView {
             x: root.usable-x;
             y: root.usable-y;
-            width: root.usable-width;
-            height: root.usable-height;
+            width: root.game-viewport-width;
+            height: root.game-viewport-height;
         }
 
         banner := UpdateBanner {

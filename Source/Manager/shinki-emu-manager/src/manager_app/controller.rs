@@ -213,6 +213,9 @@ impl ManagerController for ShinkiEmuManagerController {
     fn set_window_state(&mut self, state: WindowState) -> Result<(), String> {
         self.update_window_state(state)
     }
+    fn set_game_viewport(&mut self, viewport: Option<(u32, u32)>) {
+        self.game_viewport = viewport;
+    }
     fn physical_event(&mut self, event: FamilyEvent) -> Result<(), String> {
         self.handle_physical_event(event)
     }
@@ -226,11 +229,28 @@ impl ManagerController for ShinkiEmuManagerController {
             .filter(|active| active.opened && active.closing.is_none())
             .map(|active| active.epoch)
     }
-    #[cfg(target_os = "android")]
     fn has_pending_game_launch(&self) -> bool {
+        #[cfg(target_os = "android")]
+        if self.deferred_game_launch.is_some() {
+            return true;
+        }
         self.native_action
             .as_ref()
             .is_some_and(recognition::NativeAction::is_launch)
+    }
+    #[cfg(target_os = "android")]
+    fn defer_game_launch(&mut self, game_id: &str) -> Result<(), String> {
+        self.ensure_game_launch_ready()?;
+        if self.deferred_game_launch.is_some() || self.native_action.is_some() {
+            return Err("SHINKI_EMU_PREPARE_BUSY".into());
+        }
+        self.game(game_id)?;
+        self.deferred_game_launch = Some(game_id.into());
+        Ok(())
+    }
+    #[cfg(target_os = "android")]
+    fn take_deferred_game_launch(&mut self) -> Option<String> {
+        self.deferred_game_launch.take()
     }
     fn model(&mut self) -> Result<ManagerViewModel, String> {
         ShinkiEmuManagerController::model(self)

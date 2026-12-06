@@ -3,9 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use shinki_emu_manager_core::model::WindowState;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use shinki_emu_manager_core::model::{FamilyEvent, KeyCode, KeyModifiers, KeyState};
-use shinki_emu_manager_ui_slint::{App, SlintManagerAdapter, report_error};
+use shinki_emu_manager_ui_slint::{App, ManagerWindow, SlintManagerAdapter, report_error};
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-use shinki_emu_manager_ui_slint::{GameSettings, ManagerViewModel, ManagerWindow, Settings};
+use shinki_emu_manager_ui_slint::{GameSettings, ManagerViewModel, Settings};
 use slint::ComponentHandle;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use slint::winit_030::{EventResult, WinitWindowAccessor};
@@ -73,15 +73,65 @@ pub(super) fn android_resize_cover(
     if !scale.is_finite() || scale <= 0.0 {
         return Some(layout);
     }
-    let ready = native.width > 0
-        && native.height > 0
-        && (layout.width * scale - native.width as f32).abs() <= 1.0
-        && (layout.height * scale - native.height as f32).abs() <= 1.0;
+    let ready = layout_matches_surface(native, layout, f64::from(scale));
     let native = native.to_logical(scale);
     (!ready).then_some(slint::LogicalSize::new(
         layout.width.max(native.width),
         layout.height.max(native.height),
     ))
+}
+
+fn layout_matches_surface(
+    native: slint::PhysicalSize,
+    layout: slint::LogicalSize,
+    scale: f64,
+) -> bool {
+    scale.is_finite()
+        && scale > 0.0
+        && native.width > 0
+        && native.height > 0
+        && (f64::from(layout.width) * scale - f64::from(native.width)).abs() <= 1.0
+        && (f64::from(layout.height) * scale - f64::from(native.height)).abs() <= 1.0
+}
+
+fn physical_game_viewport(
+    native: slint::PhysicalSize,
+    layout: slint::LogicalSize,
+    viewport: slint::LogicalSize,
+    scale: f64,
+) -> Option<(u32, u32)> {
+    if !layout_matches_surface(native, layout, scale) {
+        return None;
+    }
+    let width = ((f64::from(viewport.width) * scale).round() as u32).min(native.width);
+    let height = ((f64::from(viewport.height) * scale).round() as u32).min(native.height);
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+pub(super) fn game_viewport_pixels(
+    window: &ManagerWindow,
+    state: WindowState,
+) -> Option<(u32, u32)> {
+    physical_game_viewport(
+        slint::PhysicalSize::new(state.width, state.height),
+        slint::LogicalSize::new(window.get_layout_width(), window.get_layout_height()),
+        slint::LogicalSize::new(
+            window.get_game_viewport_width(),
+            window.get_game_viewport_height(),
+        ),
+        f64::from(window.window().scale_factor()),
+    )
+}
+
+pub(super) fn sync_game_window(
+    window: &ManagerWindow,
+    controller: &mut impl ManagerController,
+    state: WindowState,
+) -> Result<(), String> {
+    let viewport = game_viewport_pixels(window, state);
+    controller.set_window_state(state)?;
+    controller.set_game_viewport(viewport);
+    Ok(())
 }
 
 #[cfg(target_os = "android")]
@@ -213,7 +263,7 @@ pub(super) fn install<C: ManagerController>(
                     current_window_state(native_window).and_then(|mut state| {
                         state.suspended |= occluded;
                         state.focused = *focused;
-                        controller.borrow_mut().set_window_state(state)
+                        sync_game_window(&window, &mut *controller.borrow_mut(), state)
                     })
                 }
                 WindowEvent::Resized(_)
@@ -224,7 +274,7 @@ pub(super) fn install<C: ManagerController>(
                             occluded = *value;
                         }
                         state.suspended |= occluded;
-                        controller.borrow_mut().set_window_state(state)
+                        sync_game_window(&window, &mut *controller.borrow_mut(), state)
                     }),
                 WindowEvent::ModifiersChanged(value) => {
                     let state = value.state();
@@ -366,7 +416,7 @@ pub(super) fn install<C: ManagerController>(
                 {
                     return Ok(());
                 }
-                controller.borrow_mut().set_window_state(state)
+                sync_game_window(window, &mut *controller.borrow_mut(), state)
             });
             if let Err(error) = result {
                 if controller.borrow().is_game_active() {
@@ -544,4 +594,44 @@ fn clear_capture(window: &ManagerWindow) {
     let settings = window.global::<Settings>();
     settings.set_capture_button("".into());
     settings.set_capture_hint("".into());
+}
+
+#[cfg(test)]
+mod viewport_tests {
+    use super::*;
+
+    #[test]
+    fn game_safe_area_is_converted_to_physical_pixels_once() {
+        assert_eq!(
+            physical_game_viewport(
+                slint::PhysicalSize::new(2400, 1080),
+                slint::LogicalSize::new(800.0, 360.0),
+                slint::LogicalSize::new(776.0, 348.0),
+                3.0,
+            ),
+            Some((2328, 1044))
+        );
+        assert_eq!(
+            physical_game_viewport(
+                slint::PhysicalSize::new(2000, 1000),
+                slint::LogicalSize::new(1600.0, 800.0),
+                slint::LogicalSize::new(1600.0, 800.0),
+                1.25,
+            ),
+            Some((2000, 1000))
+        );
+    }
+
+    #[test]
+    fn old_layout_cannot_supply_the_rotated_viewport() {
+        assert_eq!(
+            physical_game_viewport(
+                slint::PhysicalSize::new(2400, 1080),
+                slint::LogicalSize::new(360.0, 800.0),
+                slint::LogicalSize::new(360.0, 776.0),
+                3.0,
+            ),
+            None
+        );
+    }
 }

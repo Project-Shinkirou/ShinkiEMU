@@ -145,6 +145,7 @@ fn card(
         subtitle: subtitle.into(),
         version: version.into(),
         cover_uri: cover.into(),
+        missing_core: false,
         ready,
         problem: problem.into(),
         provider_access: String::new(),
@@ -2313,19 +2314,32 @@ fn exercise_core_list(
 
     choose_engine("KiriKiri Z");
     assert_eq!(cores.get_engine_filter(), "krkr");
-    let update_display = format!("→ {update}");
     assert!(labeled_item(software, |text| text.contains(long_version)).is_none());
     save("cores/installed-list", frame());
     invoke(LONG_EN);
     assert!(cores.get_detail_open());
     save("cores/details", frame());
-    assert!(
-        labeled_item(software, |text| {
-            text.contains(long_version) && text.contains(&update_display)
-        })
-        .is_some(),
-        "the details expose both full versions"
-    );
+    for (label, value) in [(tr!("当前版本"), long_version), (tr!("可用版本"), update)] {
+        assert!(labeled_item(software, |text| text == label).is_some());
+        assert!(
+            labeled_item(software, |text| text == value).is_some(),
+            "missing full version {value}"
+        );
+    }
+    if width < 600 {
+        let current = labeled_item(software, |text| text == long_version).unwrap();
+        let available_label = labeled_item(software, |text| text == tr!("可用版本")).unwrap();
+        let current_bounds = current.geometry();
+        let current_top = current.map_to_native_window(current_bounds.origin).y;
+        let available_top = available_label
+            .map_to_native_window(available_label.geometry().origin)
+            .y;
+        assert!(
+            current_top + current_bounds.size.height <= available_top,
+            "the wrapped current version leaves room for the available version label"
+        );
+    }
+    assert!(labeled_item(software, |text| text == tr!("已加载")).is_some());
     invoke(tr!("默认设置"));
     assert_eq!(cores.get_default_plugin(), "long");
     save("cores/defaults-expanded", frame());
@@ -2393,7 +2407,7 @@ fn exercise_core_list(
             "{hidden} is hidden without online downloads"
         );
     }
-    assert!(labeled_item(software, |text| text.contains(&update_display)).is_none());
+    assert!(labeled_item(software, |text| text == update).is_none());
     press(software, Key::Escape);
     frame();
     let local = Rc::new(RefCell::new(0));

@@ -2198,8 +2198,8 @@ msgstr "Prepare the library first"
 msgid "非阻塞翻译"
 msgstr "Non-blocking translation"
 
-msgid "默认（核心原生）"
-msgstr "Default (core native)"
+msgid "核心原生"
+msgstr "Core native"
 
 msgid "默认（跟随模拟器设置）"
 msgstr "Default (follow emulator settings)"
@@ -3285,3 +3285,24 @@ msgstr "ShinkiEMU Official"
 
 msgid "未识别到游戏引擎。仍可将所选文件夹加入库，但暂时无法启动。"
 msgstr "No game engine recognized. You can still add the folder to the library, but it cannot be launched."
+
+msgid "可用版本"
+msgstr "Available version"
+
+msgid "待生效版本"
+msgstr "Pending version"
+
+msgid "核心文件"
+msgstr "Core file"
+
+msgid "能力与扩展"
+msgstr "Capabilities and extensions"
+
+msgid "维护"
+msgstr "Maintenance"
+
+msgid "取消安装"
+msgstr "Cancel installation"
+
+msgid "取消更新"
+msgstr "Cancel update"
