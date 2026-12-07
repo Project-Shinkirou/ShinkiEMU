@@ -8,6 +8,7 @@ pub mod modal_service;
 pub mod platform;
 pub mod self_update;
 pub mod startup;
+pub mod stage_renderer;
 pub mod window_service;
 
 extern crate self as shinki_emu_manager;

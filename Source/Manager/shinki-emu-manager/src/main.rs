@@ -6,7 +6,8 @@ mod metadata_runtime;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 mod patch_cli;
 mod platform_secret;
-mod stage_renderer;
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+use shinki_emu_manager::stage_renderer;
 mod text_service;
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]

@@ -28,16 +28,18 @@ mod filter;
 mod frame;
 #[path = "stage_gpu.rs"]
 mod gpu;
+#[path = "stage_gpu_assets.rs"]
+mod gpu_assets;
 #[path = "stage_pixels.rs"]
 mod pixels;
 #[cfg(target_env = "ohos")]
 #[path = "stage_software.rs"]
 mod software;
 use filter::{ActiveFilter, PendingFilter};
-pub(crate) use frame::FrameMailbox;
+pub use frame::FrameMailbox;
 use frame::{GpuFrame, StageFrame};
 
-pub(crate) struct ManagerStageRenderer {
+pub struct ManagerStageRenderer {
     mailbox: FrameMailbox,
     device: Option<wgpu::Device>,
     vulkan_stage_sampling: bool,
@@ -55,7 +57,8 @@ pub(crate) struct ManagerStageRenderer {
     texture_dirty: bool,
     dxc_path: PathBuf,
     active_filter: Option<ActiveFilter>,
-    pending_filter: Option<PendingFilter>,
+    pending_filter: Option<(PendingFilter, FilterSettings)>,
+    accepted_filter_settings: FilterSettings,
     failed_filter_extent: Option<(u64, u32, u32)>,
     filter_event: Option<FilterEvent>,
     profile_enabled: bool,
@@ -70,7 +73,7 @@ enum DrawError {
 }
 
 impl ManagerStageRenderer {
-    pub(crate) fn new(mailbox: FrameMailbox) -> Self {
+    pub fn new(mailbox: FrameMailbox) -> Self {
         Self::with_dxc_path(mailbox, configured_dxc_path())
     }
 
@@ -94,6 +97,7 @@ impl ManagerStageRenderer {
             dxc_path,
             active_filter: None,
             pending_filter: None,
+            accepted_filter_settings: FilterSettings::default(),
             failed_filter_extent: None,
             filter_event: None,
             profile_enabled: false,
@@ -105,6 +109,7 @@ impl ManagerStageRenderer {
 
     fn configure_filter_inner(&mut self, settings: &FilterSettings) -> Result<FilterApplyState, String> {
         let prepared = PreparedFilter::new(settings).map_err(|error| error.to_string())?;
+        let asset_filter_active = !prepared.is_bypass();
         let pending = if let (Some(device), Some(_)) = (&self.device, self.uploaded_identity) {
             PendingFilter::Ready(
                 ActiveFilter::build(device, &self.dxc_path, prepared, self.input_width, self.input_height)
@@ -113,7 +118,8 @@ impl ManagerStageRenderer {
         } else {
             PendingFilter::Prepared(prepared)
         };
-        self.pending_filter = Some(pending);
+        self.mailbox.configure_gpu_filter(settings, &self.dxc_path, asset_filter_active)?;
+        self.pending_filter = Some((pending, settings.clone()));
         Ok(FilterApplyState::Deferred)
     }
 
@@ -123,7 +129,7 @@ impl ManagerStageRenderer {
         let size = (info.width, info.height);
         let extent = (identity.session_epoch, info.width, info.height);
         validate_dimensions(context.device, size.0, size.1)?;
-        if let Some(pending) = self.pending_filter.take() {
+        if let Some((pending, settings)) = self.pending_filter.take() {
             let candidate = match pending {
                 PendingFilter::Prepared(prepared) => {
                     ActiveFilter::build(context.device, &self.dxc_path, prepared, size.0, size.1)
@@ -136,6 +142,7 @@ impl ManagerStageRenderer {
                     match self.draw_frame(&context, frame, Some(&mut candidate)) {
                         Ok(()) => {
                             self.active_filter = (!candidate.targets.is_bypass()).then_some(candidate);
+                            self.accepted_filter_settings = settings;
                             self.failed_filter_extent = None;
                             self.filter_event = Some(FilterEvent::Activated);
                         }
@@ -148,9 +155,18 @@ impl ManagerStageRenderer {
                 }
                 Err(error) => self.filter_event = Some(FilterEvent::Rejected(error.to_string())),
             }
+            if matches!(self.filter_event, Some(FilterEvent::Rejected(_))) {
+                self.mailbox.configure_gpu_filter(
+                    &self.accepted_filter_settings,
+                    &self.dxc_path,
+                    self.active_filter.is_some(),
+                )?;
+            }
             return Ok(());
         }
-        if Some(identity) == self.uploaded_identity || self.failed_filter_extent == Some(extent) {
+        if (Some(identity) == self.uploaded_identity && !self.gpu_input_changed(frame))
+            || self.failed_filter_extent == Some(extent)
+        {
             return Ok(());
         }
         match self.draw_frame(&context, frame, None) {
@@ -165,6 +181,13 @@ impl ManagerStageRenderer {
         Ok(())
     }
 
+    fn gpu_input_changed(&self, frame: &StageFrame) -> bool {
+        match frame {
+            StageFrame::Gpu(gpu) => self.presented_gpu.as_ref().is_none_or(|last| last.texture != gpu.texture),
+            _ => false,
+        }
+    }
+
     fn draw_frame(
         &mut self,
         context: &WgpuFrameContext<'_>,
@@ -173,7 +196,17 @@ impl ManagerStageRenderer {
     ) -> Result<(), DrawError> {
         let info = frame.info();
         let identity = frame.identity();
-        let active = candidate.or(self.active_filter.as_mut());
+        let gpu = match frame {
+            StageFrame::Gpu(gpu) => Some(gpu),
+            StageFrame::Cpu(_) => None,
+            StageFrame::PendingScene(_) => unreachable!("resolve scenes on the render thread"),
+        };
+        let gpu_input_changed = self.gpu_input_changed(frame);
+        let active = if gpu.is_some_and(|gpu| gpu.has_filtered_assets) {
+            None
+        } else {
+            candidate.or(self.active_filter.as_mut())
+        };
         let active = if let Some(active) = active {
             active.resize(context.device, info.width, info.height).map_err(DrawError::Filter)?;
             (!active.targets.is_bypass()).then_some(active)
@@ -188,10 +221,6 @@ impl ManagerStageRenderer {
             None
         };
         let mut capture = capture.map(|capture| (capture, Instant::now()));
-        let gpu = match frame {
-            StageFrame::Gpu(gpu) => Some(gpu),
-            StageFrame::Cpu(_) => None,
-        };
         let format = pixels::input_format(info.format);
         let replacement = if gpu.is_none() && self.input_texture.as_ref().is_none_or(|texture| {
             texture.width() != info.width || texture.height() != info.height || texture.format() != format
@@ -202,7 +231,7 @@ impl ManagerStageRenderer {
         };
         let input = gpu.map(|gpu| &gpu.texture)
             .or(replacement.as_ref()).or(self.input_texture.as_ref()).unwrap();
-        let fresh = replacement.is_some() || Some(identity) != self.uploaded_identity;
+        let fresh = replacement.is_some() || Some(identity) != self.uploaded_identity || gpu_input_changed;
         let convert = fresh && pixels::requires_conversion(info);
         let baseline = if fresh {
             input
@@ -300,7 +329,7 @@ impl ManagerStageRenderer {
     }
 }
 
-pub(crate) fn configured_dxc_path() -> PathBuf {
+pub fn configured_dxc_path() -> PathBuf {
     env::var_os("SHINKI_EMU_DXC_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(default_dxc_path)
@@ -336,6 +365,7 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
                         .into(),
                 );
             }
+            self.mailbox.configure_gpu_filter(settings, &self.dxc_path, false)?;
             return Ok(FilterApplyState::Applied);
         }
         self.configure_filter_inner(settings)
@@ -376,8 +406,11 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     }
 
     fn setup(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String> {
-        if self.device.is_some() {
-            return Err("SHINKI_EMU_HOST_RENDERER_DUPLICATE_SETUP".into());
+        if let Some(previous) = &self.device {
+            if previous == context.device {
+                return Err("SHINKI_EMU_HOST_RENDERER_DUPLICATE_SETUP".into());
+            }
+            self.teardown()?;
         }
         let adapter = context.device.adapter_info();
         tracing::info!(
@@ -441,6 +474,12 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
             }
             self.failed_filter_extent = None;
             return Ok(());
+        };
+        let frame = if let StageFrame::PendingScene(pending) = frame {
+            let Some(frame) = self.mailbox.resolve_pending(&pending)? else { return Ok(()) };
+            StageFrame::Gpu(frame)
+        } else {
+            frame
         };
         if let Some(capture) = &self.profile_capture {
             let info = frame.info();
@@ -510,7 +549,7 @@ fn validate_dimensions(device: &wgpu::Device, width: u32, height: u32) -> Result
     Ok(())
 }
 
-pub(crate) fn content_viewport_for_output(
+pub fn content_viewport_for_output(
     logical_width: u32,
     logical_height: u32,
     input_width: u32,

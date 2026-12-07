@@ -823,7 +823,7 @@ pub struct NativeOpenRequest {
     pub initial_window: WindowState,
     pub host: abi::HostServices,
     pub text_async: Option<abi::AsyncTextServiceV1>,
-    pub gpu_scene: Option<abi::GpuSceneServiceV2>,
+    pub gpu_scene: Option<abi::GpuSceneServiceV3>,
     pub cancellation: crate::NativeCancellation,
     pub render_extent: Option<(u32, u32)>,
 }

@@ -36,6 +36,10 @@ impl PreparedFilter {
         Ok(Self(prepared_stages(settings)?))
     }
 
+    pub(crate) fn is_bypass(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn output_dimensions(&self, width: u32, height: u32) -> Result<(u32, u32), FilterError> {
         let plan = self.plan((width, height), u32::MAX)?;
         Ok(plan.output())

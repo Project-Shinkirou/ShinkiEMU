@@ -1117,6 +1117,8 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                 return Ok(());
                             }
                             let mut renderer = renderer_callback.borrow_mut();
+                            // Resolve deferred game scenes before Slint samples the
+                            // stage on the same native render thread.
                             renderer.render(context)?;
                             if let Some(update) = renderer.take_stage_texture_update()? {
                                 let window = window_weak.upgrade().ok_or_else(|| {

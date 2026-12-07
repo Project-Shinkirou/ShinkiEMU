@@ -15,3 +15,12 @@ mod generator;
 mod layout;
 
 pub use engine::{FilterEngine, FilterError, FilterTargets, PreparedFilter, gpu_checked};
+pub(crate) fn encode_lanczos3(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    input: &wgpu::Texture,
+    output: &wgpu::Texture,
+) -> Result<(), FilterError> {
+    classic::ClassicFilter::new(device, classic::ClassicKind::Lanczos3)
+        .encode(device, encoder, input, output, None)
+}
