@@ -23,7 +23,7 @@ use std::{
 const MAX_ITEMS: usize = 128;
 const MAX_TEXT: usize = 1024 * 1024;
 const TRANSLATION_LUA: &str =
-    "return function(item, config) return shinki.translate(item.text) end";
+    "return function(item, config) return shinki.translate(item.text, item.kind) end";
 #[derive(Clone)]
 struct Item {
     id: u64,
@@ -287,7 +287,7 @@ fn execute(
             });
         }
         let api = lua.create_table()?;
-        let translate = scope.create_function(|_, text: String| {
+        let translate = scope.create_function(|_, (text, kind): (String, Option<u32>)| {
             let provider = state.provider.as_ref().ok_or_else(|| {
                 mlua::Error::RuntimeError("SHINKI_EMU_TEXT_PROFILE_REQUIRED".into())
             })?;
@@ -308,7 +308,7 @@ fn execute(
                             &id,
                             TranslationSegment {
                                 text,
-                                speaker: speaker.clone(),
+                                speaker: speaker.clone().filter(|_| kind != Some(abi::TEXT_SPEAKER)),
                                 ruby: None,
                             },
                         )
