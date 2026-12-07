@@ -58,7 +58,7 @@ pub(super) fn report_startup_error(message: &str) {
 }
 
 pub(super) fn default_data_dir() -> Result<PathBuf, String> {
-    directories::ProjectDirs::from("dev", "RoukakuEngine", "ShinkiEMU")
+    directories::ProjectDirs::from("org", "Shinkirou", "ShinkiEMU")
         .map(|dirs| dirs.data_dir().to_path_buf())
         .ok_or_else(|| "SHINKI_EMU_DATA_DIRECTORY_UNAVAILABLE".into())
 }
@@ -145,5 +145,16 @@ mod tests {
         fs::write(&file, b"user file").unwrap();
         assert!(new_directory_in(&file, "localized-output").is_err());
         assert_eq!(fs::read(file).unwrap(), b"user file");
+    }
+
+    #[test]
+    fn default_data_dir_uses_shinkiemu_branding_without_legacy_name() {
+        let dir = default_data_dir().expect("desktop data directory");
+        let text = dir.to_string_lossy().to_ascii_lowercase();
+        assert!(text.contains("shinkiemu"), "unexpected data dir: {dir:?}");
+        assert!(
+            !text.contains("roukaku"),
+            "legacy engine name should not appear in data dir: {dir:?}"
+        );
     }
 }

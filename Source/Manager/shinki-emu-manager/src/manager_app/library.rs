@@ -70,6 +70,7 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?
         {
             self.queue_library_root(root, interactive);
+            self.sync_store_default_library_root();
         }
         Ok(())
     }
@@ -82,6 +83,7 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?
         {
             self.library_root_removed(Path::new(path));
+            self.sync_store_default_library_root();
         }
         self.model()
     }
@@ -368,6 +370,10 @@ impl ShinkiEmuManagerController {
                 Err(error) => Some(Err(error.to_string())),
             })
             .collect::<Result<_, _>>()?;
+        let default_store_root = store::select_default_library_root(
+            &library.library_roots().map_err(|error| error.to_string())?,
+            &data_dir,
+        );
         let mut controller = Self {
             library,
             self_update,
@@ -389,7 +395,7 @@ impl ShinkiEmuManagerController {
             retired_diagnostic: None,
             diagnostic_severity: "info",
             plugin_errors: pending_failures.into_iter().collect(),
-            store: store::StoreRuntime::new(&data_dir),
+            store: store::StoreRuntime::new(&data_dir, default_store_root),
             data_dir,
             extensions: None,
             game_roots,

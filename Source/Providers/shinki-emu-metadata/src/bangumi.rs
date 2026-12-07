@@ -15,8 +15,11 @@ use crate::{
 };
 
 const BANGUMI_BASE_URL: &str = "https://api.bgm.tv";
-const SHINKI_EMU_USER_AGENT: &str =
-    "RoukakuEngine/ShinkiEMU/0.1 (https://github.com/Project-Shinkirou/ShinkiEMU)";
+const SHINKI_EMU_USER_AGENT: &str = concat!(
+    "ShinkiEMU/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/Project-Shinkirou/ShinkiEMU)"
+);
 
 #[derive(Debug, Clone)]
 pub struct BangumiProviderConfig {

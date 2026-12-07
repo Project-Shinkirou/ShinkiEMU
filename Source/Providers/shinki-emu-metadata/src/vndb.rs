@@ -22,7 +22,7 @@ use crate::{
 };
 
 const SHINKI_EMU_USER_AGENT: &str =
-    "RoukakuEngine/ShinkiEMU (https://github.com/Project-Shinkirou/ShinkiEMU)";
+    "ShinkiEMU (https://github.com/Project-Shinkirou/ShinkiEMU)";
 const WORK_FIELDS: &str = concat!(
     "title,description,alttitle,aliases,titles.lang,titles.title,titles.latin,",
     "titles.official,titles.main,released,platforms,developers.name,developers.original,",

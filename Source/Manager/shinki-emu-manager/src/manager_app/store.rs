@@ -38,7 +38,57 @@ fn registry() -> provider::Registry {
         .expect("unique DMM provider");
     registry
 }
-fn provider_view(registry: &provider::Registry, id: &str, root: &Path) -> StoreViewModel {
+fn is_store_managed_install_path(path: &Path) -> bool {
+    let parts: Vec<_> = path
+        .components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .collect();
+    parts.windows(2).any(|window| window == [".shinki", "store"])
+}
+
+fn usable_library_root_path(path: &str) -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    let candidate = if shinki_emu_manager::platform::android_tree::is_library_uri(path) {
+        shinki_emu_manager::platform::android_tree::local_path(path)
+            .ok()
+            .flatten()?
+    } else {
+        PathBuf::from(path)
+    };
+    #[cfg(not(target_os = "android"))]
+    let candidate = {
+        if path.starts_with("content://") {
+            return None;
+        }
+        PathBuf::from(path)
+    };
+    if is_store_managed_install_path(&candidate) {
+        return None;
+    }
+    Some(candidate)
+}
+
+pub(super) fn select_default_library_root(
+    roots: &[shinki_emu_manager_core::LibraryRoot],
+    data_dir: &Path,
+) -> PathBuf {
+    roots
+        .iter()
+        .filter_map(|root| {
+            let path = usable_library_root_path(&root.path)?;
+            Some((root.added_at_unix_ms, root.path.as_str(), path))
+        })
+        .min_by(|(a_added, a_raw, _), (b_added, b_raw, _)| {
+            a_added.cmp(b_added).then_with(|| a_raw.cmp(b_raw))
+        })
+        .map_or_else(|| data_dir.to_path_buf(), |(_, _, path)| path)
+}
+
+fn provider_view(
+    registry: &provider::Registry,
+    id: &str,
+    library_root: &Path,
+) -> StoreViewModel {
     let mut view = StoreViewModel {
         providers: registry
             .providers()
@@ -49,12 +99,7 @@ fn provider_view(registry: &provider::Registry, id: &str, root: &Path) -> StoreV
             })
             .collect(),
         provider_id: id.into(),
-        library_root: root
-            .parent()
-            .and_then(Path::parent)
-            .unwrap_or(root)
-            .to_string_lossy()
-            .into_owned(),
+        library_root: library_root.to_string_lossy().into_owned(),
         ..Default::default()
     };
     if let Some(p) = registry.get(id) {
@@ -176,6 +221,8 @@ struct CompletedInstallation {
 
 struct Shared {
     view: Mutex<StoreViewModel>,
+    default_library_root: Mutex<PathBuf>,
+    custom_library_root: AtomicBool,
     changed: AtomicBool,
     busy: AtomicBool,
     wake: Mutex<Option<HostWake>>,
@@ -187,6 +234,23 @@ impl Shared {
         if let Some(wake) = self.wake.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             wake();
         }
+    }
+    fn active_library_root(&self) -> PathBuf {
+        if self.custom_library_root.load(Ordering::Acquire) {
+            let current = self
+                .view
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .library_root
+                .clone();
+            if !current.trim().is_empty() {
+                return PathBuf::from(current);
+            }
+        }
+        self.default_library_root
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -229,7 +293,7 @@ struct Worker {
 }
 
 impl StoreRuntime {
-    pub(super) fn new(data_dir: &Path) -> Self {
+    pub(super) fn new(data_dir: &Path, default_library_root: PathBuf) -> Self {
         let registry = registry();
         let selected_provider = registry
             .providers()
@@ -246,7 +310,13 @@ impl StoreRuntime {
             })
             .collect();
         let shared = Arc::new(Shared {
-            view: Mutex::new(provider_view(&registry, &selected_provider, &work_root)),
+            view: Mutex::new(provider_view(
+                &registry,
+                &selected_provider,
+                &default_library_root,
+            )),
+            default_library_root: Mutex::new(default_library_root),
+            custom_library_root: AtomicBool::new(false),
             changed: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             wake: Mutex::new(None),
@@ -283,6 +353,26 @@ impl StoreRuntime {
             completed: completion_receiver,
             pending: Some(worker),
             web_logins,
+        }
+    }
+    pub(super) fn set_default_library_root(&self, root: PathBuf) {
+        *self
+            .shared
+            .default_library_root
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = root.clone();
+        if !self.shared.custom_library_root.load(Ordering::Acquire) {
+            let next = root.to_string_lossy().into_owned();
+            let differs = self
+                .shared
+                .view
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .library_root
+                != next;
+            if differs {
+                self.shared.update(|v| v.library_root = next);
+            }
         }
     }
     pub(super) fn view(&self) -> StoreViewModel {
@@ -703,7 +793,8 @@ impl Worker {
                 self.games.clear();
                 self.detail = None;
                 self.selected_provider = id;
-                let view = provider_view(&self.registry, &self.selected_provider, &self.work_root);
+                let active_root = self.shared.active_library_root();
+                let view = provider_view(&self.registry, &self.selected_provider, &active_root);
                 self.shared.update(|v| *v = view);
                 self.restore().await?;
             }
@@ -741,7 +832,8 @@ impl Worker {
                 self.session = None;
                 self.games.clear();
                 self.detail = None;
-                let view = provider_view(&self.registry, &self.selected_provider, &self.work_root);
+                let active_root = self.shared.active_library_root();
+                let view = provider_view(&self.registry, &self.selected_provider, &active_root);
                 self.shared.update(|v| *v = view);
             }
             StoreAction::RefreshLibrary => self.refresh().await?,
@@ -828,7 +920,26 @@ impl Worker {
                 v.selected_branch = branch;
                 v.branch_password = password;
             }),
-            StoreAction::SetLibraryRoot { path } => self.shared.update(|v| v.library_root = path),
+            StoreAction::SetLibraryRoot { path } => {
+                if path.trim().is_empty() {
+                    self.shared
+                        .custom_library_root
+                        .store(false, Ordering::Release);
+                    let fallback = self
+                        .shared
+                        .default_library_root
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .to_string_lossy()
+                        .into_owned();
+                    self.shared.update(|v| v.library_root = fallback);
+                } else {
+                    self.shared
+                        .custom_library_root
+                        .store(true, Ordering::Release);
+                    self.shared.update(|v| v.library_root = path);
+                }
+            }
             StoreAction::Download | StoreAction::Verify => {
                 self.download(matches!(action, StoreAction::Verify)).await?
             }
@@ -1015,7 +1126,16 @@ fn game_view(
 }
 
 impl ShinkiEmuManagerController {
+    pub(super) fn sync_store_default_library_root(&self) {
+        if let Ok(roots) = self.library.library_roots() {
+            let root = select_default_library_root(&roots, &self.data_dir);
+            self.store.set_default_library_root(root);
+        }
+    }
     pub(super) fn store_action(&mut self, action: StoreAction) -> Result<ManagerViewModel, String> {
+        if matches!(action, StoreAction::Open) {
+            self.sync_store_default_library_root();
+        }
         self.store.dispatch(action)?;
         self.model()
     }
@@ -1057,20 +1177,105 @@ impl ShinkiEmuManagerController {
     }
 }
 
+#[cfg(test)]
+mod default_library_root_tests {
+    use super::*;
+    use shinki_emu_manager_core::LibraryRoot;
+
+    #[test]
+    fn prefers_earliest_user_library_root_and_skips_store_install_subdirs() {
+        let data_dir = Path::new("/data/shinkiemu");
+        let roots = vec![
+            LibraryRoot {
+                path: "/data/shinkiemu/.shinki/store/steam/installs/313233".into(),
+                added_at_unix_ms: 100,
+            },
+            LibraryRoot {
+                path: "/games/secondary".into(),
+                added_at_unix_ms: 300,
+            },
+            LibraryRoot {
+                path: "/games/primary".into(),
+                added_at_unix_ms: 200,
+            },
+        ];
+        assert_eq!(
+            select_default_library_root(&roots, data_dir),
+            PathBuf::from("/games/primary")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_data_dir_when_no_usable_library_root_exists() {
+        let data_dir = Path::new("/data/shinkiemu");
+        assert_eq!(select_default_library_root(&[], data_dir), data_dir);
+
+        let only_store_and_uri = vec![
+            LibraryRoot {
+                path: "/data/shinkiemu/.shinki/store/dlsite/installs/524a31".into(),
+                added_at_unix_ms: 10,
+            },
+            LibraryRoot {
+                path: "content://com.android.externalstorage.documents/tree/primary%3AGames".into(),
+                added_at_unix_ms: 20,
+            },
+        ];
+        assert_eq!(
+            select_default_library_root(&only_store_and_uri, data_dir),
+            data_dir
+        );
+    }
+
+    #[test]
+    fn default_root_sync_tracks_library_until_user_picks_custom_root() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let initial_root = data_dir.path().join("library-a");
+        let updated_root = data_dir.path().join("library-b");
+        let custom_root = data_dir.path().join("custom-downloads");
+
+        let runtime = StoreRuntime::new(data_dir.path(), initial_root.clone());
+        assert_eq!(
+            runtime.view().library_root,
+            initial_root.to_string_lossy().as_ref()
+        );
+
+        runtime.set_default_library_root(updated_root.clone());
+        assert_eq!(
+            runtime.view().library_root,
+            updated_root.to_string_lossy().as_ref()
+        );
+
+        runtime
+            .shared
+            .custom_library_root
+            .store(true, Ordering::Release);
+        runtime
+            .shared
+            .update(|v| v.library_root = custom_root.to_string_lossy().into_owned());
+        runtime.set_default_library_root(initial_root);
+        assert_eq!(
+            runtime.view().library_root,
+            custom_root.to_string_lossy().as_ref()
+        );
+        assert_eq!(runtime.shared.active_library_root(), custom_root);
+    }
+}
+
 #[cfg(all(test, feature = "store-dlsite", feature = "store-steam"))]
 mod web_login_tests {
     use super::*;
 
     fn select(runtime: &StoreRuntime, id: &str) {
         let registry = registry();
-        let view = provider_view(&registry, id, Path::new("store"));
+        let active_root = runtime.shared.active_library_root();
+        let view = provider_view(&registry, id, &active_root);
         runtime.shared.update(|v| *v = view);
     }
 
     #[test]
     fn webview_rule_follows_selected_provider_and_waits_for_idle_store() {
         let root = tempfile::tempdir().unwrap();
-        let runtime = StoreRuntime::new(root.path());
+        let runtime = StoreRuntime::new(root.path(), root.path().to_path_buf());
         select(&runtime, "dlsite");
         assert!(runtime.view().can_web);
         let rule = runtime.web_login().unwrap();
@@ -1086,7 +1291,7 @@ mod web_login_tests {
     #[test]
     fn captured_cookies_without_a_session_end_in_a_visible_error() {
         let root = tempfile::tempdir().unwrap();
-        let mut runtime = StoreRuntime::new(root.path());
+        let mut runtime = StoreRuntime::new(root.path(), root.path().to_path_buf());
         let (wake, wakeups) = mpsc::channel();
         runtime.set_wake(Arc::new(move || {
             let _ = wake.send(());

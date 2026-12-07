@@ -189,8 +189,8 @@ Query the public VNDB Kana API (`https://api.vndb.org/kana/`) directly:
 ### B. Core Selection & Download Priority
 
 1. **Check locally installed cores first**:
-   - **Windows**: `%APPDATA%\RoukakuEngine\ShinkiEMU\data\cores\`
-   - **macOS**: `~/Library/Application Support/dev.RoukakuEngine.ShinkiEMU/cores/`
+   - **Windows**: `%APPDATA%\Shinkirou\ShinkiEMU\data\cores\`
+   - **macOS**: `~/Library/Application Support/org.Shinkirou.ShinkiEMU/cores/`
    - **Linux**: `${XDG_DATA_HOME:-~/.local/share}/shinkiemu/cores/`
    - Inspect each installed folder's `core.json` for `plugin_id`, `version`,
      `library`, and (for multi-engine packages like `CrySirror`)
