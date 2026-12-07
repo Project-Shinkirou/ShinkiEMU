@@ -18,6 +18,7 @@ impl Platform {
         match self.0 {
             "windows" => &[AUTO, "dx12", "vulkan"],
             "linux" | "android" => &[AUTO, "vulkan", "gl"],
+            "ohos" => &[AUTO, "software"],
             _ => &[AUTO],
         }
     }
@@ -143,7 +144,7 @@ mod tests {
             assert_eq!(platform.backends(AUTO), (backend, fallback));
             assert_eq!(platform.choices(), choices);
         }
-        assert_eq!(Platform("ohos").choices(), [AUTO]);
+        assert_eq!(Platform("ohos").choices(), [AUTO, "software"]);
         assert_eq!(Platform("windows").backends("vulkan"), (B::VULKAN, false));
         assert_eq!(Platform("linux").backends("gl"), (B::GL, false));
         assert_eq!(Platform("windows").backends("dx12"), (B::DX12, false));

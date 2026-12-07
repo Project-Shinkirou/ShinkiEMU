@@ -327,18 +327,17 @@ fn dxc_path_for_executable(executable: &Path) -> PathBuf {
 impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     fn configure_filter(&mut self, settings: &FilterSettings) -> Result<FilterApplyState, String> {
         #[cfg(target_env = "ohos")]
-        {
+        if !self.supports_filter_perf() {
             if settings.stages.iter().any(|stage| !matches!(
                 stage, shinki_emu_manager_core::FilterStage::Format4 { disabled: true, .. }
             )) {
                 return Err(
-                    "SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: final-frame filters require a GPU renderer"
+                    "SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: final-frame filters require WGPU compute support"
                         .into(),
                 );
             }
-            Ok(FilterApplyState::Applied)
+            return Ok(FilterApplyState::Applied);
         }
-        #[cfg(not(target_env = "ohos"))]
         self.configure_filter_inner(settings)
     }
 
@@ -347,7 +346,12 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     }
 
     fn supports_filter_perf(&self) -> bool {
-        !cfg!(target_env = "ohos")
+        #[cfg(target_env = "ohos")]
+        return self.device.as_ref().is_some_and(|device| {
+            device.limits().max_compute_workgroups_per_dimension > 0
+        });
+        #[cfg(not(target_env = "ohos"))]
+        true
     }
 
     fn has_pending_frame(&self) -> bool {

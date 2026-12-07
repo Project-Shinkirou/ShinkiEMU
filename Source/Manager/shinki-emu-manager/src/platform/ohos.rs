@@ -1,8 +1,9 @@
 //! OpenHarmony host. The ArkTS shell owns the XComponent and forwards surface,
 //! input, lifecycle and configuration events through the NAPI glue in
 //! `Platforms/OHOS/native`. Slint runs as a custom platform on its own thread:
-//! the software renderer draws straight into mapped OHNativeWindow buffers,
-//! and the stage frame reaches Slint as a CPU image (see `stage_software.rs`).
+//! FemtoVG renders through EGL, with mapped native buffers for software mode.
+mod renderer;
+
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -22,12 +23,11 @@ use shinki_emu_manager_core::model::{
 };
 use slint::platform::{
     EventLoopProxy, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent,
-    software_renderer::{
-        MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, SoftwareRenderer,
-    },
+    software_renderer::{PremultipliedRgbaColor, SoftwareRenderer},
 };
 
 use super::{FileFilter, PickDone};
+use renderer::OhosWindow;
 
 /// Lifecycle changes delivered to the handler installed by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +87,7 @@ thread_local! {
     static FRAME_HOOKS: RefCell<Option<(FrameHook, FrameHook)>> = RefCell::new(None);
     static INPUT_HANDLER: RefCell<Option<InputHandler>> = RefCell::new(None);
     static TEXT_TARGET: Cell<Option<u64>> = const { Cell::new(None) };
+    static GRAPHICS_CHOICE: Cell<&'static str> = const { Cell::new("auto") };
 }
 
 unsafe extern "C" {
@@ -118,7 +119,7 @@ impl EventLoopProxy for Proxy {
 }
 
 struct OhosPlatform {
-    window: Rc<MinimalSoftwareWindow>,
+    window: Rc<OhosWindow>,
     events: mpsc::Receiver<Event>,
     sender: mpsc::Sender<Event>,
 }
@@ -134,16 +135,17 @@ impl Platform for OhosPlatform {
     }
 
     fn run_event_loop(&self) -> Result<(), slint::PlatformError> {
-        loop {
+        'events: loop {
             slint::platform::update_timers_and_animations();
+            if lifecycle_state() == (true, true) && self.window.needs_redraw() {
+                request_frame();
+            }
             let timeout = slint::platform::duration_until_next_timer_update()
                 .unwrap_or(Duration::from_secs(3600));
             match self.events.recv_timeout(timeout) {
-                Ok(Event::Quit) => return Ok(()),
+                Ok(Event::Quit) => break,
                 Ok(Event::Frame) => {
                     if self.frame() {
-                        // Keep the vsync chain alive only while animations or
-                        // a failed present retry still need the next vsync.
                         request_frame();
                     }
                     continue;
@@ -152,7 +154,7 @@ impl Platform for OhosPlatform {
                     self.dispatch(event);
                     while let Ok(next) = self.events.try_recv() {
                         match next {
-                            Event::Quit => return Ok(()),
+                            Event::Quit => break 'events,
                             Event::Frame => {
                                 if self.frame() {
                                     request_frame();
@@ -163,14 +165,11 @@ impl Platform for OhosPlatform {
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-            }
-            if FOREGROUND.load(Ordering::Acquire) && SURFACE.load(Ordering::Acquire) {
-                // Events and timers may have requested a redraw; the next vsync
-                // draws only when Slint marked the window dirty.
-                request_frame();
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
+        self.window.suspend();
+        Ok(())
     }
 }
 
@@ -180,26 +179,12 @@ impl OhosPlatform {
             return false;
         }
         slint::platform::update_timers_and_animations();
-        let mut present_failed = false;
-        let drawn = self.window.draw_if_needed(|renderer| {
-            run_hook(0);
-            let result = unsafe {
-                shinki_ohos_present(draw, std::ptr::from_ref(renderer).cast_mut().cast())
-            };
-            if result != 0 {
-                tracing::error!(
-                    event = "shinki.emu.ohos.present_failed",
-                    diagnostic_code = "SHINKI_EMU_OHOS_PRESENT",
-                    result
-                );
-                present_failed = true;
-                self.window.request_redraw();
-            }
-        });
-        if drawn {
-            run_hook(1);
+        let retry = self.window.frame();
+        if retry {
+            self.window.request_redraw();
         }
-        present_failed || self.window.has_active_animations()
+        let size = self.window.size();
+        size.width > 0 && size.height > 0 && (retry || self.window.window().has_active_animations())
     }
 
     fn dispatch(&self, event: Event) {
@@ -208,14 +193,17 @@ impl OhosPlatform {
             Event::Invoke(callback) => callback(),
             Event::Resize(width, height) => {
                 self.window
-                    .set_size(slint::PhysicalSize::new(width, height));
-                self.window.request_redraw();
+                    .set_size(slint::PhysicalSize::new(width, height).into());
+                if SURFACE.load(Ordering::Acquire) {
+                    self.window.attach(GRAPHICS_CHOICE.get());
+                }
                 lifecycle(LifecycleEvent::ConfigChanged);
             }
             Event::Surface(present) => {
                 SURFACE.store(present, Ordering::Release);
+                self.window.suspend();
                 if present {
-                    self.window.request_redraw();
+                    self.window.attach(GRAPHICS_CHOICE.get());
                 } else {
                     set_text_target(None);
                 }
@@ -229,15 +217,18 @@ impl OhosPlatform {
                     set_text_target(None);
                 }
                 self.window
+                    .window()
                     .dispatch_event(WindowEvent::WindowActiveChanged(active));
                 lifecycle(LifecycleEvent::Foreground(active));
             }
             Event::Configuration { dark, scale } => {
                 DARK.store(dark, Ordering::Release);
                 if scale.is_finite() && scale > 0.0 {
-                    self.window.dispatch_event(WindowEvent::ScaleFactorChanged {
-                        scale_factor: scale,
-                    });
+                    self.window
+                        .window()
+                        .dispatch_event(WindowEvent::ScaleFactorChanged {
+                            scale_factor: scale,
+                        });
                 }
                 self.window.request_redraw();
                 lifecycle(LifecycleEvent::ConfigChanged);
@@ -255,10 +246,10 @@ impl OhosPlatform {
                 }
             }
             Event::Touch(x, y, phase) => {
-                let scale = self.window.scale_factor();
+                let scale = self.window.window().scale_factor();
                 let position = slint::LogicalPosition::new(x / scale, y / scale);
                 let button = PointerEventButton::Left;
-                self.window.dispatch_event(match phase {
+                self.window.window().dispatch_event(match phase {
                     TouchPhase::Down => WindowEvent::PointerPressed { position, button },
                     TouchPhase::Up => WindowEvent::PointerReleased { position, button },
                     TouchPhase::Move => WindowEvent::PointerMoved { position },
@@ -290,7 +281,7 @@ impl OhosPlatform {
                     return;
                 }
                 if let Some(text) = key_text(code) {
-                    self.window.dispatch_event(if pressed {
+                    self.window.window().dispatch_event(if pressed {
                         WindowEvent::KeyPressed { text }
                     } else {
                         WindowEvent::KeyReleased { text }
@@ -589,7 +580,7 @@ pub unsafe fn start(
         .stack_size(stack_bytes)
         .spawn(move || {
             let platform = OhosPlatform {
-                window: MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+                window: OhosWindow::new(),
                 events: receiver,
                 sender,
             };
@@ -609,6 +600,10 @@ pub unsafe fn start(
     if let Err(error) = spawned {
         report_startup_error(&format!("SHINKI_EMU_OHOS_THREAD: {error}"));
     }
+}
+
+pub(crate) fn set_graphics_choice(choice: &'static str) {
+    GRAPHICS_CHOICE.set(choice);
 }
 
 /// Install the frame hooks, replacing previous ones. Must be called on the

@@ -1,7 +1,6 @@
 use super::*;
 use shinki_emu_manager_ui_slint::tr;
 
-#[cfg(not(target_env = "ohos"))]
 pub(super) fn finish_activation<C: ManagerController>(
     controller: &std::rc::Rc<std::cell::RefCell<C>>,
     adapter: &std::rc::Weak<SlintManagerAdapter>,

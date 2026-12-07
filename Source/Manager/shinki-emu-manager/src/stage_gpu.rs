@@ -37,8 +37,9 @@ impl GpuStage {
     pub(super) fn setup(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         // Skia's Android path submits to a raw VkQueue outside the WGPU
         // queue lock. Until both producers share synchronization, it stays
-        // on the existing CPU lease path. OHOS never sets up this renderer.
-        if !cfg!(target_os = "android") && matches!(
+        // on the existing CPU lease path. OHOS also uses CPU leases: an
+        // XComponent can replace the device during a running core session.
+        if !cfg!(any(target_os = "android", target_env = "ohos")) && matches!(
             device.adapter_info().device_type,
             wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu,
         ) {

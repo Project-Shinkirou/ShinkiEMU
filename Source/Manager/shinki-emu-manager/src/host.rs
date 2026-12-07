@@ -76,7 +76,7 @@ pub struct StageTextureUpdate {
 }
 
 /// A software-presented stage: the CPU image Slint draws, with the same
-/// geometry as [`StageTextureUpdate`]. OHOS has no WGPU surface for Slint.
+/// geometry as [`StageTextureUpdate`].
 #[cfg(target_env = "ohos")]
 pub struct StageImageUpdate {
     pub image: slint::Image,
@@ -614,10 +614,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     )
     .map_err(HostError::Renderer)?;
     crate::startup::mark("ui_backend_begin");
-    // OHOS: `platform::ohos::start` already installed the software-rendered
-    // custom platform; Slint has no WGPU backend to select there.
     #[cfg(not(target_env = "ohos"))]
     select_wgpu_backend(&launch)?;
+    #[cfg(target_env = "ohos")]
+    platform::ohos::set_graphics_choice(launch.choice);
     crate::startup::mark("ui_backend_selected");
     let adapter = std::rc::Rc::new(SlintManagerAdapter::new()?);
     crate::startup::mark("window_object_created");
@@ -640,15 +640,12 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let choices = Platform::CURRENT.choices();
         settings.set_graphics_backend_dx12(choices.contains(&"dx12"));
         settings.set_graphics_backend_vulkan(choices.contains(&"vulkan"));
+        #[cfg(target_env = "ohos")]
+        settings.set_graphics_backend_software_choice(choices.contains(&"software"));
         settings.set_graphics_backend_can_restart(cfg!(any(
             target_os = "windows",
             all(target_os = "linux", not(target_env = "ohos")),
         )));
-    }
-    #[cfg(target_env = "ohos")]
-    {
-        settings.set_graphics_backend_active("Software".into());
-        settings.set_graphics_backend_software(true);
     }
     crate::startup::mark("initial_model_applied");
     adapter.set_session_active(game_active);
@@ -1004,13 +1001,15 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             Ok(())
         }
     };
-    #[cfg(not(target_env = "ohos"))]
     {
         let event_controller = controller.clone();
         let event_window = adapter.window().as_weak();
         let event_adapter = std::rc::Rc::downgrade(&adapter);
         let renderer_callback = renderer.clone();
-        #[cfg(not(target_os = "android"))]
+        let fatal_error_callback = fatal_error_callback.clone();
+        let window_weak = window_weak.clone();
+        let service_frame = service_frame.clone();
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         let initial_window_pending = Cell::new(true);
         let service_timer = slint::Timer::default();
         adapter
@@ -1037,6 +1036,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                     wgpu::Backend::Dx12 => "DirectX 12",
                                     wgpu::Backend::Vulkan => "Vulkan",
                                     wgpu::Backend::Metal => "Metal",
+                                    wgpu::Backend::Gl if cfg!(target_env = "ohos") => "OpenGL ES (EGL)",
                                     wgpu::Backend::Gl => "OpenGL",
                                     _ => info.backend.to_str(),
                                 };
@@ -1047,8 +1047,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                 settings.set_graphics_backend_active_choice(
                                     info.backend.to_str().into(),
                                 );
-                                // Android windows always cover the full surface; only desktop fits.
-                                #[cfg(not(target_os = "android"))]
+                                #[cfg(target_env = "ohos")]
+                                settings.set_graphics_backend_software(false);
+                                // Mobile windows always cover the full surface.
+                                #[cfg(not(any(target_os = "android", target_env = "ohos")))]
                                 if initial_window_pending.replace(false) {
                                     // Winit creates its native window when the event loop starts.
                                     // Defer fitting until the first render finishes applying size.
@@ -1132,6 +1134,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                             }
                             Ok(())
                         }
+                        #[cfg(not(target_env = "ohos"))]
                         slint::RenderingState::AfterRendering => finish_frame(),
                         slint::RenderingState::RenderingTeardown => {
                             if let Some(window) = window_weak.upgrade() {
@@ -1159,6 +1162,14 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let before_fatal = fatal_error_callback.clone();
         let before = move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(window) = window_weak.upgrade() {
+                    let settings = window.global::<Settings>();
+                    if !settings.get_graphics_backend_software() {
+                        settings.set_graphics_backend_active("Software".into());
+                        settings.set_graphics_backend_active_choice("software".into());
+                        settings.set_graphics_backend_software(true);
+                    }
+                }
                 service_frame();
                 let update = stage_renderer.borrow_mut().take_stage_image_update()?;
                 if let Some(update) = update {
@@ -1260,7 +1271,6 @@ fn select_wgpu_backend(launch: &Launch) -> Result<(), HostError> {
     Ok(())
 }
 
-#[cfg(not(target_env = "ohos"))]
 fn apply_stage_texture_update(
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
     update: StageTextureUpdate,

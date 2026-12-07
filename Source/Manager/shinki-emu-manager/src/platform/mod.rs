@@ -43,6 +43,8 @@ pub const OPTICAL_VOLUMES_SUPPORTED: bool = cfg!(any(
 #[cfg(target_env = "ohos")]
 pub mod ohos;
 #[cfg(any(target_env = "ohos", test))]
+mod ohos_surface;
+#[cfg(any(target_env = "ohos", test))]
 mod ohos_bundle_path;
 #[cfg(target_os = "android")]
 use android as imp;

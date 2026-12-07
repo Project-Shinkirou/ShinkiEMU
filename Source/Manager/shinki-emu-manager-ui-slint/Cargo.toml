@@ -19,7 +19,7 @@ parking_lot = "0.13.0"
 qrcodegen = "=1.8.0"
 sys-locale = "=0.3.2"
 
-# OpenHarmony uses the Manager's custom software-rendered platform; Slint
+# OpenHarmony uses the Manager's custom platform; Slint
 # itself gates winit and femtovg out of the Android graph.
 [target.'cfg(not(target_env = "ohos"))'.dependencies]
 slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu"] }
@@ -28,6 +28,7 @@ slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu"
 # decoding; the OHOS custom platform has no Slint backend, so enable it on the
 # same i-slint-core version directly (the generated UI loads embedded SVGs).
 [target.'cfg(target_env = "ohos")'.dependencies]
+slint = { workspace = true, features = ["renderer-femtovg-wgpu", "renderer-software", "raw-window-handle-06", "unstable-wgpu-30"] }
 i-slint-core = { version = "=1.18.1", default-features = false, features = ["image-decoders", "svg"] }
 
 [build-dependencies]

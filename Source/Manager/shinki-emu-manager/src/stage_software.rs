@@ -1,4 +1,4 @@
-//! OHOS stage presentation: Slint's software renderer draws the stage as a
+//! OHOS software fallback: Slint's software renderer draws the stage as a
 //! CPU image. Applies the same row order, channel order, linear-to-sRGB and
 //! opaque-alpha rules as the WGPU pixel pass in `stage_pixels.rs`; final-frame
 //! filters need WGPU compute and are unavailable.

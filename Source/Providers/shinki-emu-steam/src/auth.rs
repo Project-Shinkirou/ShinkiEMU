@@ -254,6 +254,7 @@ pub async fn login(
     })
 }
 
+#[cfg(any(windows, test))]
 fn steam_dir_from_candidates(
     registry_path: Option<PathBuf>,
     program_files_x86: Option<PathBuf>,

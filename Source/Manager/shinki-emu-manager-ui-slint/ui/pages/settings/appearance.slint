@@ -130,6 +130,15 @@ export component AppearanceSection inherits PageScroll {
 
         FieldBlock {
             label: Settings.graphics-backend-software ? @tr("软件渲染") : Settings.graphics-backend-active;
+            if Settings.graphics-backend-software-choice : ChoiceSelect {
+                label: @tr("图形后端");
+                value: Settings.graphics-backend-choice;
+                choices: [
+                    { id: "auto", label: @tr("自动（推荐）") },
+                    { id: "software", label: @tr("软件渲染") },
+                ];
+                selected(id) => { Settings.graphics-backend-changed(id); }
+            }
             if Settings.graphics-backend-vulkan : ChoiceSelect {
                 label: @tr("图形后端");
                 value: Settings.graphics-backend-choice;

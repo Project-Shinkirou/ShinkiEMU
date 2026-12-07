@@ -1,6 +1,7 @@
 // NAPI module, XComponent surface/input glue and vsync pacing for the
 // ShinkiEMU Manager. The Rust side (platform/ohos.rs) owns all state beyond
 // the native window, the vsync handle and the ArkTS event listener.
+#define _POSIX_C_SOURCE 200809L
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <hilog/log.h>
 #include <napi/native_api.h>
@@ -37,6 +38,8 @@ extern void shinki_ohos_pick_result(uint32_t id, const char *path, const char *e
 
 static pthread_mutex_t surface_lock = PTHREAD_MUTEX_INITIALIZER;
 static OHNativeWindow *surface;
+static int32_t surface_width, surface_height;
+static bool software_surface;
 static OH_NativeVSync *vsync;
 static bool frame_pending;
 static pthread_mutex_t listener_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -60,37 +63,43 @@ void shinki_ohos_request_frame(void) {
     pthread_mutex_unlock(&surface_lock);
 }
 
-static void resize(OH_NativeXComponent *component, void *window) {
+static void resize(OH_NativeXComponent *component, void *window, bool created) {
     uint64_t width = 0, height = 0;
-    if (OH_NativeXComponent_GetXComponentSize(component, window, &width, &height) != 0) return;
+    bool sized = OH_NativeXComponent_GetXComponentSize(component, window, &width, &height) == 0;
     pthread_mutex_lock(&surface_lock);
-    if (surface == window) {
-        OH_NativeWindow_NativeWindowHandleOpt(surface, SET_BUFFER_GEOMETRY, (int32_t)width, (int32_t)height);
+    if (surface && surface == window) {
+        if (sized || created) {
+            surface_width = (int32_t)width;
+            surface_height = (int32_t)height;
+            if (software_surface && width && height) {
+                OH_NativeWindow_NativeWindowHandleOpt(surface, SET_BUFFER_GEOMETRY, surface_width, surface_height);
+            }
+            shinki_ohos_event(EVENT_RESIZE, (double)width, (double)height, NULL);
+        }
+        if (created) shinki_ohos_event(EVENT_SURFACE, 1, 0, NULL);
     }
     pthread_mutex_unlock(&surface_lock);
-    shinki_ohos_event(EVENT_RESIZE, (double)width, (double)height, NULL);
 }
 
 static void surface_created(OH_NativeXComponent *component, void *window) {
     pthread_mutex_lock(&surface_lock);
+    OHNativeWindow *next = window && OH_NativeWindow_NativeObjectReference(window) == 0 ? window : NULL;
     if (surface) OH_NativeWindow_NativeObjectUnreference(surface);
-    surface = window;
-    OH_NativeWindow_NativeObjectReference(surface);
-    OH_NativeWindow_NativeWindowHandleOpt(surface, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
-    OH_NativeWindow_NativeWindowHandleOpt(surface, SET_USAGE,
-        (uint64_t)(NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA));
+    surface = next;
+    if (!surface) OH_LOG_ERROR(LOG_APP, "OHNativeWindow reference failed");
+    software_surface = false;
+    surface_width = surface_height = 0;
     if (!vsync) {
         static const char name[] = "ShinkiEMU";
         vsync = OH_NativeVSync_Create(name, sizeof(name) - 1);
         if (!vsync) OH_LOG_ERROR(LOG_APP, "OH_NativeVSync_Create failed");
     }
     pthread_mutex_unlock(&surface_lock);
-    resize(component, window);
-    shinki_ohos_event(EVENT_SURFACE, 1, 0, NULL);
+    resize(component, window, true);
 }
 
 static void surface_changed(OH_NativeXComponent *component, void *window) {
-    resize(component, window);
+    resize(component, window, false);
 }
 
 static void surface_destroyed(OH_NativeXComponent *component, void *window) {
@@ -99,9 +108,53 @@ static void surface_destroyed(OH_NativeXComponent *component, void *window) {
     if (surface == window) {
         OH_NativeWindow_NativeObjectUnreference(surface);
         surface = NULL;
+        software_surface = false;
+        shinki_ohos_event(EVENT_SURFACE, 0, 0, NULL);
     }
     pthread_mutex_unlock(&surface_lock);
-    shinki_ohos_event(EVENT_SURFACE, 0, 0, NULL);
+}
+
+// The render thread holds this reference until after EGL destroys its surface.
+void *shinki_ohos_acquire_native_window(void) {
+    pthread_mutex_lock(&surface_lock);
+    OHNativeWindow *window = surface;
+    if (window && OH_NativeWindow_NativeObjectReference(window) != 0) window = NULL;
+    pthread_mutex_unlock(&surface_lock);
+    return window;
+}
+
+void shinki_ohos_release_native_window(void *window) {
+    OH_NativeWindow_NativeObjectUnreference(window);
+}
+
+int shinki_ohos_configure_gpu_surface(void *window) {
+    pthread_mutex_lock(&surface_lock);
+    int result = -1;
+    if (surface && surface == window) {
+        result = OH_NativeWindow_NativeWindowHandleOpt(surface, SET_USAGE,
+            (uint64_t)(NATIVEBUFFER_USAGE_HW_RENDER | NATIVEBUFFER_USAGE_HW_TEXTURE));
+        software_surface = false;
+    }
+    pthread_mutex_unlock(&surface_lock);
+    return result;
+}
+
+int shinki_ohos_configure_software_surface(void *window) {
+    pthread_mutex_lock(&surface_lock);
+    int result = -1;
+    if (surface && surface == window) {
+        result = OH_NativeWindow_NativeWindowHandleOpt(surface, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
+        if (result == 0) {
+            result = OH_NativeWindow_NativeWindowHandleOpt(surface, SET_USAGE,
+                (uint64_t)(NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA));
+        }
+        if (result == 0 && surface_width > 0 && surface_height > 0) {
+            result = OH_NativeWindow_NativeWindowHandleOpt(surface, SET_BUFFER_GEOMETRY, surface_width, surface_height);
+        }
+        software_surface = result == 0;
+    }
+    pthread_mutex_unlock(&surface_lock);
+    return result;
 }
 
 static void touch(OH_NativeXComponent *component, void *window) {
@@ -157,7 +210,7 @@ static void key(OH_NativeXComponent *component, void *window) {
 // on success or when no surface exists.
 int shinki_ohos_present(void (*draw)(void *, unsigned char *, int, int, int), void *data) {
     pthread_mutex_lock(&surface_lock);
-    if (!surface) {
+    if (!surface || !software_surface) {
         pthread_mutex_unlock(&surface_lock);
         return 0;
     }

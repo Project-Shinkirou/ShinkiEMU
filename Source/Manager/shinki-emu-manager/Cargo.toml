@@ -27,7 +27,6 @@ no-core-download = []
 [dependencies]
 shinki-emu-http.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
-shinki-emu-headless = { path = "../../Programs/shinki-emu-headless" }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
 shinki-emu-abi.workspace = true
 shinki-emu-sdk = { workspace = true, features = ["gpu-render"] }
@@ -39,7 +38,6 @@ shinki-emu-store = { path = "../../Providers/shinki-emu-store" }
 shinki-emu-steam = { path = "../../Providers/shinki-emu-steam", optional = true }
 shinki-emu-dlsite = { path = "../../Providers/shinki-emu-dlsite", optional = true }
 shinki-emu-dmm = { path = "../../Providers/shinki-emu-dmm", optional = true }
-open = "5.3"
 object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "pe"] }
 file-rotate = "0.8.0"
 roukaku-media-core = { workspace = true }
@@ -48,7 +46,6 @@ roukaku-platform-common.workspace = true
 clap.workspace = true
 serde.workspace = true
 crossbeam-channel.workspace = true
-ctrlc.workspace = true
 naga = { version = "30.0.1", features = ["spv-in", "wgsl-out"] }
 cap-std = "=4.0.3"
 cap-fs-ext = "=4.0.3"
@@ -96,6 +93,9 @@ rfd.workspace = true
 libc.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_env = "ohos")))'.dependencies]
+shinki-emu-headless = { path = "../../Programs/shinki-emu-headless" }
+open = "5.3"
+ctrlc.workspace = true
 slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu", "unstable-winit-030", "raw-window-handle-06"] }
 winit.workspace = true
 
@@ -109,12 +109,12 @@ wry = { version = "=0.57.1", default-features = false }
 wry = { version = "=0.57.1", default-features = false, features = ["os-webview"] }
 gtk = "=0.18.2"
 
-
-# OpenHarmony runs a Slint custom platform: the software renderer draws into
-# XComponent OHNativeWindow buffers; NAPI and OHAudio glue lives in
-# Platforms/OHOS/native and is compiled by build.rs.
+# The OpenHarmony custom platform renders to XComponent through EGL or
+# maps native buffers in software mode. build.rs compiles the native bridge.
 [target.'cfg(target_env = "ohos")'.dependencies]
-slint = { workspace = true, features = ["renderer-software"] }
+slint = { workspace = true, features = ["renderer-femtovg-wgpu", "renderer-software", "raw-window-handle-06"] }
+i-slint-core = { version = "=1.18.1", default-features = false }
+raw-window-handle = "0.6"
 # fontique reaches fontconfig only through dlopen; OHOS ships no fontconfig and
 # the Manager registers its bundled CJK faces itself.
 fontique = { version = "=0.11.1", features = ["fontconfig-dlopen"] }
@@ -152,6 +152,7 @@ winresource = "0.1.34"
 cc = "1.10.0"
 
 [dev-dependencies]
+raw-window-handle = "0.6"
 crc32fast = "1.5.3"
 flate2.workspace = true
 slint = { workspace = true, features = ["renderer-software"] }
