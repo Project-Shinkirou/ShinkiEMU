@@ -3369,3 +3369,15 @@ msgstr "Search title, developer, engine, or VNDB ID"
 
 msgid "尝试其他关键词或清除筛选。"
 msgstr "Try other keywords or clear filters."
+
+msgid "图形后端"
+msgstr "Graphics Backend"
+
+msgid "自动（推荐）"
+msgstr "Automatic (recommended)"
+
+msgid "重启后生效"
+msgstr "Takes effect after restart"
+
+msgid "上次选择的图形后端启动失败，已自动恢复为默认后端。"
+msgstr "The last selected graphics backend failed to start. The default backend has been restored."

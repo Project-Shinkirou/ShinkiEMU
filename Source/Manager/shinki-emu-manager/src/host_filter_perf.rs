@@ -160,21 +160,20 @@ fn metric(value: Option<f64>, decimals: usize, unit: &str) -> SharedString {
 /// `Device`, and `Queue` inside Slint's thread-local `GLOBAL_CONTEXT`,
 /// deferring Vulkan destruction into Windows `ExitProcess` TLS teardown where
 /// `nvoglv64.dll` faults with `STATUS_ACCESS_VIOLATION` (`0xc0000005`).
-#[cfg(any(
-    target_os = "windows",
-    target_os = "macos",
-    all(target_os = "linux", not(target_env = "ohos"))
-))]
-pub(super) fn enable_timestamp_queries(settings: &mut slint::wgpu_30::WGPUSettings) {
+#[cfg(not(target_env = "ohos"))]
+pub(super) fn probe_adapter(settings: &mut slint::wgpu_30::WGPUSettings, fallback: bool) {
+    let timestamps = cfg!(any(target_os = "windows", target_os = "macos", target_os = "linux"));
+    if !timestamps && !fallback {
+        return;
+    }
+    // Match Slint's primary adapter probe when the requested mask has alternatives.
     let mut avoid = wgpu::Backends::GL;
     #[cfg(not(target_vendor = "apple"))]
     avoid.insert(wgpu::Backends::METAL);
     #[cfg(not(target_os = "windows"))]
     avoid.insert(wgpu::Backends::DX12);
-    let mut backends = settings.backends - avoid;
-    if backends.is_empty() {
-        backends = settings.backends;
-    }
+    let preferred = settings.backends - avoid;
+    let backends = if preferred.is_empty() { settings.backends } else { preferred };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         flags: settings.instance_flags,
@@ -196,17 +195,14 @@ pub(super) fn enable_timestamp_queries(settings: &mut slint::wgpu_30::WGPUSettin
     });
     let required_features = settings.device_required_features | wgpu::Features::TIMESTAMP_QUERY;
     if let Some(adapter) = adapter {
-        if adapter.get_info().device_type != wgpu::DeviceType::Cpu
+        if timestamps
+            && adapter.get_info().device_type != wgpu::DeviceType::Cpu
             && adapter.features().contains(required_features)
         {
             settings.device_required_features = required_features;
         }
-    } else {
-        #[cfg(target_os = "windows")]
-        if std::env::var_os("WGPU_BACKEND").is_none() && settings.backends == wgpu::Backends::DX12 {
-            // Fall back to wgpu's default backends on systems without a DX12 adapter.
-            settings.backends = wgpu::Backends::PRIMARY;
-        }
+    } else if fallback {
+        settings.backends = wgpu::Backends::PRIMARY;
     }
 }
 

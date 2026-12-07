@@ -254,6 +254,13 @@ impl Library {
     ) -> Result<(), LibraryError> {
         write_app_state(&self.connection, key, value)
     }
+
+    pub fn remove_app_state(&mut self, key: &str) -> Result<(), LibraryError> {
+        validate_id(key)?;
+        self.connection
+            .execute("DELETE FROM app_state WHERE key=?1", [key])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

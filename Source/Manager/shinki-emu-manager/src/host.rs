@@ -18,6 +18,7 @@ use slint::ComponentHandle;
 use thiserror::Error;
 
 use crate::gamepad::GameInputPump;
+use crate::graphics_backend::{self, Launch, Platform};
 use crate::platform;
 use wiring::{FieldScope, Wiring};
 
@@ -119,6 +120,10 @@ pub trait ShinkiUnderlayRenderer: 'static {
 }
 
 pub trait ManagerController: 'static {
+    fn graphics_library(&mut self) -> Option<&mut shinki_emu_manager_core::Library> {
+        None
+    }
+
     fn self_update_action(
         &mut self,
         action: shinki_emu_manager_ui_slint::SelfUpdateAction,
@@ -602,11 +607,17 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     renderer: R,
     game_active: bool,
 ) -> Result<HostExit, HostError> {
+    let launch = Launch::begin(
+        controller.graphics_library(),
+        Platform::CURRENT,
+        std::env::var_os("WGPU_BACKEND").is_some(),
+    )
+    .map_err(HostError::Renderer)?;
     crate::startup::mark("ui_backend_begin");
     // OHOS: `platform::ohos::start` already installed the software-rendered
     // custom platform; Slint has no WGPU backend to select there.
     #[cfg(not(target_env = "ohos"))]
-    select_wgpu_backend()?;
+    select_wgpu_backend(&launch)?;
     crate::startup::mark("ui_backend_selected");
     let adapter = std::rc::Rc::new(SlintManagerAdapter::new()?);
     crate::startup::mark("window_object_created");
@@ -620,6 +631,24 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             .window()
             .global::<App>()
             .set_page("onboarding".into());
+    }
+    let settings = adapter.window().global::<Settings>();
+    settings.set_graphics_backend_choice(launch.choice.into());
+    settings.set_graphics_backend_running_choice(launch.choice.into());
+    settings.set_graphics_backend_recovered(launch.recovered);
+    if !launch.overridden && controller.graphics_library().is_some() {
+        let choices = Platform::CURRENT.choices();
+        settings.set_graphics_backend_dx12(choices.contains(&"dx12"));
+        settings.set_graphics_backend_vulkan(choices.contains(&"vulkan"));
+        settings.set_graphics_backend_can_restart(cfg!(any(
+            target_os = "windows",
+            all(target_os = "linux", not(target_env = "ohos")),
+        )));
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        settings.set_graphics_backend_active("Software".into());
+        settings.set_graphics_backend_software(true);
     }
     crate::startup::mark("initial_model_applied");
     adapter.set_session_active(game_active);
@@ -783,6 +812,24 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     game_callbacks::install(&wiring, &renderer, &runtime_schedule);
     filter_perf::install(adapter.window(), &renderer);
     settings_callbacks::install(&wiring, &restart);
+    {
+        let controller = controller.clone();
+        let weak = adapter.window().as_weak();
+        settings.on_graphics_backend_changed(move |choice| {
+            if launch.overridden || !Platform::CURRENT.choices().contains(&choice.as_str()) {
+                return;
+            }
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(library) = controller.borrow_mut().graphics_library() {
+                match graphics_backend::save(library, choice.as_str()) {
+                    Ok(()) => window.global::<Settings>().set_graphics_backend_choice(choice),
+                    Err(error) => report_error(&window, &error),
+                }
+            }
+        });
+    }
     library_callbacks::install(&wiring);
     store_callbacks::install(&wiring);
     {
@@ -927,6 +974,12 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         move || -> Result<(), String> {
             if first_ui_frame_pending.replace(false) {
                 crate::startup::mark("first_ui_frame_rendered");
+                if launch.armed
+                    && let Some(library) = controller.borrow_mut().graphics_library()
+                    && let Err(error) = graphics_backend::clear_pending(library)
+                {
+                    tracing::warn!(%error, "Could not clear graphics startup watchdog");
+                }
                 let weak = weak_window.clone();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     if let Some(window) = weak.upgrade() {
@@ -979,6 +1032,21 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                             crate::startup::mark("ui_gpu_ready");
                             renderer_callback.borrow_mut().setup(context)?;
                             if let Some(window) = event_window.upgrade() {
+                                let info = device.adapter_info();
+                                let backend = match info.backend {
+                                    wgpu::Backend::Dx12 => "DirectX 12",
+                                    wgpu::Backend::Vulkan => "Vulkan",
+                                    wgpu::Backend::Metal => "Metal",
+                                    wgpu::Backend::Gl => "OpenGL",
+                                    _ => info.backend.to_str(),
+                                };
+                                let settings = window.global::<Settings>();
+                                settings.set_graphics_backend_active(
+                                    format!("{backend} · {}", info.name).into(),
+                                );
+                                settings.set_graphics_backend_active_choice(
+                                    info.backend.to_str().into(),
+                                );
                                 // Android windows always cover the full surface; only desktop fits.
                                 #[cfg(not(target_os = "android"))]
                                 if initial_window_pending.replace(false) {
@@ -1152,7 +1220,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
 }
 
 #[cfg(not(target_env = "ohos"))]
-fn select_wgpu_backend() -> Result<(), HostError> {
+fn select_wgpu_backend(launch: &Launch) -> Result<(), HostError> {
     let mut settings = slint::wgpu_30::WGPUSettings::default();
     if cfg!(target_os = "android") {
         settings.power_preference = wgpu::PowerPreference::LowPower;
@@ -1178,21 +1246,10 @@ fn select_wgpu_backend() -> Result<(), HostError> {
             ..wgpu::Limits::default()
         };
     }
-    // On Windows, prefer DX12 unless the user explicitly overrides WGPU_BACKEND.
-    // Probing Vulkan alongside DX12 loads vendor ICDs (e.g. nvoglv64.dll on
-    // hybrid-GPU laptops) that can deadlock during adapter enumeration at
-    // startup or fault with STATUS_ACCESS_VIOLATION during process exit.
-    #[cfg(target_os = "windows")]
-    if std::env::var_os("WGPU_BACKEND").is_none() {
-        settings.backends = wgpu::Backends::DX12;
-    }
+    let (backends, fallback) = launch.backends(Platform::CURRENT, settings.backends);
+    settings.backends = backends;
     settings.device_required_features |= crate::effects::FilterEngine::format4_features();
-    #[cfg(any(
-        target_os = "windows",
-        target_os = "macos",
-        all(target_os = "linux", not(target_env = "ohos"))
-    ))]
-    filter_perf::enable_timestamp_queries(&mut settings);
+    filter_perf::probe_adapter(&mut settings, fallback);
     let config = slint::wgpu_30::WGPUConfiguration::Automatic(settings);
     let selector = slint::BackendSelector::new();
     // Android has only the android-activity backend, installed by `android_main`;

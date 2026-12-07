@@ -1,4 +1,5 @@
-import { App, Appearance } from "../../globals.slint";
+import { MaterialPalette, MaterialText, MaterialTypography, TextButton } from "@material";
+import { App, Appearance, Settings } from "../../globals.slint";
 import { Segments } from "../../components/segments.slint";
 import { ChoiceSelect } from "../../components/select.slint";
 import { PageScroll, SettingGroup, SwitchRow, FieldBlock } from "./common.slint";
@@ -120,6 +121,45 @@ export component AppearanceSection inherits PageScroll {
                 items: [@tr("网格"), @tr("列表")];
                 index: App.appearance.view-mode == "list" ? 1 : 0;
                 selected(i) => { AppearanceEdit.set-view-mode(i == 1 ? "list" : "grid"); }
+            }
+        }
+    }
+
+    SettingGroup {
+        title: @tr("图形后端");
+
+        FieldBlock {
+            label: Settings.graphics-backend-software ? @tr("软件渲染") : Settings.graphics-backend-active;
+            if Settings.graphics-backend-vulkan : ChoiceSelect {
+                label: @tr("图形后端");
+                value: Settings.graphics-backend-choice;
+                choices: Settings.graphics-backend-dx12 ? [
+                    { id: "auto", label: @tr("自动（推荐）") },
+                    { id: "dx12", label: "DirectX 12" },
+                    { id: "vulkan", label: "Vulkan" },
+                ] : [
+                    { id: "auto", label: @tr("自动（推荐）") },
+                    { id: "vulkan", label: "Vulkan" },
+                    { id: "gl", label: "OpenGL" },
+                ];
+                selected(id) => { Settings.graphics-backend-changed(id); }
+            }
+        }
+
+        if Settings.graphics-backend-choice != Settings.graphics-backend-running-choice
+            && Settings.graphics-backend-choice != Settings.graphics-backend-active-choice : HorizontalLayout {
+            spacing: 8px;
+            MaterialText {
+                horizontal-stretch: 1;
+                text: @tr("重启后生效");
+                style: MaterialTypography.body-medium;
+                color: MaterialPalette.on-surface-variant;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if Settings.graphics-backend-can-restart : TextButton {
+                text: @tr("立即重启");
+                clicked => { App.restart(); }
             }
         }
     }

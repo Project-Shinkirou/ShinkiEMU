@@ -90,6 +90,7 @@ impl Core {
         }))
     }
 
+    #[cfg(test)]
     pub fn identity(&self, root: &Path) -> Result<Option<shinki_emu_metadata::CoreIdentity>> {
         let Some(attribution) = &self.attribution else {
             return Ok(None);

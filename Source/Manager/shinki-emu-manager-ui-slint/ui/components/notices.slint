@@ -1,5 +1,5 @@
 import { MaterialPalette, MaterialText, MaterialTypography, OutlinedCard, IconButton, TextButton, Icon } from "@material";
-import { Notices, Notice } from "../globals.slint";
+import { Notices, Notice, Settings } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 
@@ -63,7 +63,7 @@ component NoticeCard {
                 style: MaterialTypography.label-small;
                 color: MaterialPalette.on-surface-variant;
             }
-            if !root.folder-error : HorizontalLayout {
+            if !root.folder-error && root.notice.id != "graphics-backend-recovered" : HorizontalLayout {
                 alignment: start;
                 TextButton {
                     text: @tr("查看日志");
@@ -77,7 +77,13 @@ component NoticeCard {
             IconButton {
                 icon: Icons.close;
                 tooltip: @tr("关闭");
-                clicked => { Notices.dismiss(root.notice.id); }
+                clicked => {
+                    if root.notice.id == "graphics-backend-recovered" {
+                        Settings.graphics-backend-recovered = false;
+                    } else {
+                        Notices.dismiss(root.notice.id);
+                    }
+                }
             }
         }
     }
@@ -95,6 +101,17 @@ export component NoticeStack {
         height: self.preferred-height;
         spacing: 8px;
         alignment: end;
+
+        if Settings.graphics-backend-recovered : NoticeCard {
+            notice: {
+                id: "graphics-backend-recovered",
+                severity: "warning",
+                title: @tr("上次选择的图形后端启动失败，已自动恢复为默认后端。"),
+                detail: "",
+                code: "",
+                core: "",
+            };
+        }
 
         for notice[index] in Notices.items : NoticeCard {
             visible: index < 3;

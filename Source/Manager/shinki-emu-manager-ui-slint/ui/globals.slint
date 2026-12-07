@@ -461,6 +461,17 @@ export struct Excluded {
 }
 
 export global Settings {
+    in property <string> graphics-backend-active;
+    in property <string> graphics-backend-active-choice;
+    in property <string> graphics-backend-choice: "auto";
+    in property <string> graphics-backend-running-choice: "auto";
+    in property <bool> graphics-backend-dx12;
+    in property <bool> graphics-backend-vulkan;
+    in property <bool> graphics-backend-software;
+    in property <bool> graphics-backend-can-restart;
+    in-out property <bool> graphics-backend-recovered;
+    callback graphics-backend-changed(string);
+
     in-out property <[TranslationProvider]> translation-providers;
     in-out property <bool> translation-enabled;
     in-out property <[string]> models;

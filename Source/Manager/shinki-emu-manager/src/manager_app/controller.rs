@@ -50,6 +50,10 @@ macro_rules! delegate_ref_methods {
 }
 
 impl ManagerController for ShinkiEmuManagerController {
+    fn graphics_library(&mut self) -> Option<&mut Library> {
+        Some(&mut self.library)
+    }
+
     delegate_methods! {
         fn self_update_action(&mut self, action: SelfUpdateAction) -> ModelResult;
         fn store_action(&mut self, action: StoreAction) -> ModelResult;

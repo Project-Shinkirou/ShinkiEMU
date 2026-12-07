@@ -2,10 +2,12 @@
 //! closure, metadata and 0-core `bundle-cores.json` into `Platforms/OHOS`,
 //! build with hvigor, sign with `hap-sign-tool` and verify the base archive.
 //! Native cores are assembled onto this base HAP by `shinki-pack`.
+#[cfg(test)]
+use crate::cores::Core;
 use crate::{
     binary,
     build::BuildArtifact,
-    cores::{Core, Inventory},
+    cores::Inventory,
     dependencies,
     package::{self, atomic_directory, copy_entries},
     signed_bundle::{self, Receipt, Selection},
@@ -29,6 +31,7 @@ const APP_CA_KEY_ALIAS: &str = "openharmony application ca";
 const APP_CA: &str = "C=CN,O=OpenHarmony,OU=OpenHarmony Team,CN=OpenHarmony Application CA";
 const DEBUG_SUBJECT: &str = "C=CN,O=Project-Shinkirou,OU=ShinkiEMU,CN=ShinkiEMU OHOS Debug";
 
+#[cfg(test)]
 pub(crate) fn cores<'a>(
     inv: &'a Inventory,
     triple: &str,

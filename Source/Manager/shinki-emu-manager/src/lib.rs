@@ -2,6 +2,7 @@ pub mod diagnostics;
 pub mod effects;
 pub mod filter_perf;
 mod gamepad;
+mod graphics_backend;
 mod host;
 pub mod modal_service;
 pub mod platform;
