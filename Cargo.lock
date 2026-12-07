@@ -7969,6 +7969,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hex",
+ "object 0.40.0",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "shinki-emu-build",
+ "shinki-emu-metadata",
+ "tempfile",
+ "walkdir",
+ "zip 9.1.0",
+]
+
+[[package]]
 name = "shinki-emu-patch"
 version = "0.1.0"
 dependencies = [

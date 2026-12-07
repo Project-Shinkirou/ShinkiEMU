@@ -1,0 +1,131 @@
+name: Assemble mobile bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      manager_version:
+        description: Manager release tag (bare SemVer)
+        required: true
+        type: string
+      platform:
+        description: Mobile platform
+        required: true
+        type: choice
+        options: [ios, ohos]
+      cores:
+        description: all or comma-separated plugin_id[@version] selectors
+        default: all
+        type: string
+      publish_to_release:
+        description: Attach the assembled bundle to the Manager release
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build shinki-pack
+        run: cargo build --locked -j 1 -p shinki-emu-pack
+      - name: Resolve the Manager base and compatible core packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANAGER_VERSION: ${{ inputs.manager_version }}
+          MOBILE_PLATFORM: ${{ inputs.platform }}
+          CORE_SELECTION: ${{ inputs.cores }}
+        run: |
+          python3 .github/scripts/prepare-mobile-assembly.py \
+            "$MANAGER_VERSION" "$MOBILE_PLATFORM" "$CORE_SELECTION" "$GITHUB_REPOSITORY" \
+            target/debug/shinki-pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-assembly-inputs
+          path: mobile-inputs/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  assemble:
+    needs: prepare
+    runs-on: ${{ inputs.platform == 'ios' && 'macos-15' || 'windows-2025' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-assembly-inputs
+          path: mobile-inputs
+      - name: Build shinki-pack
+        run: cargo build --locked -j 1 -p shinki-emu-pack
+      - uses: actions/setup-java@v6
+        if: inputs.platform == 'ohos'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up the pinned HarmonyOS SDK
+        if: inputs.platform == 'ohos'
+        shell: pwsh
+        run: |
+          ./.github/scripts/setup-ohos.ps1
+      - name: Generate the OpenHarmony test signing identity
+        if: inputs.platform == 'ohos'
+        shell: pwsh
+        run: ./.github/scripts/setup-ohos-assembly-signing.ps1
+      - name: Assemble, sign, and verify the mobile bundle
+        id: package
+        shell: pwsh
+        env:
+          MOBILE_PLATFORM: ${{ inputs.platform }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $plan = Get-Content -Raw mobile-inputs/plan.json | ConvertFrom-Json
+          $out = Join-Path 'mobile-output' $plan.output
+          New-Item -ItemType Directory 'mobile-output' | Out-Null
+          $pack = './target/debug/shinki-pack'
+          $packArgs = @('assemble', '--base', (Join-Path 'mobile-inputs' $plan.base), '--out', $out)
+          foreach ($core in $plan.cores) {
+            $packArgs += @('--core', (Join-Path 'mobile-inputs' $core))
+          }
+          if ($env:MOBILE_PLATFORM -eq 'ios') {
+            $packArgs += '--codesign-identity=-'
+          } else {
+            $pack += '.exe'
+            $tool = Join-Path $env:HOS_SDK_HOME 'default/openharmony/toolchains/lib/hap-sign-tool.jar'
+            $sign = $env:SHINKI_EMU_OHOS_SIGNING_DIR
+            $packArgs += @(
+              '--ohos-sign-tool', $tool, '--ohos-java', (Get-Command java).Source,
+              '--ohos-keystore', (Join-Path $sign 'debug.p12'), '--ohos-keystore-pwd', '123456',
+              '--ohos-key-alias', 'shinkiemu debug', '--ohos-key-pwd', '123456',
+              '--ohos-cert', (Join-Path $sign 'app-cert.cer'),
+              '--ohos-profile', (Join-Path $sign 'profile.p7b')
+            )
+          }
+          & $pack @packArgs
+          & $pack verify $out
+          "path=$out" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shinkiemu-${{ inputs.manager_version }}-${{ inputs.platform }}-assembled
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+      - name: Attach to Manager release
+        if: inputs.publish_to_release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANAGER_VERSION: ${{ inputs.manager_version }}
+          BUNDLE: ${{ steps.package.outputs.path }}
+        run: gh release upload $env:MANAGER_VERSION $env:BUNDLE --repo $env:GITHUB_REPOSITORY
