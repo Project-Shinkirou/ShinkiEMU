@@ -1,14 +1,17 @@
 use std::{borrow::Cow, collections::BTreeMap, path::Path};
 
-use shinki_emu_manager_core::{FILTER_DEFAULT_STRENGTH, FilterSettings, FilterStage};
+use shinki_emu_manager_core::{
+    Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FilterSettings, FilterStage,
+};
 use shinki_emu_manager_ui_slint::tr;
 
 use super::{
     FilterError,
-    anime4k_original::{Anime4kFilter, Anime4kKind},
+    anime4k_original::{Anime4kFilter, Anime4kKind, Anime4kVariant},
     classic::{ClassicFilter, ClassicKind},
     engine::StageTimestamps,
     format4_gpu::{Format4Filter, PreparedFormat4},
+    realesr_compact::{Model, SrvggFilter},
 };
 
 pub(super) type Size = (u32, u32);
@@ -161,6 +164,8 @@ enum PreparedBackend {
     Format4(PreparedFormat4),
     Classic(ClassicKind),
     Anime4k(Anime4kKind),
+    Anime4kVariant(usize),
+    Srvgg(Model),
 }
 
 pub(super) struct Stage {
@@ -173,9 +178,24 @@ pub(super) enum Backend {
     Format4(Format4Filter),
     Classic(ClassicFilter),
     Anime4k(Anime4kFilter),
+    Anime4kVariant(Anime4kVariant),
+    Srvgg(SrvggFilter),
 }
 
 impl PreparedStage {
+    pub(super) fn is_alpha_safe(&self) -> bool {
+        matches!(
+            self.backend,
+            PreparedBackend::Classic(
+                ClassicKind::Xbrz(_)
+                    | ClassicKind::Easu
+                    | ClassicKind::Rcas(_)
+                    | ClassicKind::Deband(_)
+                    | ClassicKind::SharpBilinear
+            )
+        )
+    }
+
     pub(super) fn needs_dxc(&self) -> bool {
         matches!(self.backend, PreparedBackend::Format4(_))
     }
@@ -191,6 +211,10 @@ impl PreparedStage {
             }
             PreparedBackend::Classic(kind) => Backend::Classic(ClassicFilter::new(device, kind)),
             PreparedBackend::Anime4k(kind) => Backend::Anime4k(Anime4kFilter::new(device, kind)?),
+            PreparedBackend::Anime4kVariant(id) => {
+                Backend::Anime4kVariant(Anime4kVariant::new(device, id)?)
+            }
+            PreparedBackend::Srvgg(model) => Backend::Srvgg(SrvggFilter::new(device, model)?),
         };
         Ok(Stage {
             layout: self.layout,
@@ -209,7 +233,9 @@ impl Backend {
     ) -> Result<(), FilterError> {
         match self {
             Self::Format4(effect) => effect.prepare(device, input, output),
-            Self::Classic(_) | Self::Anime4k(_) => Ok(()),
+            Self::Classic(_) | Self::Anime4k(_) | Self::Anime4kVariant(_) | Self::Srvgg(_) => {
+                Ok(())
+            }
         }
     }
 
@@ -225,6 +251,8 @@ impl Backend {
             Self::Format4(effect) => effect.encode(device, encoder, input, output, timing),
             Self::Classic(effect) => effect.encode(device, encoder, input, output, timing),
             Self::Anime4k(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Anime4kVariant(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Srvgg(effect) => effect.encode(device, encoder, input, output, timing),
         }
     }
 }
@@ -260,8 +288,101 @@ pub(super) fn prepared_stages(
     let builtin = |label, source, strength, mode, format| {
         format4(Some(label), source, strength, &empty, mode, format)
     };
+    let classic = |label, kind, output| PreparedStage {
+        layout: StageLayout {
+            output,
+            format: RGBA8,
+        },
+        label: Cow::Borrowed(label),
+        backend: PreparedBackend::Classic(kind),
+    };
+    let anime = |id, label, scale| PreparedStage {
+        layout: StageLayout {
+            output: OutputMode::Resize(Resize::Exact { x: scale, y: scale }),
+            format: RGBA8,
+        },
+        label: Cow::Borrowed(label),
+        backend: PreparedBackend::Anime4kVariant(id),
+    };
     for stage in &settings.stages {
         match stage {
+            FilterStage::Anime4kCnn { network, size } => {
+                let (first, label, scale) = match network {
+                    Anime4kNetwork::Restore => (0, "Anime4K Restore CNN", 1),
+                    Anime4kNetwork::Upscale => (4, "Anime4K Upscale CNN", 2),
+                    Anime4kNetwork::UpscaleDenoise => (8, "Anime4K Upscale Denoise CNN", 2),
+                };
+                let offset = match size {
+                    Anime4kSize::S => 0,
+                    Anime4kSize::M => 1,
+                    Anime4kSize::L => 2,
+                    Anime4kSize::Vl => 3,
+                };
+                stages.push(anime(first + offset, label, scale));
+            }
+            FilterStage::Anime4kMode { mode } => match mode {
+                Anime4kMode::A => stages.extend([
+                    anime(3, "Anime4K Restore CNN VL", 1),
+                    anime(5, "Anime4K Upscale CNN M", 2),
+                ]),
+                Anime4kMode::B => stages.extend([
+                    anime(12, "Anime4K Restore CNN Soft VL", 1),
+                    anime(5, "Anime4K Upscale CNN M", 2),
+                ]),
+                Anime4kMode::C => stages.push(anime(11, "Anime4K Upscale Denoise CNN VL", 2)),
+            },
+            FilterStage::RealEsrAnimeVideoV3 { scale, model_path } => {
+                let model = Model::resolve(*scale, model_path.as_deref())?;
+                let native = model.scale();
+                stages.push(PreparedStage {
+                    layout: StageLayout {
+                        output: OutputMode::Resize(Resize::Exact {
+                            x: native,
+                            y: native,
+                        }),
+                        format: RGBA8,
+                    },
+                    label: Cow::Borrowed("Real-ESRGAN AnimeVideo v3"),
+                    backend: PreparedBackend::Srvgg(model),
+                });
+                if native != *scale {
+                    stages.push(classic(
+                        "Lanczos3",
+                        ClassicKind::Lanczos3,
+                        OutputMode::Resize(Resize::Factor(*scale as f32 / native as f32)),
+                    ));
+                }
+            }
+            FilterStage::Xbrz { scale } => stages.push(classic(
+                "xBRZ",
+                ClassicKind::Xbrz(*scale),
+                OutputMode::Resize(Resize::Exact {
+                    x: *scale,
+                    y: *scale,
+                }),
+            )),
+            FilterStage::Fsr1 { scale, strength } => {
+                stages.push(classic(
+                    "FSR 1.0 EASU",
+                    ClassicKind::Easu,
+                    OutputMode::Resize(Resize::Factor(*scale)),
+                ));
+                stages.push(classic(
+                    "FSR 1.0 RCAS",
+                    ClassicKind::Rcas(*strength),
+                    OutputMode::SameExtent,
+                ));
+            }
+            FilterStage::Deband { strength } => stages.push(classic(
+                "Deband",
+                ClassicKind::Deband(*strength),
+                OutputMode::SameExtent,
+            )),
+            FilterStage::SharpBilinear { scale } => stages.push(classic(
+                "SharpBilinear",
+                ClassicKind::SharpBilinear,
+                OutputMode::Resize(Resize::Factor(*scale)),
+            )),
             FilterStage::Scale { scale } => stages.push(builtin(
                 tr!("平滑放大"),
                 SCALE_SOURCE,
@@ -344,6 +465,27 @@ pub(super) fn prepared_stages(
 mod tests {
     use super::*;
     use crate::effects::PreparedFilter;
+
+    #[test]
+    fn alpha_safe_asset_chains_require_every_stage_to_preserve_edges() {
+        let mut settings = FilterSettings {
+            stages: vec![
+                FilterStage::Xbrz { scale: 2 },
+                FilterStage::Fsr1 {
+                    scale: 1.5,
+                    strength: 0.35,
+                },
+                FilterStage::Deband { strength: 0.5 },
+                FilterStage::SharpBilinear { scale: 1.5 },
+            ],
+        };
+        assert!(PreparedFilter::new(&settings).unwrap().is_alpha_safe());
+        settings.stages.push(FilterStage::Anime4kCnn {
+            network: Anime4kNetwork::Restore,
+            size: Anime4kSize::S,
+        });
+        assert!(!PreparedFilter::new(&settings).unwrap().is_alpha_safe());
+    }
 
     #[test]
     fn filter_plan_reuses_nonaliasing_targets_and_checks_intermediate_sizes() {

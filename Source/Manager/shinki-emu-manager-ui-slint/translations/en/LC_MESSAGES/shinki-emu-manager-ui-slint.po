@@ -3381,3 +3381,63 @@ msgstr "Takes effect after restart"
 
 msgid "上次选择的图形后端启动失败，已自动恢复为默认后端。"
 msgstr "The last selected graphics backend failed to start. The default backend has been restored."
+
+msgid "Anime4K 修复 (S)"
+msgstr "Anime4K Restore (S)"
+
+msgid "Anime4K 修复 (M)"
+msgstr "Anime4K Restore (M)"
+
+msgid "Anime4K 修复 (L)"
+msgstr "Anime4K Restore (L)"
+
+msgid "Anime4K 修复 (VL)"
+msgstr "Anime4K Restore (VL)"
+
+msgid "Anime4K 2× 放大 (S)"
+msgstr "Anime4K Upscale 2× (S)"
+
+msgid "Anime4K 2× 放大 (M)"
+msgstr "Anime4K Upscale 2× (M)"
+
+msgid "Anime4K 2× 放大 (L)"
+msgstr "Anime4K Upscale 2× (L)"
+
+msgid "Anime4K 2× 放大 (VL)"
+msgstr "Anime4K Upscale 2× (VL)"
+
+msgid "Anime4K 降噪 + 2× 放大 (S)"
+msgstr "Anime4K Denoise + Upscale 2× (S)"
+
+msgid "Anime4K 降噪 + 2× 放大 (M)"
+msgstr "Anime4K Denoise + Upscale 2× (M)"
+
+msgid "Anime4K 降噪 + 2× 放大 (L)"
+msgstr "Anime4K Denoise + Upscale 2× (L)"
+
+msgid "Anime4K 降噪 + 2× 放大 (VL)"
+msgstr "Anime4K Denoise + Upscale 2× (VL)"
+
+msgid "Anime4K 模式 A"
+msgstr "Anime4K Mode A"
+
+msgid "Anime4K 模式 B"
+msgstr "Anime4K Mode B"
+
+msgid "Anime4K 模式 C"
+msgstr "Anime4K Mode C"
+
+msgid "去色带"
+msgstr "Deband"
+
+msgid "锐利双线性"
+msgstr "Sharp Bilinear"
+
+msgid "去色带强度"
+msgstr "Debanding strength"
+
+msgid "无效的缩放倍率"
+msgstr "Invalid scale"
+
+msgid "无法加载 Real-ESRGAN 权重 {path}。请用 Assets/Effects/RealESRGAN/convert_srvgg.py 转换对应倍率的权重。详细信息：{error}"
+msgstr "Could not load Real-ESRGAN weights from {path}. Convert weights for the matching scale with Assets/Effects/RealESRGAN/convert_srvgg.py. Details: {error}"

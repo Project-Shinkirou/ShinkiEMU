@@ -103,6 +103,18 @@ pub fn report_startup_error(message: &str) {
     imp::report_startup_error(message);
 }
 
+/// The configured Manager data directory, or the platform default.
+pub fn data_dir() -> Result<PathBuf, String> {
+    if let Some(value) = std::env::var_os("SHINKI_EMU_DATA_DIR") {
+        let path = PathBuf::from(value);
+        if !path.is_absolute() {
+            return Err("SHINKI_EMU_DATA_DIRECTORY_INVALID".into());
+        }
+        return Ok(path);
+    }
+    default_data_dir()
+}
+
 /// The platform's per-user application data directory.
 pub fn default_data_dir() -> Result<PathBuf, String> {
     imp::default_data_dir()

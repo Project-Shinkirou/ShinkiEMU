@@ -65,6 +65,8 @@ pub struct ManagerStageRenderer {
     profile_capture: Option<Box<FilterPerfCapture>>,
     #[cfg(target_env = "ohos")]
     software: software::SoftwarePresentation,
+    #[cfg(target_env = "ohos")]
+    offscreen: Option<(wgpu::Device, wgpu::Queue)>,
 }
 
 enum DrawError {
@@ -104,6 +106,8 @@ impl ManagerStageRenderer {
             profile_capture: None,
             #[cfg(target_env = "ohos")]
             software: software::SoftwarePresentation::default(),
+            #[cfg(target_env = "ohos")]
+            offscreen: None,
         }
     }
 
@@ -325,6 +329,12 @@ impl ManagerStageRenderer {
             self.texture_dirty = true;
         }
         self.uploaded_identity = Some(identity);
+        #[cfg(target_env = "ohos")]
+        {
+            // The software presenter reads fresh contents even when the texture
+            // allocation survives across frames.
+            self.texture_dirty = true;
+        }
         Ok(())
     }
 }
@@ -356,17 +366,23 @@ fn dxc_path_for_executable(executable: &Path) -> PathBuf {
 impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     fn configure_filter(&mut self, settings: &FilterSettings) -> Result<FilterApplyState, String> {
         #[cfg(target_env = "ohos")]
-        if !self.supports_filter_perf() {
-            if settings.stages.iter().any(|stage| !matches!(
-                stage, shinki_emu_manager_core::FilterStage::Format4 { disabled: true, .. }
-            )) {
-                return Err(
-                    "SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: final-frame filters require WGPU compute support"
-                        .into(),
-                );
+        if self.device.is_none() {
+            if settings.stages.iter().all(|stage| {
+                matches!(
+                    stage,
+                    shinki_emu_manager_core::FilterStage::Format4 { disabled: true, .. }
+                )
+            }) {
+                self.mailbox
+                    .configure_gpu_filter(settings, &self.dxc_path, false)?;
+                return Ok(FilterApplyState::Applied);
             }
-            self.mailbox.configure_gpu_filter(settings, &self.dxc_path, false)?;
-            return Ok(FilterApplyState::Applied);
+            let (device, queue) = software::compute_device()?;
+            self.setup(WgpuFrameContext {
+                device: &device,
+                queue: &queue,
+            })?;
+            self.offscreen = Some((device, queue));
         }
         self.configure_filter_inner(settings)
     }
@@ -492,6 +508,20 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
 
     #[cfg(target_env = "ohos")]
     fn take_stage_image_update(&mut self) -> Result<Option<StageImageUpdate>, String> {
+        if let Some((device, queue)) = self.offscreen.clone() {
+            let was_displaying = self.uploaded_identity.is_some();
+            self.render(WgpuFrameContext {
+                device: &device,
+                queue: &queue,
+            })?;
+            if let Some(update) = self.take_stage_texture_update()? {
+                return self.software.read_gpu(&device, &queue, update).map(Some);
+            }
+            if was_displaying && self.uploaded_identity.is_none() {
+                return Ok(self.software.clear());
+            }
+            return Ok(None);
+        }
         self.software.update(&self.mailbox)
     }
 
@@ -519,6 +549,7 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         #[cfg(target_env = "ohos")]
         {
             self.software = software::SoftwarePresentation::default();
+            self.offscreen = None;
         }
         Ok(())
     }

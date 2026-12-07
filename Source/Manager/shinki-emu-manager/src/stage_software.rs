@@ -1,15 +1,27 @@
 //! OHOS software fallback: Slint's software renderer draws the stage as a
-//! CPU image. Applies the same row order, channel order, linear-to-sRGB and
-//! opaque-alpha rules as the WGPU pixel pass in `stage_pixels.rs`; final-frame
-//! filters need WGPU compute and are unavailable.
+//! CPU image. With GPU filters active, Manager renders offscreen via WGPU and
+//! reads the stage back as RGBA8 for Slint's software renderer.
 use std::sync::LazyLock;
 
 use roukaku_media_core::Viewport2D;
-use shinki_emu_manager::StageImageUpdate;
+use shinki_emu_manager::{StageImageUpdate, StageTextureUpdate};
 use shinki_emu_manager_core::model::{FrameAlpha, FrameFormat, FrameIdentity, FrameRowOrder};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 use super::FrameMailbox;
+
+pub(super) fn compute_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::VULKAN;
+    let instance = wgpu::Instance::new(descriptor);
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|error| format!("SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: {error}"))?;
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .map_err(|error| format!("SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: {error}"))
+}
 
 /// sRGB encoding of each linear 8-bit channel value.
 static LINEAR_TO_SRGB: LazyLock<[u8; 256]> = LazyLock::new(|| {
@@ -34,28 +46,60 @@ pub(super) struct SoftwarePresentation {
 }
 
 impl SoftwarePresentation {
-    pub(super) fn update(
-        &mut self,
-        mailbox: &FrameMailbox,
-    ) -> Result<Option<StageImageUpdate>, String> {
-        let Some(frame) = mailbox.snapshot()? else {
-            if self.identity.take().is_none() {
-                return Ok(None);
-            }
-            self.shown = None;
-            self.spare = None;
-            let ((logical_width, logical_height), content) = self
-                .geometry
-                .take()
-                .ok_or("SHINKI_EMU_HOST_FRAME_BASELINE")?;
-            return Ok(Some(StageImageUpdate {
+    pub(super) fn clear(&mut self) -> Option<StageImageUpdate> {
+        self.identity = None;
+        self.shown = None;
+        self.spare = None;
+        self.geometry.take().map(
+            |((logical_width, logical_height), content)| StageImageUpdate {
                 image: Image::default(),
                 logical_width,
                 logical_height,
                 raster_width: content.width,
                 raster_height: content.height,
                 content,
-            }));
+            },
+        )
+    }
+
+    pub(super) fn read_gpu(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        update: StageTextureUpdate,
+    ) -> Result<StageImageUpdate, String> {
+        let mut buffer = match self.spare.take() {
+            Some(buffer)
+                if buffer.width() == update.raster_width
+                    && buffer.height() == update.raster_height =>
+            {
+                buffer
+            }
+            _ => SharedPixelBuffer::new(update.raster_width, update.raster_height),
+        };
+        super::gpu::capture_rgba8(device, queue, &update.texture, buffer.make_mut_bytes())?;
+        let image = Image::from_rgba8(buffer.clone());
+        self.spare = self.shown.replace(buffer);
+        self.geometry = Some((
+            (update.logical_width, update.logical_height),
+            update.content,
+        ));
+        Ok(StageImageUpdate {
+            image,
+            logical_width: update.logical_width,
+            logical_height: update.logical_height,
+            raster_width: update.raster_width,
+            raster_height: update.raster_height,
+            content: update.content,
+        })
+    }
+
+    pub(super) fn update(
+        &mut self,
+        mailbox: &FrameMailbox,
+    ) -> Result<Option<StageImageUpdate>, String> {
+        let Some(frame) = mailbox.snapshot()? else {
+            return Ok(self.clear());
         };
         if Some(frame.identity) == self.identity {
             return Ok(None);

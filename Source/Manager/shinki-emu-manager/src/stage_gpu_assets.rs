@@ -380,7 +380,9 @@ fn filter_asset(
     };
     let output = (output.0.min(limit), output.1.min(limit));
     let alpha_safe = asset.flags == abi::GPU_ASSET_FILTER_ALPHA_SAFE;
-    let chain = prepared.filter(|_| !alpha_safe && natural.0 <= limit && natural.1 <= limit);
+    let chain = prepared.filter(|chain| {
+        (!alpha_safe || chain.is_alpha_safe()) && natural.0 <= limit && natural.1 <= limit
+    });
     if u64::from(output.0) * u64::from(output.1) * 4 > BUDGET {
         return Ok(None);
     }

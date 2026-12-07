@@ -18,14 +18,7 @@ pub(super) fn unix_time_ms() -> Result<i64, String> {
 }
 
 pub(super) fn platform_data_dir() -> Result<PathBuf, String> {
-    if let Some(value) = env::var_os("SHINKI_EMU_DATA_DIR") {
-        let path = PathBuf::from(value);
-        if !path.is_absolute() {
-            return Err("SHINKI_EMU_DATA_DIRECTORY_INVALID".into());
-        }
-        return Ok(path);
-    }
-    shinki_emu_manager::platform::default_data_dir()
+    shinki_emu_manager::platform::data_dir()
 }
 
 pub(super) fn core_directory(data_dir: &Path) -> Result<PathBuf, String> {

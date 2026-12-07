@@ -36,6 +36,11 @@ impl PreparedFilter {
         Ok(Self(prepared_stages(settings)?))
     }
 
+    /// Whether every stage safely filters straight-alpha sprites.
+    pub fn is_alpha_safe(&self) -> bool {
+        self.0.iter().all(PreparedStage::is_alpha_safe)
+    }
+
     pub(crate) fn is_bypass(&self) -> bool {
         self.0.is_empty()
     }

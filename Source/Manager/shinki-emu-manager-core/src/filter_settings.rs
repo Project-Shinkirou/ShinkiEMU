@@ -6,7 +6,32 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub const FILTER_SOURCE_BYTE_LIMIT: usize = 1_048_576;
 pub const FILTER_DEFAULT_STRENGTH: f32 = 0.35;
 
-/// One user-visible stage. A preset is either one stage or the empty chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Anime4kNetwork {
+    Restore,
+    Upscale,
+    UpscaleDenoise,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Anime4kSize {
+    S,
+    M,
+    L,
+    Vl,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Anime4kMode {
+    A,
+    B,
+    C,
+}
+
+/// One user-visible stage, which may expand to multiple GPU passes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FilterStage {
@@ -23,6 +48,31 @@ pub enum FilterStage {
     Scale2x,
     Anime4kOriginalRestore,
     Anime4kOriginalX2,
+    Anime4kCnn {
+        network: Anime4kNetwork,
+        size: Anime4kSize,
+    },
+    Anime4kMode {
+        mode: Anime4kMode,
+    },
+    RealEsrAnimeVideoV3 {
+        scale: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_path: Option<std::path::PathBuf>,
+    },
+    Xbrz {
+        scale: u32,
+    },
+    Fsr1 {
+        scale: f32,
+        strength: f32,
+    },
+    Deband {
+        strength: f32,
+    },
+    SharpBilinear {
+        scale: f32,
+    },
     Format4 {
         source: String,
         strength: f32,
@@ -43,10 +93,22 @@ impl FilterSettings {
     pub fn validate(&self) -> Result<(), String> {
         if self.stages.len() > 16
             || self.stages.iter().any(|stage| match stage {
-                FilterStage::Scale { scale } | FilterStage::Lanczos3 { scale } => {
-                    !(1.0..=4.0).contains(scale)
+                FilterStage::Scale { scale }
+                | FilterStage::Lanczos3 { scale }
+                | FilterStage::SharpBilinear { scale } => !(1.0..=4.0).contains(scale),
+                FilterStage::RealEsrAnimeVideoV3 { scale, model_path } => {
+                    !(2..=4).contains(scale)
+                        || model_path
+                            .as_ref()
+                            .is_some_and(|path| path.as_os_str().is_empty())
                 }
-                FilterStage::Sharpen { strength } => !(0.0..=1.0).contains(strength),
+                FilterStage::Xbrz { scale } => !(2..=4).contains(scale),
+                FilterStage::Fsr1 { scale, strength } => {
+                    !(1.0..=4.0).contains(scale) || !(0.0..=1.0).contains(strength)
+                }
+                FilterStage::Sharpen { strength } | FilterStage::Deband { strength } => {
+                    !(0.0..=1.0).contains(strength)
+                }
                 FilterStage::Format4 {
                     source,
                     strength,
@@ -160,6 +222,48 @@ impl<'de> Deserialize<'de> for FilterSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wgsl_settings_round_trip_and_validate_bounds() {
+        let stored = serde_json::json!({ "stages": [
+            {"kind": "anime4k_cnn", "network": "upscale_denoise", "size": "vl"},
+            {"kind": "anime4k_mode", "mode": "b"},
+            {"kind": "xbrz", "scale": 3},
+            {"kind": "fsr1", "scale": 1.5, "strength": 0.3},
+            {"kind": "deband", "strength": 0.4},
+            {"kind": "sharp_bilinear", "scale": 3.25},
+            {"kind": "real_esr_anime_video_v3", "scale": 4},
+            {"kind": "real_esr_anime_video_v3", "scale": 2, "model_path": "model.shinki-srvgg"},
+            {"kind": "anime4k_original_restore"},
+            {"kind": "anime4k_original_x2"}
+        ]});
+        let settings: FilterSettings = serde_json::from_value(stored.clone()).unwrap();
+        settings.validate().unwrap();
+        // Compare after parsing so JSON floating-point formatting is immaterial.
+        let encoded = serde_json::to_value(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_value::<FilterSettings>(encoded).unwrap(),
+            settings
+        );
+        for (index, field, value) in [
+            (2, "scale", serde_json::json!(5)),
+            (3, "scale", serde_json::json!(0.5)),
+            (3, "strength", serde_json::json!(-0.1)),
+            (4, "strength", serde_json::json!(1.1)),
+            (5, "scale", serde_json::json!(4.1)),
+            (6, "scale", serde_json::json!(1)),
+            (7, "model_path", serde_json::json!("")),
+        ] {
+            let mut invalid = stored.clone();
+            invalid["stages"][index][field] = value;
+            assert!(
+                serde_json::from_value::<FilterSettings>(invalid)
+                    .unwrap()
+                    .validate()
+                    .is_err()
+            );
+        }
+    }
 
     #[test]
     fn legacy_json_migrates_without_activating_an_inactive_source() {

@@ -761,6 +761,17 @@ unsafe extern "C" fn capture(
     })
 }
 
+#[cfg(target_env = "ohos")]
+pub(super) fn capture_rgba8(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    output: &mut [u8],
+) -> Result<(), String> {
+    capture_texture(device, queue, texture, output.as_mut_ptr(), output.len())
+        .map_err(Failure::describe)
+}
+
 fn capture_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1087,7 +1098,14 @@ pub(super) fn verify_deferred_asset_render(
     let mut filter = AssetFilter::default();
     filter.configure(
         &shinki_emu_manager_core::FilterSettings {
-            stages: vec![shinki_emu_manager_core::FilterStage::Scale2x],
+            stages: vec![
+                shinki_emu_manager_core::FilterStage::Xbrz { scale: 2 },
+                shinki_emu_manager_core::FilterStage::Fsr1 {
+                    scale: 1.5,
+                    strength: 0.35,
+                },
+                shinki_emu_manager_core::FilterStage::Deband { strength: 0.5 },
+            ],
         },
         std::path::Path::new(""),
         true,

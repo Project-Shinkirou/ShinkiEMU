@@ -13,6 +13,7 @@ pub mod format4;
 mod format4_gpu;
 mod generator;
 mod layout;
+mod realesr_compact;
 
 pub use engine::{FilterEngine, FilterError, FilterTargets, PreparedFilter, gpu_checked};
 pub(crate) fn encode_lanczos3(

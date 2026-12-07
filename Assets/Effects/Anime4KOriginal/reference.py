@@ -22,7 +22,7 @@ def render(ctx, main, model, final_type):
     textures = {"MAIN": main}
     blocks = model.read_text(encoding="ascii").split("//!DESC ")[1:]
     for index, block in enumerate(blocks):
-        resize = model == UPSCALE and index == len(blocks) - 1
+        resize = "Depth-to-Space" in block.splitlines()[0]
         save = re.search(r"^//!SAVE (\S+)", block, re.M)[1]
         width, height = textures["MAIN"].size
         extent = (2 * width, 2 * height) if resize else (width, height)
@@ -39,7 +39,7 @@ def render(ctx, main, model, final_type):
                 f"#define {name}_tex(p) texture(input_{slot}, (p))",
                 f"#define {name}_texOff(d) {name}_tex({name}_pos + (d) * {name}_pt)",
             ])
-        source = block[block.index("#define go_") if "#define go_" in block else block.index("vec4 hook()") :]
+        source = block[re.search(r"(?m)^(?:#define (?:go_|g_)|vec4 hook\(\))", block).start():]
         # Keep the upstream GLSL hook intact. Like production, preserve the base alpha
         # at Upscale output; the shader's video-only alpha residual is not presented.
         alpha = "fragment.a = MAIN_tex(MAIN_pos).a;" if resize else ""
@@ -82,6 +82,18 @@ def pixels(width, height, phase):
 def main():
     ctx = moderngl.create_standalone_context(require=330)
     print(ctx.info["GL_RENDERER"], ctx.info["GL_VERSION"], file=sys.stderr)
+    if "--variants" in sys.argv:
+        width, height = 7, 5
+        data = pixels(width, height, 3)
+        image = ctx.texture((width, height), 4, data, dtype="f1")
+        image.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        image.repeat_x = image.repeat_y = False
+        rows = [f"{width} {height}", data.hex()]
+        for line in (ROOT / "sources.sha256").read_text().splitlines():
+            _, filename = line.split()
+            rows.append(render(ctx, image, ROOT / filename, "f1").read().hex())
+        (ROOT / "variants-parity.txt").write_bytes(("\n".join(rows) + "\n").encode("ascii"))
+        return
     rows = []
     for label, w, h, phase in [
         ("odd-first", 11, 9, 1),

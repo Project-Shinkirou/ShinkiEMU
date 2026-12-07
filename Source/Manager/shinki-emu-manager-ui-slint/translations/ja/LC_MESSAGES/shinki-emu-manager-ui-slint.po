@@ -3377,3 +3377,63 @@ msgstr "再起動後に適用されます"
 
 msgid "上次选择的图形后端启动失败，已自动恢复为默认后端。"
 msgstr "前回選択したグラフィックスバックエンドで起動できなかったため、既定のバックエンドに戻しました。"
+
+msgid "Anime4K 修复 (S)"
+msgstr "Anime4K 復元 (S)"
+
+msgid "Anime4K 修复 (M)"
+msgstr "Anime4K 復元 (M)"
+
+msgid "Anime4K 修复 (L)"
+msgstr "Anime4K 復元 (L)"
+
+msgid "Anime4K 修复 (VL)"
+msgstr "Anime4K 復元 (VL)"
+
+msgid "Anime4K 2× 放大 (S)"
+msgstr "Anime4K 2× 拡大 (S)"
+
+msgid "Anime4K 2× 放大 (M)"
+msgstr "Anime4K 2× 拡大 (M)"
+
+msgid "Anime4K 2× 放大 (L)"
+msgstr "Anime4K 2× 拡大 (L)"
+
+msgid "Anime4K 2× 放大 (VL)"
+msgstr "Anime4K 2× 拡大 (VL)"
+
+msgid "Anime4K 降噪 + 2× 放大 (S)"
+msgstr "Anime4K ノイズ除去 + 2× 拡大 (S)"
+
+msgid "Anime4K 降噪 + 2× 放大 (M)"
+msgstr "Anime4K ノイズ除去 + 2× 拡大 (M)"
+
+msgid "Anime4K 降噪 + 2× 放大 (L)"
+msgstr "Anime4K ノイズ除去 + 2× 拡大 (L)"
+
+msgid "Anime4K 降噪 + 2× 放大 (VL)"
+msgstr "Anime4K ノイズ除去 + 2× 拡大 (VL)"
+
+msgid "Anime4K 模式 A"
+msgstr "Anime4K モード A"
+
+msgid "Anime4K 模式 B"
+msgstr "Anime4K モード B"
+
+msgid "Anime4K 模式 C"
+msgstr "Anime4K モード C"
+
+msgid "去色带"
+msgstr "バンディング除去"
+
+msgid "锐利双线性"
+msgstr "シャープバイリニア"
+
+msgid "去色带强度"
+msgstr "バンディング除去の強さ"
+
+msgid "无效的缩放倍率"
+msgstr "無効な拡大倍率"
+
+msgid "无法加载 Real-ESRGAN 权重 {path}。请用 Assets/Effects/RealESRGAN/convert_srvgg.py 转换对应倍率的权重。详细信息：{error}"
+msgstr "{path} の Real-ESRGAN 重みを読み込めませんでした。対応する倍率の重みを Assets/Effects/RealESRGAN/convert_srvgg.py で変換してください。詳細：{error}"

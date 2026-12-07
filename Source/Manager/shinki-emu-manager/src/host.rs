@@ -1162,19 +1162,31 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             adapter.window().global::<App>().set_system_dark(dark);
         }
         let stage_renderer = renderer.clone();
+        let software_controller = controller.clone();
+        let software_adapter = std::rc::Rc::downgrade(&adapter);
+        let initialized = Cell::new(false);
         let before_fatal = fatal_error_callback.clone();
         let before = move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(window) = window_weak.upgrade() {
                     let settings = window.global::<Settings>();
-                    if !settings.get_graphics_backend_software() {
+                    if !initialized.replace(true) || !settings.get_graphics_backend_software() {
                         settings.set_graphics_backend_active("Software".into());
                         settings.set_graphics_backend_active_choice("software".into());
                         settings.set_graphics_backend_software(true);
+                        if let Err(error) = stage_renderer
+                            .borrow_mut()
+                            .configure_filter(&software_controller.borrow().filter_settings())
+                        {
+                            report_error(&window, &error);
+                        }
                     }
                 }
                 service_frame();
-                let update = stage_renderer.borrow_mut().take_stage_image_update()?;
+                let (update, event) = {
+                    let mut renderer = stage_renderer.borrow_mut();
+                    (renderer.take_stage_image_update()?, renderer.take_filter_event())
+                };
                 if let Some(update) = update {
                     let window = window_weak.upgrade().ok_or_else(|| {
                         "Manager window disappeared during stage update".to_string()
@@ -1186,6 +1198,9 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         (update.raster_width, update.raster_height),
                         update.content,
                     );
+                }
+                if let Some(event) = event {
+                    filters::finish_activation(&software_controller, &software_adapter, event);
                 }
                 Ok(())
             }))

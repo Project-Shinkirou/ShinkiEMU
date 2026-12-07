@@ -1,7 +1,7 @@
 use super::FilterError;
 
 const SHADER: &str = concat!(
-    include_str!("../../../../../Assets/Effects/Anime4KOriginal/runtime.wgsl"),
+    include_str!("../../../../../Assets/Effects/Anime4KOriginal/legacy.wgsl"),
     include_str!("../../../../../Assets/Effects/Anime4KOriginal/cnn.wgsl"),
 );
 const WORKGROUP: u32 = 8;
@@ -298,13 +298,314 @@ fn texture_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry
     }
 }
 
+type Variant = (&'static str, &'static [&'static [usize]], u32);
+const VARIANTS: [Variant; 13] =
+    include!("../../../../../Assets/Effects/Anime4KOriginal/variants.rs");
+const RUNTIME: &str = include_str!("../../../../../Assets/Effects/Anime4KOriginal/runtime.wgsl");
+
+pub(super) struct Anime4kVariant {
+    scale: u32,
+    pipelines: Vec<(wgpu::ComputePipeline, wgpu::BindGroupLayout)>,
+    sources: Vec<Vec<(u32, usize)>>,
+    targets: Vec<usize>,
+    scratch_count: usize,
+    scratch: Option<(wgpu::Extent3d, Vec<wgpu::TextureView>)>,
+    bindings: Option<Bindings>,
+}
+
+impl Anime4kVariant {
+    pub(super) fn new(device: &wgpu::Device, variant: usize) -> Result<Self, FilterError> {
+        let (shader, graph, scale) = VARIANTS[variant];
+        let max_sources = graph
+            .iter()
+            .map(|bindings| bindings.len())
+            .max()
+            .unwrap_or(0);
+        if max_sources > device.limits().max_sampled_textures_per_shader_stage as usize
+            || device.limits().max_bindings_per_bind_group < 32 + graph.len() as u32
+        {
+            return Err(FilterError::CapabilityMissing);
+        }
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Anime4K v4.0.1"),
+            source: wgpu::ShaderSource::Wgsl(format!("{RUNTIME}\n{shader}").into()),
+        });
+        let mut last_use = vec![0; graph.len() + 1];
+        for (pass, bindings) in graph.iter().enumerate() {
+            for &binding in *bindings {
+                last_use[binding] = pass;
+            }
+        }
+        let mut pipelines = Vec::with_capacity(graph.len());
+        // Slot 0 is input and slot 1 is output. A feature slot can be
+        // reassigned only after its final reading pass has ended.
+        let mut available_after = Vec::new();
+        let mut targets = vec![0];
+        let mut sources = Vec::with_capacity(graph.len());
+        for (index, bindings) in graph.iter().enumerate() {
+            let entry = format!("pass_{index}");
+            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(&entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(&entry),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            let layout = pipeline.get_bind_group_layout(0);
+            pipelines.push((pipeline, layout));
+            sources.push(
+                bindings
+                    .iter()
+                    .map(|&id| (id as u32, targets[id]))
+                    .collect(),
+            );
+            let target = if index + 1 == graph.len() {
+                1
+            } else {
+                let slot = available_after.iter().position(|&last| last < index);
+                let slot = slot.unwrap_or(available_after.len());
+                if slot == available_after.len() {
+                    available_after.push(last_use[index + 1]);
+                } else {
+                    available_after[slot] = last_use[index + 1];
+                }
+                slot + 2
+            };
+            targets.push(target);
+        }
+        Ok(Self {
+            scale,
+            pipelines,
+            sources,
+            targets,
+            scratch_count: available_after.len(),
+            scratch: None,
+            bindings: None,
+        })
+    }
+
+    pub(super) fn encode(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::Texture,
+        output: &wgpu::Texture,
+        timing: Option<super::engine::StageTimestamps<'_>>,
+    ) -> Result<(), FilterError> {
+        if input.format() != EXTERNAL_FORMAT || output.format() != EXTERNAL_FORMAT {
+            return Err(FilterError::TextureFormat);
+        }
+        if input == output
+            || !input.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
+            || !output
+                .usage()
+                .contains(wgpu::TextureUsages::STORAGE_BINDING)
+        {
+            return Err(FilterError::TextureUsage);
+        }
+        let size = input.size();
+        if input.width().checked_mul(self.scale) != Some(output.width())
+            || input.height().checked_mul(self.scale) != Some(output.height())
+            || output.width().max(output.height()).div_ceil(WORKGROUP)
+                > device.limits().max_compute_workgroups_per_dimension
+            || [input, output].into_iter().any(|t| {
+                t.depth_or_array_layers() != 1
+                    || t.sample_count() != 1
+                    || t.dimension() != wgpu::TextureDimension::D2
+            })
+        {
+            return Err(FilterError::TextureDimensions);
+        }
+        if !self
+            .bindings
+            .as_ref()
+            .is_some_and(|b| &b.input == input && &b.output == output)
+        {
+            if self
+                .scratch
+                .as_ref()
+                .is_none_or(|(current, _)| *current != size)
+            {
+                self.scratch = Some((
+                    size,
+                    (0..self.scratch_count)
+                        .map(|_| {
+                            device
+                                .create_texture(&wgpu::TextureDescriptor {
+                                    label: Some("Anime4K feature surface"),
+                                    size,
+                                    mip_level_count: 1,
+                                    sample_count: 1,
+                                    dimension: wgpu::TextureDimension::D2,
+                                    format: wgpu::TextureFormat::Rgba16Float,
+                                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                        | wgpu::TextureUsages::STORAGE_BINDING,
+                                    view_formats: &[],
+                                })
+                                .create_view(&wgpu::TextureViewDescriptor::default())
+                        })
+                        .collect(),
+                ));
+            }
+            let input_view = input.create_view(&wgpu::TextureViewDescriptor {
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let output_view = output.create_view(&wgpu::TextureViewDescriptor {
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let scratch = &self.scratch.as_ref().unwrap().1;
+            let views: Vec<_> = [&input_view, &output_view]
+                .into_iter()
+                .chain(scratch)
+                .collect();
+            let groups = self
+                .pipelines
+                .iter()
+                .zip(&self.sources)
+                .enumerate()
+                .map(|(index, ((_, layout), sources))| {
+                    let mut entries: Vec<_> = sources
+                        .iter()
+                        .map(|&(binding, slot)| texture_entry(binding, views[slot]))
+                        .collect();
+                    entries.push(texture_entry(
+                        index as u32 + 32,
+                        views[self.targets[index + 1]],
+                    ));
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout,
+                        entries: &entries,
+                    })
+                })
+                .collect();
+            self.bindings = Some(Bindings {
+                input: input.clone(),
+                output: output.clone(),
+                groups,
+            });
+        }
+        let groups = &self.bindings.as_ref().unwrap().groups;
+        for (index, ((pipeline, _), group)) in self.pipelines.iter().zip(groups).enumerate() {
+            let last = index + 1 == groups.len();
+            let dim = if last { output.size() } else { size };
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Anime4K CNN"),
+                timestamp_writes: super::engine::StageTimestamps::for_pass(
+                    timing,
+                    index == 0,
+                    last,
+                ),
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(
+                dim.width.div_ceil(WORKGROUP),
+                dim.height.div_ceil(WORKGROUP),
+                1,
+            );
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    pub(in crate::effects) fn test_device() -> (wgpu::Device, wgpu::Queue) {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .expect("native compute adapter");
+        eprintln!("Filter test adapter: {:?}", adapter.get_info());
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap()
+    }
+
+    pub(in crate::effects) fn test_surfaces(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bytes: &[u8],
+        (width, height): (u32, u32),
+        (out_width, out_height): (u32, u32),
+    ) -> (wgpu::Texture, wgpu::Texture) {
+        let input = surface(
+            device,
+            width,
+            height,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        queue.write_texture(
+            input.as_image_copy(),
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            input.size(),
+        );
+        let output = surface(
+            device,
+            out_width,
+            out_height,
+            wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        (input, output)
+    }
+
+    #[test]
+    #[ignore = "requires a native wgpu compute adapter"]
+    fn anime4k_variants_match_upstream_glsl() {
+        let (device, queue) = test_device();
+        let mut fields =
+            include_str!("../../../../../Assets/Effects/Anime4KOriginal/variants-parity.txt")
+                .split_whitespace();
+        let width: u32 = fields.next().unwrap().parse().unwrap();
+        let height: u32 = fields.next().unwrap().parse().unwrap();
+        let input = hex::decode(fields.next().unwrap()).unwrap();
+        assert_eq!(fields.clone().count(), VARIANTS.len());
+        for (index, expected) in fields.enumerate() {
+            let (filter, encoder, output) = crate::effects::gpu_checked(&device, || {
+                let mut filter = Anime4kVariant::new(&device, index)?;
+                let (source, output) = test_surfaces(
+                    &device,
+                    &queue,
+                    &input,
+                    (width, height),
+                    (width * filter.scale, height * filter.scale),
+                );
+                let mut encoder = device.create_command_encoder(&Default::default());
+                filter.encode(&device, &mut encoder, &source, &output, None)?;
+                Ok((filter, encoder, output))
+            })
+            .unwrap();
+            let actual = readback(&device, &queue, encoder, &output);
+            drop(filter);
+            let expected = hex::decode(expected).unwrap();
+            assert_eq!(actual.len(), expected.len());
+            let delta = actual
+                .iter()
+                .zip(expected)
+                .map(|(&a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            eprintln!("Anime4K variant {index}: max byte delta {delta}");
+            assert!(delta <= 1, "variant {index}, delta {delta}");
+        }
+    }
 
     const FIXTURES: &str = include_str!("../../../../../Assets/Effects/Anime4KOriginal/parity.txt");
 
-    fn surface(
+    pub(in crate::effects) fn surface(
         device: &wgpu::Device,
         width: u32,
         height: u32,
@@ -326,7 +627,7 @@ mod tests {
         })
     }
 
-    fn readback(
+    pub(in crate::effects) fn readback(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         mut encoder: wgpu::CommandEncoder,

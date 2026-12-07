@@ -6,14 +6,20 @@ const BLOCK: u32 = 8;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SCRATCH: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ClassicKind {
     Scale2x,
     Lanczos3,
+    Xbrz(u32),
+    Easu,
+    Rcas(f32),
+    Deband(f32),
+    SharpBilinear,
 }
 
 pub(super) struct ClassicFilter {
     direct: Pass,
+    kind: ClassicKind,
     lanczos: Option<SeparablePasses>,
     bound: Option<BoundTextures>,
 }
@@ -33,19 +39,50 @@ struct BoundTextures {
 
 impl ClassicFilter {
     pub(super) fn new(device: &wgpu::Device, kind: ClassicKind) -> Self {
-        let (label, source, entry) = match kind {
-            ClassicKind::Scale2x => ("shinki.emu.effect.scale2x", SCALE2X, "main"),
-            ClassicKind::Lanczos3 => ("shinki.emu.effect.lanczos3", LANCZOS3, "direct"),
+        let (label, source, entry, constants) = match kind {
+            ClassicKind::Scale2x => ("shinki.emu.effect.scale2x", SCALE2X, "main", vec![]),
+            ClassicKind::Lanczos3 => ("shinki.emu.effect.lanczos3", LANCZOS3, "direct", vec![]),
+            ClassicKind::Xbrz(scale) => (
+                "xbrz",
+                include_str!("../../../../../Assets/Effects/Builtin/xbrz.wgsl"),
+                "main",
+                vec![("scale", f64::from(scale))],
+            ),
+            ClassicKind::Easu => (
+                "fsr1_easu",
+                include_str!("../../../../../Assets/Effects/Builtin/fsr1_easu.wgsl"),
+                "main",
+                vec![],
+            ),
+            ClassicKind::Rcas(strength) => (
+                "fsr1_rcas",
+                include_str!("../../../../../Assets/Effects/Builtin/fsr1_rcas.wgsl"),
+                "main",
+                vec![("strength", f64::from(strength))],
+            ),
+            ClassicKind::Deband(strength) => (
+                "deband",
+                include_str!("../../../../../Assets/Effects/Builtin/deband.wgsl"),
+                "main",
+                vec![("strength", f64::from(strength))],
+            ),
+            ClassicKind::SharpBilinear => (
+                "sharp_bilinear",
+                include_str!("../../../../../Assets/Effects/Builtin/sharp_bilinear.wgsl"),
+                "main",
+                vec![],
+            ),
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         Self {
-            direct: Pass::new(device, &module, label, entry, COLOR),
+            kind,
+            direct: Pass::new(device, &module, label, entry, COLOR, &constants),
             lanczos: (kind == ClassicKind::Lanczos3).then(|| SeparablePasses {
-                first: Pass::new(device, &module, label, "first", SCRATCH),
-                last: Pass::new(device, &module, label, "finish", COLOR),
+                first: Pass::new(device, &module, label, "first", SCRATCH, &[]),
+                last: Pass::new(device, &module, label, "finish", COLOR, &[]),
                 scratch: None,
             }),
             bound: None,
@@ -112,10 +149,24 @@ impl ClassicFilter {
         let (iw, ih) = (input.width(), input.height());
         let (ow, oh) = (output.width(), output.height());
         let Some(lanczos) = &mut self.lanczos else {
-            if iw.checked_mul(2) != Some(ow) || ih.checked_mul(2) != Some(oh) {
+            let integer = match self.kind {
+                ClassicKind::Scale2x => Some(2),
+                ClassicKind::Xbrz(scale) => Some(scale),
+                _ => None,
+            };
+            if integer
+                .is_some_and(|s| iw.checked_mul(s) != Some(ow) || ih.checked_mul(s) != Some(oh))
+                || (matches!(self.kind, ClassicKind::Rcas(_) | ClassicKind::Deband(_))
+                    && input.size() != output.size())
+            {
                 return Err(FilterError::TextureDimensions);
             }
-            return Ok((None, self.direct.bind(device, input, output, input.size())));
+            let extent = if integer.is_some() {
+                input.size()
+            } else {
+                output.size()
+            };
+            return Ok((None, self.direct.bind(device, input, output, extent)));
         };
         if iw == ow || ih == oh {
             lanczos.scratch = None;
@@ -168,6 +219,7 @@ impl Pass {
         label: &'static str,
         entry: &'static str,
         format: wgpu::TextureFormat,
+        constants: &[(&str, f64)],
     ) -> Self {
         let entries = [
             wgpu::BindGroupLayoutEntry {
@@ -205,7 +257,10 @@ impl Pass {
             layout: Some(&pipeline_layout),
             module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
             cache: None,
         });
         Self { layout, pipeline }
@@ -275,6 +330,90 @@ impl BoundPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a native wgpu compute adapter"]
+    fn builtin_wgsl_filters_smoke() {
+        use crate::effects::{
+            anime4k_original::tests::{readback, test_device, test_surfaces},
+            gpu_checked,
+        };
+
+        let (device, queue) = test_device();
+        let run = |kind, input: &[u8], source_size, output_size| {
+            let (encoder, output) = gpu_checked(&device, || {
+                let (source, output) =
+                    test_surfaces(&device, &queue, input, source_size, output_size);
+                let mut encoder = device.create_command_encoder(&Default::default());
+                ClassicFilter::new(&device, kind).encode(
+                    &device,
+                    &mut encoder,
+                    &source,
+                    &output,
+                    None,
+                )?;
+                Ok((encoder, output))
+            })
+            .unwrap();
+            readback(&device, &queue, encoder, &output)
+        };
+
+        for (kind, size) in [
+            (ClassicKind::Xbrz(2), (6, 4)),
+            (ClassicKind::Xbrz(3), (9, 6)),
+            (ClassicKind::Xbrz(4), (12, 8)),
+            (ClassicKind::Easu, (7, 3)),
+            (ClassicKind::Rcas(1.0), (3, 2)),
+            (ClassicKind::Deband(1.0), (3, 2)),
+            (ClassicKind::SharpBilinear, (7, 3)),
+        ] {
+            let color = [123, 42, 81, 139];
+            let output = run(kind, &color.repeat(6), (3, 2), size);
+            assert_eq!(output, color.repeat((size.0 * size.1) as usize), "{kind:?}");
+        }
+
+        let opaque = [11, 90, 180, 255];
+        let transparent = [255, 0, 0, 0];
+        let edge = [opaque, transparent].concat();
+        let scaled = run(ClassicKind::SharpBilinear, &edge, (2, 1), (5, 1));
+        let expected = [opaque, opaque, [11, 90, 180, 128], [0; 4], [0; 4]].concat();
+        assert!(
+            scaled
+                .iter()
+                .zip(expected)
+                .all(|(&a, b)| a.abs_diff(b) <= 1)
+        );
+
+        let gradient = [96u8, 99, 99, 102, 105, 105, 108]
+            .map(|v| [v, v, v, 177])
+            .concat();
+        let debanded = run(ClassicKind::Deband(1.0), &gradient, (7, 1), (7, 1));
+        assert_ne!(debanded, gradient);
+        assert!(debanded.chunks_exact(4).all(|p| p[3] == 177));
+        let contrast = [90u8, 110, 125, 160, 190].map(|v| [v, v, v, 255]).concat();
+        assert_ne!(
+            run(ClassicKind::Rcas(1.0), &contrast, (5, 1), (5, 1)),
+            contrast
+        );
+        let diagonal: Vec<_> = (0..25)
+            .flat_map(|i| {
+                if i % 5 + i / 5 >= 5 {
+                    [255; 4]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        for scale in 2..=4 {
+            let side = 5 * scale;
+            let output = run(ClassicKind::Xbrz(scale), &diagonal, (5, 5), (side, side));
+            assert!(
+                output.chunks_exact(4).any(|p| p[0] > 0 && p[0] < 255),
+                "{scale}x"
+            );
+            assert!(output.chunks_exact(4).all(|p| p[3] == 255));
+        }
+    }
 
     type Pixel = [u8; 4];
     type Size = (u32, u32);
