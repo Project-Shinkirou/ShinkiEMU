@@ -1,5 +1,5 @@
 import {
-    MaterialPalette, MaterialText, MaterialTypography, ScrollView, IconButton, TextButton, TextField,
+    MaterialPalette, MaterialText, MaterialTypography, MaterialWindowAdapter, ScrollView, IconButton, TextButton, TextField,
 } from "@material";
 import { App, GameCard, Library, Store } from "../globals.slint";
 import { Icons } from "../icons.slint";
@@ -178,6 +178,7 @@ export component LibraryPage {
         }
     }
     changed searching => {
+        MaterialWindowAdapter.clear-tooltip();
         if root.searching {
             search.focus();
         } else {
@@ -185,6 +186,8 @@ export component LibraryPage {
             if root.shown { keys.focus(); }
         }
     }
+    changed detail-shown => { MaterialWindowAdapter.clear-tooltip(); }
+    changed filters-open => { MaterialWindowAdapter.clear-tooltip(); }
 
     keys := FocusScope {
         width: 100%;

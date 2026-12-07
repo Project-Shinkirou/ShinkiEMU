@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MaterialPalette } from "../styling/material_palette.slint";
+import { ToolTip } from "./tooltip.slint";
 
 export global MaterialWindowAdapter {
     in property <bool> disable_hover;
@@ -9,6 +10,49 @@ export global MaterialWindowAdapter {
     // platforms. Interactive components then reserve >= 48px hit targets;
     // with `false` every size stays at the upstream desktop value.
     in_out property <bool> touch;
+
+    // Window-level tooltip overlay (ShinkiEMU fix): Slint `z` only reorders
+    // direct siblings, so inline ToolTip children inside buttons get painted
+    // underneath later siblings (such as scrollable game grids) and clipped by
+    // ancestor `clip: true`. Lifting active tooltips to MaterialWindow ensures
+    // they always paint above page content and stay inside the window bounds.
+    in_out property <string> tooltip_text;
+    in_out property <length> tooltip_anchor_x;
+    in_out property <length> tooltip_anchor_y;
+    in_out property <length> tooltip_target_top;
+    in_out property <int> tooltip_token;
+    property <int> next_tooltip_token: 0;
+
+    public function show_tooltip(text: string, anchor_x: length, anchor_y: length, target_top: length) -> int {
+        self.next_tooltip_token += 1;
+        self.tooltip_token = self.next_tooltip_token;
+        self.tooltip_text = text;
+        self.tooltip_anchor_x = anchor_x;
+        self.tooltip_anchor_y = anchor_y;
+        self.tooltip_target_top = target_top;
+        return self.tooltip_token;
+    }
+
+    public function update_tooltip(token: int, text: string, anchor_x: length, anchor_y: length, target_top: length) {
+        if token != 0 && self.tooltip_token == token {
+            self.tooltip_text = text;
+            self.tooltip_anchor_x = anchor_x;
+            self.tooltip_anchor_y = anchor_y;
+            self.tooltip_target_top = target_top;
+        }
+    }
+
+    public function hide_tooltip(token: int) {
+        if token != 0 && self.tooltip_token == token {
+            self.tooltip_text = "";
+            self.tooltip_token = 0;
+        }
+    }
+
+    public function clear_tooltip() {
+        self.tooltip_text = "";
+        self.tooltip_token = 0;
+    }
 }
 
 export component MaterialWindow inherits Window {
@@ -18,5 +62,27 @@ export component MaterialWindow inherits Window {
 
     changed disable_hover => {
         MaterialWindowAdapter.disable_hover = root.disable_hover;
+        if root.disable_hover {
+            MaterialWindowAdapter.clear_tooltip();
+        }
+    }
+
+    @children
+
+    if MaterialWindowAdapter.tooltip_text != "" && !MaterialWindowAdapter.disable_hover : ToolTip {
+        property <length> margin: 8px;
+        property <length> below_y: MaterialWindowAdapter.tooltip_anchor_y;
+        property <length> above_y: MaterialWindowAdapter.tooltip_target_top - self.height - 6px;
+        width: min(200px, self.preferred-width);
+        height: self.preferred-height;
+        x: clamp(
+            MaterialWindowAdapter.tooltip_anchor_x - self.width / 2,
+            self.margin,
+            max(self.margin, root.width - self.width - self.margin),
+        );
+        y: self.below_y + self.height + self.margin <= root.height
+            ? max(self.margin, self.below_y)
+            : max(self.margin, self.above_y);
+        text: MaterialWindowAdapter.tooltip_text;
     }
 }
