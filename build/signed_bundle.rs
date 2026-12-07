@@ -91,10 +91,12 @@ impl Receipt {
 }
 
 impl Core {
+    #[allow(dead_code, reason = "used by Manager runtime and shinki-pack")]
     pub fn manifest(&self) -> String {
         format!("cores/{}/core.json", self.package_id)
     }
 
+    #[allow(dead_code, reason = "used by Manager runtime and shinki-pack")]
     pub fn check_runtime(&self, runtime: &RuntimeDescriptor, target: &str) -> Result<(), String> {
         runtime.validate().map_err(|error| error.to_string())?;
         if runtime.target != target {

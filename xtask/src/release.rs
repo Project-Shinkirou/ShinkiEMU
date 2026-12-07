@@ -161,7 +161,7 @@ pub(crate) fn prepare(
     }
     let root = id.root.join(target);
     let record_path = root.join("release.json");
-    let selection = bundled_cores.selection(target);
+    bundled_cores.ensure_supported(target)?;
     let device = crate::apple::ios_frameworks::device(target);
     let platform = if target.contains("android") {
         "android-universal".to_owned()
@@ -188,20 +188,7 @@ pub(crate) fn prepare(
         let staged = work.join("package");
         let package_dir =
             package::package(inv, target, "manager", version, &staged, bundled_cores)?;
-        let ios = crate::apple::ios_frameworks::target_supported(target)
-            .then(|| {
-                crate::apple::ios_frameworks::read_manifest(
-                    inv,
-                    &package_dir,
-                    target,
-                    version,
-                    &id.commit,
-                    selection,
-                )
-            })
-            .transpose()?;
         let archive = work.join(&filename);
-        let mut ohos = None;
         let mut android_signing = None;
         if device {
             fs::rename(
@@ -210,25 +197,23 @@ pub(crate) fn prepare(
                 )),
                 &archive,
             )?;
+            crate::apple::ios_frameworks::verify_archive(&archive, target, version, &id.commit)?;
+        } else if target.ends_with("ohos") {
+            let ohos_target = shinki_emu_build::ohos::Target::from_rust_target(target)
+                .context("OHOS target triple")?;
+            fs::rename(
+                package_dir.join(crate::ohos::hap_name(ohos_target, version)),
+                &archive,
+            )?;
+            crate::ohos::verify_archive(&archive, target, version, &id.commit)?;
         } else if extension != "zip" {
-            let (metadata, key) = if target.ends_with("ohos") {
-                ("ohos.json", "hap")
-            } else {
-                ("android.json", "apk")
-            };
-            let package: Value = serde_json::from_slice(&fs::read(package_dir.join(metadata))?)?;
-            let name = package[key].as_str().context("mobile package filename")?;
+            let package: Value =
+                serde_json::from_slice(&fs::read(package_dir.join("android.json"))?)?;
+            let name = package["apk"].as_str().context("mobile package filename")?;
             fs::copy(package_dir.join(name), &archive)?;
-            if key == "hap" {
-                ohos = Some(package);
-            } else {
-                android_signing = package["signing"].as_str().map(str::to_owned);
-            }
+            android_signing = package["signing"].as_str().map(str::to_owned);
         } else {
             package::zip_entries(&package::tree(&package_dir)?, &archive)?;
-        }
-        if let Some(manifest) = &ios {
-            manifest.verify_release_archive(&archive)?;
         }
         fs::remove_dir_all(&staged)?;
         let sha256 = package::sha256(&archive)?;
@@ -241,23 +226,6 @@ pub(crate) fn prepare(
         });
         if let Some(signing) = android_signing {
             record["android_signing"] = json!(signing);
-        }
-        if let Some(ios) = ios {
-            record["ios"] = serde_json::to_value(ios)?;
-        }
-        if let Some(ohos) = ohos {
-            if ohos["source_commit"] != id.commit
-                || ohos["version"] != version
-                || ohos["target"] != target
-                || ohos["sha256"] != sha256
-            {
-                bail!("signed HAP and OHOS package receipt disagree");
-            }
-            crate::ohos::verify_receipt_roster(inv, target, version, &id.commit, &ohos, selection)?;
-            crate::ohos::verify_release_archive(
-                inv, target, version, &id.commit, selection, &archive, &ohos,
-            )?;
-            record["ohos"] = ohos;
         }
         fs::write(
             work.join("release.json"),
@@ -321,31 +289,12 @@ fn verify_records(
         }
         let archive = verify_asset(&directory, &record["archive"])?;
         if ios {
-            let manifest: crate::apple::ios_frameworks::Manifest =
-                serde_json::from_value(record["ios"].clone())
-                    .context("iOS release requires the exact-head Framework manifest")?;
-            manifest.validate(
-                inv,
-                &t.triple,
-                id.version,
-                &id.commit,
-                bundled_cores.selection(&t.triple),
+            crate::apple::ios_frameworks::verify_archive(
+                &archive, &t.triple, id.version, &id.commit,
             )?;
-            manifest.verify_release_archive(&archive)?;
         }
         if t.platform == "ohos" {
-            if record["ohos"]["sha256"] != record["archive"]["sha256"] {
-                bail!("signed HAP and OHOS release receipt disagree");
-            }
-            crate::ohos::verify_release_archive(
-                inv,
-                &t.triple,
-                id.version,
-                &id.commit,
-                bundled_cores.selection(&t.triple),
-                &archive,
-                &record["ohos"],
-            )?;
+            crate::ohos::verify_archive(&archive, &t.triple, id.version, &id.commit)?;
         }
         if t.platform == "android" && record["android_signing"] != "release" {
             bail!("manager/{} requires a release-signed Android APK", t.triple);
@@ -434,30 +383,19 @@ mod tests {
             let dir = id.root.join(&target.triple);
             fs::create_dir(&dir).unwrap();
             let archive = dir.join("asset");
-            let ios = if target.platform == "ios" {
-                Some(
-                    crate::apple::ios_frameworks::tests::release_archive_fixture(
-                        &inv,
-                        &target.triple,
-                        id.version,
-                        &id.commit,
-                        crate::signed_bundle::Selection::None,
-                        &archive,
-                    ),
-                )
+            if target.platform == "ios" {
+                crate::apple::ios_frameworks::tests::release_archive_fixture(
+                    &target.triple,
+                    id.version,
+                    &id.commit,
+                    &archive,
+                );
+            } else if target.platform == "ohos" {
+                crate::ohos::tests::empty_release_fixture(&archive, id.version, &id.commit)
+                    .unwrap();
             } else {
                 fs::write(&archive, b"test release asset").unwrap();
-                None
-            };
-            let ohos = if target.platform == "ohos" {
-                fs::remove_file(&archive).unwrap();
-                Some(
-                    crate::ohos::tests::empty_release_fixture(&archive, id.version, &id.commit)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            }
             fs::write(
                 dir.join("release.json"),
                 serde_json::to_vec(&json!({
@@ -468,8 +406,6 @@ mod tests {
                     "bundled_cores": "none",
                     "source_commit": id.commit,
                     "android_signing": (target.platform == "android").then_some("release"),
-                    "ios": ios,
-                    "ohos": ohos,
                     "archive": {
                         "name": "asset",
                         "sha256": package::sha256(&archive).unwrap(),

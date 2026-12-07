@@ -42,8 +42,8 @@ jobs:
           if (!$scope) { $scope = 'all' }
           if ($scope -cnotin @('all', 'no-ios')) { throw 'Unknown release scope in the tag annotation.' }
           $bundledCores = (git for-each-ref --format='%(contents:trailers:key=Bundled-Cores,valueonly)' "refs/tags/$version" | Out-String).Trim()
-          if (!$bundledCores) { $bundledCores = 'configured' }
-          if ($bundledCores -cnotin @('configured', 'none')) { throw 'Unknown bundled core selection in the tag annotation.' }
+          if (!$bundledCores) { $bundledCores = 'none' }
+          if ($bundledCores -cne 'none') { throw 'Manager releases always ship 0-core base iOS/OHOS bundles; assemble cores via assemble-mobile.yml or shinki-pack.' }
           $identity = cargo xtask release --component manager --dry-run --version $version --scope $scope --bundled-cores $bundledCores | ConvertFrom-Json
           if ($identity.release_tag -cne $env:RELEASE_TAG -or $identity.source_commit -cne $sourceCommit) {
             throw 'Invalid Manager tag or source commit.'
@@ -176,8 +176,8 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup show
-      - name: Check out the reviewed private inputs for the same tag
-        if: matrix.target == 'aarch64-linux-android' || needs.select.outputs.bundled_cores == 'configured'
+      - name: Check out the reviewed private inputs for Android Java hosts
+        if: matrix.target == 'aarch64-linux-android'
         uses: actions/checkout@v7
         env:
           GIT_LFS_SKIP_SMUDGE: '1'
@@ -187,8 +187,8 @@ jobs:
           path: private-release-inputs
           ssh-key: ${{ secrets.MANAGER_RELEASE_INPUT_SSH_KEY }}
           persist-credentials: true
-      - name: Fetch and verify the exact target bundle
-        if: matrix.target == 'aarch64-linux-android' || needs.select.outputs.bundled_cores == 'configured'
+      - name: Fetch and verify the Android Java host bundle
+        if: matrix.target == 'aarch64-linux-android'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           git -C private-release-inputs lfs pull --include="$env:INPUT_BUNDLE" --exclude=""

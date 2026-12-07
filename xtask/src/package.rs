@@ -5,7 +5,7 @@ use crate::{
     dependencies,
 };
 use anyhow::{Context, Result, bail, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
@@ -258,30 +258,12 @@ pub fn zip_entries(entries: &[(PathBuf, String)], out: &Path) -> Result<()> {
         })?;
     Ok(())
 }
-#[derive(Debug, Serialize, Deserialize)]
+
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileRecord {
     pub path: String,
     pub sha256: String,
-}
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CorePackage {
-    pub schema: String,
-    pub plugin_id: String,
-    pub library: String,
-    pub version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub identity: Option<shinki_emu_metadata::CoreIdentity>,
-    #[serde(
-        default,
-        skip_serializing_if = "shinki_emu_metadata::CoreRecognition::is_empty"
-    )]
-    pub recognition: shinki_emu_metadata::CoreRecognition,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<shinki_emu_metadata::RuntimeDescriptor>,
-    pub abi: String,
-    pub files: Vec<FileRecord>,
 }
 
 pub(super) fn reject_overlap(source: &Path, out: &Path) -> Result<()> {
@@ -467,8 +449,8 @@ pub fn package(
 ) -> Result<PathBuf> {
     let resolved = crate::release::resolve_version(inv, component, version)?;
     inv.require_buildable("manager", target)?;
+    bundled_cores.ensure_supported(target)?;
     let version = resolved.as_str();
-    let selection = bundled_cores.selection(target);
     if target.contains("android") {
         return package_android(inv, target, version, out);
     }
@@ -476,7 +458,7 @@ pub fn package(
     let result = build::package_artifact(inv, target, component, version)?;
     reject_overlap(&result.library, out)?;
     if let Some(target) = shinki_emu_build::ohos::Target::from_rust_target(target) {
-        return crate::ohos::package(inv, target, &result, version, out, selection);
+        return crate::ohos::package(inv, target, &result, version, out);
     }
     atomic_directory(out, |stage| {
         let temp = tempfile::tempdir_in(stage)?;
@@ -506,15 +488,9 @@ pub fn package(
         drop(temp);
         fs::create_dir_all(stage.join("cores"))?;
         let instructions = if crate::apple::ios_frameworks::device(target) {
-            if selection.includes_cores() {
-                "Re-sign the IPA and all its embedded Frameworks with your own signing identity and provisioning profile before sideloading."
-            } else {
-                "This IPA contains no native cores. Re-sign the app with your own signing identity and provisioning profile before sideloading."
-            }
-        } else if ios && !selection.includes_cores() {
-            "ShinkiEMU iOS simulator app. This signed bundle contains no native cores."
+            "Base iOS IPA without native cores. Assemble cores with `shinki-pack assemble` and re-sign with your own signing identity and provisioning profile before sideloading."
         } else if ios {
-            "ShinkiEMU iOS simulator app. The signed cores are included in the app bundle."
+            "Base ShinkiEMU iOS simulator app without native cores. Assemble cores with `shinki-pack assemble`."
         } else {
             "Run shinki-emu-manager. Install cores from the Manager catalog."
         };
@@ -523,7 +499,7 @@ pub fn package(
             format!("# ShinkiEMU {version}\n\n{instructions}\n"),
         )?;
         if ios {
-            crate::apple::ios_frameworks::stage(inv, &result, stage, version, selection)?;
+            crate::apple::ios_frameworks::stage_base(&result, stage, version)?;
         }
         if target == "x86_64-unknown-linux-gnu" {
             let icon = crate::icon::Icon::new()?;
@@ -556,10 +532,6 @@ pub fn package(
                 "org.shinkirou.shinkiemu",
                 version,
             )?;
-            if ios {
-                let manifest = crate::apple::ios_frameworks::MANIFEST;
-                fs::copy(app.join(manifest), stage.join(manifest))?;
-            }
             if crate::apple::ios_frameworks::device(target) {
                 let payload_stage = tempfile::tempdir_in(stage)?;
                 let payload = payload_stage.path().join("Payload");

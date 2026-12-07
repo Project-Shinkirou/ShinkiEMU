@@ -13,10 +13,6 @@ struct Report<'a> {
     status: &'static str,
     reason: Option<String>,
     artifact: Option<std::path::PathBuf>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ios: Option<crate::apple::ios_frameworks::Manifest>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ohos: Option<serde_json::Value>,
 }
 pub fn run(
     inv: &Inventory,
@@ -40,8 +36,6 @@ pub fn run(
         status: "blocked",
         reason: blocked.clone(),
         artifact: None,
-        ios: None,
-        ohos: None,
     };
     let result = if blocked.is_some() {
         Ok(())
@@ -61,58 +55,30 @@ pub fn run(
             }
             let out = inv.root.join(".work/ci").join(target).join(component);
             let staged = package::package(inv, target, component, &version, &out, bundled_cores)?;
-            let selection = bundled_cores.selection(target);
-            if ios_frameworks::target_supported(target) {
-                report.ios = Some(ios_frameworks::read_manifest(
-                    inv,
-                    &staged,
-                    target,
-                    &version,
-                    &build::source_commit(inv)?,
-                    selection,
-                )?);
-            }
+            let commit = build::source_commit(inv)?;
             report.status = "built";
-            if target.ends_with("android") || target.ends_with("ohos") {
-                let (file, key) = if target.ends_with("android") {
-                    ("android.json", "apk")
-                } else {
-                    ("ohos.json", "hap")
-                };
+            if target.ends_with("android") {
                 let record: serde_json::Value =
-                    serde_json::from_slice(&fs::read(staged.join(file))?)?;
-                let name = record[key].as_str().context("mobile package filename")?;
+                    serde_json::from_slice(&fs::read(staged.join("android.json"))?)?;
+                let name = record["apk"].as_str().context("mobile package filename")?;
                 package::portable(name)?;
                 report.artifact = Some(staged.join(name));
-                if key == "hap" {
-                    let path = report
-                        .artifact
-                        .as_deref()
-                        .context("missing HAP package artifact")?;
-                    let commit = build::source_commit(inv)?;
-                    anyhow::ensure!(
-                        record["sha256"] == package::sha256(path)?,
-                        "signed HAP and CI receipt disagree"
-                    );
-                    crate::ohos::verify_release_archive(
-                        inv, target, &version, &commit, selection, path, &record,
-                    )?;
-                    report.ohos = Some(record);
-                }
+            } else if target.ends_with("ohos") {
+                let ohos_target = shinki_emu_build::ohos::Target::from_rust_target(target)
+                    .context("OHOS target triple")?;
+                let path = staged.join(crate::ohos::hap_name(ohos_target, &version));
+                crate::ohos::verify_archive(&path, target, &version, &commit)?;
+                report.artifact = Some(path);
             } else {
-                report.artifact = Some(if ios_frameworks::device(target) {
+                let path = if ios_frameworks::device(target) {
                     staged.join(ios_frameworks::device_filename(target, &version))
                 } else {
                     archive_package(&staged, &out)?
-                });
-            }
-            if let Some(manifest) = &report.ios {
-                manifest.verify_release_archive(
-                    report
-                        .artifact
-                        .as_deref()
-                        .context("missing iOS package artifact")?,
-                )?;
+                };
+                if ios_frameworks::target_supported(target) {
+                    ios_frameworks::verify_archive(&path, target, &version, &commit)?;
+                }
+                report.artifact = Some(path);
             }
             Ok(())
         })()
@@ -121,8 +87,6 @@ pub fn run(
         report.status = "failed";
         report.reason = Some(format!("{e:#}"));
         report.artifact = None;
-        report.ios = None;
-        report.ohos = None;
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;

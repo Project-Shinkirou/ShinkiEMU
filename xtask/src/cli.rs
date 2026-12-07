@@ -24,22 +24,23 @@ pub struct Selection {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum BundledCores {
-    /// Require the configured iOS/OHOS core inputs.
-    #[default]
+    /// Legacy alias: iOS/OHOS core assembly is now performed by `shinki-pack assemble`.
     Configured,
-    /// Package iOS/OHOS without native cores; other targets are unchanged.
+    /// Package iOS/OHOS as a 0-core base bundle ready for `shinki-pack assemble`.
+    #[default]
     None,
 }
 
 impl BundledCores {
-    pub fn selection(self, target: &str) -> crate::signed_bundle::Selection {
-        if self == Self::None
+    pub fn ensure_supported(self, target: &str) -> anyhow::Result<()> {
+        if self == Self::Configured
             && (crate::apple::ios_frameworks::target_supported(target) || target.ends_with("-ohos"))
         {
-            crate::signed_bundle::Selection::None
-        } else {
-            crate::signed_bundle::Selection::Configured
+            anyhow::bail!(
+                "iOS/OHOS native core assembly moved to `shinki-pack assemble`; build the base package with `--bundled-cores none`"
+            );
         }
+        Ok(())
     }
 
     pub fn name(self) -> &'static str {
@@ -86,7 +87,7 @@ pub enum Command {
         version: String,
         #[arg(long)]
         out: PathBuf,
-        #[arg(long, value_enum, default_value = "configured")]
+        #[arg(long, value_enum, default_value = "none")]
         bundled_cores: BundledCores,
     },
     /// Plan, prepare or verify Manager packages for the tag release workflow.
@@ -107,7 +108,7 @@ pub enum Command {
         /// Print the release version and targets without building.
         #[arg(long)]
         dry_run: bool,
-        #[arg(long, value_enum, default_value = "configured")]
+        #[arg(long, value_enum, default_value = "none")]
         bundled_cores: BundledCores,
     },
     Metadata {
@@ -122,7 +123,7 @@ pub enum Command {
         component: String,
         #[arg(long)]
         report: PathBuf,
-        #[arg(long, value_enum, default_value = "configured")]
+        #[arg(long, value_enum, default_value = "none")]
         bundled_cores: BundledCores,
     },
 }
