@@ -7821,7 +7821,7 @@ dependencies = [
 
 [[package]]
 name = "shinki-emu-manager"
-version = "0.1.2"
+version = "0.3.0"
 dependencies = [
  "android-activity 0.6.1",
  "bytes",
@@ -7976,7 +7976,6 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "crc32fast",
- "dunce",
  "encoding_rs",
  "flate2",
  "hex",
