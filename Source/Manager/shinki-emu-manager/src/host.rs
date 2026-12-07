@@ -640,6 +640,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let choices = Platform::CURRENT.choices();
         settings.set_graphics_backend_dx12(choices.contains(&"dx12"));
         settings.set_graphics_backend_vulkan(choices.contains(&"vulkan"));
+        settings.set_graphics_backend_gl(choices.contains(&"gl"));
         #[cfg(target_env = "ohos")]
         settings.set_graphics_backend_software_choice(choices.contains(&"software"));
         settings.set_graphics_backend_can_restart(cfg!(any(

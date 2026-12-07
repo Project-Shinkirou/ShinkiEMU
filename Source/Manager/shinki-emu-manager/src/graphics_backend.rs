@@ -17,7 +17,8 @@ impl Platform {
     pub(super) fn choices(self) -> &'static [&'static str] {
         match self.0 {
             "windows" => &[AUTO, "dx12", "vulkan"],
-            "linux" | "android" => &[AUTO, "vulkan", "gl"],
+            "linux" => &[AUTO, "vulkan", "gl"],
+            "android" => &[AUTO, "vulkan"],
             "ohos" => &[AUTO, "software"],
             _ => &[AUTO],
         }
@@ -29,7 +30,7 @@ impl Platform {
         match choice {
             "dx12" => (B::DX12, false),
             "vulkan" => (B::VULKAN, false),
-            "gl" => (B::GL, false),
+            "gl" if self.0 == "linux" => (B::GL, false),
             _ => match self.0 {
                 "windows" => (B::DX12, true),
                 "linux" | "android" => (B::VULKAN, true),
@@ -136,7 +137,7 @@ mod tests {
         for (os, backend, fallback, choices) in [
             ("windows", B::DX12, true, &["auto", "dx12", "vulkan"][..]),
             ("linux", B::VULKAN, true, &["auto", "vulkan", "gl"][..]),
-            ("android", B::VULKAN, true, &["auto", "vulkan", "gl"][..]),
+            ("android", B::VULKAN, true, &["auto", "vulkan"][..]),
             ("macos", B::METAL, false, &["auto"][..]),
             ("ios", B::METAL, false, &["auto"][..]),
         ] {
@@ -147,7 +148,24 @@ mod tests {
         assert_eq!(Platform("ohos").choices(), [AUTO, "software"]);
         assert_eq!(Platform("windows").backends("vulkan"), (B::VULKAN, false));
         assert_eq!(Platform("linux").backends("gl"), (B::GL, false));
+        assert_eq!(Platform("android").backends("gl"), (B::VULKAN, true));
         assert_eq!(Platform("windows").backends("dx12"), (B::DX12, false));
+    }
+
+    #[test]
+    fn android_uses_auto_for_a_persisted_gl_choice() {
+        let mut library = Library::in_memory().unwrap();
+        save(&mut library, "gl").unwrap();
+        let platform = Platform("android");
+        assert!(!platform.choices().contains(&"gl"));
+        let launch = Launch::begin(Some(&mut library), platform, false).unwrap();
+        assert_eq!(launch.choice, AUTO);
+        assert!(!launch.armed);
+        #[cfg(not(target_env = "ohos"))]
+        assert_eq!(
+            launch.backends(platform, wgpu::Backends::GL),
+            (wgpu::Backends::VULKAN, true)
+        );
     }
 
     #[test]

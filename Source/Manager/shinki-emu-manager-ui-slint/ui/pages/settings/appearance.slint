@@ -146,10 +146,13 @@ export component AppearanceSection inherits PageScroll {
                     { id: "auto", label: @tr("自动（推荐）") },
                     { id: "dx12", label: "DirectX 12" },
                     { id: "vulkan", label: "Vulkan" },
-                ] : [
+                ] : Settings.graphics-backend-gl ? [
                     { id: "auto", label: @tr("自动（推荐）") },
                     { id: "vulkan", label: "Vulkan" },
                     { id: "gl", label: "OpenGL" },
+                ] : [
+                    { id: "auto", label: @tr("自动（推荐）") },
+                    { id: "vulkan", label: "Vulkan" },
                 ];
                 selected(id) => { Settings.graphics-backend-changed(id); }
             }
