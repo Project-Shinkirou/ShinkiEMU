@@ -1,7 +1,7 @@
 //! Typed startup configuration. Empty game ID denotes core defaults.
 use crate::model::{ConfigEntry, ConfigField, ConfigValue, resolve_config};
 use crate::{Library, LibraryError};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 /// Retired values pruned from stored layers are returned alongside resolved values.
@@ -26,21 +26,22 @@ impl Library {
         game_id: &str,
         schema: &[ConfigField],
     ) -> Result<FamilyConfiguration, LibraryError> {
-        let transaction = self.connection.unchecked_transaction()?;
-        let (mut values, mut retired) =
-            read_family_configuration(&transaction, plugin_id, "", schema)?;
-        if !game_id.is_empty() {
-            let (overrides, retired_overrides) =
-                read_family_configuration(&transaction, plugin_id, game_id, schema)?;
-            retired.extend(retired_overrides);
-            for entry in overrides {
-                values.retain(|value| value.id != entry.id);
-                values.push(entry);
+        crate::library::with_library_savepoint(&self.connection, |connection| {
+            let (mut values, mut retired) =
+                read_family_configuration(connection, plugin_id, "", schema)?;
+            if !game_id.is_empty() {
+                let (overrides, retired_overrides) =
+                    read_family_configuration(connection, plugin_id, game_id, schema)?;
+                retired.extend(retired_overrides);
+                for entry in overrides {
+                    values.retain(|value| value.id != entry.id);
+                    values.push(entry);
+                }
             }
-        }
-        let values = resolve_config(schema, &values).map_err(LibraryError::FamilyConfiguration)?;
-        transaction.commit()?;
-        Ok(FamilyConfiguration { values, retired })
+            let values =
+                resolve_config(schema, &values).map_err(LibraryError::FamilyConfiguration)?;
+            Ok(FamilyConfiguration { values, retired })
+        })
     }
 
     fn read_family_configuration(
@@ -154,14 +155,14 @@ impl Library {
         resolve_config(schema, values).map_err(LibraryError::FamilyConfiguration)?;
         let configuration =
             serde_json::to_string(values).map_err(|_| LibraryError::Serialization)?;
-        let transaction = self.connection.transaction()?;
-        crate::library::write_game_emulator(&transaction, game_id, engine_id, &settings)?;
-        write_configuration(&transaction, emulator_id, game_id, &configuration)?;
-        transaction.execute(
+        let savepoint = self.connection.savepoint()?;
+        crate::library::write_game_emulator(&savepoint, game_id, engine_id, &settings)?;
+        write_configuration(&savepoint, emulator_id, game_id, &configuration)?;
+        savepoint.execute(
             "DELETE FROM app_state WHERE key=?1",
             [format!("pending-patch-configuration:{game_id}")],
         )?;
-        transaction.commit()?;
+        savepoint.commit()?;
         Ok(())
     }
 
@@ -176,24 +177,24 @@ impl Library {
     ) -> Result<(), LibraryError> {
         let settings = self.prepare_game_emulator(game_id, engine_id, emulator_id)?;
         let raw = serde_json::to_string(configuration).map_err(|_| LibraryError::Serialization)?;
-        let transaction = self.connection.transaction()?;
-        crate::library::write_game_emulator(&transaction, game_id, engine_id, &settings)?;
-        transaction.execute(
+        let savepoint = self.connection.savepoint()?;
+        crate::library::write_game_emulator(&savepoint, game_id, engine_id, &settings)?;
+        savepoint.execute(
             "INSERT INTO app_state(key,value_json) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
             params![format!("pending-patch-configuration:{game_id}"), raw],
         )?;
-        transaction.commit()?;
+        savepoint.commit()?;
         Ok(())
     }
 }
 
 fn read_family_configuration(
-    transaction: &Transaction<'_>,
+    connection: &Connection,
     plugin_id: &str,
     game_id: &str,
     schema: &[ConfigField],
 ) -> Result<(Vec<ConfigEntry>, Vec<RetiredConfigEntry>), LibraryError> {
-    let raw: Option<String> = transaction
+    let raw: Option<String> = connection
         .query_row(
             "SELECT values_json FROM family_configuration WHERE plugin_id=?1 AND game_id=?2",
             params![plugin_id, game_id],
@@ -228,13 +229,13 @@ fn read_family_configuration(
     resolve_config(schema, &known).map_err(LibraryError::FamilyConfiguration)?;
     if !retired.is_empty() {
         if known.is_empty() {
-            transaction.execute(
+            connection.execute(
                 "DELETE FROM family_configuration WHERE plugin_id=?1 AND game_id=?2",
                 params![plugin_id, game_id],
             )?;
         } else {
             let raw = serde_json::to_string(&known).map_err(|_| LibraryError::Serialization)?;
-            write_configuration(transaction, plugin_id, game_id, &raw)?;
+            write_configuration(connection, plugin_id, game_id, &raw)?;
         }
     }
     Ok((known, retired))
@@ -534,6 +535,76 @@ mod tests {
             step: None,
             unit: String::new(),
         }]
+    }
+
+    #[test]
+    fn patch_configuration_participates_in_library_batch() {
+        let mut library = Library::in_memory().unwrap();
+        let schema = patch_fixture(&mut library);
+        let pending = std::collections::BTreeMap::from([("script_encoding".into(), "gbk".into())]);
+        let values = vec![ConfigEntry {
+            id: "script_encoding".into(),
+            value: ConfigValue::Enum("gbk".into()),
+        }];
+
+        for commit in [false, true] {
+            library.begin_batch().unwrap();
+            library
+                .defer_patch_configuration("source", "new.engine", "new.emulator", &pending)
+                .unwrap();
+            library
+                .defer_patch_configuration("output", "new.engine", "new.emulator", &pending)
+                .unwrap();
+            library
+                .apply_patch_profile("output", "new.engine", "new.emulator", &schema, &values)
+                .unwrap();
+            assert_eq!(
+                library
+                    .family_configuration("new.emulator", "output", &schema)
+                    .unwrap()
+                    .values,
+                values
+            );
+            if commit {
+                library.commit_batch().unwrap();
+            } else {
+                library.rollback_batch().unwrap();
+            }
+
+            assert_eq!(
+                library
+                    .game("output")
+                    .unwrap()
+                    .unwrap()
+                    .family_id
+                    .as_deref(),
+                Some(if commit { "new.engine" } else { "old.engine" })
+            );
+            assert_eq!(
+                library
+                    .app_state("pending-patch-configuration:source")
+                    .unwrap(),
+                commit.then_some(pending.clone())
+            );
+            assert_eq!(
+                library
+                    .app_state::<serde_json::Value>("pending-patch-configuration:output")
+                    .unwrap(),
+                None
+            );
+            assert_eq!(
+                library
+                    .family_configuration("new.emulator", "output", &schema)
+                    .unwrap()
+                    .values[0]
+                    .value,
+                if commit {
+                    values[0].value.clone()
+                } else {
+                    schema[0].default.clone()
+                }
+            );
+        }
     }
 
     #[test]

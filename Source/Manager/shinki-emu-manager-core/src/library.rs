@@ -364,14 +364,14 @@ impl Library {
 
     pub fn remove_game(&mut self, game_id: &str) -> Result<bool, LibraryError> {
         validate_id(game_id)?;
-        let transaction = self.connection.transaction()?;
-        transaction.execute(
+        let savepoint = self.connection.savepoint()?;
+        savepoint.execute(
             "DELETE FROM family_configuration WHERE game_id=?1",
             [game_id],
         )?;
         let removed =
-            transaction.execute("DELETE FROM library_game WHERE game_id=?1", [game_id])? > 0;
-        transaction.commit()?;
+            savepoint.execute("DELETE FROM library_game WHERE game_id=?1", [game_id])? > 0;
+        savepoint.commit()?;
         Ok(removed)
     }
 
@@ -436,27 +436,45 @@ impl Library {
         emulator_id: &str,
     ) -> Result<(), LibraryError> {
         let encoded = self.prepare_game_emulator(game_id, engine_id, emulator_id)?;
-        let transaction = self.connection.transaction()?;
-        write_game_emulator(&transaction, game_id, engine_id, &encoded)?;
-        transaction.commit()?;
+        let savepoint = self.connection.savepoint()?;
+        write_game_emulator(&savepoint, game_id, engine_id, &encoded)?;
+        savepoint.commit()?;
         Ok(())
     }
 }
 
+// Preserve a shared Library borrow while using a nested SQL scope.
+pub(crate) fn with_library_savepoint<T>(
+    connection: &Connection,
+    operation: impl FnOnce(&Connection) -> Result<T, LibraryError>,
+) -> Result<T, LibraryError> {
+    connection.execute_batch("SAVEPOINT shinki_library")?;
+    let result = operation(connection).and_then(|value| {
+        connection.execute_batch("RELEASE SAVEPOINT shinki_library")?;
+        Ok(value)
+    });
+    if result.is_err() {
+        connection.execute_batch(
+            "ROLLBACK TO SAVEPOINT shinki_library; RELEASE SAVEPOINT shinki_library",
+        )?;
+    }
+    result
+}
+
 pub(crate) fn write_game_emulator(
-    transaction: &rusqlite::Transaction<'_>,
+    connection: &Connection,
     game_id: &str,
     engine_id: &str,
     encoded: &str,
 ) -> Result<(), LibraryError> {
-    if transaction.execute(
+    if connection.execute(
         "UPDATE library_game SET family_id=?2 WHERE game_id=?1",
         params![game_id, engine_id],
     )? == 0
     {
         return Err(LibraryError::GameNotFound);
     }
-    transaction.execute(
+    connection.execute(
         "INSERT INTO game_settings(game_id, settings_json) VALUES(?1, ?2)
          ON CONFLICT(game_id) DO UPDATE SET settings_json=excluded.settings_json",
         params![game_id, encoded],

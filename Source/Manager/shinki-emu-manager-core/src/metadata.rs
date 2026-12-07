@@ -119,29 +119,29 @@ impl Library {
                 }
             }
         }
-        let transaction = self.connection.transaction()?;
+        let savepoint = self.connection.savepoint()?;
         if replace_existing {
-            clear_metadata_records(&transaction, game_id)?;
+            clear_metadata_records(&savepoint, game_id)?;
         }
         if reset_release {
-            transaction.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
+            savepoint.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
         }
         for (identity, snapshot) in records {
-            write_identity(&transaction, identity)?;
+            write_identity(&savepoint, identity)?;
             if let Some(snapshot) = snapshot {
-                write_snapshot(&transaction, snapshot)?;
+                write_snapshot(&savepoint, snapshot)?;
             }
         }
-        transaction.commit()?;
+        savepoint.commit()?;
         Ok(())
     }
 
     pub fn clear_work_association(&mut self, game_id: &str) -> Result<(), LibraryError> {
         crate::library::validate_id(game_id)?;
-        let transaction = self.connection.transaction()?;
-        clear_metadata_records(&transaction, game_id)?;
-        transaction.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
-        transaction.commit()?;
+        let savepoint = self.connection.savepoint()?;
+        clear_metadata_records(&savepoint, game_id)?;
+        savepoint.execute("DELETE FROM game_release WHERE game_id=?1", [game_id])?;
+        savepoint.commit()?;
         Ok(())
     }
 
@@ -195,8 +195,8 @@ impl Library {
         if self.game(target_game_id)?.is_none() {
             return Err(LibraryError::GameNotFound);
         }
-        let transaction = self.connection.transaction()?;
-        let source: Option<String> = transaction
+        let savepoint = self.connection.savepoint()?;
+        let source: Option<String> = savepoint
             .query_row(
                 "SELECT remote_id FROM external_identity WHERE game_id=?1 AND provider=?2",
                 rusqlite::params![source_game_id, provider],
@@ -206,14 +206,14 @@ impl Library {
         let Some(remote_id) = source else {
             return Ok(false);
         };
-        let previous: Option<String> = transaction
+        let previous: Option<String> = savepoint
             .query_row(
                 "SELECT remote_id FROM external_identity WHERE game_id=?1 AND provider=?2",
                 rusqlite::params![target_game_id, provider],
                 |row| row.get(0),
             )
             .optional()?;
-        transaction.execute(
+        savepoint.execute(
             "INSERT INTO external_identity(
                 game_id, provider, remote_id, provenance, linked_at_unix_ms)
              VALUES(?1, ?2, ?3, 'inherited', ?4)
@@ -223,11 +223,11 @@ impl Library {
                 linked_at_unix_ms=excluded.linked_at_unix_ms",
             rusqlite::params![target_game_id, provider, remote_id, linked_at_unix_ms],
         )?;
-        transaction.execute(
+        savepoint.execute(
             "DELETE FROM metadata_snapshot WHERE game_id=?1 AND provider=?2",
             rusqlite::params![target_game_id, provider],
         )?;
-        transaction.execute(
+        savepoint.execute(
             "INSERT INTO metadata_snapshot(
                 game_id, provider, remote_id, metadata_json, fetched_at_unix_ms, state)
              SELECT ?1, provider, remote_id, metadata_json, fetched_at_unix_ms, state
@@ -236,12 +236,12 @@ impl Library {
             rusqlite::params![target_game_id, source_game_id, provider, remote_id],
         )?;
         if provider == VNDB_PROVIDER && previous.as_deref() != Some(remote_id.as_str()) {
-            transaction.execute(
+            savepoint.execute(
                 "DELETE FROM game_release WHERE game_id=?1",
                 [target_game_id],
             )?;
         }
-        transaction.commit()?;
+        savepoint.commit()?;
         Ok(true)
     }
 

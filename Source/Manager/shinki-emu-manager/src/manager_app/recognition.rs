@@ -79,6 +79,30 @@ pub(super) struct RuntimeInventory {
 }
 
 impl RuntimeInventory {
+    #[cfg(test)]
+    pub(super) fn test_core(plugin_id: &str, family_id: &str) -> Self {
+        let package = InstalledCore {
+            package_id: plugin_id.into(),
+            runtime: RuntimeDescriptor {
+                display_name: "Test core".into(),
+                target: String::new(),
+                android_context: shinki_emu_metadata::AndroidContext::Optional,
+                implementations: vec![CoreImplementation {
+                    plugin_id: plugin_id.into(),
+                    family_id: family_id.into(),
+                }],
+            },
+            version: "1.0.0".into(),
+            identity: None,
+            library: PathBuf::new(),
+            standalone: None,
+        };
+        Self {
+            packages: BTreeMap::from([(plugin_id.into(), package)]),
+            implementations: BTreeMap::from([(plugin_id.into(), (plugin_id.into(), 0))]),
+        }
+    }
+
     pub(super) fn packages(&self) -> &BTreeMap<String, InstalledCore> {
         &self.packages
     }

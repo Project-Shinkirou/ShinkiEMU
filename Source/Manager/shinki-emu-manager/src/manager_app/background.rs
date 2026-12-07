@@ -880,126 +880,77 @@ impl ShinkiEmuManagerController {
         }
         let mut imported = BTreeSet::new();
         let mut added = 0;
-        let batch_started = report.games.len() > 1 && self.library.begin_batch().is_ok();
-        let loop_result: Result<(), String> = (|| {
-        for result in report.games {
-            let mut ids = result.game_ids;
-            let profile = result.patch_profile.transpose()?;
-            if let Some(expected) = automatic {
-                let profile = profile
-                    .as_ref()
-                    .ok_or("SHINKI_EMU_PATCH_INTEGRITY: completed output receipt is missing")?;
-                if expected.profile.plugin_id != profile.plugin_id
-                    || expected.profile.configuration != profile.configuration
-                    || expected.profile.required_capabilities != profile.required_capabilities
-                {
-                    return Err(
-                        "SHINKI_EMU_PATCH_INTEGRITY: output receipt changed before import".into(),
-                    );
-                }
-            }
-            if profile.is_some() && ids.len() > 1 {
-                return Err("SHINKI_EMU_LIBRARY_INVALID_LOCATION: patch output has ambiguous library aliases".into());
-            }
-            if result.detections.is_empty() {
-                if profile.is_some() {
-                    return Err("SHINKI_EMU_EMULATOR_SELECTION_INVALID: patch output has no supported emulator".into());
-                }
-                for id in ids {
-                    #[cfg(target_os = "android")]
-                    if let Some(saf) = &result.saf {
-                        if let Some(path) = &saf.local_path {
-                            self.saf_paths.insert(id.clone(), path.clone());
-                        } else {
-                            self.saf_paths.remove(&id);
-                        }
-                    }
-                    self.set_recognition(&id, Vec::new())?;
-                }
-                continue;
-            }
-            let mut choices = Vec::new();
-            let selected = if let Some(profile) = &profile {
-                choices = recognition::choices(self.registry.installed(), &result.detections);
-                Some(self.select_import_profile(&choices, profile)?)
-            } else {
-                None
-            };
-            if ids.is_empty() {
-                let game = scanned_game(
-                    &result.path,
-                    #[cfg(target_os = "android")]
-                    result.saf.as_ref(),
-                )?;
-                #[cfg(any(
-                    windows,
-                    target_os = "macos",
-                    all(target_os = "linux", not(target_env = "ohos"))
-                ))]
-                let game = if let Some(volume) = optical {
-                    self.bind_scanned_optical_game(game, volume, &result.path)?
-                } else {
-                    game
-                };
+        let mut warnings = 0;
+        let mut batch_previous = BTreeMap::new();
+        self.library
+            .begin_batch()
+            .map_err(|error| error.to_string())?;
+        let loop_result = (|| {
+            for result in report.games {
+                let path = result.path.clone();
+                let mut previous = BTreeMap::new();
                 self.library
-                    .add_game(&game)
+                    .begin_batch()
                     .map_err(|error| error.to_string())?;
-                ids.push(game.game_id);
-                added += 1;
-            }
-            for id in ids {
-                if automatic
-                    .is_some_and(|expected| expected.source_game_id == id && !expected.in_place)
-                {
-                    return Err(
-                        "SHINKI_EMU_PATCH_INTEGRITY: output import would modify source game".into(),
-                    );
-                }
-                #[cfg(target_os = "android")]
-                if let Some(saf) = &result.saf {
-                    // Keep the game ID/settings but remember a currently usable grant.
-                    let mut game = self.game(&id)?;
-                    if let Some(uri) = result.path.to_str().filter(|uri| *uri != game.location) {
-                        game.location = uri.into();
+                let outcome = self
+                    .import_scanned_game(
+                        result,
+                        automatic,
+                        #[cfg(any(
+                            windows,
+                            target_os = "macos",
+                            all(target_os = "linux", not(target_env = "ohos"))
+                        ))]
+                        optical,
+                        &mut warnings,
+                        &mut previous,
+                    )
+                    .and_then(|game| {
                         self.library
-                            .add_game(&game)
+                            .commit_batch()
                             .map_err(|error| error.to_string())?;
+                        Ok(game)
+                    });
+                match outcome {
+                    Ok((ids, was_added)) => {
+                        for (id, state) in previous {
+                            batch_previous.entry(id).or_insert(state);
+                        }
+                        imported.extend(ids);
+                        added += usize::from(was_added);
                     }
-                    if let Some(path) = &saf.local_path {
-                        self.saf_paths.insert(id.clone(), path.clone());
-                    } else {
-                        self.saf_paths.remove(&id);
+                    Err(error) => {
+                        let rollback = self.library.rollback_batch();
+                        for (id, state) in previous {
+                            state.restore(self, &id);
+                        }
+                        rollback.map_err(|error| error.to_string())?;
+                        if automatic.is_some() {
+                            return Err(error);
+                        }
+                        warnings += 1;
+                        tracing::warn!(event = "shinki.emu.manager.scan_game_failed", path = %path.display(), %error);
                     }
                 }
-                self.set_recognition(&id, result.detections.clone())?;
-                if let Some((profile, selected)) = profile.as_ref().zip(selected.as_ref()) {
-                    self.apply_import_profile(
-                        &id,
-                        std::mem::take(&mut choices),
-                        *selected,
-                        profile,
-                    )?;
-                    if let Some(expected) = automatic
-                        && !expected.in_place
-                    {
-                        self.inherit_source_work(&expected.source_game_id, &id)?;
-                    }
-                }
-                imported.insert(id);
             }
-        }
-        Ok(())
+            self.library
+                .commit_batch()
+                .map_err(|error| error.to_string())
         })();
-        if batch_started {
-            if loop_result.is_ok() {
-                self.library
-                    .commit_batch()
-                    .map_err(|error| error.to_string())?;
-            } else {
-                let _ = self.library.rollback_batch();
+        if loop_result.is_err() {
+            let _ = self.library.rollback_batch();
+            for (id, state) in batch_previous {
+                state.restore(self, &id);
             }
         }
         loop_result?;
+        if warnings > 0 {
+            tracing::warn!(
+                event = "shinki.emu.manager.scan_import_warnings",
+                warnings,
+                added
+            );
+        }
         #[cfg(any(
             windows,
             target_os = "macos",
@@ -1036,5 +987,324 @@ impl ShinkiEmuManagerController {
             self.selected_case_id = self.first_visible_game()?;
         }
         Ok(added)
+    }
+
+    fn import_scanned_game(
+        &mut self,
+        result: probe_worker::GameProbe,
+        automatic: Option<&file_patch::PendingImport>,
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        optical: Option<&OpticalVolume>,
+        warnings: &mut usize,
+        previous: &mut BTreeMap<String, ScanProbeState>,
+    ) -> Result<(Vec<String>, bool), String> {
+        let mut ids = result.game_ids;
+        let mut warn_profile = |error: &str| {
+            *warnings += 1;
+            tracing::warn!(event = "shinki.emu.manager.scan_patch_profile_skipped", path = %result.path.display(), %error);
+        };
+        let mut profile = match result.patch_profile.transpose() {
+            Err(error) if automatic.is_none() => {
+                warn_profile(&error);
+                None
+            }
+            result => result?,
+        };
+        if let Some(expected) = automatic {
+            let profile = profile
+                .as_ref()
+                .ok_or("SHINKI_EMU_PATCH_INTEGRITY: completed output receipt is missing")?;
+            if expected.profile.plugin_id != profile.plugin_id
+                || expected.profile.configuration != profile.configuration
+                || expected.profile.required_capabilities != profile.required_capabilities
+            {
+                return Err(
+                    "SHINKI_EMU_PATCH_INTEGRITY: output receipt changed before import".into(),
+                );
+            }
+        }
+        if profile.is_some() && ids.len() > 1 {
+            let error =
+                "SHINKI_EMU_LIBRARY_INVALID_LOCATION: patch output has ambiguous library aliases";
+            if automatic.is_some() {
+                return Err(error.into());
+            }
+            warn_profile(error);
+            profile = None;
+        }
+        if result.detections.is_empty() {
+            if profile.is_some() {
+                let error =
+                    "SHINKI_EMU_EMULATOR_SELECTION_INVALID: patch output has no supported emulator";
+                if automatic.is_some() {
+                    return Err(error.into());
+                }
+                warn_profile(error);
+            }
+            for id in &ids {
+                previous
+                    .entry(id.clone())
+                    .or_insert_with(|| ScanProbeState::capture(self, id));
+                #[cfg(target_os = "android")]
+                if let Some(saf) = &result.saf {
+                    if let Some(path) = &saf.local_path {
+                        self.saf_paths.insert(id.clone(), path.clone());
+                    } else {
+                        self.saf_paths.remove(id);
+                    }
+                }
+                self.set_recognition(id, Vec::new())?;
+            }
+            return Ok((Vec::new(), false));
+        }
+        let mut choices = Vec::new();
+        let selected = if let Some(profile) = &profile {
+            choices = recognition::choices(self.registry.installed(), &result.detections);
+            match self.select_import_profile(&choices, profile) {
+                Err(error) if automatic.is_none() => {
+                    warn_profile(&error);
+                    None
+                }
+                result => Some(result?),
+            }
+        } else {
+            None
+        };
+        let was_added = ids.is_empty();
+        if was_added {
+            let game = scanned_game(
+                &result.path,
+                #[cfg(target_os = "android")]
+                result.saf.as_ref(),
+            )?;
+            #[cfg(any(
+                windows,
+                target_os = "macos",
+                all(target_os = "linux", not(target_env = "ohos"))
+            ))]
+            let game = if let Some(volume) = optical {
+                self.bind_scanned_optical_game(game, volume, &result.path)?
+            } else {
+                game
+            };
+            self.library
+                .add_game(&game)
+                .map_err(|error| error.to_string())?;
+            ids.push(game.game_id);
+        }
+        for id in &ids {
+            if automatic
+                .is_some_and(|expected| expected.source_game_id == *id && !expected.in_place)
+            {
+                return Err(
+                    "SHINKI_EMU_PATCH_INTEGRITY: output import would modify source game".into(),
+                );
+            }
+            previous
+                .entry(id.clone())
+                .or_insert_with(|| ScanProbeState::capture(self, id));
+            #[cfg(target_os = "android")]
+            if let Some(saf) = &result.saf {
+                // Keep the game ID/settings but remember a currently usable grant.
+                let mut game = self.game(id)?;
+                if let Some(uri) = result.path.to_str().filter(|uri| *uri != game.location) {
+                    game.location = uri.into();
+                    self.library
+                        .add_game(&game)
+                        .map_err(|error| error.to_string())?;
+                }
+                if let Some(path) = &saf.local_path {
+                    self.saf_paths.insert(id.clone(), path.clone());
+                } else {
+                    self.saf_paths.remove(id);
+                }
+            }
+            self.set_recognition(id, result.detections.clone())?;
+            if let Some((profile, selected)) = profile.as_ref().zip(selected.as_ref()) {
+                self.apply_import_profile(id, std::mem::take(&mut choices), *selected, profile)?;
+                if let Some(expected) = automatic
+                    && !expected.in_place
+                {
+                    self.inherit_source_work(&expected.source_game_id, id)?;
+                }
+            }
+        }
+        Ok((ids, was_added))
+    }
+}
+
+struct ScanProbeState {
+    candidate: Option<Candidate>,
+    choices: Option<Vec<Candidate>>,
+    #[cfg(target_os = "android")]
+    saf_path: Option<PathBuf>,
+}
+
+impl ScanProbeState {
+    fn capture(controller: &ShinkiEmuManagerController, id: &str) -> Self {
+        Self {
+            candidate: controller.candidates.get(id).cloned(),
+            choices: controller.probe_choices.get(id).cloned(),
+            #[cfg(target_os = "android")]
+            saf_path: controller.saf_paths.get(id).cloned(),
+        }
+    }
+
+    fn restore(self, controller: &mut ShinkiEmuManagerController, id: &str) {
+        fn restore_entry<T>(map: &mut BTreeMap<String, T>, id: &str, value: Option<T>) {
+            match value {
+                Some(value) => {
+                    map.insert(id.to_owned(), value);
+                }
+                None => {
+                    map.remove(id);
+                }
+            }
+        }
+
+        restore_entry(&mut controller.candidates, id, self.candidate);
+        restore_entry(&mut controller.probe_choices, id, self.choices);
+        #[cfg(target_os = "android")]
+        restore_entry(&mut controller.saf_paths, id, self.saf_path);
+    }
+}
+
+#[cfg(test)]
+mod scan_import_tests {
+    use super::*;
+    use probe_worker::GameProbe;
+    use shinki_emu_manager_core::detection::EngineDetection;
+    use shinki_emu_patch::OutputProfile;
+
+    const AVAILABLE: &str = "test.available";
+    const MISSING: &str = "test.missing";
+
+    fn controller(root: &Path) -> ShinkiEmuManagerController {
+        let mut app = ShinkiEmuManagerController::open_library(
+            root.join("manager"),
+            FrameMailbox::new(),
+            Vec::new(),
+        )
+        .unwrap();
+        app.registry
+            .set_test_inventory(recognition::RuntimeInventory::test_core(
+                AVAILABLE, "siglus",
+            ));
+        app
+    }
+
+    fn profile(plugin: &str) -> OutputProfile {
+        OutputProfile {
+            plugin_id: plugin.into(),
+            configuration: BTreeMap::from([("encoding".into(), "gbk".into())]),
+            required_capabilities: 0,
+        }
+    }
+
+    fn probe(path: PathBuf, profile: Option<Result<OutputProfile, String>>) -> GameProbe {
+        fs::create_dir_all(&path).unwrap();
+        GameProbe {
+            path,
+            game_ids: Vec::new(),
+            detections: vec![EngineDetection {
+                family_id: "siglus".into(),
+                format: "test".into(),
+                declared: None,
+            }],
+            patch_profile: profile,
+            #[cfg(target_os = "android")]
+            saf: None,
+        }
+    }
+
+    #[test]
+    fn folder_scan_imports_valid_and_fallback_games_after_receipt_and_game_errors() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = controller(root.path());
+        let valid = probe(root.path().join("valid"), Some(Ok(profile(AVAILABLE))));
+        let fallback = probe(root.path().join("fallback"), Some(Ok(profile(MISSING))));
+        let corrupt = probe(
+            root.path().join("corrupt"),
+            Some(Err("corrupt receipt".into())),
+        );
+        let mut unrecognized = probe(
+            root.path().join("unsupported"),
+            Some(Ok(profile(AVAILABLE))),
+        );
+        unrecognized.detections.clear();
+        let mut failed = probe(root.path().join("failed"), None);
+        let original = scanned_game(
+            &failed.path,
+            #[cfg(target_os = "android")]
+            None,
+        )
+        .unwrap();
+        app.library.add_game(&original).unwrap();
+        // The first alias mutates recognition and selects an emulator before the
+        // second alias fails. Both the SQL and the cached choices must roll back.
+        failed.game_ids = vec![original.game_id.clone(), "missing-alias".into()];
+        let valid_id = path_id(&valid.path);
+        let fallback_id = path_id(&fallback.path);
+        let corrupt_id = path_id(&corrupt.path);
+        let unrecognized_id = path_id(&unrecognized.path);
+        let report = ScanReport {
+            games: vec![valid, failed, fallback, unrecognized, corrupt],
+            ..Default::default()
+        };
+
+        assert_eq!(
+            app.apply_scan_report_inner(ScanKind::Import, report, None, None),
+            Ok(3)
+        );
+        for id in [&valid_id, &fallback_id, &corrupt_id] {
+            assert_eq!(app.saved_emulator(id).unwrap().as_deref(), Some(AVAILABLE));
+            assert_eq!(app.game_detections(id).unwrap()[0].family_id, "siglus");
+        }
+        for (id, configuration) in [
+            (&valid_id, Some(profile(AVAILABLE).configuration)),
+            (&fallback_id, None),
+            (&corrupt_id, None),
+        ] {
+            assert_eq!(
+                app.library
+                    .app_state(&format!("pending-patch-configuration:{id}"))
+                    .unwrap(),
+                configuration,
+            );
+        }
+        assert!(app.library.game(&unrecognized_id).unwrap().is_none());
+        assert_eq!(app.saved_emulator(&original.game_id).unwrap(), None);
+        assert!(app.game_detections(&original.game_id).unwrap().is_empty());
+        assert!(!app.candidates.contains_key(&original.game_id));
+        assert!(!app.probe_choices.contains_key(&original.game_id));
+    }
+
+    #[test]
+    fn automatic_patch_import_rejects_mismatched_receipt_even_with_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = controller(root.path());
+        let expected = file_patch::PendingImport {
+            output: root.path().join("output"),
+            source_game_id: "source".into(),
+            profile: profile(MISSING),
+            in_place: false,
+        };
+        let game = probe(expected.output.clone(), Some(Ok(expected.profile.clone())));
+        let report = ScanReport {
+            games: vec![game],
+            ..Default::default()
+        };
+        let error = app
+            .apply_scan_report_inner(ScanKind::Import, report, Some(&expected), None)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "SHINKI_EMU_EMULATOR_SELECTION_INVALID: patch output is not recognized by its requested emulator"
+        );
+        assert!(app.library.list_games().unwrap().is_empty());
     }
 }

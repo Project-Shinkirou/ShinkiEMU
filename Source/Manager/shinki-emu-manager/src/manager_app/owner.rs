@@ -375,6 +375,11 @@ impl FamilyOwner {
     pub(super) fn core_metadata(&self) -> impl Iterator<Item = &CoreMetadata> {
         self.metadata.values()
     }
+    #[cfg(test)]
+    pub(super) fn set_test_inventory(&mut self, installed: recognition::RuntimeInventory) {
+        self.installed = installed;
+    }
+
     pub(super) fn installed(&self) -> &recognition::RuntimeInventory {
         &self.installed
     }
