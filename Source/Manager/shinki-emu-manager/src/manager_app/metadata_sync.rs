@@ -31,6 +31,15 @@ fn host_compatibility_target() -> (&'static str, &'static str, &'static str) {
     (platform, std::env::consts::ARCH, variant)
 }
 
+fn format_report_title(vn_id: &str, release_id: &str, emulator: &str) -> String {
+    match (release_id.is_empty(), emulator.is_empty()) {
+        (false, false) => format!("[Compatibility] {vn_id} ({release_id}) - {emulator}"),
+        (true, false) => format!("[Compatibility] {vn_id} - {emulator}"),
+        (false, true) => format!("[Compatibility] {vn_id} ({release_id})"),
+        (true, true) => format!("[Compatibility] {vn_id}"),
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct SyncRecord {
     pub(super) etag: Option<String>,
@@ -154,28 +163,37 @@ impl ShinkiEmuManagerController {
             return String::new();
         };
         let release_id = self.matched_release(game_id, vn_id).unwrap_or_default();
-        let candidate = self.candidates.get(game_id);
-        let emulator = candidate
+        let saved_emulator = self.saved_emulator(game_id).ok().flatten();
+        let emulator = self
+            .candidates
+            .get(game_id)
             .map(|candidate| candidate.plugin_id.as_str())
+            .or(saved_emulator.as_deref())
             .unwrap_or_default();
-        let version = candidate
-            .map(|candidate| self.core_release(&candidate.plugin_id).0)
-            .unwrap_or_default();
-        let encode = |value: &str| -> String {
-            url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+        let version = if emulator.is_empty() {
+            ""
+        } else {
+            self.core_release(emulator).0
         };
         let (platform, architecture, variant) = host_compatibility_target();
-        format!(
-            "{REPORT_URL}&vid={}&rid={}&emulator={}&platform={}&architecture={}&variant={}&emulator_version={}&manager_version={}",
-            encode(vn_id),
-            encode(&release_id),
-            encode(emulator),
-            encode(platform),
-            encode(architecture),
-            encode(variant),
-            encode(version),
-            encode(shinki_emu_manager::version()),
-        )
+        let title = format_report_title(vn_id, &release_id, emulator);
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("title", &title);
+        query.append_pair("vid", vn_id);
+        if !release_id.is_empty() {
+            query.append_pair("rid", &release_id);
+        }
+        if !emulator.is_empty() {
+            query.append_pair("emulator", emulator);
+        }
+        query.append_pair("platform", platform);
+        query.append_pair("architecture", architecture);
+        query.append_pair("variant", variant);
+        if !version.is_empty() {
+            query.append_pair("emulator_version", version);
+        }
+        query.append_pair("manager_version", shinki_emu_manager::version());
+        format!("{REPORT_URL}&{}", query.finish())
     }
 
     pub(super) fn compat_view(
@@ -408,6 +426,81 @@ impl ShinkiEmuManagerController {
             ),
             None => tr!("未同步").into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod report_url_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn report_title_formats_available_identifiers() {
+        assert_eq!(
+            format_report_title("v17", "r1234", "crysirror-siglus"),
+            "[Compatibility] v17 (r1234) - crysirror-siglus"
+        );
+        assert_eq!(
+            format_report_title("v17", "", "crysirror-siglus"),
+            "[Compatibility] v17 - crysirror-siglus"
+        );
+        assert_eq!(
+            format_report_title("v17", "r1234", ""),
+            "[Compatibility] v17 (r1234)"
+        );
+        assert_eq!(format_report_title("v17", "", ""), "[Compatibility] v17");
+    }
+
+    #[test]
+    fn report_url_encodes_all_autofill_fields_and_skips_empty_optional_fields() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = ShinkiEmuManagerController::open_library(
+            root.path().to_owned(),
+            FrameMailbox::new(),
+            Vec::new(),
+        )
+        .unwrap();
+        app.candidates.insert(
+            "g1".into(),
+            recognition::Candidate {
+                plugin_id: "crysirror-siglus".into(),
+                family_id: "siglus".into(),
+            },
+        );
+        app.pinned_releases.insert(
+            "g1".into(),
+            GameRelease {
+                release_id: "r1234".into(),
+                title: "Original".into(),
+            },
+        );
+        let identities = [shinki_emu_manager_core::ExternalIdentityRecord {
+            game_id: "g1".into(),
+            provider: MetadataProviderId::Vndb.as_str().into(),
+            remote_id: "v17".into(),
+            provenance: "test".into(),
+            linked_at_unix_ms: 0,
+        }];
+        let raw = app.report_url("g1", &identities);
+        let parsed = url::Url::parse(&raw).unwrap();
+        let params: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
+        let (platform, architecture, variant) = host_compatibility_target();
+        assert_eq!(params.get("template").map(String::as_str), Some("compatibility.yml"));
+        assert_eq!(
+            params.get("title").map(String::as_str),
+            Some("[Compatibility] v17 (r1234) - crysirror-siglus")
+        );
+        assert_eq!(params.get("vid").map(String::as_str), Some("v17"));
+        assert_eq!(params.get("rid").map(String::as_str), Some("r1234"));
+        assert_eq!(params.get("emulator").map(String::as_str), Some("crysirror-siglus"));
+        assert_eq!(params.get("platform").map(String::as_str), Some(platform));
+        assert_eq!(params.get("architecture").map(String::as_str), Some(architecture));
+        assert_eq!(params.get("variant").map(String::as_str), Some(variant));
+        assert_eq!(
+            params.get("manager_version").map(String::as_str),
+            Some(shinki_emu_manager::version())
+        );
+        assert!(!params.contains_key("emulator_version"));
     }
 }
 

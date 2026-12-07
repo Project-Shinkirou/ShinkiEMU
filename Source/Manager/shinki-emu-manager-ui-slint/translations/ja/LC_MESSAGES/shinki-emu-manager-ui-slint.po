@@ -3302,3 +3302,66 @@ msgstr "インストールを取り消す"
 
 msgid "取消更新"
 msgstr "更新を取り消す"
+
+msgid "引擎"
+msgstr "エンジン"
+
+msgid "运行状态"
+msgstr "起動状態"
+
+msgid "可运行"
+msgstr "起動可能"
+
+msgid "缺少核心"
+msgstr "コア不足"
+
+msgid "资料关联"
+msgstr "メタデータ"
+
+msgid "已关联"
+msgstr "関連付け済み"
+
+msgid "未关联"
+msgstr "未関連付け"
+
+msgid "游玩状态"
+msgstr "プレイ状況"
+
+msgid "已游玩"
+msgstr "プレイ済み"
+
+msgid "未游玩"
+msgstr "未プレイ"
+
+msgid "显示 {0} / {1} 款游戏"
+msgstr "{1} 本中 {0} 本を表示"
+
+msgid "搜索标题、开发商、引擎、目录或 VNDB ID"
+msgstr "タイトル・開発元・エンジン・フォルダー・VNDB ID で検索"
+
+msgid "筛选选项（已启用 {} 项）"
+msgstr "フィルター設定（{} 件適用中）"
+
+msgid "调整筛选"
+msgstr "フィルターを変更"
+
+msgid "清除筛选"
+msgstr "フィルターをクリア"
+
+msgid "搜索核心、引擎或 ID"
+msgstr "コア・エンジン・ID で検索"
+
+msgid "显示 {} 个核心"
+msgstr "{} 件のコアを表示"
+
+msgid "没有与“{}”匹配的核心。"
+msgstr "「{}」に一致するコアはありません。"
+
+msgid "所有已安装的核心都已是最新版本。"
+msgstr "インストール済みのコアはすべて最新です。"
+
+msgid "搜索标题、开发商、引擎或 VNDB ID"
+msgstr "タイトル・開発元・エンジン・VNDB ID で検索"
+
+msgid "尝试其他关键词或清除筛选。"
+msgstr "別のキーワードを試すか、フィルターをクリアしてください。"

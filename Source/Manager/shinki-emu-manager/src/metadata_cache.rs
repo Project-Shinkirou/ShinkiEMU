@@ -10,7 +10,7 @@ use std::{
 use sha2::{Digest, Sha256};
 use shinki_emu_metadata::{
     CORE_CATALOG_SCHEMA_VERSION, CORE_CATALOG_V2_SCHEMA_VERSION, CompatibilityDatabase,
-    CoreCatalog, LEGACY_CORE_CATALOG_SCHEMA_VERSION, MAX_METADATA_FILE_BYTES, METADATA_INDEX_FILE,
+    LEGACY_CORE_CATALOG_SCHEMA_VERSION, MAX_METADATA_FILE_BYTES, METADATA_INDEX_FILE,
     MetadataIndex, PresetDatabase, parse_compatibility_database, parse_core_catalog,
     parse_metadata_index, parse_preset_database,
 };
@@ -44,7 +44,6 @@ pub(crate) struct MetadataCatalog {
     pub(crate) index: MetadataIndex,
     pub(crate) compatibility: CompatibilityDatabase,
     pub(crate) presets: PresetDatabase,
-    pub(crate) cores: CoreCatalog,
     pub(crate) runtime_cores: Option<CoreRepository>,
     pub(crate) patches: shinki_emu_metadata::PatchCatalog,
 }
@@ -105,12 +104,7 @@ impl MetadataCatalog {
         } else {
             None
         };
-        let cores = if runtime_cores.is_some() {
-            CoreCatalog {
-                schema: CORE_CATALOG_SCHEMA_VERSION.into(),
-                entries: Vec::new(),
-            }
-        } else {
+        if runtime_cores.is_none() {
             let (file, schema) = if contents.contains_key(CORES_V3_FILE) {
                 (CORES_V3_FILE, CORE_CATALOG_SCHEMA_VERSION)
             } else if contents.contains_key(CORES_V2_FILE) {
@@ -122,8 +116,7 @@ impl MetadataCatalog {
             if cores.schema != schema {
                 return Err(format!("SHINKI_EMU_METADATA_CACHE_INVALID: {file}"));
             }
-            cores
-        };
+        }
         let patches = shinki_emu_metadata::parse_patch_catalog(required(PATCHES_FILE)?)
             .map_err(|error| error.to_string())?;
         for patch in &patches.entries {
@@ -140,7 +133,6 @@ impl MetadataCatalog {
             index,
             compatibility,
             presets,
-            cores,
             runtime_cores,
             patches,
         })
@@ -235,19 +227,6 @@ fn remove_directory(path: &Path) -> io::Result<()> {
 
 fn cache_write(_: io::Error) -> String {
     "SHINKI_EMU_METADATA_CACHE_WRITE".into()
-}
-
-/// Write a synchronized index into `metadata.staging/`, verify it as a whole
-/// and swap it in for `<data_dir>/metadata/`. Files not downloaded are copied
-/// from `current`. On any failure the previous cache stays in place.
-#[cfg(test)]
-pub(crate) fn store_synchronized(
-    data_dir: &Path,
-    current: Option<&MetadataCatalog>,
-    index: &MetadataIndex,
-    files: Vec<(String, Vec<u8>)>,
-) -> Result<MetadataCatalog, String> {
-    store_snapshot(data_dir, current, index, files, false)
 }
 
 pub(crate) fn store_runtime(

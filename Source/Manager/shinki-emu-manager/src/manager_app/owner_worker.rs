@@ -80,12 +80,6 @@ pub(super) fn run(
             commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match command {
-            #[cfg(test)]
-            Ok(Command::Registry(call)) => {
-                let (plugin_id, result) = call(&mut registry);
-                let _ = results.send(BackgroundEvent::Activated { plugin_id, result });
-                notify(&wake);
-            }
             Ok(Command::Scan(request)) => {
                 let kind = request.kind;
                 let result = if active.is_some() {

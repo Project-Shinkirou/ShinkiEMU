@@ -22,8 +22,6 @@ use steamroom_client::login::{
 use tokio::sync::mpsc;
 
 pub enum LoginMethod {
-    #[cfg(test)]
-    Anonymous,
     Credentials {
         account: String,
         password: zeroize::Zeroizing<String>,
@@ -178,11 +176,6 @@ pub async fn login(
     let (ready, wire) = connect().await?;
     let builder = PreparedLoginBuilder::new(ready).device_name("ShinkiEMU");
     let (client, account) = match method {
-        #[cfg(test)]
-        LoginMethod::Anonymous => (
-            builder.anonymous().login().await.map_err(login_error)?,
-            String::new(),
-        ),
         LoginMethod::Token(saved) => {
             let client = builder
                 .with_refresh_token(saved.account.clone(), saved.secret.clone())

@@ -65,18 +65,6 @@ pub struct WorkMetadata {
     pub cover: Option<CoverAsset>,
 }
 
-#[cfg(test)]
-impl MetadataPayload {
-    pub fn fetched(vndb: MetadataRecord, cover: Option<CoverAsset>) -> Self {
-        Self::Fetch(Box::new(WorkMetadata {
-            vndb,
-            nextmoe: None,
-            bangumi_subject_id: None,
-            cover,
-        }))
-    }
-}
-
 #[derive(Debug)]
 pub struct MetadataCompletion {
     pub request_id: String,
@@ -142,24 +130,6 @@ impl MetadataRuntime {
                 Err("SHINKI_EMU_METADATA_WORKER_DISCONNECTED".into())
             }
         }
-    }
-
-    /// A runtime without a worker: tests read the submitted commands and
-    /// inject completions through the returned channel ends.
-    #[cfg(test)]
-    pub fn scripted() -> (
-        Self,
-        mpsc::Receiver<MetadataCommand>,
-        mpsc::Sender<MetadataCompletion>,
-    ) {
-        let (commands, command_rx) = mpsc::sync_channel(COMMAND_CAPACITY);
-        let (completion_tx, completions) = mpsc::channel();
-        let runtime = Self {
-            commands,
-            completions,
-            wake: Arc::new(Mutex::new(None)),
-        };
-        (runtime, command_rx, completion_tx)
     }
 }
 

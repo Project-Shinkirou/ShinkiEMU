@@ -66,6 +66,21 @@ fn install_library<C: ManagerController>(
     library
         .on_set_compat_filter(move |filter| w.run(|c| c.set_compatibility_filter(filter.as_str())));
     let w = wiring.clone();
+    library.on_set_engine_filter(move |filter| w.run(|c| c.set_engine_filter(filter.as_str())));
+    let w = wiring.clone();
+    library.on_set_playability_filter(move |filter| {
+        w.run(|c| c.set_playability_filter(filter.as_str()))
+    });
+    let w = wiring.clone();
+    library
+        .on_set_metadata_filter(move |filter| w.run(|c| c.set_metadata_filter(filter.as_str())));
+    let w = wiring.clone();
+    library.on_set_play_status_filter(move |filter| {
+        w.run(|c| c.set_play_status_filter(filter.as_str()))
+    });
+    let w = wiring.clone();
+    library.on_reset_filters(move || w.run(|c| c.reset_library_filters()));
+    let w = wiring.clone();
     library.on_select(move |game_id| w.run(|c| c.select_case(game_id.as_str())));
     let w = wiring.clone();
     library.on_open_game_settings(move |game_id| w.run(|c| c.select_case(game_id.as_str())));
@@ -365,6 +380,9 @@ fn install_patch<C: ManagerController>(
     let patch = window.global::<Patch>();
     let w = wiring.clone();
     patch.on_search(move |query| w.run(|c| c.search_patch_games(query.as_str())));
+    let w = wiring.clone();
+    patch
+        .on_set_link_filter(move |filter| w.run(|c| c.set_patch_link_filter(filter.as_str())));
     let w = wiring.clone();
     patch.on_select_game(move |game_id| w.run(|c| c.select_patch_game(game_id.as_str())));
     let w = wiring.clone();

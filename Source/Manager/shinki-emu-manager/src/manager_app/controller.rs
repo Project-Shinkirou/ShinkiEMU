@@ -66,6 +66,7 @@ impl ManagerController for ShinkiEmuManagerController {
         fn remove_library_root(&mut self, path: &str) -> ModelResult;
         fn finish_onboarding(&mut self) -> ModelResult;
         fn search_patch_games(&mut self, query: &str) -> ModelResult;
+        fn set_patch_link_filter(&mut self, filter: &str) -> ModelResult;
         fn select_patch_game(&mut self, game_id: &str) -> ModelResult;
         fn select_patch_recipe(&mut self, id: &str) -> ModelResult;
         fn set_patch_mode(&mut self, in_place: bool) -> ModelResult;
@@ -122,6 +123,11 @@ impl ManagerController for ShinkiEmuManagerController {
         fn set_emulator_render_default(&mut self, plugin_id: &str, preference: RenderPreference) -> ModelResult;
         fn set_library_sort(&mut self, mode: &str) -> ModelResult;
         fn set_compatibility_filter(&mut self, filter: &str) -> ModelResult;
+        fn set_engine_filter(&mut self, filter: &str) -> ModelResult;
+        fn set_playability_filter(&mut self, filter: &str) -> ModelResult;
+        fn set_metadata_filter(&mut self, filter: &str) -> ModelResult;
+        fn set_play_status_filter(&mut self, filter: &str) -> ModelResult;
+        fn reset_library_filters(&mut self) -> ModelResult;
         fn sync_metadata(&mut self) -> ModelResult;
         fn apply_recommended_config(&mut self, game_id: &str) -> ModelResult;
         fn fetch_releases(&mut self) -> ModelResult;

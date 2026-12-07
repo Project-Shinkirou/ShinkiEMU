@@ -447,26 +447,6 @@ impl State {
         }
         changed
     }
-
-    #[cfg(test)]
-    pub(super) fn set_entries_for_test(&mut self, root: &str, entries: Vec<RuntimeRelease>) {
-        let url = third_party_url(root).unwrap();
-        let slot = self
-            .find(url.as_str())
-            .or_else(|| self.sources.iter().position(Option::is_none))
-            .unwrap();
-        let mut record = Record::new(url.as_str().into());
-        record.snapshot = Some(Arc::new(CoreRepositorySnapshot {
-            source: record.url.clone(),
-            sha256: "0".repeat(64),
-            size: 1,
-            repository: shinki_emu_metadata::CoreRepository {
-                schema: shinki_emu_metadata::CORE_REPOSITORY_SCHEMA.into(),
-                entries,
-            },
-        }));
-        self.sources[slot] = Some(Source::new(&url, record));
-    }
 }
 
 impl Drop for State {

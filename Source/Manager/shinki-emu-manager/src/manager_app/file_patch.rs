@@ -417,6 +417,17 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
+    pub(super) fn set_patch_link_filter(
+        &mut self,
+        filter: &str,
+    ) -> Result<ManagerViewModel, String> {
+        if !matches!(filter, "all" | "linked" | "unlinked") {
+            return Err("SHINKI_EMU_PATCH_FILTER_INVALID".into());
+        }
+        self.patch_link_filter = filter.into();
+        self.model()
+    }
+
     /// Choose the source game. Another game, or a finished or failed run, starts
     /// over with the game directory as patch input.
     pub(super) fn select_patch_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String> {

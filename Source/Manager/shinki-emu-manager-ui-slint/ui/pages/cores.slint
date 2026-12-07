@@ -1,4 +1,4 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator, Switch, HorizontalDivider } from "@material";
+import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, TextField, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator, Switch, HorizontalDivider } from "@material";
 import { App, Cores, CoreInfo, CoreSource } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { ConfigFieldList } from "../components/config-field.slint";
@@ -60,7 +60,7 @@ export global CoreText {
         return core.state != "available";
     }
 
-    // status-tab: 0 = all, 1 = installed/pending/failed/unavailable, 2 = available to install
+    // status-tab: 0 = all, 1 = installed/pending/failed/unavailable, 2 = updates available, 3 = available to install
     public pure function matches-filter(core: CoreInfo, status-tab: int) -> bool {
         return (core.state != "available" || Cores.online-downloads)
             && (Cores.online-downloads || Cores.local-install || self.is-bundled(core))
@@ -70,7 +70,12 @@ export global CoreText {
                 || Cores.package-supports-engine(core.id, Cores.engine-filter))
             && (!Cores.online-downloads || status-tab == 0
                 || (status-tab == 1 && self.is-installed-group(core))
-                || (status-tab == 2 && core.state == "available"));
+                || (status-tab == 2 && self.has-update(core))
+                || (status-tab == 3 && core.state == "available"))
+            && (Cores.search-query == ""
+                || Cores.matches-terms(
+                    core.search-index != "" ? core.search-index : core.name + " " + core.id + " " + core.engine,
+                    Cores.search-query));
     }
 
     public pure function owns-plugin(core: CoreInfo, plugin: string) -> bool {
@@ -1232,16 +1237,24 @@ export component CoresPage inherits FocusScope {
 
         if Cores.online-downloads || Cores.local-install : NativePrivilegeNote { }
 
-        // Filter bar: status tabs + engine family selector.
+        // Search box + status tabs + engine family selector.
+        if Cores.items.length > 0 : TextField {
+            label: @tr("搜索核心、引擎或 ID");
+            leading-icon: Icons.search;
+            trailing-icon: Cores.search-query != "" ? Icons.close : @image-url("");
+            text <=> Cores.search-query;
+            trailing-icon-clicked => { Cores.search-query = ""; }
+        }
+
         if !root.narrow && (Cores.online-downloads || Cores.engines.length > 0) : HorizontalLayout {
             spacing: 12px;
             if Cores.online-downloads : VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 0;
                 Segments {
-                    width: 264px;
+                    width: 344px;
                     label: @tr("核心状态");
-                    items: [@tr("全部"), @tr("已安装"), @tr("可安装")];
+                    items: [@tr("全部"), @tr("已安装"), @tr("可更新"), @tr("可安装")];
                     index: root.status-tab;
                     selected(index) => { root.status-tab = index; }
                 }
@@ -1261,7 +1274,7 @@ export component CoresPage inherits FocusScope {
             spacing: 10px;
             if Cores.online-downloads : Segments {
                 label: @tr("核心状态");
-                items: [@tr("全部"), @tr("已安装"), @tr("可安装")];
+                items: [@tr("全部"), @tr("已安装"), @tr("可更新"), @tr("可安装")];
                 index: root.status-tab;
                 selected(index) => { root.status-tab = index; }
             }
@@ -1274,20 +1287,53 @@ export component CoresPage inherits FocusScope {
             }
         }
 
+        if Cores.search-query != "" || Cores.engine-filter != "" || root.status-tab != 0 : HorizontalLayout {
+            spacing: 8px;
+            MaterialText {
+                horizontal-stretch: 1;
+                text: @tr("显示 {} 个核心", stats.visible-count);
+                style: MaterialTypography.body-medium;
+                color: MaterialPalette.on-surface-variant;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TextButton {
+                text: @tr("清除筛选");
+                clicked => {
+                    Cores.search-query = "";
+                    Cores.engine-filter = "";
+                    root.status-tab = 0;
+                }
+            }
+        }
+
         if stats.visible-count == 0 : SettingGroup {
             MaterialText {
                 accessible-role: AccessibleRole.text;
                 accessible-label: self.text;
-                text: Cores.engine-filter != "" ? @tr("没有匹配此引擎的核心。")
+                text: Cores.search-query != "" ? @tr("没有与“{}”匹配的核心。", Cores.search-query)
+                    : Cores.engine-filter != "" ? @tr("没有匹配此引擎的核心。")
                     : !Cores.online-downloads && !Cores.local-install ? @tr("此安装包未随附核心。")
                     : !Cores.online-downloads ? @tr("没有找到核心，可以从本地安装核心包。")
                     : root.status-tab == 1 ? @tr("还没有安装任何核心，切换到「可安装」即可一键获取。")
-                    : root.status-tab == 2 ? @tr("当前软件源没有可安装的核心。")
+                    : root.status-tab == 2 ? @tr("所有已安装的核心都已是最新版本。")
+                    : root.status-tab == 3 ? @tr("当前软件源没有可安装的核心。")
                     : @tr("当前没有可用核心，可配置软件源或从本地安装核心包。");
                 style: MaterialTypography.body-medium;
                 color: MaterialPalette.on-surface-variant;
                 wrap: word-wrap;
                 overflow: clip;
+            }
+            if Cores.search-query != "" || Cores.engine-filter != "" || root.status-tab != 0 : HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    text: @tr("清除筛选");
+                    clicked => {
+                        Cores.search-query = "";
+                        Cores.engine-filter = "";
+                        root.status-tab = 0;
+                    }
+                }
             }
         }
 

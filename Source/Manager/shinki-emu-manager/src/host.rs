@@ -282,6 +282,8 @@ pub trait ManagerController: 'static {
         self.model()
     }
     fn search_patch_games(&mut self, query: &str) -> Result<ManagerViewModel, String>;
+    /// Patch game list link filter: "all" | "linked" | "unlinked".
+    fn set_patch_link_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String>;
     /// Source game of the patch page; another game starts the flow over.
     fn select_patch_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String>;
     /// Catalog recipe id that applies to the patch game.
@@ -450,6 +452,16 @@ pub trait ManagerController: 'static {
     /// Compatibility filter: "all" | "perfect" | "completable" | "flawed" |
     /// "boot_only" | "unplayable" | "unknown".
     fn set_compatibility_filter(&mut self, _filter: &str) -> Result<ManagerViewModel, String>;
+    /// Engine family filter: "" (all) | "unrecognized" | canonical family ID.
+    fn set_engine_filter(&mut self, _filter: &str) -> Result<ManagerViewModel, String>;
+    /// Playability filter: "all" | "ready" | "missing_core" | "unrecognized".
+    fn set_playability_filter(&mut self, _filter: &str) -> Result<ManagerViewModel, String>;
+    /// Metadata link filter: "all" | "linked" | "unlinked".
+    fn set_metadata_filter(&mut self, _filter: &str) -> Result<ManagerViewModel, String>;
+    /// Play status filter: "all" | "played" | "unplayed".
+    fn set_play_status_filter(&mut self, _filter: &str) -> Result<ManagerViewModel, String>;
+    /// Clear search query and reset every library filter to its default value.
+    fn reset_library_filters(&mut self) -> Result<ManagerViewModel, String>;
     /// Queue an ShinkiEMU-metadata synchronization.
     fn sync_metadata(&mut self) -> Result<ManagerViewModel, String>;
     /// Write the selected release's recommended configuration as game overrides.
@@ -1054,6 +1066,11 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         }
                         slint::RenderingState::AfterRendering => finish_frame(),
                         slint::RenderingState::RenderingTeardown => {
+                            if let Some(window) = window_weak.upgrade() {
+                                window
+                                    .global::<Session>()
+                                    .set_frame(slint::Image::default());
+                            }
                             renderer_callback.borrow_mut().teardown()
                         }
                         _ => Ok(()),
@@ -1112,6 +1129,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         .window()
         .global::<Performance>()
         .invoke_set_visible(false);
+    adapter
+        .window()
+        .global::<Session>()
+        .set_frame(slint::Image::default());
     runtime_timer.stop();
     runtime_schedule.borrow_mut().take();
     let shutdown_result = controller.borrow_mut().leave_game();
@@ -1163,14 +1184,8 @@ fn select_wgpu_backend() -> Result<(), HostError> {
         target_os = "macos",
         all(target_os = "linux", not(target_env = "ohos"))
     ))]
-    let profiled = filter_perf::timestamp_device(&settings);
-    #[cfg(not(any(
-        target_os = "windows",
-        target_os = "macos",
-        all(target_os = "linux", not(target_env = "ohos"))
-    )))]
-    let profiled = None;
-    let config = profiled.unwrap_or_else(|| slint::wgpu_30::WGPUConfiguration::Automatic(settings));
+    filter_perf::enable_timestamp_queries(&mut settings);
+    let config = slint::wgpu_30::WGPUConfiguration::Automatic(settings);
     let selector = slint::BackendSelector::new();
     // Android has only the android-activity backend, installed by `android_main`;
     // selecting there requests the wgpu-30 Skia surface the stage underlay draws into.

@@ -26,6 +26,7 @@ use crate::{
 pub struct SlintManagerAdapter {
     window: ManagerWindow,
     games: Rc<covers::CoverModel<GameCard>>,
+    library_engines: ListModel<ChoiceViewModel, Choice>,
     patch_games: Rc<covers::CoverModel<PatchGame>>,
     notices: Rc<notices::NoticeModel>,
     emulator_choices: ListModel<ChoiceViewModel, Choice>,
@@ -93,6 +94,7 @@ impl SlintManagerAdapter {
         });
         let adapter = Self {
             games: Rc::new(covers::CoverModel::new(window.as_weak())?),
+            library_engines: ListModel::new(choice),
             patch_games: Rc::new(covers::CoverModel::new(window.as_weak())?),
             notices: Rc::new(notices::NoticeModel::new()),
             emulator_choices: ListModel::new(choice),
@@ -159,9 +161,9 @@ impl SlintManagerAdapter {
         window
             .global::<Session>()
             .set_android_game_window(cfg!(target_os = "android"));
-        window
-            .global::<Library>()
-            .set_games(ModelRc::from(self.games.clone()));
+        let library = window.global::<Library>();
+        library.set_games(ModelRc::from(self.games.clone()));
+        library.set_engine_choices(self.library_engines.model());
         window
             .global::<Notices>()
             .set_items(ModelRc::from(self.notices.clone()));
@@ -254,6 +256,10 @@ impl SlintManagerAdapter {
                 }
             }
         });
+
+        self.window
+            .global::<Cores>()
+            .on_matches_terms(|haystack, query| matches_all_terms(haystack.as_str(), query.as_str()));
     }
 
     pub fn window(&self) -> &ManagerWindow {
@@ -384,9 +390,16 @@ impl SlintManagerAdapter {
     fn apply_library(&self, model: &ManagerViewModel) {
         let library = self.window.global::<Library>();
         let view = &model.library;
+        library.set_total_count(view.total_count);
         library.set_query(view.query.as_str().into());
         library.set_sort(view.sort.as_str().into());
         library.set_compat_filter(view.compat_filter.as_str().into());
+        library.set_engine_filter(view.engine_filter.as_str().into());
+        library.set_playability_filter(view.playability_filter.as_str().into());
+        library.set_metadata_filter(view.metadata_filter.as_str().into());
+        library.set_play_status_filter(view.play_status_filter.as_str().into());
+        library.set_active_filter_count(view.active_filter_count);
+        self.library_engines.update(&view.engine_choices);
         library.set_prepare_state(view.prepare_state.as_str().into());
         library.set_prepare_label(view.prepare_label.as_str().into());
         library.set_prepare_detail(view.prepare_detail.as_str().into());
@@ -494,7 +507,9 @@ impl SlintManagerAdapter {
     fn apply_patch(&self, model: &ManagerViewModel) {
         let patch = self.window.global::<Patch>();
         let view = &model.patch;
+        patch.set_total_games(view.total_games);
         patch.set_query(view.query.as_str().into());
+        patch.set_link_filter(view.link_filter.as_str().into());
         patch.set_game(patch_game(&view.game));
         if *self.cached_patch_games.borrow() != view.games {
             let rows = view
@@ -1074,6 +1089,39 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
     let impl_match = piped(Box::new(
         value.implementations.iter().map(|c| c.id.as_str()),
     ));
+    let mut search_parts: Vec<&str> = Vec::with_capacity(
+        10 + value.engine_ids.len() + value.implementations.len() * 2,
+    );
+    for field in [
+        value.id.as_str(),
+        value.name.as_str(),
+        value.engine.as_str(),
+        value.engine_id.as_str(),
+        value.version.as_str(),
+        value.update_version.as_str(),
+        value.origin_label.as_str(),
+        value.origin_id.as_str(),
+        value.origin_kind.as_str(),
+        value.source.as_str(),
+    ] {
+        if !field.is_empty() {
+            search_parts.push(field);
+        }
+    }
+    for engine_id in &value.engine_ids {
+        if !engine_id.is_empty() {
+            search_parts.push(engine_id.as_str());
+        }
+    }
+    for item in &value.implementations {
+        if !item.id.is_empty() {
+            search_parts.push(item.id.as_str());
+        }
+        if !item.label.is_empty() {
+            search_parts.push(item.label.as_str());
+        }
+    }
+    let search_index = search_parts.join(" ").to_lowercase();
     let implementations: Vec<Choice> = value.implementations.iter().map(choice).collect();
     CoreInfo {
         id: value.id.as_str().into(),
@@ -1107,7 +1155,19 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         download_bytes: download_bytes.into(),
         download_speed: download_speed.into(),
         download_error: download.error.as_str().into(),
+        search_index: search_index.into(),
     }
+}
+
+fn matches_all_terms(haystack: &str, query: &str) -> bool {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let haystack_lower = haystack.to_lowercase();
+    trimmed
+        .split_whitespace()
+        .all(|term| haystack_lower.contains(&term.to_lowercase()))
 }
 
 fn core_source(value: &CoreSourceViewModel) -> CoreSource {
@@ -1246,5 +1306,27 @@ mod patch_tests {
         assert_eq!(unknown.bytes, "2.0 KB");
         assert_eq!(unknown.progress, -1.0);
         assert_eq!(unknown.verify, "failed");
+    }
+
+    #[test]
+    fn core_search_index_supports_multi_term_case_insensitive_matching() {
+        let info = core_info(&CoreViewModel {
+            id: "crysirror".into(),
+            name: "Crysirror".into(),
+            engine: "SiglusEngine / RealLive".into(),
+            engine_id: "siglus".into(),
+            engine_ids: vec!["siglus".into(), "reallive".into()],
+            version: "0.3.1".into(),
+            origin_label: "ShinkiEMU 官方源".into(),
+            implementations: vec![ChoiceViewModel {
+                id: "crysirror-siglus".into(),
+                label: "SiglusEngine (crysirror-siglus)".into(),
+            }],
+            ..Default::default()
+        });
+        assert!(matches_all_terms(info.search_index.as_str(), "siglus 0.3"));
+        assert!(matches_all_terms(info.search_index.as_str(), "CRYSIRROR 官方源"));
+        assert!(matches_all_terms(info.search_index.as_str(), "reallive crysirror-siglus"));
+        assert!(!matches_all_terms(info.search_index.as_str(), "siglus kirikiri"));
     }
 }

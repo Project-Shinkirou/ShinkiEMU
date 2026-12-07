@@ -108,9 +108,16 @@ export struct GameCard {
 
 export global Library {
     in-out property <[GameCard]> games;
+    in-out property <int> total-count;
     in-out property <string> query;
     in-out property <string> sort: "title";
     in-out property <string> compat-filter: "all";
+    in-out property <string> engine-filter;
+    in-out property <string> playability-filter: "all";
+    in-out property <string> metadata-filter: "all";
+    in-out property <string> play-status-filter: "all";
+    in-out property <int> active-filter-count;
+    in-out property <[Choice]> engine-choices;
     in-out property <string> prepare-state: "idle";
     in-out property <string> prepare-label;
     in-out property <string> prepare-detail;
@@ -126,6 +133,11 @@ export global Library {
     callback search(string);
     callback set-sort(string);
     callback set-compat-filter(string);
+    callback set-engine-filter(string);
+    callback set-playability-filter(string);
+    callback set-metadata-filter(string);
+    callback set-play-status-filter(string);
+    callback reset-filters();
     callback select(string);
     callback launch(string);
     callback open-game-settings(string);
@@ -308,7 +320,9 @@ export struct PatchGame {
 
 export global Patch {
     in-out property <[PatchGame]> games;
+    in-out property <int> total-games;
     in-out property <string> query;
+    in-out property <string> link-filter: "all";
     // Empty id when no game is selected.
     in-out property <PatchGame> game;
     in-out property <image> cover;
@@ -320,6 +334,7 @@ export global Patch {
     in-out property <int> step: 1;
     in-out property <PatchState> state;
     callback search(string);
+    callback set-link-filter(string);
     callback select-game(string);
     callback select-recipe(string);
     callback pick-script();
@@ -602,6 +617,8 @@ export struct CoreInfo {
     download-bytes: string,
     download-speed: string,
     download-error: string,
+    // Adapter-built lowercased text index for multi-term core search.
+    search-index: string,
 }
 
 export struct CoreSource {
@@ -659,6 +676,7 @@ export global Cores {
     in-out property <[CoreInfo]> items;
     in-out property <[Choice]> engines;
     in-out property <string> engine-filter;
+    in-out property <string> search-query;
     in-out property <bool> detail-open;
     in-out property <bool> sources-open;
     in-out property <bool> restart-required;
@@ -683,6 +701,7 @@ export global Cores {
     in-out property <string> committed-plugin;
     in-out property <RenderState> default-render;
     pure callback package-supports-engine(string, string) -> bool;
+    pure callback matches-terms(string, string) -> bool;
     callback install-local();
     callback diagnose(string);
     // (package_id, origin_id) — origin_id preserves the exact source key.
@@ -707,6 +726,7 @@ export global Cores {
     callback set-default-render(string, int, int);
     public function open-for-engine(engine-id: string) {
         root.engine-filter = engine-id;
+        root.search-query = "";
         App.page = "cores";
     }
 

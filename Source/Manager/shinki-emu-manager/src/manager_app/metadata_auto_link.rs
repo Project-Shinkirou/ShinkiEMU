@@ -51,33 +51,6 @@ fn has_primary_identity(identities: &[shinki_emu_manager_core::ExternalIdentityR
 }
 
 impl ShinkiEmuManagerController {
-    /// Queue every unlinked, not yet attempted game and start the batch.
-    pub(super) fn enqueue_auto_link(&mut self) -> Result<(), String> {
-        let snapshot = self
-            .library
-            .library_snapshot()
-            .map_err(|error| error.to_string())?;
-        for game in snapshot.games {
-            let linked = snapshot
-                .identities
-                .get(&game.game_id)
-                .is_some_and(|identities| has_primary_identity(identities));
-            if linked
-                || game.display_title().trim().is_empty()
-                || self.auto_link_attempted.contains(&game.game_id)
-                || self.auto_link_queue.contains(&game.game_id)
-                || self
-                    .auto_link
-                    .as_ref()
-                    .is_some_and(|request| request.game_id == game.game_id)
-            {
-                continue;
-            }
-            self.auto_link_queue.push_back(game.game_id);
-        }
-        self.pump_auto_link()
-    }
-
     /// Submit the next queued search unless an automatic request is running.
     pub(super) fn pump_auto_link(&mut self) -> Result<(), String> {
         if self.auto_link.is_some() {

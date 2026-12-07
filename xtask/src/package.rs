@@ -196,38 +196,6 @@ pub fn copy_entries(entries: &[(PathBuf, String)], stage: &Path) -> Result<()> {
     }
     Ok(())
 }
-#[cfg(test)]
-pub fn extract_zip(archive: &Path, out: &Path) -> Result<()> {
-    atomic_directory(out, |stage| {
-        let mut z = zip::ZipArchive::new(fs::File::open(archive)?)?;
-        let mut names = BTreeSet::new();
-        for i in 0..z.len() {
-            let mut item = z.by_index(i)?;
-            if item.is_symlink() {
-                bail!("linked archive input");
-            }
-            let name = item.name()?.trim_end_matches('/').to_owned();
-            portable(&name)?;
-            if !names.insert(name.to_ascii_lowercase()) {
-                bail!("archive path collision");
-            }
-            let dest = stage.join(&name);
-            if item.is_dir() {
-                fs::create_dir_all(dest)?;
-            } else {
-                fs::create_dir_all(dest.parent().unwrap())?;
-                io::copy(
-                    &mut item,
-                    &mut fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(dest)?,
-                )?;
-            }
-        }
-        Ok(())
-    })
-}
 pub fn zip_entries(entries: &[(PathBuf, String)], out: &Path) -> Result<()> {
     if fs::symlink_metadata(out).is_ok() {
         bail!("archive output must be new");

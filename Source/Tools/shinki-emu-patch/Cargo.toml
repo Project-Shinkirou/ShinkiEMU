@@ -15,7 +15,6 @@ shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
 shinki-emu-abi.workspace = true
 cap-std = "=4.0.3"
 cap-fs-ext = "=4.0.3"
-dunce.workspace = true
 hex.workspace = true
 flate2.workspace = true
 sha2.workspace = true

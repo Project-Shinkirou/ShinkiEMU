@@ -253,7 +253,7 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(target_os = "android")]
     pub(super) fn cancel_pending_game_launch(&mut self) {
         #[cfg(target_os = "android")]
         {
@@ -287,6 +287,57 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_COMPATIBILITY_FILTER_INVALID".into());
         }
         self.compatibility_filter = filter.into();
+        self.model()
+    }
+
+    pub(super) fn set_engine_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
+        if !filter.is_empty()
+            && filter != "unrecognized"
+            && shinki_emu_manager_core::engine_families::label(filter).is_none()
+        {
+            return Err("SHINKI_EMU_ENGINE_FILTER_INVALID".into());
+        }
+        self.engine_filter = filter.into();
+        self.model()
+    }
+
+    pub(super) fn set_playability_filter(
+        &mut self,
+        filter: &str,
+    ) -> Result<ManagerViewModel, String> {
+        if !matches!(filter, "all" | "ready" | "missing_core" | "unrecognized") {
+            return Err("SHINKI_EMU_PLAYABILITY_FILTER_INVALID".into());
+        }
+        self.playability_filter = filter.into();
+        self.model()
+    }
+
+    pub(super) fn set_metadata_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
+        if !matches!(filter, "all" | "linked" | "unlinked") {
+            return Err("SHINKI_EMU_METADATA_FILTER_INVALID".into());
+        }
+        self.metadata_filter = filter.into();
+        self.model()
+    }
+
+    pub(super) fn set_play_status_filter(
+        &mut self,
+        filter: &str,
+    ) -> Result<ManagerViewModel, String> {
+        if !matches!(filter, "all" | "played" | "unplayed") {
+            return Err("SHINKI_EMU_PLAY_STATUS_FILTER_INVALID".into());
+        }
+        self.play_status_filter = filter.into();
+        self.model()
+    }
+
+    pub(super) fn reset_library_filters(&mut self) -> Result<ManagerViewModel, String> {
+        self.search_query.clear();
+        self.compatibility_filter = "all".into();
+        self.engine_filter.clear();
+        self.playability_filter = "all".into();
+        self.metadata_filter = "all".into();
+        self.play_status_filter = "all".into();
         self.model()
     }
 }

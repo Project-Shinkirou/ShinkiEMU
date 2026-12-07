@@ -440,8 +440,6 @@ async fn open(target: DownloadTarget) -> Result<(Option<u64>, Body), String> {
 
 pub(crate) struct DownloadTarget {
     url: reqwest::Url,
-    #[cfg(test)]
-    plugin_id: String,
     policy: RedirectPolicy,
 }
 
@@ -476,12 +474,7 @@ impl DownloadTarget {
                 RedirectPolicy::ThirdParty(origin)
             }
         };
-        Ok(Self {
-            url,
-            #[cfg(test)]
-            plugin_id: entry.plugin_id.clone(),
-            policy,
-        })
+        Ok(Self { url, policy })
     }
 
     fn max_redirects(&self) -> usize {

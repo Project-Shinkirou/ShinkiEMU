@@ -152,17 +152,20 @@ fn metric(value: Option<f64>, decimals: usize, unit: &str) -> SharedString {
     )
 }
 
-/// Slint 1.18's automatic setup accepts required features only. Supply a
-/// device with timestamps when available; leave unsupported adapters on the
-/// original surface-aware device selection path.
+/// Slint 1.18's automatic setup accepts required features only. Probe whether
+/// the selected GPU adapter supports timestamp queries and enable them in
+/// `settings` while staying on `WGPUConfiguration::Automatic`.
+///
+/// Passing `WGPUConfiguration::Manual` pins the live `Instance`, `Adapter`,
+/// `Device`, and `Queue` inside Slint's thread-local `GLOBAL_CONTEXT`,
+/// deferring Vulkan destruction into Windows `ExitProcess` TLS teardown where
+/// `nvoglv64.dll` faults with `STATUS_ACCESS_VIOLATION` (`0xc0000005`).
 #[cfg(any(
     target_os = "windows",
     target_os = "macos",
     all(target_os = "linux", not(target_env = "ohos"))
 ))]
-pub(super) fn timestamp_device(
-    settings: &slint::wgpu_30::WGPUSettings,
-) -> Option<slint::wgpu_30::WGPUConfiguration> {
+pub(super) fn enable_timestamp_queries(settings: &mut slint::wgpu_30::WGPUSettings) {
     let mut avoid = wgpu::Backends::GL;
     #[cfg(not(target_vendor = "apple"))]
     avoid.insert(wgpu::Backends::METAL);
@@ -190,38 +193,14 @@ pub(super) fn timestamp_device(
             })
             .await
             .ok()
-    })?;
+    });
     let required_features = settings.device_required_features | wgpu::Features::TIMESTAMP_QUERY;
-    if adapter.get_info().device_type == wgpu::DeviceType::Cpu
-        || !adapter.features().contains(required_features)
+    if let Some(adapter) = adapter
+        && adapter.get_info().device_type != wgpu::DeviceType::Cpu
+        && adapter.features().contains(required_features)
     {
-        return None;
+        settings.device_required_features = required_features;
     }
-    let (device, queue) = match pollster::block_on(
-        adapter.request_device(&wgpu::DeviceDescriptor {
-            label: settings.device_label.as_deref(),
-            required_features,
-            required_limits: settings
-                .device_required_limits
-                .clone()
-                .using_resolution(adapter.limits()),
-            experimental_features: settings.device_experimental_features,
-            memory_hints: settings.device_memory_hints.clone(),
-            trace: wgpu::Trace::default(),
-        }),
-    ) {
-        Ok(pair) => pair,
-        Err(error) => {
-            tracing::warn!(event = "shinki.emu.filter.timestamp_device_failed", %error);
-            return None;
-        }
-    };
-    Some(slint::wgpu_30::WGPUConfiguration::Manual {
-        instance,
-        adapter,
-        device,
-        queue,
-    })
 }
 
 #[cfg(test)]

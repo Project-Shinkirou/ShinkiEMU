@@ -403,6 +403,10 @@ impl ShinkiEmuManagerController {
             physical_keys: Vec::new(),
             library_sort: "title".into(),
             compatibility_filter: "all".into(),
+            engine_filter: String::new(),
+            playability_filter: "all".into(),
+            metadata_filter: "all".into(),
+            play_status_filter: "all".into(),
             metadata_catalog,
             metadata_sync: metadata_sync::SyncState {
                 record: metadata_sync_record,
@@ -458,6 +462,7 @@ impl ShinkiEmuManagerController {
             patch_release_mismatch: false,
             patch_game_id: None,
             patch_query: String::new(),
+            patch_link_filter: "all".into(),
             patch_sequence: 0,
             snackbar: snackbar::Snackbar::default(),
             pending_library_refresh: None,
@@ -626,7 +631,7 @@ impl ShinkiEmuManagerController {
             .is_some_and(|(_, entry)| entry.family_id == candidate.family_id)
     }
 
-    fn saved_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
+    pub(super) fn saved_emulator(&self, game_id: &str) -> Result<Option<String>, String> {
         Ok(self
             .library
             .game_settings(game_id)

@@ -110,9 +110,16 @@ pub enum SelfUpdateAction {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LibraryViewModel {
     pub games: Vec<GameCardViewModel>,
+    pub total_count: i32,
     pub query: String,
     pub sort: String,
     pub compat_filter: String,
+    pub engine_filter: String,
+    pub playability_filter: String,
+    pub metadata_filter: String,
+    pub play_status_filter: String,
+    pub active_filter_count: i32,
+    pub engine_choices: Vec<ChoiceViewModel>,
     pub prepare_state: String,
     pub prepare_label: String,
     pub prepare_detail: String,
@@ -127,9 +134,16 @@ impl Default for LibraryViewModel {
     fn default() -> Self {
         Self {
             games: Vec::new(),
+            total_count: 0,
             query: String::new(),
             sort: "title".into(),
             compat_filter: "all".into(),
+            engine_filter: String::new(),
+            playability_filter: "all".into(),
+            metadata_filter: "all".into(),
+            play_status_filter: "all".into(),
+            active_filter_count: 0,
+            engine_choices: Vec::new(),
             prepare_state: "idle".into(),
             prepare_label: String::new(),
             prepare_detail: String::new(),
@@ -380,15 +394,32 @@ pub struct PatchGameViewModel {
     pub linked: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchViewModel {
     pub games: Vec<PatchGameViewModel>,
+    pub total_games: i32,
     pub query: String,
+    pub link_filter: String,
     /// Empty `id` when no game is selected.
     pub game: PatchGameViewModel,
     pub recipes: Vec<RecipeViewModel>,
     pub hint: String,
     pub state: PatchStateViewModel,
+}
+
+impl Default for PatchViewModel {
+    fn default() -> Self {
+        Self {
+            games: Vec::new(),
+            total_games: 0,
+            query: String::new(),
+            link_filter: "all".into(),
+            game: PatchGameViewModel::default(),
+            recipes: Vec::new(),
+            hint: String::new(),
+            state: PatchStateViewModel::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

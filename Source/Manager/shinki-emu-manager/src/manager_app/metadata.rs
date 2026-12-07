@@ -287,68 +287,6 @@ impl ShinkiEmuManagerController {
         Ok(title)
     }
 
-    /// Insert a provider record in tests covering provider selection and cached metadata.
-    #[cfg(test)]
-    pub(super) fn link_metadata(
-        &mut self,
-        game_id: &str,
-        provider: MetadataProviderId,
-        record: MetadataRecord,
-        cover: Option<CoverAsset>,
-    ) -> Result<String, String> {
-        let linked_title = record.title.clone();
-        if let Some(cover) = cover.as_ref() {
-            store_cover(&self.data_dir, game_id, cover)?;
-        }
-        let encoded = serde_json::to_string(&record)
-            .map_err(|_| "SHINKI_EMU_METADATA_SERIALIZATION".to_owned())?;
-        let now = unix_time_ms()?;
-        self.library
-            .set_external_identity(&shinki_emu_manager_core::ExternalIdentityRecord {
-                game_id: game_id.into(),
-                provider: provider.as_str().into(),
-                remote_id: record.remote_id.clone(),
-                provenance: "metadata-provider".into(),
-                linked_at_unix_ms: now,
-            })
-            .map_err(|error| error.to_string())?;
-        self.library
-            .set_metadata_snapshot(&shinki_emu_manager_core::MetadataSnapshotRecord {
-                game_id: game_id.into(),
-                provider: provider.as_str().into(),
-                remote_id: record.remote_id,
-                metadata_json: encoded,
-                fetched_at_unix_ms: now,
-                state: shinki_emu_manager_core::MetadataSnapshotState::Fresh,
-            })
-            .map_err(|error| error.to_string())?;
-        self.match_candidates.retain(|_, (id, _)| id != game_id);
-        Ok(linked_title)
-    }
-
-    #[cfg(test)]
-    pub(super) fn metadata_record(
-        &self,
-        game_id: &str,
-        provider: MetadataProviderId,
-    ) -> Result<Option<MetadataRecord>, String> {
-        let identities = self
-            .library
-            .external_identities(game_id)
-            .map_err(|error| error.to_string())?;
-        let Some(identity) = identities
-            .iter()
-            .find(|identity| identity.provider == provider.as_str())
-        else {
-            return Ok(None);
-        };
-        let snapshot = self
-            .library
-            .metadata_snapshot(game_id, provider.as_str())
-            .map_err(|error| error.to_string())?;
-        Self::decode_metadata_snapshot(identity, snapshot.as_ref())
-    }
-
     pub(super) fn metadata_from_snapshot(
         game_id: &str,
         identities: &[shinki_emu_manager_core::ExternalIdentityRecord],

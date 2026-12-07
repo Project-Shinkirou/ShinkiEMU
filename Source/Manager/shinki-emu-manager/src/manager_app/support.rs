@@ -86,10 +86,7 @@ pub(super) fn startup_core_package_failures() -> &'static [(String, String)] {
 
 // NativeActivity can recreate the controller while mapped libraries remain
 // resident. Apply pending changes only before the first controller starts.
-#[cfg(any(
-    target_os = "android",
-    all(test, not(any(target_os = "ios", target_env = "ohos")))
-))]
+#[cfg(target_os = "android")]
 fn apply_core_packages_once<'a>(
     applied: &'a std::sync::OnceLock<Vec<(String, String)>>,
     cores: &Path,

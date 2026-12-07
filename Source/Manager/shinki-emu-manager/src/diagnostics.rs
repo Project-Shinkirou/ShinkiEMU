@@ -49,14 +49,12 @@ pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error:
         Compression::None,
         None,
     ))));
-    let console = cfg!(all(
-        debug_assertions,
-        not(any(target_os = "android", target_env = "ohos"))
-    ))
-    .then(|| {
+    let console = cfg!(not(any(target_os = "android", target_env = "ohos"))).then(|| {
+        use std::io::IsTerminal;
         tracing_subscriber::fmt::layer()
             .compact()
-            .with_writer(io::stderr)
+            .with_ansi(io::stdout().is_terminal())
+            .with_writer(io::stdout)
     });
     let dispatch = tracing::Dispatch::new(
         tracing_subscriber::registry()
@@ -70,38 +68,66 @@ pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error:
     });
     let native_log = log.clone();
     shinki_emu_manager_core::set_diagnostic_emit(move |record| {
-        native_log.write(record.level, &record.target, &record.event, record.fields);
+        native_log.write_record(
+            record.level,
+            &record.target,
+            &record.event,
+            record.fields,
+            cfg!(not(any(target_os = "android", target_env = "ohos"))),
+        );
     });
     shinki_emu_manager_core::set_diagnostic_flush(move || {
         let _ = log.0.lock().flush();
+        let _ = io::stdout().flush();
     });
     Ok(())
 }
 
 impl Log {
-    fn write(&self, level: Level, target: &str, event: &str, mut fields: BTreeMap<String, Value>) {
+    fn write(&self, level: Level, target: &str, event: &str, fields: BTreeMap<String, Value>) {
+        self.write_record(level, target, event, fields, false);
+    }
+
+    fn write_record(
+        &self,
+        level: Level,
+        target: &str,
+        event: &str,
+        mut fields: BTreeMap<String, Value>,
+        mirror_stdout: bool,
+    ) {
         for (name, value) in &mut fields {
             if private_field(name) || value.as_str().is_some_and(private_location) {
                 *value = Value::String("[redacted]".into());
             }
         }
+        let timestamp = OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .unwrap_or_default();
+        let sanitized_event = if private_location(event) {
+            "[redacted]"
+        } else {
+            event
+        };
         let record = Record {
             schema: SCHEMA,
-            timestamp: OffsetDateTime::now_utc()
-                .format(&Rfc3339)
-                .unwrap_or_default(),
+            timestamp: timestamp.clone(),
             level: level.as_str(),
             target,
-            event: if private_location(event) {
-                "[redacted]"
-            } else {
-                event
-            },
+            event: sanitized_event,
             fields,
         };
         if let Ok(mut line) = serde_json::to_vec(&record) {
             line.push(b'\n');
             let _ = self.0.lock().write_all(&line);
+        }
+        if mirror_stdout {
+            let mut out = io::stdout().lock();
+            let _ = write!(out, "{timestamp} {:>5} {target}: {sanitized_event}", level.as_str());
+            for (name, value) in &record.fields {
+                let _ = write!(out, " {name}={value}");
+            }
+            let _ = writeln!(out);
         }
     }
 }

@@ -7,9 +7,6 @@ mod metadata_runtime;
 mod patch_cli;
 mod platform_secret;
 mod stage_renderer;
-#[cfg(test)]
-#[path = "../../shinki-emu-manager-core/src/test_native.rs"]
-mod test_native;
 mod text_service;
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
@@ -72,19 +69,17 @@ pub(crate) enum ExtensionCommand {
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 fn main() -> ExitCode {
+    #[cfg(target_os = "windows")]
+    attach_parent_console();
     let arguments = match Arguments::try_parse() {
         Ok(arguments) => arguments,
         Err(error) => {
-            #[cfg(target_os = "windows")]
-            attach_cli_console();
             let success = !error.use_stderr();
             let _ = error.print();
             return ExitCode::from(if success { 0 } else { 1 });
         }
     };
     if let Some(command) = arguments.command {
-        #[cfg(target_os = "windows")]
-        attach_cli_console();
         return match command {
             Command::Patch { command } => patch_cli::run(command),
             #[cfg(not(target_os = "ios"))]
@@ -158,9 +153,11 @@ unsafe extern "C" fn shinki_ohos_start(
 }
 
 #[cfg(target_os = "windows")]
-fn attach_cli_console() {
-    // The GUI subsystem does not inherit a console. Attach only for CLI paths,
-    // never allocate a window; redirected standard handles remain redirected.
+fn attach_parent_console() {
+    // The release GUI subsystem does not inherit a parent console by default.
+    // Attach to the parent console when launched from a terminal (never
+    // allocating a new console window when launched from Explorer); redirected
+    // standard handles remain intact.
     let _ = unsafe {
         windows::Win32::System::Console::AttachConsole(
             windows::Win32::System::Console::ATTACH_PARENT_PROCESS,

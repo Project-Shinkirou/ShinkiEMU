@@ -3306,3 +3306,66 @@ msgstr "Cancel installation"
 
 msgid "取消更新"
 msgstr "Cancel update"
+
+msgid "引擎"
+msgstr "Engine"
+
+msgid "运行状态"
+msgstr "Playability"
+
+msgid "可运行"
+msgstr "Ready"
+
+msgid "缺少核心"
+msgstr "Missing core"
+
+msgid "资料关联"
+msgstr "Metadata"
+
+msgid "已关联"
+msgstr "Linked"
+
+msgid "未关联"
+msgstr "Unlinked"
+
+msgid "游玩状态"
+msgstr "Play status"
+
+msgid "已游玩"
+msgstr "Played"
+
+msgid "未游玩"
+msgstr "Unplayed"
+
+msgid "显示 {0} / {1} 款游戏"
+msgstr "Showing {0} of {1} games"
+
+msgid "搜索标题、开发商、引擎、目录或 VNDB ID"
+msgstr "Search title, developer, engine, folder, or VNDB ID"
+
+msgid "筛选选项（已启用 {} 项）"
+msgstr "Filter options ({} active)"
+
+msgid "调整筛选"
+msgstr "Edit filters"
+
+msgid "清除筛选"
+msgstr "Clear filters"
+
+msgid "搜索核心、引擎或 ID"
+msgstr "Search core, engine, or ID"
+
+msgid "显示 {} 个核心"
+msgstr "Showing {} cores"
+
+msgid "没有与“{}”匹配的核心。"
+msgstr "No cores match “{}”."
+
+msgid "所有已安装的核心都已是最新版本。"
+msgstr "All installed cores are up to date."
+
+msgid "搜索标题、开发商、引擎或 VNDB ID"
+msgstr "Search title, developer, engine, or VNDB ID"
+
+msgid "尝试其他关键词或清除筛选。"
+msgstr "Try other keywords or clear filters."

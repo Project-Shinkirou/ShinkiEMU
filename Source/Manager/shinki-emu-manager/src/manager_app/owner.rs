@@ -94,9 +94,6 @@ impl PatchDispatch {
     }
 }
 
-#[cfg(test)]
-type RegistryJob =
-    Box<dyn FnOnce(&mut FamilyProviderRegistry) -> (String, Result<CoreMetadata, String>) + Send>;
 #[derive(Clone)]
 pub(super) struct CoreMetadata {
     pub(super) descriptor: FamilyPluginDescriptor,
@@ -128,8 +125,6 @@ pub(super) enum BackgroundEvent {
 }
 
 pub(super) enum Command {
-    #[cfg(test)]
-    Registry(RegistryJob),
     Scan(super::probe_worker::ScanRequest),
     Activate(String),
     PatchTransform(PatchTransformRequest),
@@ -377,21 +372,11 @@ impl FamilyOwner {
             .unwrap_or(&[])
     }
 
-    #[cfg(test)]
-    pub(super) fn descriptors(&self) -> impl Iterator<Item = &FamilyPluginDescriptor> {
-        self.metadata.values().map(|meta| &meta.descriptor)
-    }
-
     pub(super) fn core_metadata(&self) -> impl Iterator<Item = &CoreMetadata> {
         self.metadata.values()
     }
     pub(super) fn installed(&self) -> &recognition::RuntimeInventory {
         &self.installed
-    }
-
-    #[cfg(test)]
-    pub(super) fn scan_installed_for_test(&mut self, directories: &[PathBuf]) {
-        self.installed = recognition::installed(directories).unwrap();
     }
 
     pub(super) fn activate(&self, plugin_id: &str) -> Result<(), String> {
@@ -438,22 +423,6 @@ impl FamilyOwner {
             reply,
         })?;
         Ok(result)
-    }
-
-    #[cfg(test)]
-    pub(super) fn register_provider(
-        &mut self,
-        factory: impl FnOnce() -> shinki_emu_manager_core::LoadedFamilyPlugin + Send + 'static,
-    ) -> Result<(), String> {
-        self.send(Command::Registry(Box::new(move |registry| {
-            let provider = factory();
-            let plugin_id = provider.manager_descriptor().plugin_id.clone();
-            let result = registry
-                .register_provider(provider)
-                .map_err(|error| error.to_string())
-                .and_then(|()| collect_metadata(registry, &plugin_id));
-            (plugin_id, result)
-        })))
     }
 
     pub(super) fn open(&self, mut request: OpenSession) -> Result<(), String> {
@@ -549,12 +518,6 @@ impl FamilyOwner {
             failure: shared.failure.clone(),
             action_error: shared.action_error.take(),
         })
-    }
-
-    #[cfg(test)]
-    pub(super) fn closed_unconsumed(&self, epoch: u64) -> bool {
-        let shared = self.updates.lock();
-        shared.epoch == epoch && shared.closed && shared.dirty
     }
 
     pub(super) fn take_modal_update(
