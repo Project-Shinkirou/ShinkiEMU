@@ -110,6 +110,21 @@ fun main() {
         check(root.deleteRecursively())
     }
     println("SAF copy cleanup: failed copy removed, existing destination and data preserved")
+
+    val nomediaDir = Files.createTempDirectory("shinki-nomedia-").toFile()
+    try {
+        val marker = File(nomediaDir, ".nomedia")
+        check(!marker.exists())
+        check(ShinkiLibraryTree.ensureLocalNomedia(nomediaDir))
+        check(marker.isFile)
+        marker.writeText("keep")
+        check(ShinkiLibraryTree.ensureLocalNomedia(nomediaDir))
+        check(marker.readText() == "keep")
+        check(!ShinkiLibraryTree.ensureLocalNomedia(File(nomediaDir, "missing")))
+    } finally {
+        check(nomediaDir.deleteRecursively())
+    }
+    println("SAF .nomedia marker: created once in library root, preserves existing marker")
 }
 
 private fun checkResult(

@@ -95,6 +95,7 @@ class MainActivity : NativeActivity() {
         ShinkiLibraryTree.children(this, uri, limit, directoriesOnly)
     fun openLibraryTreeFile(uri: String): Int = ShinkiLibraryTree.openFile(this, uri)
     fun localLibraryTreePath(uri: String): String? = ShinkiLibraryTree.localPath(this, uri)
+    fun ensureLibraryTreeNomedia(uri: String): Boolean = ShinkiLibraryTree.ensureNomedia(this, uri)
 
     fun storageAccess(): Int {
         if (android.os.Build.VERSION.SDK_INT < 30) return 0
@@ -140,7 +141,10 @@ class MainActivity : NativeActivity() {
                 }
             }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (kind == PICK_LIBRARY_TREE) {
-                intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                intent.addFlags(
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
             }
             val requestCode = nextRequestCode
             nextRequestCode = if (requestCode == 0xFFFF) FIRST_REQUEST_CODE else requestCode + 1

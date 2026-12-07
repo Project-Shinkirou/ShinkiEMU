@@ -405,38 +405,43 @@ export component LibraryPage {
                         height: parent.height;
                         visible: root.grid-mode && Library.games.length > 0;
 
-                        flex := FlexboxLayout {
+                        VerticalLayout {
                             width: grid.visible-width;
-                            padding-top: 8px;
-                            padding-left: 4px;
-                            padding-bottom: 24px;
-                            spacing: root.gap;
                             alignment: start;
 
-                            for game[index] in (root.grid-mode ? Library.games : root.empty-games) : CoverCard {
-                                width: root.card-width;
-                                height: root.card-width * 4 / 3 + 52px;
-                                game: game;
-                                selected: game.id == Library.selected-id;
-                                focus-wanted: root.shown && root.grid-mode && index == root.focus-index;
-                                cover-needed: root.shown && Library.cover-loading && root.grid-mode
-                                    && self.y + self.height >= -grid.content-y - self.height
-                                    && self.y <= -grid.content-y + grid.visible-height + self.height;
-                                cover-demand(id, needed) => { Library.cover-demand(index, id, needed, "grid"); }
-                                activated => {
-                                    root.focus-index = index;
-                                    root.open-detail(game.id);
-                                }
-                                launch => { root.launch-or-open(game.id, game.ready); }
-                                navigate(dx, dy) => { root.move-focus(index, dx, dy); }
-                                focused => {
-                                    root.focus-index = index;
-                                    root.ensure-visible(self.y - 8px, self.height + 16px);
-                                }
-                                context-menu(x, y) => {
-                                    menu.open(game.id, game.ready,
-                                        self.absolute-position.x - root.absolute-position.x + x,
-                                        self.absolute-position.y - root.absolute-position.y + y);
+                            flex := FlexboxLayout {
+                                width: parent.width;
+                                padding-top: 8px;
+                                padding-left: 4px;
+                                padding-bottom: 24px;
+                                spacing: root.gap;
+                                alignment: start;
+
+                                for game[index] in (root.grid-mode ? Library.games : root.empty-games) : CoverCard {
+                                    width: root.card-width;
+                                    height: root.card-width * 4 / 3 + 52px;
+                                    game: game;
+                                    selected: game.id == Library.selected-id;
+                                    focus-wanted: root.shown && root.grid-mode && index == root.focus-index;
+                                    cover-needed: root.shown && Library.cover-loading && root.grid-mode
+                                        && self.y + self.height >= -grid.content-y - self.height
+                                        && self.y <= -grid.content-y + grid.visible-height + self.height;
+                                    cover-demand(id, needed) => { Library.cover-demand(index, id, needed, "grid"); }
+                                    activated => {
+                                        root.focus-index = index;
+                                        root.open-detail(game.id);
+                                    }
+                                    launch => { root.launch-or-open(game.id, game.ready); }
+                                    navigate(dx, dy) => { root.move-focus(index, dx, dy); }
+                                    focused => {
+                                        root.focus-index = index;
+                                        root.ensure-visible(self.y - 8px, self.height + 16px);
+                                    }
+                                    context-menu(x, y) => {
+                                        menu.open(game.id, game.ready,
+                                            self.absolute-position.x - root.absolute-position.x + x,
+                                            self.absolute-position.y - root.absolute-position.y + y);
+                                    }
                                 }
                             }
                         }

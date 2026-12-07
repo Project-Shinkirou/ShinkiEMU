@@ -141,6 +141,27 @@ pub fn local_path(uri: &str) -> Result<Option<PathBuf>, String> {
     })
 }
 
+/// Best-effort `.nomedia` creation in an Android SAF library root so MediaStore
+/// does not index visual novel CGs, sprites, or audio into the device gallery.
+pub fn ensure_nomedia(uri: &str) {
+    let result = call_activity("ensureLibraryTreeNomedia", |env, activity| {
+        let uri = env.new_string(uri)?;
+        env.call_method(
+            activity,
+            jni_str!("ensureLibraryTreeNomedia"),
+            jni_sig!("(Ljava/lang/String;)Z"),
+            &[JValue::Object(&uri)],
+        )?
+        .z()
+    });
+    if let Err(error) = result {
+        tracing::warn!(
+            event = "shinki.emu.manager.android.nomedia_failed",
+            %error
+        );
+    }
+}
+
 fn open_file(uri: &str) -> io::Result<(File, u64)> {
     let fd = call_activity("openLibraryTreeFile", |env, activity| {
         let uri = env.new_string(uri)?;

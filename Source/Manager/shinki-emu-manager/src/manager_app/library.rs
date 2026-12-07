@@ -62,6 +62,8 @@ impl ShinkiEmuManagerController {
                 "SHINKI_EMU_PATCH_INVALID_REQUEST: private staging cannot be imported".into(),
             );
         }
+        #[cfg(target_os = "android")]
+        ensure_android_library_nomedia(&root);
         if self
             .library
             .add_library_root(root.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?)
@@ -674,6 +676,63 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_CORE_MISSING".into());
         }
         Ok(plugin)
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn ensure_local_nomedia(root: &Path) -> bool {
+    if !root.is_dir() {
+        return false;
+    }
+    let marker = root.join(".nomedia");
+    if marker.exists() {
+        return true;
+    }
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&marker)
+    {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => true,
+        Err(error) => {
+            tracing::warn!(
+                event = "shinki.emu.manager.android.nomedia_failed",
+                path = %marker.display(),
+                %error
+            );
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn ensure_android_library_nomedia(root: &Path) {
+    if let Some(uri) = root
+        .to_str()
+        .filter(|value| shinki_emu_manager::platform::android_tree::is_library_uri(value))
+    {
+        shinki_emu_manager::platform::android_tree::ensure_nomedia(uri);
+    } else {
+        ensure_local_nomedia(root);
+    }
+}
+
+#[cfg(test)]
+mod nomedia_tests {
+    use super::*;
+
+    #[test]
+    fn ensure_local_nomedia_creates_marker_and_preserves_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join(".nomedia");
+        assert!(!marker.exists());
+        assert!(ensure_local_nomedia(dir.path()));
+        assert!(marker.is_file());
+        fs::write(&marker, b"keep").unwrap();
+        assert!(ensure_local_nomedia(dir.path()));
+        assert_eq!(fs::read(&marker).unwrap(), b"keep");
+        assert!(!ensure_local_nomedia(&dir.path().join("missing")));
     }
 }
 

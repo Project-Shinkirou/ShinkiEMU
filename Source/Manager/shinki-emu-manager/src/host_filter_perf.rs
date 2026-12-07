@@ -195,11 +195,18 @@ pub(super) fn enable_timestamp_queries(settings: &mut slint::wgpu_30::WGPUSettin
             .ok()
     });
     let required_features = settings.device_required_features | wgpu::Features::TIMESTAMP_QUERY;
-    if let Some(adapter) = adapter
-        && adapter.get_info().device_type != wgpu::DeviceType::Cpu
-        && adapter.features().contains(required_features)
-    {
-        settings.device_required_features = required_features;
+    if let Some(adapter) = adapter {
+        if adapter.get_info().device_type != wgpu::DeviceType::Cpu
+            && adapter.features().contains(required_features)
+        {
+            settings.device_required_features = required_features;
+        }
+    } else {
+        #[cfg(target_os = "windows")]
+        if std::env::var_os("WGPU_BACKEND").is_none() && settings.backends == wgpu::Backends::DX12 {
+            // Fall back to wgpu's default backends on systems without a DX12 adapter.
+            settings.backends = wgpu::Backends::PRIMARY;
+        }
     }
 }
 

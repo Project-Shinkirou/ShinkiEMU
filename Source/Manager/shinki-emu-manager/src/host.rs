@@ -1178,6 +1178,14 @@ fn select_wgpu_backend() -> Result<(), HostError> {
             ..wgpu::Limits::default()
         };
     }
+    // On Windows, prefer DX12 unless the user explicitly overrides WGPU_BACKEND.
+    // Probing Vulkan alongside DX12 loads vendor ICDs (e.g. nvoglv64.dll on
+    // hybrid-GPU laptops) that can deadlock during adapter enumeration at
+    // startup or fault with STATUS_ACCESS_VIOLATION during process exit.
+    #[cfg(target_os = "windows")]
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        settings.backends = wgpu::Backends::DX12;
+    }
     settings.device_required_features |= crate::effects::FilterEngine::format4_features();
     #[cfg(any(
         target_os = "windows",

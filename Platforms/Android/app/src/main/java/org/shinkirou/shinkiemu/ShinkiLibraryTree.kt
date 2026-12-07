@@ -34,9 +34,68 @@ internal object ShinkiLibraryTree {
     fun remember(context: Context, selected: Uri): Uri {
         val tree = treeGrant(selected)
         require(tree == selected) { "picker did not return a canonical tree URI" }
-        context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val readWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            context.contentResolver.takePersistableUriPermission(tree, readWrite)
+        } catch (_: SecurityException) {
+            context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         cachedGrantUris = null
         return tree
+    }
+
+    /**
+     * Best-effort `.nomedia` creation in a library root so Android's MediaStore
+     * does not index game CGs, sprites, or audio into system Gallery/Music apps.
+     */
+    fun ensureNomedia(context: Context, raw: String): Boolean = try {
+        val local = localPath(context, raw)
+        if (local != null && ensureLocalNomedia(File(local))) {
+            true
+        } else {
+            val uri = requireGrant(context, raw)
+            val id = if (uri.pathSegments.size == 2) DocumentsContract.getTreeDocumentId(uri)
+                else DocumentsContract.getDocumentId(uri)
+            val rootDoc = DocumentsContract.buildDocumentUriUsingTree(uri, id)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, id)
+            var exists = false
+            context.contentResolver.query(children, arrayOf(NAME), null, null, null)?.use { cursor ->
+                val nameCol = cursor.getColumnIndex(NAME)
+                if (nameCol >= 0) {
+                    var scanned = 0
+                    while (cursor.moveToNext() && scanned++ < MAX_ROWS) {
+                        if (cursor.getString(nameCol) == ".nomedia") {
+                            exists = true
+                            break
+                        }
+                    }
+                }
+            }
+            if (exists) {
+                true
+            } else {
+                DocumentsContract.createDocument(
+                    context.contentResolver,
+                    rootDoc,
+                    "application/octet-stream",
+                    ".nomedia",
+                ) != null
+            }
+        }
+    } catch (failure: Exception) {
+        android.util.Log.w("ShinkiEMU", "SHINKI_EMU_ANDROID_NOMEDIA: ${failure.javaClass.simpleName}")
+        false
+    }
+
+    internal fun ensureLocalNomedia(directory: File): Boolean = try {
+        if (!directory.isDirectory) {
+            false
+        } else {
+            val marker = File(directory, ".nomedia")
+            marker.exists() || marker.createNewFile()
+        }
+    } catch (_: Exception) {
+        false
     }
 
     fun document(context: Context, raw: String): String = rows {
