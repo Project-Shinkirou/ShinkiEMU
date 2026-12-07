@@ -165,23 +165,28 @@ impl TranslationSegment {
         }
     }
 
-    pub(crate) fn rendered(&self) -> String {
-        let mut prefix = String::new();
+    pub(crate) fn metadata(&self) -> String {
+        let mut metadata = String::new();
         if let Some(speaker) = self.speaker.as_deref().filter(|value| !value.is_empty()) {
-            prefix.push_str("speaker=");
-            prefix.push_str(speaker);
+            metadata.push_str("speaker=");
+            metadata.push_str(speaker);
         }
         if let Some(ruby) = self.ruby.as_deref().filter(|value| !value.is_empty()) {
-            if !prefix.is_empty() {
-                prefix.push_str(", ");
+            if !metadata.is_empty() {
+                metadata.push_str(", ");
             }
-            prefix.push_str("ruby=");
-            prefix.push_str(ruby);
+            metadata.push_str("ruby=");
+            metadata.push_str(ruby);
         }
-        if prefix.is_empty() {
+        metadata
+    }
+
+    pub(crate) fn rendered(&self) -> String {
+        let metadata = self.metadata();
+        if metadata.is_empty() {
             self.text.clone()
         } else {
-            format!("[{prefix}] {}", self.text)
+            format!("[{metadata}] {}", self.text)
         }
     }
 

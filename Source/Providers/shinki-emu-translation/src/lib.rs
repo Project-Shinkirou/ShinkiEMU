@@ -171,7 +171,7 @@ mod tests {
         assert!(!prompt.contains("segment-3\n"));
         assert!(prompt.contains("segment-4\n"));
         assert!(prompt.contains("segment-11\n"));
-        assert!(prompt.contains("speaker=Alice, ruby=いま"));
+        assert!(prompt.ends_with("CURRENT METADATA:\nspeaker=Alice, ruby=いま\nCURRENT:\n现在"));
 
         let narrow = TranslationProfile {
             context_segments: 2,
