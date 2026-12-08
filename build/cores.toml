@@ -317,15 +317,15 @@ id = "impacto"
 family_id = "mages"
 display_name = "impacto"
 family_name = "MAGES."
-license = "ISC"
+license = "GPL-2.0-only"
 resources = []
-adapter_licenses = ["LICENSE", "THIRDPARTY.md", "README.md", "licenses/NotoSansCJK-OFL.txt"]
+adapter_licenses = ["LICENSE", "THIRDPARTY.md", "README.md", "licenses/NotoSansCJK-OFL.txt", "licenses/Tyranor-Next-MAGES-GPL-2.0.txt", "licenses/Tyranor-Next-MAGES-ATTRIBUTION.md", "vendor/libbink2/LICENSE"]
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
 android_dynamic = { minimum_release = 4, requires_context = false }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 8
-upstream_identity = { repo = "https://github.com/CommitteeOfZero/impacto", ref_kind = "tag", ref_name = "0.10.8.930", commit = "3706ddd89d4ad4aed0e32e127355c4251f22e574" }
+release_sequence = 10
+upstream_identity = { repo = "https://github.com/CommitteeOfZero/impacto", ref_kind = "branch", ref_name = "master", commit = "a4288b61cea6ecdd2ecd83d5124c9a25659167fc" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "Impacto's static CMake adapter has no verified iOS native dependency and package path."

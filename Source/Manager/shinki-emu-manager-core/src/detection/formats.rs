@@ -134,7 +134,19 @@ impl<T: DetectionTree> Scan<'_, T> {
             return Ok(());
         }
         if head.starts_with(b"MPK\0") {
-            return self.mpk(source, head);
+            // The PC script and system archives are recognized as a pair.
+            require(!path.parent().is_some_and(|parent| {
+                parent.as_os_str().eq_ignore_ascii_case("usrdir")
+                    && path.file_name().is_some_and(|name| {
+                        name.eq_ignore_ascii_case("script.mpk")
+                            || name.eq_ignore_ascii_case("system.mpk")
+                    })
+            }))?;
+            if !self.matches.iter().any(|m| m.family_id == "mages") {
+                self.validate_mpk(source, head)?;
+                self.matched("mages", "mpk")?;
+            }
+            return Ok(());
         }
         if head.starts_with(b"RPA-") {
             return self.rpa(source, head);
@@ -288,11 +300,46 @@ impl<T: DetectionTree> Scan<'_, T> {
         }
         Ok(())
     }
-    fn mpk(&mut self, source: &mut Source, head: &[u8]) -> ScanResult<()> {
+    pub(super) fn mages_pc(&mut self, root: &Path) -> DetectionResult<()> {
         if self.matches.iter().any(|m| m.family_id == "mages") {
             return Ok(());
         }
-        require(head.len() >= 12)?;
+        for (paths, format) in [
+            (["usrdir/script.mpk", "usrdir/system.mpk"], "mpk"),
+            (["data/script.cpk", "data/mes00.cpk"], "cpk"),
+        ] {
+            match self.validate_mages_pair(root, paths, format) {
+                Ok(()) => return self.matched("mages", format),
+                Err(Rejected::NoMatch) => {}
+                Err(Rejected::Abort(error)) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+    fn validate_mages_pair(
+        &mut self,
+        root: &Path,
+        paths: [&str; 2],
+        format: &str,
+    ) -> ScanResult<()> {
+        for path in paths {
+            let relative = self.relative_path(root, path)?.ok_or(Rejected::NoMatch)?;
+            let mut source = self
+                .open(&root.join(relative), 0)?
+                .ok_or(Rejected::NoMatch)?;
+            if format == "mpk" {
+                let mut head = [0; 12];
+                range(0, head.len() as u64, source.length)?;
+                self.read_at(&mut source, 0, &mut head)?;
+                self.validate_mpk(&mut source, &head)?;
+            } else {
+                self.validate_cpk(&mut source)?;
+            }
+        }
+        Ok(())
+    }
+    fn validate_mpk(&mut self, source: &mut Source, head: &[u8]) -> ScanResult<()> {
+        require(head.len() >= 12 && head.starts_with(b"MPK\0"))?;
         require(&head[4..8] == b"\0\0\x02\0")?;
         let count = u32le(head, 8);
         require(count > 0)?;
@@ -305,8 +352,28 @@ impl<T: DetectionTree> Scan<'_, T> {
             require(u64le(entry, 8) >= base)?;
             range(u64le(entry, 8), u64le(entry, 16), source.length)?;
         }
-        self.matched("mages", "mpk")?;
         Ok(())
+    }
+    fn validate_cpk(&mut self, source: &mut Source) -> ScanResult<()> {
+        let mut head = [0; 24];
+        range(0, head.len() as u64, source.length)?;
+        self.read_at(source, 0, &mut head)?;
+        require(head.starts_with(b"CPK "))?;
+        let packet_size = u64le(&head, 8);
+        require(packet_size >= 32)?;
+        range(16, packet_size, source.length)?;
+        let mut utf: [u8; 8] = head[16..].try_into().unwrap();
+        // CRI CPK headers may carry an encrypted UTF table.
+        if !utf.starts_with(b"@UTF") {
+            let mut key = 0x5f_u8;
+            for byte in &mut utf {
+                *byte ^= key;
+                key = key.wrapping_mul(0x15);
+            }
+        }
+        require(utf.starts_with(b"@UTF"))?;
+        let table_size = u32::from_be_bytes(utf[4..].try_into().unwrap()) as u64;
+        require(table_size >= 24 && table_size + 8 <= packet_size)
     }
     fn rpa(&mut self, source: &mut Source, head: &[u8]) -> ScanResult<()> {
         require(head.len() >= 8)?;

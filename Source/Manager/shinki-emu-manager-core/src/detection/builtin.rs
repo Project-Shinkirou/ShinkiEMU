@@ -26,6 +26,13 @@ pub(super) fn recognize<T: DetectionTree>(
     advdata.inspect(scan, root)?;
 
     directory.inspect_children(scan, root, &siglus)?;
+    if directory
+        .files
+        .iter()
+        .any(|path| path.as_os_str().eq_ignore_ascii_case("game.exe"))
+    {
+        scan.mages_pc(root)?;
+    }
     crysirror::recognize(scan, root, &directory.files, &directory.children)
 }
 

@@ -370,6 +370,70 @@ fn detect_single(name: &str, bytes: &[u8]) -> Vec<EngineDetection> {
 }
 
 #[test]
+fn mages_pc_layouts_require_the_executable_and_both_valid_archives() {
+    let mpk = Sample {
+        name: "script.mpk",
+        engine: "mages",
+        length: 321,
+        bytes: &[(0, b"MPK\0\0\0\x02\0"), (96, b"script\0")],
+        words: &[(8, 1), (72, 320), (80, 1)],
+    }
+    .build();
+    let mut cpk = vec![0; 48];
+    cpk[..4].copy_from_slice(b"CPK ");
+    cpk[8..16].copy_from_slice(&32_u64.to_le_bytes());
+    cpk[16..20].copy_from_slice(b"@UTF");
+    cpk[20..24].copy_from_slice(&24_u32.to_be_bytes());
+
+    for (directory, script, companion, marker, archive, format) in [
+        ("USRDIR", "ScRiPt.MpK", "SYSTEM.MPK", None, &mpk, "mpk"),
+        (
+            "UsrDir",
+            "SCRIPT.MPK",
+            "system.mpk",
+            Some("MPK_BG.LST"),
+            &mpk,
+            "mpk",
+        ),
+        ("DaTa", "Script.CPK", "MES00.CPK", None, &cpk, "cpk"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join(directory);
+        fs::create_dir(&data).unwrap();
+        let exe = root.path().join("gAmE.ExE");
+        let script = data.join(script);
+        let companion = data.join(companion);
+        if let Some(marker) = marker {
+            fs::write(data.join(marker), []).unwrap();
+        }
+        let detect = || detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+        fs::write(&script, archive).unwrap();
+        fs::write(&companion, archive).unwrap();
+        assert!(detect().is_empty(), "{directory}: missing executable");
+
+        fs::write(exe, []).unwrap();
+        let hits = detect();
+        assert_eq!(hits.len(), 1, "{directory}");
+        assert_eq!(hits[0].family_id, "mages");
+        assert_eq!(hits[0].format, format);
+
+        for path in [script, companion] {
+            fs::remove_file(&path).unwrap();
+            assert!(detect().is_empty(), "{path:?}: missing archive");
+            fs::write(&path, &archive[..4]).unwrap();
+            assert!(detect().is_empty(), "{path:?}: magic without header");
+            let mut invalid = archive.clone();
+            invalid[0] = 0;
+            fs::write(&path, invalid).unwrap();
+            assert!(detect().is_empty(), "{path:?}: invalid magic");
+            fs::write(&path, archive).unwrap();
+        }
+    }
+
+    assert_eq!(detect_single("archive.mpk", &mpk)[0].family_id, "mages");
+}
+
+#[test]
 fn public_formats_identify_classic_families_without_loading_cores() {
     for sample in SAMPLES {
         let hits = detect_single(sample.name, &sample.build());
