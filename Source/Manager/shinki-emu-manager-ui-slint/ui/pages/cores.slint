@@ -293,7 +293,7 @@ component DefaultsEditor {
                 wrap: word-wrap;
                 overflow: clip;
             }
-            if Cores.default-configuration-state == "failed" && Cores.default-plugin == Cores.committed-plugin && Cores.default-configuration-error != "" : MaterialText {
+            if Cores.default-configuration-state == "failed" && Cores.default-configuration-error != "" : MaterialText {
                 text: Cores.default-configuration-error;
                 style: MaterialTypography.body-small;
                 color: MaterialPalette.on-surface-variant;
@@ -354,6 +354,7 @@ component DefaultsEditor {
             fields: Cores.default-fields;
             changed(key, value) => { Cores.default-field-changed(key, value); }
             reset(key) => { Cores.reset-default-field(key); }
+            pick(key) => { Cores.pick-default-path(key); }
         }
     }
 }
@@ -364,8 +365,8 @@ component CoreDetails {
 
     property <string> chosen-impl;
     property <string> default-impl: root.core.implementations.length > 0 ? root.core.implementations[0].id : root.core.id;
-    property <string> active-impl: root.chosen-impl != "" && CoreText.owns-plugin(root.core, root.chosen-impl)
-        ? root.chosen-impl : CoreText.owns-plugin(root.core, Cores.default-plugin) ? Cores.default-plugin : root.default-impl;
+    property <string> active-impl: CoreText.owns-plugin(root.core, Cores.default-plugin) ? Cores.default-plugin
+        : CoreText.owns-plugin(root.core, root.chosen-impl) ? root.chosen-impl : root.default-impl;
     property <bool> editing: root.active-impl != "" && Cores.default-plugin == root.active-impl;
 
     property <bool> available: root.core.state == "available";
@@ -378,9 +379,10 @@ component CoreDetails {
     property <bool> determinate: root.core.download-phase == "downloading" && root.core.download-progress >= 0;
     property <bool> can-install: Cores.online-downloads && root.available;
     property <bool> can-restart: Cores.restart-required && CoreText.is-pending(root.core.state);
-    property <bool> can-choose: root.core.implementations.length > 1
-        && (root.core.state == "loaded" || root.core.state == "installed" || root.failed);
-    property <bool> can-edit: root.core.state == "loaded" && root.active-impl != "";
+    property <bool> can-edit: root.core.implementations.length > 0
+        && (root.core.state == "loaded" || root.core.state == "installed" || root.core.state == "loading" || root.failed);
+    property <bool> can-choose: root.can-edit && root.core.implementations.length > 1;
+    property <bool> defaults-loading: Cores.default-configuration-state == "loading";
     property <bool> can-diagnose: root.active-impl != "" && (root.core.state == "installed" || root.failed);
     property <bool> can-view-logs: root.core.state == "loaded" || root.failed;
     property <bool> has-capabilities: root.core.capabilities.length > 0 || root.core.extensions.length > 0;
@@ -548,8 +550,8 @@ component CoreDetails {
             }
         }
 
-        if root.can-choose || root.can-edit || root.has-details || root.has-maintenance : body := Rectangle {
-            property <bool> has-main: root.can-choose || root.can-edit || root.has-details;
+        if root.can-edit || root.has-details || root.has-maintenance : body := Rectangle {
+            property <bool> has-main: root.can-edit || root.has-details;
             property <bool> two-columns: root.wide && self.has-main && root.has-maintenance;
             property <length> gap: self.has-main && root.has-maintenance ? 16px : 0px;
             property <length> tools-width: 232px;
@@ -564,23 +566,22 @@ component CoreDetails {
                 height: self.preferred-height;
                 spacing: 16px;
 
-                if root.can-choose || root.can-edit : CoreDetailCard {
-                    title: root.can-edit ? "" : @tr("配置");
+                if root.can-edit : CoreDetailCard {
 
                     if root.can-choose : ChoiceSelect {
                         label: @tr("逻辑核心");
                         choices: root.core.implementations;
                         value: root.active-impl;
+                        enabled: !root.defaults-loading;
                         selected(id) => {
                             root.chosen-impl = id;
-                            if CoreText.owns-plugin(root.core, Cores.default-plugin) && Cores.default-plugin != id {
-                                Cores.default-plugin = id;
-                                Cores.default-configuration-state = "unprepared";
+                            if root.editing {
+                                Cores.select-defaults(id);
                             }
                         }
                     }
 
-                    if root.can-edit : HorizontalLayout {
+                    HorizontalLayout {
                         alignment: start;
                         TextButton {
                             text: @tr("默认设置");
@@ -588,13 +589,11 @@ component CoreDetails {
                             icon: root.editing ? Icons.expand-less : Icons.expand-more;
                             accessible-expandable: true;
                             accessible-expanded: root.editing;
-                            clicked => {
-                                Cores.default-plugin = root.editing ? "" : root.active-impl;
-                                Cores.default-configuration-state = "unprepared";
-                            }
+                            enabled: !root.defaults-loading;
+                            clicked => { Cores.select-defaults(root.editing ? "" : root.active-impl); }
                         }
                     }
-                    if root.can-edit && root.editing : DefaultsEditor { }
+                    if root.editing : DefaultsEditor { }
                 }
 
                 if root.has-details : CoreDetailCard {

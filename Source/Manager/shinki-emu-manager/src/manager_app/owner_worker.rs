@@ -144,7 +144,7 @@ pub(super) fn run(
                             registry
                                 .validate_config_path(&plugin_id, &field_id, &path)
                                 .map_err(|error| error.to_string())?;
-                            family_config::config_path_value(&path, &game, game_relative)
+                            family_config::config_path_value(&path, game.as_deref(), game_relative)
                         })()
                     };
                     if reply.send(result).is_ok() {

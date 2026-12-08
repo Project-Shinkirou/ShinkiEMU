@@ -3437,3 +3437,72 @@ msgstr "無効な拡大倍率"
 
 msgid "无法加载 Real-ESRGAN 权重 {path}。请用 Assets/Effects/RealESRGAN/convert_srvgg.py 转换对应倍率的权重。详细信息：{error}"
 msgstr "{path} の Real-ESRGAN 重みを読み込めませんでした。対応する倍率の重みを Assets/Effects/RealESRGAN/convert_srvgg.py で変換してください。詳細：{error}"
+
+msgid "无界面模式"
+msgstr "ヘッドレス"
+
+msgid "字体文件"
+msgstr "フォントファイル"
+
+msgid "文本编码"
+msgstr "テキストエンコーディング"
+
+msgid "渲染路径"
+msgstr "レンダリング方式"
+
+msgid "跳过光盘检查"
+msgstr "ディスクチェックをスキップ"
+
+msgid "字体语言"
+msgstr "フォントのロケール"
+
+msgid "混合编码资源名称"
+msgstr "混在エンコーディングのリソース名"
+
+msgid "启动参数"
+msgstr "起動引数"
+
+msgid "无界面音频设备"
+msgstr "ヘッドレス音声デバイス"
+
+msgid "无界面模式每帧步数"
+msgstr "ヘッドレス時のフレームあたりのステップ数"
+
+msgid "Shift_JIS"
+msgstr "Shift_JIS"
+
+msgid "GBK"
+msgstr "GBK"
+
+msgid "Big5"
+msgstr "Big5"
+
+msgid "UTF-8"
+msgstr "UTF-8"
+
+msgid "西欧语言"
+msgstr "西欧言語"
+
+msgid "韩语"
+msgstr "韓国語"
+
+msgid "光栅化"
+msgstr "ラスタライズ"
+
+msgid "计算着色器光线追踪"
+msgstr "コンピュートシェーダーによるレイトレーシング"
+
+msgid "硬件光线追踪"
+msgstr "ハードウェアレイトレーシング"
+
+msgid "默认"
+msgstr "既定"
+
+msgid "简体中文"
+msgstr "簡体字中国語"
+
+msgid "原生"
+msgstr "ネイティブ"
+
+msgid "空音频设备"
+msgstr "ヌル音声デバイス"

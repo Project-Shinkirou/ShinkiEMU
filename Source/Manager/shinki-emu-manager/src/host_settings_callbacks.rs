@@ -364,6 +364,12 @@ fn install_cores<C: ManagerController>(
         }
     });
     let w = wiring.clone();
+    cores.on_pick_default_path(move |key| {
+        if let Some(plugin) = default_plugin(&w) {
+            library_callbacks::pick_config_path(&w, "", key.as_str(), Some(plugin));
+        }
+    });
+    let w = wiring.clone();
     cores.on_set_default_render(move |mode, width, height| {
         let Some(plugin) = default_plugin(&w) else {
             return;

@@ -9,8 +9,8 @@ struct ConfigPathTarget {
 }
 
 impl ConfigPathTarget {
-    fn matches(&self, game_id: &str, field_id: &str) -> bool {
-        self.game_id == game_id && self.field_id == field_id
+    fn matches(&self, plugin_id: &str, game_id: &str, field_id: &str) -> bool {
+        self.plugin_id == plugin_id && self.game_id == game_id && self.field_id == field_id
     }
 
     fn saved_value(&self, library: &Library) -> Result<Option<ConfigValue>, String> {
@@ -102,7 +102,7 @@ impl ShinkiEmuManagerController {
         self.ensure_no_session()?;
         let plugin = self.configurable_emulator(game_id)?;
         self.store_config(&plugin, game_id, field_id, raw)?;
-        self.clear_config_path_feedback(game_id, field_id);
+        self.clear_config_path_feedback(&plugin, game_id, field_id);
         self.model()
     }
 
@@ -116,7 +116,7 @@ impl ShinkiEmuManagerController {
         self.library
             .remove_family_override(&plugin, game_id, field_id)
             .map_err(|error| error.to_string())?;
-        self.clear_config_path_feedback(game_id, field_id);
+        self.clear_config_path_feedback(&plugin, game_id, field_id);
         self.model()
     }
 
@@ -128,6 +128,7 @@ impl ShinkiEmuManagerController {
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
         self.store_config(plugin_id, "", field_id, raw)?;
+        self.clear_config_path_feedback(plugin_id, "", field_id);
         self.model()
     }
 
@@ -141,6 +142,7 @@ impl ShinkiEmuManagerController {
         self.library
             .remove_family_override(plugin_id, "", field_id)
             .map_err(|error| error.to_string())?;
+        self.clear_config_path_feedback(plugin_id, "", field_id);
         self.model()
     }
 
@@ -151,10 +153,42 @@ impl ShinkiEmuManagerController {
         if plugin_id.is_empty() {
             self.defaults_plugin = None;
         } else {
-            self.request_activation(recognition::NativeAction::Defaults(plugin_id.into()))?;
+            self.ensure_owner_idle()?;
+            if self.configuration_state(Some(plugin_id)) != "ready" {
+                self.request_activation(recognition::NativeAction::Defaults(plugin_id.into()))?;
+            }
             self.defaults_plugin = Some(plugin_id.into());
         }
         self.model()
+    }
+
+    fn config_path_plugin(&self, game_id: &str) -> Result<String, String> {
+        if game_id.is_empty() {
+            return self
+                .defaults_plugin
+                .clone()
+                .ok_or_else(|| "SHINKI_EMU_FAMILY_PROVIDER_MISSING".into());
+        }
+        self.configurable_emulator(game_id)
+    }
+
+    fn config_path_field(
+        &self,
+        plugin_id: &str,
+        game_id: &str,
+        field_id: &str,
+    ) -> Result<ConfigField, String> {
+        let (mut schema, index) = self.schema_field(plugin_id, field_id)?;
+        let field = schema.swap_remove(index);
+        if !field.flags.directory_path && !field.flags.file_path {
+            return Err(format!("SHINKI_EMU_FAMILY_CONFIG: {field_id}: not a path"));
+        }
+        if game_id.is_empty() && field.flags.game_relative {
+            return Err(format!(
+                "SHINKI_EMU_FAMILY_CONFIG: {field_id}: requires a game"
+            ));
+        }
+        Ok(field)
     }
 
     /// How the host should pick a value for a path field.
@@ -164,23 +198,15 @@ impl ShinkiEmuManagerController {
         field_id: &str,
     ) -> Result<shinki_emu_manager::ConfigPathPick, String> {
         self.ensure_no_session()?;
-        let plugin = self.configurable_emulator(game_id)?;
-        let (schema, index) = self.schema_field(&plugin, field_id)?;
-        let field = &schema[index];
-        let directory = if field.flags.directory_path {
-            true
-        } else if field.flags.file_path {
-            false
-        } else {
-            return Err(format!("SHINKI_EMU_FAMILY_CONFIG: {field_id}: not a path"));
-        };
+        let plugin = self.config_path_plugin(game_id)?;
+        let field = self.config_path_field(&plugin, game_id, field_id)?;
         let filter = self
             .registry
             .config_path_options(&plugin, field_id)
             .and_then(|options| options.filter.clone());
         Ok(shinki_emu_manager::ConfigPathPick {
-            directory,
-            title: field.label.clone(),
+            directory: field.flags.directory_path,
+            title: config_field_label(&field).into(),
             filter,
         })
     }
@@ -193,14 +219,17 @@ impl ShinkiEmuManagerController {
         path: &Path,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        let plugin = self.configurable_emulator(game_id)?;
-        let (schema, index) = self.schema_field(&plugin, field_id)?;
-        let field = &schema[index];
-        if !field.flags.directory_path && !field.flags.file_path {
-            return Err(format!("SHINKI_EMU_FAMILY_CONFIG: {field_id}: not a path"));
-        }
-        let game = self.game(game_id)?;
-        let game_directory = self.native_game_directory(&game)?;
+        let plugin = self.config_path_plugin(game_id)?;
+        let field = self.config_path_field(&plugin, game_id, field_id)?;
+        let game = if game_id.is_empty() {
+            None
+        } else {
+            Some(self.game(game_id)?)
+        };
+        let game_directory = game
+            .as_ref()
+            .map(|game| self.native_game_directory(game))
+            .transpose()?;
         if self
             .registry
             .config_path_options(&plugin, field_id)
@@ -222,7 +251,7 @@ impl ShinkiEmuManagerController {
                 game_directory,
                 field.flags.game_relative,
             )?;
-            self.clear_config_path_feedback(game_id, field_id);
+            self.clear_config_path_feedback(&target.plugin_id, game_id, field_id);
             self.pending_config_path = Some(PendingConfigPath {
                 target,
                 previous,
@@ -232,23 +261,23 @@ impl ShinkiEmuManagerController {
             let path = canonical_config_path(path)?;
             let raw = config_path_value(&path, game_directory, field.flags.game_relative)?;
             self.store_config(&plugin, game_id, field_id, &raw)?;
-            self.clear_config_path_feedback(game_id, field_id);
+            self.clear_config_path_feedback(&plugin, game_id, field_id);
         }
         self.model()
     }
 
-    fn clear_config_path_feedback(&mut self, game_id: &str, field_id: &str) {
+    fn clear_config_path_feedback(&mut self, plugin_id: &str, game_id: &str, field_id: &str) {
         if self
             .pending_config_path
             .as_ref()
-            .is_some_and(|pending| pending.target.matches(game_id, field_id))
+            .is_some_and(|pending| pending.target.matches(plugin_id, game_id, field_id))
         {
             self.pending_config_path = None;
         }
         if self
             .config_path_error
             .as_ref()
-            .is_some_and(|error| error.target.matches(game_id, field_id))
+            .is_some_and(|error| error.target.matches(plugin_id, game_id, field_id))
         {
             self.config_path_error = None;
         }
@@ -268,7 +297,9 @@ impl ShinkiEmuManagerController {
         let PendingConfigPath {
             target, previous, ..
         } = self.pending_config_path.take().unwrap();
-        if self.configurable_emulator(&target.game_id).as_deref() != Ok(target.plugin_id.as_str()) {
+        if !target.game_id.is_empty()
+            && self.config_path_plugin(&target.game_id).as_deref() != Ok(target.plugin_id.as_str())
+        {
             return true;
         }
         let result = (|| {
@@ -300,17 +331,7 @@ impl ShinkiEmuManagerController {
         else {
             return Ok(Vec::new());
         };
-        let mut fields = self.scope_fields(&plugin, game_id)?;
-        if let Some(error) = &self.config_path_error
-            && error.target.game_id == game_id
-            && error.target.plugin_id == plugin
-            && let Some(field) = fields
-                .iter_mut()
-                .find(|field| field.key == error.target.field_id)
-        {
-            field.error = shinki_emu_manager_ui_slint::describe_error(&error.message).title;
-        }
-        Ok(fields)
+        self.scope_fields(&plugin, game_id)
     }
 
     pub(super) fn emulator_default_fields(
@@ -337,11 +358,22 @@ impl ShinkiEmuManagerController {
             .library
             .family_overrides(plugin_id, game_id)
             .map_err(|error| error.to_string())?;
-        Ok(config_field_views(
-            &schema,
-            &configuration.values,
-            &overrides,
-        ))
+        let mut fields = config_field_views(&schema, &configuration.values, &overrides);
+        if game_id.is_empty() {
+            fields.retain(|view| {
+                !schema
+                    .iter()
+                    .any(|field| field.id == view.key && field.flags.game_relative)
+            });
+        }
+        if let Some(error) = &self.config_path_error
+            && let Some(field) = fields
+                .iter_mut()
+                .find(|field| error.target.matches(plugin_id, game_id, &field.key))
+        {
+            field.error = shinki_emu_manager_ui_slint::describe_error(&error.message).title;
+        }
+        Ok(fields)
     }
 
     pub(super) fn report_retired_configuration(
@@ -424,14 +456,18 @@ pub(super) fn canonical_config_path(path: &Path) -> Result<PathBuf, String> {
 /// the path lies inside that directory.
 pub(super) fn config_path_value(
     path: &Path,
-    game: &Path,
+    game: Option<&Path>,
     game_relative: bool,
 ) -> Result<String, String> {
-    let game = fs::canonicalize(game).map_err(|_| "SHINKI_EMU_GAME_DIRECTORY_INVALID")?;
-    let stored = match path.strip_prefix(&game) {
-        Ok(relative) if game_relative && !relative.as_os_str().is_empty() => relative,
-        _ => path,
-    };
+    let game = game
+        .map(fs::canonicalize)
+        .transpose()
+        .map_err(|_| "SHINKI_EMU_GAME_DIRECTORY_INVALID")?;
+    let stored = game
+        .as_ref()
+        .and_then(|game| path.strip_prefix(game).ok())
+        .filter(|relative| game_relative && !relative.as_os_str().is_empty())
+        .unwrap_or(path);
     stored
         .to_str()
         .map(str::to_owned)
@@ -464,14 +500,14 @@ pub(super) fn config_field_views(
             };
             ConfigFieldViewModel {
                 key: field.id.clone(),
-                label: field.label.clone(),
+                label: config_field_label(field).into(),
                 description: field.description.clone(),
-                group: field.group.clone(),
+                group: config_group_label(&field.group).into(),
                 kind: kind.into(),
                 value: raw_config_value(&entry.value),
                 display_value: display_config_value(field, &entry.value),
                 options: (0..option_values.len())
-                    .map(|index| choice_label(field, index))
+                    .map(|index| choice_label(field, index).to_owned())
                     .collect(),
                 option_values,
                 min,
@@ -486,15 +522,63 @@ pub(super) fn config_field_views(
         .collect()
 }
 
-fn choice_label(field: &ConfigField, index: usize) -> String {
-    match &field.kind {
-        ConfigKind::Enum { choices } => field
-            .choice_labels
-            .get(index)
-            .or_else(|| choices.get(index))
-            .cloned()
-            .unwrap_or_default(),
-        _ => String::new(),
+fn config_group_label(group: &str) -> &str {
+    match group {
+        "Display" => tr!("显示"),
+        "Language" => tr!("语言"),
+        "Compatibility" => tr!("兼容性"),
+        "Headless" => tr!("无界面模式"),
+        _ => group,
+    }
+}
+
+fn known_config_field_label(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "font_path" => tr!("字体文件"),
+        "nls" => tr!("文本编码"),
+        "rendering_path" => tr!("渲染路径"),
+        "skip_disc_check" => tr!("跳过光盘检查"),
+        "font_locale" => tr!("字体语言"),
+        "mixed_resource_names" => tr!("混合编码资源名称"),
+        "launch_arguments" => tr!("启动参数"),
+        "headless_audio_device" => tr!("无界面音频设备"),
+        "headless_steps_per_frame" => tr!("无界面模式每帧步数"),
+        _ => return None,
+    })
+}
+
+fn config_field_label(field: &ConfigField) -> &str {
+    known_config_field_label(&field.id).unwrap_or(&field.label)
+}
+
+fn choice_label(field: &ConfigField, index: usize) -> &str {
+    let ConfigKind::Enum { choices } = &field.kind else {
+        return "";
+    };
+    let Some(value) = choices.get(index) else {
+        return "";
+    };
+    let fallback = field.choice_labels.get(index).unwrap_or(value);
+    // Generic values such as "auto" can have producer-specific meanings.
+    if known_config_field_label(&field.id).is_none() {
+        return fallback;
+    }
+    match value.as_str() {
+        "auto" => tr!("自动"),
+        "sjis" => tr!("Shift_JIS"),
+        "gbk" => tr!("GBK"),
+        "big5" => tr!("Big5"),
+        "utf8" => tr!("UTF-8"),
+        "western" => tr!("西欧语言"),
+        "korean" => tr!("韩语"),
+        "raster" => tr!("光栅化"),
+        "compute_raytrace" => tr!("计算着色器光线追踪"),
+        "hardware_raytrace" => tr!("硬件光线追踪"),
+        "default" => tr!("默认"),
+        "zh-Hans" => tr!("简体中文"),
+        "native" => tr!("原生"),
+        "nullaudiodevice" => tr!("空音频设备"),
+        _ => fallback,
     }
 }
 
@@ -512,7 +596,10 @@ fn display_config_value(field: &ConfigField, value: &ConfigValue) -> String {
         (ConfigValue::Enum(value), ConfigKind::Enum { choices }) => choices
             .iter()
             .position(|choice| choice == value)
-            .map_or_else(|| value.clone(), |index| choice_label(field, index)),
+            .map_or_else(
+                || value.clone(),
+                |index| choice_label(field, index).to_owned(),
+            ),
         _ => raw_config_value(value),
     }
 }
@@ -563,3 +650,5 @@ pub(super) fn parse_config_value(field: &ConfigField, raw: &str) -> Result<Confi
     Ok(value)
 }
 
+#[cfg(test)]
+mod tests;

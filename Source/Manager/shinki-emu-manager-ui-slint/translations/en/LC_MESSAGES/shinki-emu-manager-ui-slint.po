@@ -3441,3 +3441,72 @@ msgstr "Invalid scale"
 
 msgid "无法加载 Real-ESRGAN 权重 {path}。请用 Assets/Effects/RealESRGAN/convert_srvgg.py 转换对应倍率的权重。详细信息：{error}"
 msgstr "Could not load Real-ESRGAN weights from {path}. Convert weights for the matching scale with Assets/Effects/RealESRGAN/convert_srvgg.py. Details: {error}"
+
+msgid "无界面模式"
+msgstr "Headless"
+
+msgid "字体文件"
+msgstr "Font file"
+
+msgid "文本编码"
+msgstr "Text encoding"
+
+msgid "渲染路径"
+msgstr "Rendering path"
+
+msgid "跳过光盘检查"
+msgstr "Skip disc check"
+
+msgid "字体语言"
+msgstr "Font locale"
+
+msgid "混合编码资源名称"
+msgstr "Mixed-encoding resource names"
+
+msgid "启动参数"
+msgstr "Launch arguments"
+
+msgid "无界面音频设备"
+msgstr "Headless audio device"
+
+msgid "无界面模式每帧步数"
+msgstr "Headless steps per frame"
+
+msgid "Shift_JIS"
+msgstr "Shift_JIS"
+
+msgid "GBK"
+msgstr "GBK"
+
+msgid "Big5"
+msgstr "Big5"
+
+msgid "UTF-8"
+msgstr "UTF-8"
+
+msgid "西欧语言"
+msgstr "Western European"
+
+msgid "韩语"
+msgstr "Korean"
+
+msgid "光栅化"
+msgstr "Rasterization"
+
+msgid "计算着色器光线追踪"
+msgstr "Compute ray tracing"
+
+msgid "硬件光线追踪"
+msgstr "Hardware ray tracing"
+
+msgid "默认"
+msgstr "Default"
+
+msgid "简体中文"
+msgstr "Simplified Chinese"
+
+msgid "原生"
+msgstr "Native"
+
+msgid "空音频设备"
+msgstr "Null audio device"

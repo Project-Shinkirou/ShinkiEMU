@@ -711,7 +711,6 @@ export global Cores {
     // unprepared | loading | ready | failed | missing-core | selection-required
     in-out property <string> default-configuration-state: "unprepared";
     in-out property <string> default-configuration-error;
-    in-out property <string> committed-plugin;
     in-out property <RenderState> default-render;
     pure callback package-supports-engine(string, string) -> bool;
     pure callback matches-terms(string, string) -> bool;
@@ -736,6 +735,7 @@ export global Cores {
     callback select-defaults(string);
     callback default-field-changed(string, string);
     callback reset-default-field(string);
+    callback pick-default-path(string);
     callback set-default-render(string, int, int);
     public function open-for-engine(engine-id: string) {
         root.engine-filter = engine-id;

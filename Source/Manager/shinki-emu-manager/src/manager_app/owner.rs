@@ -132,7 +132,7 @@ pub(super) enum Command {
         plugin_id: String,
         field_id: String,
         path: PathBuf,
-        game: PathBuf,
+        game: Option<PathBuf>,
         game_relative: bool,
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
     },
@@ -380,6 +380,18 @@ impl FamilyOwner {
         self.installed = installed;
     }
 
+    #[cfg(test)]
+    pub(super) fn set_test_metadata(&mut self, metadata: CoreMetadata) {
+        self.metadata
+            .insert(metadata.descriptor.plugin_id.clone(), metadata);
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_commands(&mut self) -> Commands {
+        self.ready = true;
+        self.deferred.as_ref().unwrap().2.clone()
+    }
+
     pub(super) fn installed(&self) -> &recognition::RuntimeInventory {
         &self.installed
     }
@@ -414,7 +426,7 @@ impl FamilyOwner {
         plugin_id: &str,
         field_id: &str,
         path: &Path,
-        game: &Path,
+        game: Option<&Path>,
         game_relative: bool,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<String, String>>, String> {
         self.ensure_idle()?;
@@ -423,7 +435,7 @@ impl FamilyOwner {
             plugin_id: plugin_id.into(),
             field_id: field_id.into(),
             path: path.into(),
-            game: game.into(),
+            game: game.map(Path::to_path_buf),
             game_relative,
             reply,
         })?;

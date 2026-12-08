@@ -329,35 +329,7 @@ fn install_game_settings<C: ManagerController>(
         let Some(game) = game_id(&w.window) else {
             return;
         };
-        let request = w
-            .controller
-            .borrow()
-            .config_path_pick(game.as_str(), key.as_str());
-        let request = match request {
-            Ok(request) => request,
-            Err(error) => return w.run_field(FieldScope::Game, key.as_str(), |_| Err(error)),
-        };
-        let w = w.clone();
-        let done: platform::PickDone = Box::new(move |picked| {
-            w.run_field(FieldScope::Game, key.as_str(), |c| {
-                c.set_config_path(game.as_str(), key.as_str(), &picked?)
-            });
-        });
-        if request.directory {
-            platform::pick_folder(&request.title, done);
-        } else if let Some(filter) = request.filter {
-            let extensions: Vec<_> = filter.extensions.iter().map(String::as_str).collect();
-            platform::pick_file(
-                &request.title,
-                &[platform::FileFilter {
-                    label: &filter.label,
-                    extensions: &extensions,
-                }],
-                done,
-            );
-        } else {
-            platform::pick_file(&request.title, &[], done);
-        }
+        pick_config_path(&w, game.as_str(), key.as_str(), None);
     });
     let w = wiring.clone();
     settings.on_apply_recommended(move || {
@@ -447,4 +419,51 @@ pub(super) fn render_choice(
         u32::try_from(value).map_err(|_| "SHINKI_EMU_RENDER_PREFERENCE_INVALID".to_owned())
     };
     shinki_emu_manager_core::RenderPreference::from_choice(mode, size(width)?, size(height)?)
+}
+
+pub(super) fn pick_config_path<C: ManagerController>(
+    w: &Wiring<C>,
+    game_id: &str,
+    key: &str,
+    plugin: Option<slint::SharedString>,
+) {
+    let scope = if plugin.is_some() {
+        FieldScope::EmulatorDefault
+    } else {
+        FieldScope::Game
+    };
+    let request = w.controller.borrow().config_path_pick(game_id, key);
+    let request = match request {
+        Ok(request) => request,
+        Err(error) => return w.run_field(scope, key, |_| Err(error)),
+    };
+    let w = w.clone();
+    let game_id = game_id.to_owned();
+    let key = key.to_owned();
+    let done: platform::PickDone = Box::new(move |picked| {
+        if let Some(plugin) = plugin
+            && !w
+                .window
+                .upgrade()
+                .is_some_and(|window| window.global::<Cores>().get_default_plugin() == plugin)
+        {
+            return;
+        }
+        w.run_field(scope, &key, |c| c.set_config_path(&game_id, &key, &picked?));
+    });
+    if request.directory {
+        platform::pick_folder(&request.title, done);
+    } else if let Some(filter) = request.filter {
+        let extensions: Vec<_> = filter.extensions.iter().map(String::as_str).collect();
+        platform::pick_file(
+            &request.title,
+            &[platform::FileFilter {
+                label: &filter.label,
+                extensions: &extensions,
+            }],
+            done,
+        );
+    } else {
+        platform::pick_file(&request.title, &[], done);
+    }
 }
