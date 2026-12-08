@@ -324,7 +324,7 @@ supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_
 android_dynamic = { minimum_release = 4, requires_context = false }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 10
+release_sequence = 11
 upstream_identity = { repo = "https://github.com/CommitteeOfZero/impacto", ref_kind = "branch", ref_name = "master", commit = "a4288b61cea6ecdd2ecd83d5124c9a25659167fc" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"

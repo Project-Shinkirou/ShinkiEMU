@@ -31,7 +31,7 @@ commit = "c5b678ddce3b2aa28954de381fbb5f92c71953de"
 
 [impacto]
 repo = "https://github.com/Project-Shinkirou/impacto"
-commit = "1607ee7bea041defc64927871c536fb060bf5df3"
+commit = "327e5cad18fcc7e987371d470c40ff479209b6c5"
 
 [renpy]
 repo = "https://github.com/Project-Shinkirou/renpy"
@@ -52,4 +52,4 @@ commit = "6328dcd208307c50550ccd046a3d560f2ea733de"
 
 [CrySirror]
 repo = "https://github.com/Project-Shinkirou/CrySirror"
-commit = "9680772a74100bc37617f2a4076b72a491c89847"
+commit = "ebabc0631b0cdb4f36b46e712a21b7c90d796143"

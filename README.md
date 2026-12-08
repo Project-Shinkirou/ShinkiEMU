@@ -73,7 +73,7 @@ Read the [3-Minute Quick Start](docs/en/quick-start.md) or full [User Guide](doc
 ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Intel)**, **Android 9+**, **iOS** (test builds), and **OpenHarmony** (experimental), spanning **13 engine families** and **16 native cores**. See [`build/cores.toml`](build/cores.toml) for the authoritative per-target build inventory and policies.
 
 <details>
-<summary><strong>Current core matrix (Manager 0.4.0 &amp; active source)</strong></summary>
+<summary><strong>Current core matrix (Manager 0.4.1 &amp; active source)</strong></summary>
 
 | Engine Family | Core | Windows | Linux | macOS | Android | iOS |
 |---|---|---|---|---|---|---|
