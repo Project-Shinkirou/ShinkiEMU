@@ -1129,8 +1129,24 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         origin_id: value.origin_id.as_str().into(),
         origin_label: value.origin_label.as_str().into(),
         message: value.message.as_str().into(),
-        capabilities: strings(&value.capabilities),
-        extensions: strings(&value.extensions),
+        engines: ModelRc::new(VecModel::from_iter(value.engines.iter().map(|engine| {
+            crate::CoreEngineInfo {
+                name: engine.name.as_str().into(),
+                implementations: ModelRc::new(VecModel::from_iter(
+                    engine.implementations.iter().map(|implementation| {
+                        crate::CoreImplementationInfo {
+                            id: implementation.id.as_str().into(),
+                            confirmed: implementation.confirmed,
+                            capabilities: strings(&implementation.capabilities),
+                            extensions: strings(&implementation.extensions),
+                        }
+                    }),
+                )),
+            }
+        }))),
+        upstream_repo: value.upstream_repo.as_str().into(),
+        upstream_revision: value.upstream_revision.as_str().into(),
+        upstream_commit_url: value.upstream_commit_url.as_str().into(),
         implementations: ModelRc::new(VecModel::from(implementations)),
         impl_match: impl_match.into(),
         ignored_families: strings(&value.ignored_families),

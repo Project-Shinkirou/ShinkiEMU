@@ -2,8 +2,9 @@ import {
     MaterialPalette, MaterialText, MaterialTypography, MaterialStyleMetrics, Icon, IconButton, OutlineButton,
     CircularProgressIndicator, HorizontalDivider, ScrollView, StateLayerArea,
 } from "@material";
-import { Session, Selection, Dialogs, Notices, Filters, Performance } from "../globals.slint";
+import { Session, Selection, Dialogs, Notices, Filters, Performance, Settings } from "../globals.slint";
 import { Icons } from "../icons.slint";
+import { OutputScalingChooser } from "./settings/system.slint";
 import { FilterChainScroll } from "../components/filter-chain.slint";
 import { SlideLayer } from "../components/motion.slint";
 import { PerformanceOverlay } from "../components/performance-overlay.slint";
@@ -301,6 +302,7 @@ export component GameView inherits Rectangle {
         width: root.stage-width;
         height: root.stage-height;
         image-fit: contain;
+        image-rendering: Settings.output-scaling-gpu && Settings.output-scaling == "nearest" ? pixelated : smooth;
         accessible-role: image;
         accessible-label: @tr("游戏画面");
     }
@@ -754,6 +756,7 @@ export component GameView inherits Rectangle {
                         }
                     }
 
+                    if Settings.output-scaling-gpu : OutputScalingChooser { }
                     filter-scroll := FilterChainScroll {
                         in-game: true;
                         vertical-stretch: 1;

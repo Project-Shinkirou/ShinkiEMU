@@ -57,7 +57,8 @@ component StageLine inherits HorizontalLayout {
 // Passive HUD: only paint content, leaving pointer and keyboard input to the game.
 export component PerformanceOverlay inherits Rectangle {
     in property <length> available-height;
-    property <int> row-limit: clamp(floor((root.available-height - 104px) / 18px), 0, 6);
+    property <length> resolution-height: Performance.stats.core-resolution == "" ? 0px : 36px;
+    property <int> row-limit: clamp(floor((root.available-height - root.resolution-height - 104px) / 18px), 0, 6);
     property <bool> show-filter: root.available-height >= 88px && Performance.stats.stages.length > 0;
 
     height: body.preferred-height;
@@ -88,6 +89,15 @@ export component PerformanceOverlay inherits Rectangle {
                 accessible-role: text;
                 accessible-label: self.text;
             }
+        }
+
+        if Performance.stats.core-resolution != "" : MetricLine {
+            label: @tr("核心输出");
+            value: Performance.stats.core-resolution;
+        }
+        if Performance.stats.display-resolution != "" : MetricLine {
+            label: @tr("实际显示");
+            value: Performance.stats.display-resolution;
         }
 
         if root.show-filter : MetricLine {

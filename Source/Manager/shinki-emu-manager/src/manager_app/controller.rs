@@ -62,6 +62,7 @@ impl ManagerController for ShinkiEmuManagerController {
         fn cancel_library_scan(&mut self) -> ModelResult;
         fn remove_from_library(&mut self, game_id: &str) -> ModelResult;
         fn restore_game(&mut self, game_id: &str) -> ModelResult;
+        fn delete_excluded_game(&mut self, game_id: &str) -> ModelResult;
         fn snackbar_action(&mut self) -> Result<SnackbarOutcome, String>;
         fn begin_key_capture(&mut self, button: &str, game_id: Option<&str>) -> ModelResult;
         fn cancel_key_capture(&mut self) -> ModelResult;
@@ -256,6 +257,42 @@ impl ManagerController for ShinkiEmuManagerController {
     fn set_game_viewport(&mut self, viewport: Option<(u32, u32)>) {
         self.game_viewport = viewport;
     }
+    fn has_game_presentation_extensions(&self) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            active.opened && active.closing.is_none() && (active.frame_pacing || active.adaptive_extent)
+        })
+    }
+
+    fn update_game_presentation(
+        &mut self,
+        hint: shinki_emu_abi::FramePacingHint,
+        viewport: Option<(u32, u32)>,
+    ) {
+        let Some(active) = self
+            .active
+            .as_mut()
+            .filter(|active| active.opened && active.closing.is_none())
+        else {
+            return;
+        };
+        let viewport = viewport
+            .filter(|extent| active.adaptive_extent && active.last_viewport != Some(*extent));
+        let pacing = active.frame_pacing.then(|| (Instant::now(), hint));
+        if (pacing.is_some() || viewport.is_some())
+            && self
+                .registry
+                .presentation(owner::PresentationUpdate {
+                    epoch: active.epoch,
+                    pacing,
+                    viewport,
+                })
+                .is_ok()
+            && viewport.is_some()
+        {
+            active.last_viewport = viewport;
+        }
+    }
+
     #[cfg(target_env = "ohos")]
     fn input_session_epoch(&self) -> Option<u64> {
         self.active

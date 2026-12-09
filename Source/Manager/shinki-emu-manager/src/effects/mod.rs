@@ -15,6 +15,26 @@ mod generator;
 mod layout;
 mod realesr_compact;
 
+pub struct Lanczos3(classic::ClassicFilter);
+
+impl Lanczos3 {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self(classic::ClassicFilter::new(
+            device,
+            classic::ClassicKind::Lanczos3,
+        ))
+    }
+
+    pub fn encode(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::Texture,
+        output: &wgpu::Texture,
+    ) -> Result<(), FilterError> {
+        self.0.encode(device, encoder, input, output, None)
+    }
+}
 pub use engine::{FilterEngine, FilterError, FilterTargets, PreparedFilter, gpu_checked};
 pub(crate) fn encode_lanczos3(
     device: &wgpu::Device,

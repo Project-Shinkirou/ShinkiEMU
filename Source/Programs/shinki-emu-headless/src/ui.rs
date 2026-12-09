@@ -64,7 +64,7 @@ pub struct Arguments {
     /// Optional synthetic dataset JSON. No Manager database is opened.
     #[arg(long)]
     pub demo_data: Option<PathBuf>,
-    #[arg(long, default_value = "appearance", value_parser = ["appearance", "library-roots", "network", "translation", "input", "updates", "about"])]
+    #[arg(long, default_value = "appearance", value_parser = ["appearance", "system", "library-roots", "network", "translation", "input", "updates", "about"])]
     pub settings_category: String,
 }
 
@@ -391,6 +391,16 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
         model.cores.items = cores
             .into_iter()
             .map(|c| ui::CoreViewModel {
+                engines: vec![ui::CoreEngineViewModel {
+                    family_id: c.engine_id.clone(),
+                    name: c.engine.clone(),
+                    implementations: vec![ui::CoreImplementationViewModel {
+                        id: c.id.clone(),
+                        confirmed: true,
+                        capabilities: c.capabilities,
+                        extensions: c.extensions,
+                    }],
+                }],
                 id: c.id,
                 name: c.name,
                 engine_id: c.engine_id,
@@ -399,8 +409,6 @@ pub fn run(args: Arguments) -> Result<crate::capture::Capture> {
                 state: c.state,
                 source: c.source,
                 message: c.message,
-                capabilities: c.capabilities,
-                extensions: c.extensions,
                 update_version: c.update_version,
                 removable: c.removable,
                 ..Default::default()

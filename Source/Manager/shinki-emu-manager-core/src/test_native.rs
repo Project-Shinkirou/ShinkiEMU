@@ -31,6 +31,7 @@ pub struct Fixture {
     pub config_paths: Option<&'static abi::ConfigPathsV1>,
     pub pointer_cancel: bool,
     pub patch_transform: bool,
+    pub presentation_extensions: bool,
     pub calls: Arc<Mutex<Vec<Call>>>,
     pub entered: Option<std::sync::mpsc::Sender<()>>,
     pub gate: Option<std::sync::mpsc::Receiver<()>>,
@@ -69,6 +70,7 @@ impl Fixture {
             config_paths: None,
             pointer_cancel: false,
             patch_transform: false,
+            presentation_extensions: false,
             calls: Arc::new(Mutex::new(Vec::new())),
             entered: None,
             gate: None,
@@ -679,6 +681,46 @@ impl<const N: usize> PatchTable<N> {
     };
 }
 
+struct PresentationTables<const N: usize>;
+impl<const N: usize> PresentationTables<N> {
+    const PACING: abi::FramePacingV1 = abi::FramePacingV1 {
+        header: abi::FramePacingV1::HEADER,
+        update: Some(update_frame_pacing::<N>),
+    };
+    const EXTENT: abi::DynamicRenderExtentV1 = abi::DynamicRenderExtentV1 {
+        header: abi::DynamicRenderExtentV1::HEADER,
+        request: Some(request_render_extent::<N>),
+    };
+}
+
+unsafe extern "C" fn update_frame_pacing<const N: usize>(
+    _session: abi::Session,
+    hint: abi::FramePacingHint,
+) -> abi::Status {
+    fixture::<N, _>(|fixture| {
+        record(
+            &fixture.calls,
+            "frame_pacing",
+            hint.minimum_interval_ns.to_string(),
+        );
+    });
+    abi::OK
+}
+
+unsafe extern "C" fn request_render_extent<const N: usize>(
+    _session: abi::Session,
+    extent: abi::Extent,
+) -> abi::Status {
+    fixture::<N, _>(|fixture| {
+        record(
+            &fixture.calls,
+            "dynamic_extent",
+            format!("{}x{}", extent.width, extent.height),
+        );
+    });
+    abi::OK
+}
+
 unsafe extern "C" fn extension<const N: usize>(
     id: abi::Bytes,
     version: u32,
@@ -691,6 +733,21 @@ unsafe extern "C" fn extension<const N: usize>(
         Ok(name) => name,
         Err(_) => return abi::UNSUPPORTED,
     };
+    if version == 1 && fixture::<N, _>(|value| value.presentation_extensions) {
+        if name == abi::FRAME_PACING_EXTENSION {
+            unsafe {
+                *out = (&PresentationTables::<N>::PACING as *const abi::FramePacingV1).cast()
+            };
+            return abi::OK;
+        }
+        if name == abi::DYNAMIC_RENDER_EXTENT_EXTENSION {
+            unsafe {
+                *out =
+                    (&PresentationTables::<N>::EXTENT as *const abi::DynamicRenderExtentV1).cast()
+            };
+            return abi::OK;
+        }
+    }
     if name == abi::INPUT_POINTER_CANCEL_EXTENSION
         && version == abi::INPUT_POINTER_CANCEL_VERSION
         && fixture::<N, _>(|value| value.pointer_cancel)

@@ -9,8 +9,9 @@ use shinki_emu_manager_core::{
 };
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
-    ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel, CoreReplacementViewModel,
-    CoreViewModel, CoresViewModel, describe_error,
+    ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel, CoreEngineViewModel,
+    CoreImplementationViewModel, CoreReplacementViewModel, CoreViewModel, CoresViewModel,
+    describe_error,
 };
 use shinki_emu_metadata::{CoreIdentity, RuntimeDescriptor, RuntimeRelease, target_platform};
 use std::cmp::Ordering;
@@ -149,6 +150,19 @@ fn apply_runtime(card: &mut CoreViewModel, runtime: &RuntimeDescriptor) {
         if let Some(label) = engine_families::label(family) {
             card.engine_ids.push(family.into());
             names.push(label);
+            card.engines.push(CoreEngineViewModel {
+                family_id: family.into(),
+                name: label.into(),
+                implementations: runtime
+                    .implementations
+                    .iter()
+                    .filter(|item| item.family_id == family)
+                    .map(|item| CoreImplementationViewModel {
+                        id: item.plugin_id.clone(),
+                        ..CoreImplementationViewModel::default()
+                    })
+                    .collect(),
+            });
         } else {
             card.ignored_families.push(family.into());
         }
@@ -159,8 +173,18 @@ fn apply_runtime(card: &mut CoreViewModel, runtime: &RuntimeDescriptor) {
     card.engine = names.join(" / ");
 }
 
+fn apply_upstream(card: &mut CoreViewModel, identity: Option<&CoreIdentity>) {
+    if let Some(identity) = identity {
+        let upstream = &identity.upstream;
+        card.upstream_repo.clone_from(&upstream.repo);
+        card.upstream_revision = format!("{} @ {}", upstream.ref_name, &upstream.commit[..8]);
+        card.upstream_commit_url = format!("{}/commit/{}", upstream.repo, upstream.commit);
+    }
+}
+
 fn apply_package(card: &mut CoreViewModel, package: &CorePackageV2) {
     apply_runtime(card, &package.manifest.runtime);
+    apply_upstream(card, package.manifest.identity.as_ref());
     apply_core_source(card, Some(&package.receipt.source));
     card.version = core_card_version(
         &package.manifest.version,
@@ -351,6 +375,8 @@ fn extension_label(extension: FamilyExtension) -> &'static str {
         FamilyExtension::PatchTransform => tr!("离线补丁转换"),
         FamilyExtension::InputPointerCancel => tr!("指针取消输入"),
         FamilyExtension::AndroidContext => tr!("Android 上下文"),
+        FamilyExtension::FramePacing => tr!("显示节拍"),
+        FamilyExtension::DynamicRenderExtent => tr!("动态渲染分辨率"),
     }
 }
 
@@ -603,6 +629,7 @@ impl ShinkiEmuManagerController {
                 apply_package(&mut card, package);
             } else {
                 apply_runtime(&mut card, &installed.runtime);
+                apply_upstream(&mut card, installed.identity.as_ref());
                 apply_core_source(&mut card, source);
                 card.version = core_card_version(&installed.version, installed.identity.as_ref());
             }
@@ -615,28 +642,34 @@ impl ShinkiEmuManagerController {
                     id: logical.into(),
                     label: format!("{family} · {logical}"),
                 });
-                if let Some(descriptor) = self.registry.descriptor(logical) {
-                    for label in descriptor
+                if let Some(descriptor) = self.registry.descriptor(logical)
+                    && let Some(view) = card
+                        .engines
+                        .iter_mut()
+                        .find(|engine| engine.family_id == implementation.family_id)
+                        .and_then(|engine| {
+                            engine
+                                .implementations
+                                .iter_mut()
+                                .find(|view| view.id == logical)
+                        })
+                {
+                    view.confirmed = true;
+                    view.capabilities = descriptor
                         .capabilities
                         .iter()
                         .copied()
                         .map(capability_label)
-                    {
-                        if !card.capabilities.iter().any(|existing| existing == label) {
-                            card.capabilities.push(label.into());
-                        }
-                    }
-                }
-                for label in self
-                    .registry
-                    .extensions(logical)
-                    .iter()
-                    .copied()
-                    .map(extension_label)
-                {
-                    if !card.extensions.iter().any(|existing| existing == label) {
-                        card.extensions.push(label.into());
-                    }
+                        .map(str::to_owned)
+                        .collect();
+                    view.extensions = self
+                        .registry
+                        .extensions(logical)
+                        .iter()
+                        .copied()
+                        .map(extension_label)
+                        .map(str::to_owned)
+                        .collect();
                 }
             }
             if !writable || removing {
@@ -779,6 +812,7 @@ impl ShinkiEmuManagerController {
                     ..CoreViewModel::default()
                 };
                 apply_runtime(&mut card, &entry.runtime);
+                apply_upstream(&mut card, entry.identity.as_ref());
                 apply_core_source(&mut card, Some(&source));
                 items.push(card);
             }

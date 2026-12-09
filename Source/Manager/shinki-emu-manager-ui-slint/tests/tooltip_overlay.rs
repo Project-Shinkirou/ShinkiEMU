@@ -161,4 +161,34 @@ fn library_toolbar_tooltip_renders_above_game_grid_and_clears_on_leave_or_press(
     let cleared = render();
     assert_eq!(adapter.get_tooltip_text().as_str(), "");
     assert_eq!(cleared, baseline);
+
+    // The play button must keep its hit target while taking the hover from
+    // the cover underneath. Each pointer dispatch can change the hover chain.
+    let play =
+        common::visible_labeled_item(&surface, "开始游戏").expect("stable play button target");
+    let play_center = play.map_to_native_window(play.geometry().center());
+    surface.dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(play_center.x, play_center.y - 48.0),
+    });
+    render();
+    for _ in 0..4 {
+        surface.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(play_center.x, play_center.y),
+        });
+        render();
+        assert_eq!(adapter.get_tooltip_text().as_str(), "开始游戏");
+    }
+
+    let launched = std::rc::Rc::new(std::cell::Cell::new(false));
+    let observed = launched.clone();
+    library.on_launch(move |_| observed.set(true));
+    surface.dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(play_center.x, play_center.y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    surface.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(play_center.x, play_center.y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    assert!(launched.get());
 }

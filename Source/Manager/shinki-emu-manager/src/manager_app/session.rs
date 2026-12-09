@@ -23,6 +23,8 @@ pub(super) struct ActiveFamilySession {
     mailbox: FrameMailbox,
     pub(super) status: FamilyStatus,
     next_poll: Instant,
+    render_support: Option<shinki_emu_manager_core::RenderSupport>,
+    last_requested_extent: Option<(u32, u32)>,
     idle_polls: u8,
     suspended: bool,
     observed_gpu_frame: Option<shinki_emu_manager_core::model::FrameIdentity>,
@@ -41,6 +43,7 @@ impl ActiveFamilySession {
         mailbox: FrameMailbox,
         initial_window: WindowState,
         render_extent: Option<(u32, u32)>,
+        adaptive_extent: bool,
         services: SessionServices,
     ) -> Result<Self, String> {
         let (game, configuration, epoch) = game_config;
@@ -111,6 +114,12 @@ impl ActiveFamilySession {
             mailbox,
             status: FamilyStatus::Running,
             next_poll: Instant::now(),
+            render_support: candidate
+                .descriptor
+                .render
+                .clone()
+                .filter(|_| adaptive_extent),
+            last_requested_extent: render_extent,
             idle_polls: 0,
             suspended: initial_window.suspended,
             observed_gpu_frame: None,
@@ -130,6 +139,33 @@ impl ActiveFamilySession {
     pub(super) fn wake_deadline(&self) -> Instant {
         self.next_poll
     }
+    pub(super) fn presentation(&mut self, update: owner::PresentationUpdate) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if let Some((received, mut hint)) = update.pacing {
+            let elapsed = u64::try_from(received.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            hint.next_refresh_in_ns = hint.next_refresh_in_ns.saturating_sub(elapsed);
+            if let Err(error) = session.update_frame_pacing(hint) {
+                tracing::debug!(%error, "Core frame pacing hint was rejected");
+            }
+        }
+        if let Some(viewport) = update.viewport
+            && let Ok(Some(extent)) = render_extent::resolve_render_extent(
+                self.render_support.as_ref(),
+                &shinki_emu_manager_core::RenderPreference::Adaptive,
+                viewport,
+                Some((self.surface.logical_width, self.surface.logical_height)),
+            )
+            && self.last_requested_extent != Some(extent)
+        {
+            match session.request_render_extent(extent.0, extent.1) {
+                Ok(()) => self.last_requested_extent = Some(extent),
+                Err(error) => tracing::debug!(%error, "Core render extent request was rejected"),
+            }
+        }
+    }
+
     pub(super) fn input(&mut self, events: &[FamilyEvent]) -> Result<(), String> {
         for event in events {
             match event {

@@ -233,6 +233,27 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
+    pub(super) fn delete_excluded_game(
+        &mut self,
+        game_id: &str,
+    ) -> Result<ManagerViewModel, String> {
+        if self.library_scan.is_some() {
+            return Err(tr!("请等待当前扫描结束后再删除忽略记录。").into());
+        }
+        if !self
+            .library
+            .delete_excluded_game(game_id)
+            .map_err(|error| error.to_string())?
+        {
+            return Err("SHINKI_EMU_GAME_NOT_FOUND".into());
+        }
+        self.clear_probe_state(game_id)?;
+        if self.last_excluded.as_deref() == Some(game_id) {
+            self.last_excluded = None;
+        }
+        self.model()
+    }
+
     pub(super) fn apply_missing_local_games(
         &mut self,
         missing: BTreeSet<String>,

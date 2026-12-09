@@ -58,6 +58,7 @@ type HostCallbackSlot = std::rc::Rc<std::cell::RefCell<Option<HostCallback>>>;
 /// controller or renderer state from a worker.
 pub type HostWake = Arc<dyn Fn() + Send + Sync + 'static>;
 
+#[derive(Clone, Copy)]
 pub struct WgpuFrameContext<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
@@ -101,6 +102,15 @@ pub trait ShinkiUnderlayRenderer: 'static {
         false
     }
     fn displayed_frame_count(&self) -> Option<u64> {
+        None
+    }
+    fn scale_stage_for_window(
+        &mut self,
+        _context: WgpuFrameContext<'_>,
+        _viewport: Option<(u32, u32)>,
+    ) {
+    }
+    fn displayed_frame_size(&self) -> Option<(u32, u32)> {
         None
     }
     fn set_filter_perf_enabled(&mut self, _enabled: bool) {}
@@ -184,6 +194,15 @@ pub trait ManagerController: 'static {
         state: shinki_emu_manager_core::model::WindowState,
     ) -> Result<(), String>;
     fn set_game_viewport(&mut self, _viewport: Option<(u32, u32)>) {}
+    fn has_game_presentation_extensions(&self) -> bool {
+        false
+    }
+    fn update_game_presentation(
+        &mut self,
+        _hint: shinki_emu_abi::FramePacingHint,
+        _viewport: Option<(u32, u32)>,
+    ) {
+    }
     fn physical_event(
         &mut self,
         event: shinki_emu_manager_core::model::FamilyEvent,
@@ -206,6 +225,7 @@ pub trait ManagerController: 'static {
     /// Hide a game from the library and later scans; the snackbar offers undo.
     fn remove_from_library(&mut self, game_id: &str) -> Result<ManagerViewModel, String>;
     fn restore_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String>;
+    fn delete_excluded_game(&mut self, game_id: &str) -> Result<ManagerViewModel, String>;
     /// Run the current snackbar action (undo removal or request a restart).
     fn snackbar_action(&mut self) -> Result<SnackbarOutcome, String>;
     /// Start capturing the next keyboard key for `button`; `game_id` targets a per-game mapping.
@@ -633,6 +653,20 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             .set_page("onboarding".into());
     }
     let settings = adapter.window().global::<Settings>();
+    const PRESENTATION_LIMIT_KEY: &str = "graphics.presentation_limit";
+    const OUTPUT_SCALING_KEY: &str = "graphics.output_scaling";
+    if let Some(library) = controller.graphics_library()
+        && let Ok(Some(scaling)) = library.app_state::<String>(OUTPUT_SCALING_KEY)
+        && matches!(scaling.as_str(), "bilinear" | "nearest" | "lanczos3")
+    {
+        settings.set_output_scaling(scaling.into());
+    }
+    if let Some(library) = controller.graphics_library()
+        && let Ok(Some(limit)) = library.app_state::<String>(PRESENTATION_LIMIT_KEY)
+        && matches!(limit.as_str(), "30" | "60" | "120")
+    {
+        settings.set_presentation_limit(limit.into());
+    }
     settings.set_graphics_backend_choice(launch.choice.into());
     settings.set_graphics_backend_running_choice(launch.choice.into());
     settings.set_graphics_backend_recovered(launch.recovered);
@@ -813,6 +847,44 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     {
         let controller = controller.clone();
         let weak = adapter.window().as_weak();
+        let scaling_controller = controller.clone();
+        let scaling_window = weak.clone();
+        settings.on_output_scaling_changed(move |choice| {
+            if !matches!(choice.as_str(), "bilinear" | "nearest" | "lanczos3") {
+                return;
+            }
+            let Some(window) = scaling_window.upgrade() else {
+                return;
+            };
+            if let Some(library) = scaling_controller.borrow_mut().graphics_library() {
+                match library.set_app_state(OUTPUT_SCALING_KEY, choice.as_str()) {
+                    Ok(()) => {
+                        window.global::<Settings>().set_output_scaling(choice);
+                        window.window().request_redraw();
+                    }
+                    Err(error) => report_error(&window, &error.to_string()),
+                }
+            }
+        });
+        let limit_controller = controller.clone();
+        let limit_window = weak.clone();
+        settings.on_presentation_limit_changed(move |choice| {
+            if !matches!(choice.as_str(), "unlimited" | "30" | "60" | "120") {
+                return;
+            }
+            let Some(window) = limit_window.upgrade() else {
+                return;
+            };
+            if let Some(library) = limit_controller.borrow_mut().graphics_library() {
+                match library.set_app_state(PRESENTATION_LIMIT_KEY, choice.as_str()) {
+                    Ok(()) => {
+                        window.global::<Settings>().set_presentation_limit(choice);
+                        window.window().request_redraw();
+                    }
+                    Err(error) => report_error(&window, &error.to_string()),
+                }
+            }
+        });
         settings.on_graphics_backend_changed(move |choice| {
             if launch.overridden || !Platform::CURRENT.choices().contains(&choice.as_str()) {
                 return;
@@ -1013,6 +1085,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         let initial_window_pending = Cell::new(true);
         let service_timer = slint::Timer::default();
+        let resize_timer = slint::Timer::default();
+        let presentation_timer = slint::Timer::default();
+        let last_presentation = Cell::new(None::<std::time::Instant>);
+        let last_viewport = Cell::new(None);
         adapter
             .window()
             .window()
@@ -1050,6 +1126,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                 );
                                 #[cfg(target_env = "ohos")]
                                 settings.set_graphics_backend_software(false);
+                                settings.set_output_scaling_gpu(true);
                                 // Mobile windows always cover the full surface.
                                 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
                                 if initial_window_pending.replace(false) {
@@ -1119,7 +1196,73 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                             let mut renderer = renderer_callback.borrow_mut();
                             // Resolve deferred game scenes before Slint samples the
                             // stage on the same native render thread.
-                            renderer.render(context)?;
+                            let now = std::time::Instant::now();
+                            let minimum_interval_ns = window_weak.upgrade().map_or(0, |window| {
+                                let limit = window.global::<Settings>().get_presentation_limit();
+                                limit.parse::<u64>().ok().filter(|fps| *fps > 0).map_or(0, |fps| {
+                                    1_000_000_000u64.div_ceil(fps)
+                                })
+                            });
+                            let delay = last_presentation.get().and_then(|last| {
+                                std::time::Duration::from_nanos(minimum_interval_ns)
+                                    .checked_sub(now.saturating_duration_since(last))
+                                    .filter(|delay| !delay.is_zero())
+                            });
+                            if let Some(delay) = delay.filter(|_| renderer.has_pending_frame()) {
+                                if !presentation_timer.running() {
+                                    let window = window_weak.clone();
+                                    presentation_timer.start(slint::TimerMode::SingleShot, delay, move || {
+                                        if let Some(window) = window.upgrade() {
+                                            window.window().request_redraw();
+                                        }
+                                    });
+                                }
+                            } else {
+                                let before = renderer.displayed_frame_count();
+                                renderer.render(context)?;
+                                if renderer.displayed_frame_count() != before {
+                                    last_presentation.set(Some(now));
+                                }
+                            }
+                            if let Some(window) = window_weak.upgrade() {
+                                let scaling = window.global::<Settings>().get_output_scaling();
+                                let scale = window.window().scale_factor();
+                                let active = window.global::<Session>().get_active();
+                                let viewport = active.then(|| (
+                                    (window.get_game_viewport_width() * scale).round() as u32,
+                                    (window.get_game_viewport_height() * scale).round() as u32,
+                                )).filter(|(width, height)| *width > 0 && *height > 0);
+                                if last_viewport.replace(viewport) != viewport {
+                                    resize_timer.stop();
+                                    if viewport.is_some() {
+                                        let window = window.as_weak();
+                                        resize_timer.start(
+                                            slint::TimerMode::SingleShot,
+                                            std::time::Duration::from_millis(150),
+                                            move || {
+                                                if let Some(window) = window.upgrade() {
+                                                    window.window().request_redraw();
+                                                }
+                                            },
+                                        );
+                                    }
+                                }
+                                let stable = viewport.filter(|_| !resize_timer.running());
+                                renderer.scale_stage_for_window(
+                                    context, stable.filter(|_| scaling == "lanczos3"),
+                                );
+                                if active && event_controller.borrow().has_game_presentation_extensions() {
+                                    let period = window_events::estimated_refresh_period_ns(window.window());
+                                    event_controller.borrow_mut().update_game_presentation(
+                                        shinki_emu_abi::FramePacingHint {
+                                            next_refresh_in_ns: period,
+                                            refresh_period_ns: period,
+                                            minimum_interval_ns,
+                                        },
+                                        stable,
+                                    );
+                                }
+                            }
                             if let Some(update) = renderer.take_stage_texture_update()? {
                                 let window = window_weak.upgrade().ok_or_else(|| {
                                     "Manager window disappeared during texture update".to_string()
@@ -1140,6 +1283,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         #[cfg(not(target_env = "ohos"))]
                         slint::RenderingState::AfterRendering => finish_frame(),
                         slint::RenderingState::RenderingTeardown => {
+                            resize_timer.stop();
+                            presentation_timer.stop();
+                            last_presentation.set(None);
+                            last_viewport.set(None);
                             if let Some(window) = window_weak.upgrade() {
                                 window
                                     .global::<Session>()

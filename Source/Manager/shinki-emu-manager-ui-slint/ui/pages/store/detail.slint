@@ -158,7 +158,6 @@ export component StoreDetail {
 
                     if Store.has-depots && Store.language-depots.length > 0 : Section {
                         title: @tr("语言");
-                        description: @tr("额外下载的语言内容。");
                         for depot in Store.language-depots : DepotRow {
                             depot: depot;
                             enabled: !root.busy;

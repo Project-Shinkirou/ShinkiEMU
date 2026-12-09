@@ -216,6 +216,11 @@ impl ShinkiEmuManagerController {
         self.mailbox
             .activate(epoch)
             .map_err(|error| error.to_string())?;
+        let extensions = self.registry.extensions(&candidate.plugin_id);
+        let frame_pacing =
+            extensions.contains(&shinki_emu_manager_core::FamilyExtension::FramePacing);
+        let adaptive_extent = preference == shinki_emu_manager_core::RenderPreference::Adaptive
+            && extensions.contains(&shinki_emu_manager_core::FamilyExtension::DynamicRenderExtent);
         self.registry.open(owner::OpenSession {
             epoch,
             game,
@@ -229,6 +234,7 @@ impl ShinkiEmuManagerController {
             configuration,
             window,
             render_extent,
+            adaptive_extent,
             text,
             wake,
             modal: None,
@@ -238,7 +244,10 @@ impl ShinkiEmuManagerController {
         self.selected_case_id = Some(case_id.into());
         self.session_mapping = Some(session_mapping);
         self.pending_events.clear();
-        self.active = Some(owner::ActiveSessionView::opening(epoch, case_id.into()));
+        let mut active = owner::ActiveSessionView::opening(epoch, case_id.into());
+        active.frame_pacing = frame_pacing;
+        active.adaptive_extent = adaptive_extent;
+        self.active = Some(active);
         if !retired_path_reported {
             self.diagnostic.clear();
         }

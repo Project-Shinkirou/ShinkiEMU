@@ -1,5 +1,6 @@
 use super::owner::{
-    BackgroundEvent, BackgroundSender, Command, Commands, Update, collect_metadata,
+    BackgroundEvent, BackgroundSender, Command, Commands, PresentationUpdate, Update,
+    collect_metadata,
 };
 use super::*;
 use crossbeam_channel::RecvTimeoutError;
@@ -17,6 +18,7 @@ pub(super) fn run(
     mailbox: FrameMailbox,
     commands: Commands,
     shared: Arc<Mutex<Update>>,
+    presentation: Arc<Mutex<Option<PresentationUpdate>>>,
     results: BackgroundSender,
     wake: Arc<Mutex<Option<HostWake>>>,
     cancelled: Arc<AtomicBool>,
@@ -228,6 +230,7 @@ pub(super) fn run(
                     mailbox.clone(),
                     request.window,
                     request.render_extent,
+                    request.adaptive_extent,
                     super::session::SessionServices {
                         text: request.text,
                         window: request.window_service,
@@ -242,6 +245,16 @@ pub(super) fn run(
                     Err(error) => closed(epoch, Some(error), &shared),
                 }
                 notify(&wake);
+            }
+            Ok(Command::Presentation) => {
+                let update = presentation.lock().take();
+                if let Some(update) = update
+                    && let Some(session) = active
+                        .as_mut()
+                        .filter(|session| session.epoch() == update.epoch)
+                {
+                    session.presentation(update);
+                }
             }
             Ok(Command::Events { epoch, events }) => {
                 if let Some(session) = active.as_mut().filter(|session| session.epoch() == epoch) {

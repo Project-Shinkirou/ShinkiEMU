@@ -47,6 +47,8 @@ pub enum FamilyExtension {
     PatchTransform,
     InputPointerCancel,
     AndroidContext,
+    FramePacing,
+    DynamicRenderExtent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

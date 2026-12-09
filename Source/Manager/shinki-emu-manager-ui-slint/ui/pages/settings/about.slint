@@ -130,7 +130,6 @@ export component AboutSection inherits PageScroll {
         HorizontalDivider { }
         LinkRow {
             text: @tr("第三方许可");
-            supporting-text: @tr("ShinkiEMU 使用的开源组件及其许可证");
             icon: Icons.info;
             clicked => {
                 if App.android-about { AboutNav.open-licenses(false); }
@@ -146,7 +145,6 @@ export component AboutSection inherits PageScroll {
         HorizontalDivider { }
         if App.android-about : LinkRow {
             text: @tr("分享诊断日志");
-            supporting-text: @tr("最近的诊断摘要");
             icon: Icons.history;
             clicked => { App.share-diagnostic-log(); }
         }
@@ -168,7 +166,6 @@ export component AboutSection inherits PageScroll {
         HorizontalDivider { }
         LinkRow {
             text: @tr("重新运行首次设置");
-            supporting-text: @tr("选择库目录、联网与外观");
             icon: Icons.restart-alt;
             clicked => {
                 Onboarding.step = 0;
@@ -220,7 +217,6 @@ export component CreditsSection inherits PageScroll {
         flush: true;
         LinkRow {
             text: @tr("第三方许可");
-            supporting-text: @tr("ShinkiEMU 使用的开源组件及其许可证");
             icon: Icons.info;
             clicked => { AboutNav.open-licenses(true); }
         }

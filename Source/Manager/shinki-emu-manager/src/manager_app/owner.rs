@@ -137,6 +137,7 @@ pub(super) enum Command {
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
     },
     Open(Box<OpenSession>),
+    Presentation,
     Events {
         epoch: u64,
         events: Vec<FamilyEvent>,
@@ -165,6 +166,7 @@ pub(super) struct OpenSession {
     pub(super) configuration: Vec<ConfigEntry>,
     pub(super) window: WindowState,
     pub(super) render_extent: Option<(u32, u32)>,
+    pub(super) adaptive_extent: bool,
     pub(super) text: Option<TextReplacementBridge>,
     pub(super) wake: HostWake,
     pub(super) modal: Option<ModalBridge>,
@@ -172,10 +174,19 @@ pub(super) struct OpenSession {
     pub(super) cancellation: shinki_emu_manager_core::NativeCancellation,
 }
 
+pub(super) struct PresentationUpdate {
+    pub(super) epoch: u64,
+    pub(super) pacing: Option<(Instant, shinki_emu_abi::FramePacingHint)>,
+    pub(super) viewport: Option<(u32, u32)>,
+}
+
 /// UI metadata only. Native sessions, providers and GPU owners never leave the worker.
 pub(super) struct ActiveSessionView {
     pub(super) epoch: u64,
     pub(super) game_id: String,
+    pub(super) frame_pacing: bool,
+    pub(super) adaptive_extent: bool,
+    pub(super) last_viewport: Option<(u32, u32)>,
     pub(super) opened: bool,
     pub(super) closing: Option<PlaySessionEndReason>,
     pub(super) fullscreen: bool,
@@ -190,6 +201,9 @@ impl ActiveSessionView {
         Self {
             epoch,
             game_id,
+            frame_pacing: false,
+            adaptive_extent: false,
+            last_viewport: None,
             opened: false,
             closing: None,
             fullscreen: false,
@@ -217,6 +231,7 @@ pub(super) struct Update {
 
 pub(super) struct FamilyOwner {
     commands: Sender<Command>,
+    presentation: Arc<Mutex<Option<PresentationUpdate>>>,
     updates: Arc<Mutex<Update>>,
     worker: Option<JoinHandle<Result<(), String>>>,
     background: Receiver<BackgroundEvent>,
@@ -246,6 +261,7 @@ impl FamilyOwner {
             });
         Self {
             commands,
+            presentation: Arc::new(Mutex::new(None)),
             updates: Arc::new(Mutex::new(Update::default())),
             worker: None,
             background,
@@ -268,6 +284,7 @@ impl FamilyOwner {
             return Err("SHINKI_EMU_OWNER_ALREADY_STARTED".into());
         };
         let shared = self.updates.clone();
+        let presentation = self.presentation.clone();
         let wake = self.wake.clone();
         let cancelled = self.cancelled.clone();
         self.worker = Some(
@@ -281,6 +298,7 @@ impl FamilyOwner {
                             mailbox,
                             receiver,
                             shared.clone(),
+                            presentation,
                             results.clone(),
                             wake.clone(),
                             cancelled,
@@ -472,6 +490,22 @@ impl FamilyOwner {
             epoch,
             ..Update::default()
         };
+        Ok(())
+    }
+
+    pub(super) fn presentation(&self, mut update: PresentationUpdate) -> Result<(), String> {
+        let mut pending = self.presentation.lock();
+        if let Some(previous) = pending
+            .as_ref()
+            .filter(|previous| previous.epoch == update.epoch)
+        {
+            update.viewport = update.viewport.or(previous.viewport);
+            update.pacing = update.pacing.or(previous.pacing);
+        }
+        if pending.is_none() {
+            self.send(Command::Presentation)?;
+        }
+        *pending = Some(update);
         Ok(())
     }
 

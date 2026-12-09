@@ -1,5 +1,4 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton } from "@material";
-import { App, Appearance, Settings } from "../../globals.slint";
+import { App, Appearance } from "../../globals.slint";
 import { Segments } from "../../components/segments.slint";
 import { ChoiceSelect } from "../../components/select.slint";
 import { PageScroll, SettingGroup, SwitchRow, FieldBlock } from "./common.slint";
@@ -59,7 +58,7 @@ export component ThemeChooser inherits FieldBlock {
 // Language names stay in their own script so each is findable in any UI language.
 // Four segments do not fit a phone column, so narrow widths use a dropdown with the same choices.
 export component LanguageChooser inherits FieldBlock {
-    label: @tr("语言");
+    label: root.narrow ? "" : @tr("语言");
     property <bool> narrow: root.width < 400px;
     property <string> current: App.appearance.language == "zh-CN" || App.appearance.language == "en" || App.appearance.language == "ja" ? App.appearance.language : "system";
     if !root.narrow : Segments {
@@ -99,8 +98,6 @@ export component AppearanceSection inherits PageScroll {
 
         ThemeChooser { }
 
-        LanguageChooser { }
-
         FieldBlock {
             label: @tr("密度");
             description: @tr("紧凑模式会缩小间距和封面。");
@@ -126,57 +123,6 @@ export component AppearanceSection inherits PageScroll {
     }
 
     SettingGroup {
-        title: @tr("图形后端");
-
-        FieldBlock {
-            label: Settings.graphics-backend-software ? @tr("软件渲染") : Settings.graphics-backend-active;
-            if Settings.graphics-backend-software-choice : ChoiceSelect {
-                label: @tr("图形后端");
-                value: Settings.graphics-backend-choice;
-                choices: [
-                    { id: "auto", label: @tr("自动（推荐）") },
-                    { id: "software", label: @tr("软件渲染") },
-                ];
-                selected(id) => { Settings.graphics-backend-changed(id); }
-            }
-            if Settings.graphics-backend-vulkan : ChoiceSelect {
-                label: @tr("图形后端");
-                value: Settings.graphics-backend-choice;
-                choices: Settings.graphics-backend-dx12 ? [
-                    { id: "auto", label: @tr("自动（推荐）") },
-                    { id: "dx12", label: "DirectX 12" },
-                    { id: "vulkan", label: "Vulkan" },
-                ] : Settings.graphics-backend-gl ? [
-                    { id: "auto", label: @tr("自动（推荐）") },
-                    { id: "vulkan", label: "Vulkan" },
-                    { id: "gl", label: "OpenGL" },
-                ] : [
-                    { id: "auto", label: @tr("自动（推荐）") },
-                    { id: "vulkan", label: "Vulkan" },
-                ];
-                selected(id) => { Settings.graphics-backend-changed(id); }
-            }
-        }
-
-        if Settings.graphics-backend-choice != Settings.graphics-backend-running-choice
-            && Settings.graphics-backend-choice != Settings.graphics-backend-active-choice : HorizontalLayout {
-            spacing: 8px;
-            MaterialText {
-                horizontal-stretch: 1;
-                text: @tr("重启后生效");
-                style: MaterialTypography.body-medium;
-                color: MaterialPalette.on-surface-variant;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
-            if Settings.graphics-backend-can-restart : TextButton {
-                text: @tr("立即重启");
-                clicked => { App.restart(); }
-            }
-        }
-    }
-
-    SettingGroup {
         title: @tr("细节");
 
         SwitchRow {
@@ -188,7 +134,6 @@ export component AppearanceSection inherits PageScroll {
 
         SwitchRow {
             label: @tr("封面兼容性徽章");
-            description: @tr("在游戏封面上显示兼容性状态。");
             value: App.appearance.cover-badges;
             toggled(on) => { AppearanceEdit.set-cover-badges(on); }
         }

@@ -519,6 +519,21 @@ pub struct CoreBatchViewModel {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoreEngineViewModel {
+    pub family_id: String,
+    pub name: String,
+    pub implementations: Vec<CoreImplementationViewModel>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoreImplementationViewModel {
+    pub id: String,
+    pub confirmed: bool,
+    pub capabilities: Vec<String>,
+    pub extensions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CoreViewModel {
     pub id: String,
     /// Directory stem for disk actions and package logs; empty if there is no directory.
@@ -541,8 +556,10 @@ pub struct CoreViewModel {
     /// Display label for the origin; empty falls back to localized `origin_kind`/`source`.
     pub origin_label: String,
     pub message: String,
-    pub capabilities: Vec<String>,
-    pub extensions: Vec<String>,
+    pub engines: Vec<CoreEngineViewModel>,
+    pub upstream_repo: String,
+    pub upstream_revision: String,
+    pub upstream_commit_url: String,
     /// Known logical implementations in this package (`id` = plugin_id, `label` = canonical family + ID).
     pub implementations: Vec<ChoiceViewModel>,
     /// Unrecognized engine families ignored in a mixed package.

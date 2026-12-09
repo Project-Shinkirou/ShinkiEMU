@@ -69,6 +69,8 @@ fn performance_overlay_is_toggled_from_game_filters_and_passes_game_input() {
     session.set_menu_open(false);
 
     performance.set_stats(PerformanceStats {
+        core_resolution: "640 × 480".into(),
+        display_resolution: "800 × 600".into(),
         game_fps: "60.0 FPS".into(),
         filter_fps: "58.0 FPS".into(),
         host_time: "0.25 ms".into(),

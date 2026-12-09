@@ -363,7 +363,11 @@ mod tests {
         assert_eq!(library.library_snapshot().unwrap().games.len(), 2);
 
         library.exclude_game("g2").unwrap();
-        assert!(library.remove_game("g2").unwrap());
+        assert!(!library.delete_excluded_game("g1").unwrap());
+        assert!(library.delete_excluded_game("g2").unwrap());
+        assert!(!library.delete_excluded_game("g2").unwrap());
+        assert!(library.game("g2").unwrap().is_none());
+        assert!(library.game("g1").unwrap().is_some());
         assert!(library.excluded_games().unwrap().is_empty());
     }
 

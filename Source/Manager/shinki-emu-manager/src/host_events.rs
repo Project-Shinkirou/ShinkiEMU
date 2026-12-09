@@ -108,6 +108,25 @@ fn physical_game_viewport(
     (width > 0 && height > 0).then_some((width, height))
 }
 
+/// Winit reports the current monitor's nominal period. This is an estimate
+/// for render pacing, not a display presentation timestamp.
+pub(super) fn estimated_refresh_period_ns(_window: &slint::Window) -> u64 {
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+    {
+        return _window
+            .with_winit_window(|window| {
+                window
+                    .current_monitor()
+                    .and_then(|monitor| monitor.refresh_rate_millihertz())
+            })
+            .flatten()
+            .filter(|rate| *rate > 0)
+            .map_or(0, |rate| 1_000_000_000_000 / u64::from(rate));
+    }
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    0
+}
+
 pub(super) fn game_viewport_pixels(
     window: &ManagerWindow,
     state: WindowState,

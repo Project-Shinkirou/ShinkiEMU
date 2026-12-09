@@ -473,6 +473,11 @@ export global Settings {
     in property <bool> graphics-backend-can-restart;
     in-out property <bool> graphics-backend-recovered;
     callback graphics-backend-changed(string);
+    in property <string> output-scaling: "bilinear";
+    in property <bool> output-scaling-gpu;
+    callback output-scaling-changed(string);
+    in property <string> presentation-limit: "unlimited";
+    callback presentation-limit-changed(string);
 
     in-out property <[TranslationProvider]> translation-providers;
     in-out property <bool> translation-enabled;
@@ -516,6 +521,7 @@ export global Settings {
     callback add-root();
     callback remove-root(string);
     callback restore-game(string);
+    callback delete-excluded-game(string);
 
     // Android host owns native availability and the current system grant.
     in property <bool> android-storage-access-available;
@@ -588,6 +594,18 @@ export global GameSettings {
     }
 }
 
+export struct CoreImplementationInfo {
+    id: string,
+    confirmed: bool,
+    capabilities: [string],
+    extensions: [string],
+}
+
+export struct CoreEngineInfo {
+    name: string,
+    implementations: [CoreImplementationInfo],
+}
+
 export struct CoreInfo {
     id: string,
     stem: string,
@@ -610,8 +628,10 @@ export struct CoreInfo {
     // Display label for the origin; empty falls back to localized origin-kind / origin-id.
     origin-label: string,
     message: string,
-    capabilities: [string],
-    extensions: [string],
+    engines: [CoreEngineInfo],
+    upstream-repo: string,
+    upstream-revision: string,
+    upstream-commit-url: string,
     // Known logical implementations in this package (`id` = plugin_id, `label` = canonical family + ID).
     implementations: [Choice],
     // Adapter-built `|impl1|impl2|` index for exact implementation ownership matching.
@@ -819,6 +839,8 @@ export struct FilterPerfRow {
 }
 
 export struct PerformanceStats {
+    core-resolution: string,
+    display-resolution: string,
     game-fps: string,
     filter-fps: string,
     host-time: string,

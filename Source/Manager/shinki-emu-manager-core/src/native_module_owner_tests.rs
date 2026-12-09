@@ -271,3 +271,46 @@ fn close_error_still_releases_the_session_reference_before_owner_shutdown() {
         1
     );
 }
+
+#[test]
+fn optional_presentation_requests_reach_supported_cores_and_skip_legacy_cores() {
+    use crate::FamilyExtension;
+
+    for supported in [false, true] {
+        let mut fixture = Fixture::new("presentation", "fixture", "fixture");
+        fixture.presentation_extensions = supported;
+        let calls = fixture.calls.clone();
+        let mut plugin = test_native::install(0, fixture);
+        assert_eq!(
+            plugin.extensions().contains(&FamilyExtension::FramePacing),
+            supported
+        );
+        assert_eq!(
+            plugin
+                .extensions()
+                .contains(&FamilyExtension::DynamicRenderExtent),
+            supported
+        );
+        let mut session = plugin.open(request()).unwrap();
+        session
+            .update_frame_pacing(shinki_emu_abi::FramePacingHint {
+                minimum_interval_ns: 16_666_667,
+                ..Default::default()
+            })
+            .unwrap();
+        session.request_render_extent(1280, 720).unwrap();
+        let calls = calls.lock();
+        assert_eq!(
+            calls
+                .iter()
+                .any(|call| call.name == "frame_pacing" && call.key == "16666667"),
+            supported
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .any(|call| call.name == "dynamic_extent" && call.key == "1280x720"),
+            supported
+        );
+    }
+}

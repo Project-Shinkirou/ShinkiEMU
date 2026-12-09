@@ -307,9 +307,32 @@ fn supports_android_context(api: &abi::CoreApi) -> Result<bool, FamilyLoadError>
     Ok(true)
 }
 
+fn query_optional_table<T: Copy>(
+    api: &abi::CoreApi,
+    name: &[u8],
+    expected: abi::Header,
+) -> Result<Option<T>, FamilyLoadError> {
+    let mut pointer = std::ptr::null();
+    let status =
+        unsafe { api.extension.unwrap()(abi::Bytes::new(name), expected.version, &mut pointer) };
+    if status == abi::UNSUPPORTED && pointer.is_null() {
+        return Ok(None);
+    }
+    if status != abi::OK || pointer.is_null() || !pointer.cast::<T>().is_aligned() {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let actual = unsafe { *pointer.cast::<abi::Header>() };
+    if actual.version != expected.version || actual.size < expected.size {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    Ok(Some(unsafe { *pointer.cast::<T>() }))
+}
+
 struct NativeModule {
     api: abi::CoreApi,
     pointer_cancel: bool,
+    pacing: Option<abi::FramePacingV1>,
+    dynamic_extent: Option<abi::DynamicRenderExtentV1>,
     resources: Option<crate::native_module_owner::ModuleResources>,
     closed: bool,
 }
@@ -560,7 +583,29 @@ impl LoadedFamilyPlugin {
             }
             (menu, true)
         };
+        let pacing = query_optional_table::<abi::FramePacingV1>(
+            &api,
+            abi::FRAME_PACING_EXTENSION,
+            abi::FramePacingV1::HEADER,
+        )?;
+        let dynamic_extent = query_optional_table::<abi::DynamicRenderExtentV1>(
+            &api,
+            abi::DYNAMIC_RENDER_EXTENT_EXTENSION,
+            abi::DynamicRenderExtentV1::HEADER,
+        )?;
+        if pacing.is_some_and(|table| table.update.is_none())
+            || dynamic_extent.is_some_and(|table| table.request.is_none())
+        {
+            return Err(FamilyLoadError::AbiLayout);
+        }
+
         let mut extensions = Vec::new();
+        if pacing.is_some() {
+            extensions.push(FamilyExtension::FramePacing);
+        }
+        if dynamic_extent.is_some() {
+            extensions.push(FamilyExtension::DynamicRenderExtent);
+        }
         if resources.is_some() {
             extensions.push(FamilyExtension::ModuleOwner);
         }
@@ -583,6 +628,8 @@ impl LoadedFamilyPlugin {
             inner: Rc::new(NativeModule {
                 api,
                 pointer_cancel,
+                pacing,
+                dynamic_extent,
                 resources,
                 closed: false,
             }),
@@ -901,6 +948,28 @@ impl NativeSession {
         self.poisoned |= status == abi::PANICKED;
         checked(operation, status, error)
     }
+    pub fn update_frame_pacing(&mut self, hint: abi::FramePacingHint) -> FamilyResult<()> {
+        if let Some(update) = self.inner.as_ref().and_then(|module| module.pacing?.update) {
+            self.call("frame_pacing", |_, handle, _| unsafe {
+                update(handle, hint)
+            })?;
+        }
+        Ok(())
+    }
+
+    pub fn request_render_extent(&mut self, width: u32, height: u32) -> FamilyResult<()> {
+        if let Some(request) = self
+            .inner
+            .as_ref()
+            .and_then(|module| module.dynamic_extent?.request)
+        {
+            self.call("dynamic_render_extent", |_, handle, _| unsafe {
+                request(handle, abi::Extent { width, height })
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn input(
         &mut self,
         events: &[FamilyEvent],

@@ -278,7 +278,7 @@ export component CoverCard {
     callback cover-demand(id: string, needed: bool);
 
     property <length> poster-height: root.width * 4 / 3;
-    property <bool> active: input.hovered || input.has-focus || root.selected;
+    property <bool> active: input.hovered || input.has-focus || play-button.has-hover || play-button.has-focus || root.selected;
     property <bool> has-cover: root.game.cover.width > 0;
     property <bool> show-badge: App.appearance.cover-badges && root.game.compat != "" && root.game.compat != "unknown";
     property <string> line-problem: root.game.provider-access != "" ? "" : root.game.problem;
@@ -414,7 +414,10 @@ export component CoverCard {
         focused => { root.focused(); }
     }
 
-    if root.active && root.game.ready : FilledIconButton {
+    play-button := FilledIconButton {
+        visible: root.game.ready;
+        enabled: root.game.ready;
+        opacity: root.active ? 1 : 0;
         x: root.width - self.width - 8px;
         y: root.poster-height - self.height - 8px;
         icon: Icons.play-arrow;

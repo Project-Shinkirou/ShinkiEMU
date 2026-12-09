@@ -79,6 +79,7 @@ export component SharedStorageAccess inherits SettingGroup {
 }
 
 export component RootsSection inherits PageScroll {
+    property <string> pending-delete;
     title: @tr("库目录");
 
     SettingGroup {
@@ -162,9 +163,36 @@ export component RootsSection inherits PageScroll {
                     horizontal-stretch: 0;
                     alignment: center;
                     TextButton {
+                        text: @tr("删除忽略记录");
+                        clicked => { root.pending-delete = game.id; }
+                    }
+                    TextButton {
                         text: @tr("恢复");
                         accessible-label: @tr("恢复《{}》", game.title);
                         clicked => { Settings.restore-game(game.id); }
+                    }
+                }
+            }
+            if root.pending-delete == game.id : VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                MaterialText {
+                    text: @tr("删除《{}》的忽略记录、游玩记录、自定义标题和游戏设置？游戏文件和存档会保留，重新扫描后可再次添加。", game.title);
+                    style: MaterialTypography.body-medium;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        text: @tr("取消");
+                        clicked => { root.pending-delete = ""; }
+                    }
+                    TextButton {
+                        text: @tr("删除");
+                        clicked => {
+                            root.pending-delete = "";
+                            Settings.delete-excluded-game(game.id);
+                        }
                     }
                 }
             }

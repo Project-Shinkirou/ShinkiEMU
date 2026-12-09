@@ -362,15 +362,42 @@ impl Library {
             .map_err(LibraryError::from)
     }
 
+    /// Forget a game only while it still has an exclusion record.
+    pub fn delete_excluded_game(&mut self, game_id: &str) -> Result<bool, LibraryError> {
+        self.remove_game_record(game_id, true)
+    }
+
     pub fn remove_game(&mut self, game_id: &str) -> Result<bool, LibraryError> {
+        self.remove_game_record(game_id, false)
+    }
+
+    fn remove_game_record(
+        &mut self,
+        game_id: &str,
+        only_excluded: bool,
+    ) -> Result<bool, LibraryError> {
         validate_id(game_id)?;
         let savepoint = self.connection.savepoint()?;
-        savepoint.execute(
-            "DELETE FROM family_configuration WHERE game_id=?1",
-            [game_id],
-        )?;
-        let removed =
-            savepoint.execute("DELETE FROM library_game WHERE game_id=?1", [game_id])? > 0;
+        let removed = savepoint.execute(
+            "DELETE FROM library_game WHERE game_id=?1
+             AND (NOT ?2 OR EXISTS(SELECT 1 FROM excluded_game WHERE game_id=?1))",
+            params![game_id, only_excluded],
+        )? > 0;
+        if removed || !only_excluded {
+            savepoint.execute(
+                "DELETE FROM family_configuration WHERE game_id=?1",
+                [game_id],
+            )?;
+            if only_excluded {
+                savepoint.execute(
+                    "DELETE FROM app_state WHERE key IN (?1, ?2)",
+                    params![
+                        format!("recognition:{game_id}"),
+                        format!("pending-patch-configuration:{game_id}"),
+                    ],
+                )?;
+            }
+        }
         savepoint.commit()?;
         Ok(removed)
     }

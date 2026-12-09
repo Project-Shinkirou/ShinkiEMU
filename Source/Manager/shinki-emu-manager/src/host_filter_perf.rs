@@ -81,10 +81,24 @@ impl<R: ShinkiUnderlayRenderer> Overlay<R> {
             .cadence
             .sample(renderer.displayed_frame_count(), Instant::now());
         let snapshot = renderer.filter_perf_snapshot();
+        let input = renderer.displayed_frame_size();
         drop(renderer);
-        manager
-            .global::<Performance>()
-            .set_stats(stats(game_fps, snapshot));
+        let mut stats = stats(game_fps, snapshot);
+        if let Some((width, height)) = input {
+            stats.core_resolution = format!("{width} × {height}").into();
+            let aspect = manager.global::<Session>().get_output_aspect();
+            let viewport = (
+                manager.get_game_viewport_width(),
+                manager.get_game_viewport_height(),
+            );
+            if aspect > 0.0 && viewport.0 > 0.0 && viewport.1 > 0.0 {
+                let scale = manager.window().scale_factor();
+                let width = (viewport.0.min(viewport.1 * aspect) * scale).round() as u32;
+                let height = (viewport.1.min(viewport.0 / aspect) * scale).round() as u32;
+                stats.display_resolution = format!("{width} × {height}").into();
+            }
+        }
+        manager.global::<Performance>().set_stats(stats);
     }
 
     fn close(&self) {

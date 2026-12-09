@@ -60,6 +60,12 @@ pub struct Arguments {
     pub duration_ms: Option<u64>,
     #[arg(long)]
     pub output: PathBuf,
+    /// Exercise a core's optional render FPS limit without a display clock.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=240))]
+    pub core_fps_limit: Option<u32>,
+    /// Request a new render extent after opening the core (for example 960x540).
+    #[arg(long, value_parser = parse_render_extent)]
+    pub core_render_extent: Option<(u32, u32)>,
     /// Export a relative directory from the isolated game after successful close.
     #[arg(long, value_parser = files::relative_game_directory)]
     pub copy_out: Option<PathBuf>,
@@ -343,6 +349,18 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
             ),
         });
     }
+    use shinki_emu_manager_core::FamilyExtension;
+    if arguments.core_fps_limit.is_some()
+        && !plugin.extensions().contains(&FamilyExtension::FramePacing)
+    {
+        return Err(Error::Run("core does not support frame pacing".into()));
+    }
+    if arguments.core_render_extent.is_some_and(|extent| {
+        !plugin.extensions().contains(&FamilyExtension::DynamicRenderExtent)
+            || plugin.manager_descriptor().render.as_ref().is_none_or(|support| !support.contains(extent))
+    }) {
+        return Err(Error::Run("core does not support the requested dynamic render extent".into()));
+    }
     let epoch = allocate_session_epoch()?;
     let cancellation = NativeCancellation::new(epoch);
     let mut host = no_host_services(&cancellation);
@@ -366,7 +384,18 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
         cancellation,
         render_extent: None,
     })?;
-    let result = execute(&mut session, &arguments, ticks, &captures, &messages);
+    let result = (|| {
+        if let Some(fps) = arguments.core_fps_limit {
+            session.update_frame_pacing(abi::FramePacingHint {
+                minimum_interval_ns: 1_000_000_000u64.div_ceil(u64::from(fps)),
+                ..abi::FramePacingHint::default()
+            })?;
+        }
+        if let Some((width, height)) = arguments.core_render_extent {
+            session.request_render_extent(width, height)?;
+        }
+        execute(&mut session, &arguments, ticks, &captures, &messages)
+    })();
     let closed = session.close();
     drop(session);
     let shutdown = plugin.shutdown();
@@ -381,6 +410,13 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
         serde_json::to_vec_pretty(&report)?,
     )?;
     Ok(report)
+}
+
+fn parse_render_extent(value: &str) -> std::result::Result<(u32, u32), String> {
+    value.split_once('x')
+        .and_then(|(width, height)| Some((width.parse::<u32>().ok()?, height.parse::<u32>().ok()?)))
+        .filter(|(width, height)| *width > 0 && *height > 0)
+        .ok_or_else(|| "expected a nonzero WIDTHxHEIGHT".into())
 }
 
 pub(crate) fn ms_ticks(ms: u64) -> Result<u64> {

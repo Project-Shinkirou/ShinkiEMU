@@ -9,7 +9,7 @@ use std::time::Instant;
 use shinki_emu_manager::StageImageUpdate;
 use shinki_emu_manager::{
     FilterApplyState, FilterEvent, ShinkiUnderlayRenderer, StageTextureUpdate, WgpuFrameContext,
-    effects::{FilterError, PreparedFilter, gpu_checked},
+    effects::{FilterError, Lanczos3, PreparedFilter, gpu_checked},
     filter_perf::{FilterPerfCapture, FilterPerfSnapshot},
 };
 use shinki_emu_manager_core::{
@@ -45,6 +45,10 @@ pub struct ManagerStageRenderer {
     vulkan_stage_sampling: bool,
     input_texture: Option<wgpu::Texture>,
     output_texture: Option<wgpu::Texture>,
+    window_scale: Option<Lanczos3>,
+    window_output: Option<wgpu::Texture>,
+    window_scaled: bool,
+    window_scale_dirty: bool,
     presented_input: Option<wgpu::Texture>,
     presented_gpu: Option<GpuFrame>,
     retired_gpu: Option<GpuFrame>,
@@ -86,6 +90,10 @@ impl ManagerStageRenderer {
             vulkan_stage_sampling: false,
             input_texture: None,
             output_texture: None,
+            window_scale: None,
+            window_output: None,
+            window_scaled: false,
+            window_scale_dirty: true,
             presented_input: None,
             presented_gpu: None,
             retired_gpu: None,
@@ -329,6 +337,7 @@ impl ManagerStageRenderer {
             self.texture_dirty = true;
         }
         self.uploaded_identity = Some(identity);
+        self.window_scale_dirty = true;
         #[cfg(target_env = "ohos")]
         {
             // The software presenter reads fresh contents even when the texture
@@ -410,6 +419,14 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.mailbox.displayed_count()
     }
 
+    fn displayed_frame_size(&self) -> Option<(u32, u32)> {
+        self.mailbox
+            .displayed()
+            .ok()
+            .flatten()
+            .map(|(_, info)| (info.width, info.height))
+    }
+
     fn set_filter_perf_enabled(&mut self, enabled: bool) {
         self.profile_enabled = enabled && self.supports_filter_perf();
         if !self.profile_enabled {
@@ -451,9 +468,11 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         if !self.texture_dirty {
             return Ok(None);
         }
-        let texture = self
-            .output_texture
-            .clone()
+        let texture = if self.window_scaled {
+            self.window_output.clone()
+        } else {
+            self.output_texture.clone()
+        }
             .ok_or_else(|| "SHINKI_EMU_HOST_RENDERER_OUTPUT_MISSING".to_owned())?;
         let content = content_viewport_for_output(
             self.logical_width,
@@ -472,6 +491,86 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
             logical_height: self.logical_height,
             content,
         }))
+    }
+
+    fn scale_stage_for_window(
+        &mut self,
+        context: WgpuFrameContext<'_>,
+        viewport: Option<(u32, u32)>,
+    ) {
+        let target = self
+            .output_texture
+            .as_ref()
+            .zip(viewport)
+            .and_then(|(input, (w, h))| {
+                let factor = (f64::from(w) / f64::from(input.width()))
+                    .min(f64::from(h) / f64::from(input.height()));
+                let width = (f64::from(input.width()) * factor).round() as u32;
+                let height = (f64::from(input.height()) * factor).round() as u32;
+                let limit = context.device.limits().max_texture_dimension_2d;
+                (input.format() == wgpu::TextureFormat::Rgba8Unorm
+                    && (width, height) != (input.width(), input.height())
+                    && width > 0
+                    && height > 0
+                    && width <= limit
+                    && height <= limit)
+                    .then_some((input, width, height))
+            });
+
+        let Some((input, width, height)) = target else {
+            self.texture_dirty |=
+                std::mem::take(&mut self.window_scaled) && self.output_texture.is_some();
+            return;
+        };
+        let needs_target = self
+            .window_output
+            .as_ref()
+            .is_none_or(|t| (t.width(), t.height()) != (width, height));
+        if !needs_target && self.window_scaled && !self.window_scale_dirty {
+            return;
+        }
+        if needs_target {
+            self.window_output = Some(context.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("shinki.emu.stage.window_scale"),
+                size: Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::STORAGE_BINDING
+                    | TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            }));
+        }
+        let output = self.window_output.as_ref().unwrap();
+        let scaler = self
+            .window_scale
+            .get_or_insert_with(|| Lanczos3::new(context.device));
+        let mut encoder = context
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("shinki.emu.stage.window_scale"),
+            });
+        match scaler.encode(context.device, &mut encoder, input, output) {
+            Ok(()) => {
+                if self.vulkan_stage_sampling {
+                    prepare_stage_sampling(&mut encoder, output);
+                }
+                context.queue.submit([encoder.finish()]);
+                self.texture_dirty |= needs_target || !self.window_scaled;
+                self.window_scaled = true;
+                self.window_scale_dirty = false;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Window scaling failed");
+                self.texture_dirty |= std::mem::take(&mut self.window_scaled);
+            }
+        }
     }
 
     fn render(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String> {
@@ -526,6 +625,10 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
     }
 
     fn teardown(&mut self) -> Result<(), String> {
+        self.window_scale = None;
+        self.window_output = None;
+        self.window_scaled = false;
+        self.window_scale_dirty = true;
         self.mailbox.teardown_gpu();
         self.presented_gpu = None;
         self.retired_gpu = None;
@@ -641,3 +744,31 @@ fn create_input_texture(
     Ok(texture)
 }
 
+#[cfg(test)]
+mod window_scaling_tests {
+    use super::*;
+
+    #[test]
+    fn lanczos_window_output_is_importable_and_reuses_stable_size() {
+        let instance = wgpu::Instance::default();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+            eprintln!("skipped: no WGPU adapter");
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        let context = WgpuFrameContext { device: &device, queue: &queue };
+        let mut renderer = ManagerStageRenderer::new(FrameMailbox::new());
+        renderer.output_texture = Some(create_input_texture(&device, 4, 2, wgpu::TextureFormat::Rgba8Unorm).unwrap());
+        renderer.scale_stage_for_window(context, Some((12, 10)));
+        let update = renderer.take_stage_texture_update().unwrap().unwrap();
+        assert_eq!((update.raster_width, update.raster_height), (12, 6));
+        slint::Image::try_from(update.texture).unwrap();
+
+        renderer.scale_stage_for_window(context, Some((12, 10)));
+        assert!(renderer.take_stage_texture_update().unwrap().is_none());
+
+        renderer.scale_stage_for_window(context, None);
+        let update = renderer.take_stage_texture_update().unwrap().unwrap();
+        assert_eq!((update.raster_width, update.raster_height), (4, 2));
+    }
+}

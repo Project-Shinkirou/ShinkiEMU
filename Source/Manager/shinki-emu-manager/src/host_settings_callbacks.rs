@@ -275,6 +275,10 @@ fn install_settings<C: ManagerController>(
     settings.on_remove_root(move |path| w.run(|c| c.remove_library_root(path.as_str())));
     let w = wiring.clone();
     settings.on_restore_game(move |game_id| w.run(|c| c.restore_game(game_id.as_str())));
+    let w = wiring.clone();
+    settings.on_delete_excluded_game(move |game_id| {
+        w.run(|c| c.delete_excluded_game(game_id.as_str()));
+    });
 }
 
 fn install_cores<C: ManagerController>(

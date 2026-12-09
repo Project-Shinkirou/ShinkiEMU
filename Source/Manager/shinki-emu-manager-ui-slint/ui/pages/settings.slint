@@ -2,6 +2,7 @@ import { MaterialPalette, MaterialText, MaterialTypography, SmallAppBar, Icon, S
 import { App } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { AppearanceSection } from "./settings/appearance.slint";
+import { SystemSection } from "./settings/system.slint";
 import { RootsSection } from "./settings/roots.slint";
 import { NetworkSection } from "./settings/network.slint";
 import { TranslationSection } from "./settings/translation.slint";
@@ -168,6 +169,11 @@ component SectionHost {
         height: root.height;
         show-title: root.show-title;
     }
+    if root.category == "system" : SystemSection {
+        width: root.width;
+        height: root.height;
+        show-title: root.show-title;
+    }
     if root.category == "library-roots" : RootsSection {
         x: 0px;
         y: 0px;
@@ -229,6 +235,7 @@ export component SettingsPage {
 
     property <[Category]> categories: [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },
+        { id: "system", label: @tr("系统"), icon: Icons.settings },
         { id: "library-roots", label: @tr("库目录"), icon: Icons.folder-open },
         { id: "network", label: @tr("联网与资料"), icon: Icons.public },
         { id: "translation", label: @tr("实时翻译"), icon: Icons.translate },
@@ -243,6 +250,7 @@ export component SettingsPage {
 
     pure function category-label(id: string) -> string {
         return id == "appearance" ? @tr("外观")
+            : id == "system" ? @tr("系统")
             : id == "library-roots" ? @tr("库目录")
             : id == "network" ? @tr("联网与资料")
             : id == "translation" ? @tr("实时翻译")
