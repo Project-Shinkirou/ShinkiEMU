@@ -3567,3 +3567,9 @@ msgstr "Display pacing"
 
 msgid "动态渲染分辨率"
 msgstr "Dynamic render resolution"
+
+msgid "跟随刷新率"
+msgstr "Follow display refresh rate"
+
+msgid "日志级别"
+msgstr "Log level"

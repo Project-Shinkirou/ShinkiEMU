@@ -478,6 +478,9 @@ export global Settings {
     callback output-scaling-changed(string);
     in property <string> presentation-limit: "unlimited";
     callback presentation-limit-changed(string);
+    in property <string> log-level: "info";
+    in property <bool> log-level-configurable;
+    callback log-level-changed(string);
 
     in-out property <[TranslationProvider]> translation-providers;
     in-out property <bool> translation-enabled;

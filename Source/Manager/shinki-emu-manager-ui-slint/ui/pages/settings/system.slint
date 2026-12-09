@@ -30,11 +30,27 @@ export component SystemSection inherits PageScroll {
             value: Settings.presentation-limit;
             choices: [
                 { id: "unlimited", label: @tr("不限") },
+                { id: "refresh-rate", label: @tr("跟随刷新率") },
                 { id: "30", label: "30 FPS" },
                 { id: "60", label: "60 FPS" },
                 { id: "120", label: "120 FPS" },
             ];
             selected(id) => { Settings.presentation-limit-changed(id); }
+        }
+    }
+
+    if Settings.log-level-configurable : SettingGroup {
+        ChoiceSelect {
+            label: @tr("日志级别");
+            value: Settings.log-level;
+            choices: [
+                { id: "error", label: "ERROR" },
+                { id: "warn", label: "WARN" },
+                { id: "info", label: "INFO" },
+                { id: "debug", label: "DEBUG" },
+                { id: "trace", label: "TRACE" },
+            ];
+            selected(id) => { Settings.log-level-changed(id); }
         }
     }
 

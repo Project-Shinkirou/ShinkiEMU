@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use file_rotate::{ContentLimit, FileRotate, compression::Compression, suffix::AppendCount};
@@ -18,7 +18,7 @@ use tracing::{
     metadata::Kind,
 };
 use tracing_subscriber::{
-    EnvFilter, Layer,
+    EnvFilter, Layer, Registry, reload,
     layer::{Context, SubscriberExt},
 };
 
@@ -39,8 +39,29 @@ struct Record<'a> {
     fields: BTreeMap<String, Value>,
 }
 
+static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
+
+pub(crate) fn level_is_configurable() -> bool {
+    FILTER.get().is_some() && std::env::var_os("RUST_LOG").is_none()
+}
+
+pub(crate) fn valid_level(level: &str) -> bool {
+    matches!(level, "error" | "warn" | "info" | "debug" | "trace")
+}
+
+pub(crate) fn set_level(level: &str) -> Result<(), String> {
+    if !valid_level(level) || !level_is_configurable() {
+        return Err("SHINKI_EMU_LOG_LEVEL_UNAVAILABLE".into());
+    }
+    FILTER
+        .get()
+        .ok_or("SHINKI_EMU_LOG_LEVEL_UNAVAILABLE")?
+        .reload(EnvFilter::new(level))
+        .map_err(|error| error.to_string())
+}
+
 pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let filter = EnvFilter::try_new(filter)?;
+    let (filter, handle) = reload::Layer::new(EnvFilter::try_new(filter)?);
     fs::create_dir_all(directory)?;
     let log = Log(Arc::new(Mutex::new(FileRotate::new(
         directory.join(FILE_NAME),
@@ -63,6 +84,7 @@ pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error:
             .with(log.clone()),
     );
     tracing::dispatcher::set_global_default(dispatch.clone())?;
+    let _ = FILTER.set(handle);
     shinki_emu_manager_core::set_diagnostic_enabled(move |level, target| {
         dispatch.enabled(&native_metadata(level, target))
     });
@@ -235,4 +257,24 @@ const fn native_metadata(level: Level, target: &str) -> Metadata<'_> {
         FieldSet::new(&[], Identifier(&NATIVE)),
         Kind::EVENT,
     )
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    #[test]
+    fn reloading_changes_the_filter_used_by_native_diagnostics() {
+        let (filter, handle) = reload::Layer::new(EnvFilter::new("info"));
+        let dispatch = tracing::Dispatch::new(Registry::default().with(filter));
+        let debug = native_metadata(Level::DEBUG, "shinki_emu::core");
+        let info = native_metadata(Level::INFO, "shinki_emu::core");
+
+        assert!(!dispatch.enabled(&debug));
+        assert!(dispatch.enabled(&info));
+        handle.reload(EnvFilter::new("debug")).unwrap();
+        assert!(dispatch.enabled(&debug));
+        handle.reload(EnvFilter::new("warn")).unwrap();
+        assert!(!dispatch.enabled(&info));
+    }
 }

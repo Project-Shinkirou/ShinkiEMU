@@ -622,6 +622,30 @@ pub fn run_manager<C: ManagerController, R: ShinkiUnderlayRenderer>(
     run_manager_with_initial_state(controller, renderer, false)
 }
 
+const FOLLOW_REFRESH_RATE: &str = "refresh-rate";
+
+fn presentation_interval_ns(limit: &str, refresh_period_ns: u64) -> u64 {
+    match limit {
+        FOLLOW_REFRESH_RATE => refresh_period_ns,
+        "30" => 1_000_000_000_u64.div_ceil(30),
+        "60" => 1_000_000_000_u64.div_ceil(60),
+        "120" => 1_000_000_000_u64.div_ceil(120),
+        _ => 0,
+    }
+}
+
+fn valid_presentation_limit(limit: &str) -> bool {
+    matches!(limit, "unlimited" | FOLLOW_REFRESH_RATE | "30" | "60" | "120")
+}
+
+#[test]
+fn refresh_rate_presentation_limit_preserves_the_monitor_period() {
+    assert_eq!(presentation_interval_ns(FOLLOW_REFRESH_RATE, 6_944_444), 6_944_444);
+    assert_eq!(presentation_interval_ns(FOLLOW_REFRESH_RATE, 0), 0);
+    assert_eq!(presentation_interval_ns("60", 6_944_444), 16_666_667);
+    assert!(valid_presentation_limit(FOLLOW_REFRESH_RATE));
+}
+
 pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRenderer>(
     mut controller: C,
     renderer: R,
@@ -653,6 +677,16 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             .set_page("onboarding".into());
     }
     let settings = adapter.window().global::<Settings>();
+    const LOG_LEVEL_KEY: &str = "diagnostics.log_level";
+    settings.set_log_level_configurable(crate::diagnostics::level_is_configurable());
+    if crate::diagnostics::level_is_configurable()
+        && let Some(library) = controller.graphics_library()
+        && let Ok(Some(level)) = library.app_state::<String>(LOG_LEVEL_KEY)
+        && crate::diagnostics::valid_level(&level)
+        && crate::diagnostics::set_level(&level).is_ok()
+    {
+        settings.set_log_level(level.into());
+    }
     const PRESENTATION_LIMIT_KEY: &str = "graphics.presentation_limit";
     const OUTPUT_SCALING_KEY: &str = "graphics.output_scaling";
     if let Some(library) = controller.graphics_library()
@@ -663,7 +697,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     }
     if let Some(library) = controller.graphics_library()
         && let Ok(Some(limit)) = library.app_state::<String>(PRESENTATION_LIMIT_KEY)
-        && matches!(limit.as_str(), "30" | "60" | "120")
+        && valid_presentation_limit(&limit)
     {
         settings.set_presentation_limit(limit.into());
     }
@@ -866,10 +900,29 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                 }
             }
         });
+        let log_controller = controller.clone();
+        let log_window = weak.clone();
+        settings.on_log_level_changed(move |level| {
+            if !crate::diagnostics::level_is_configurable() || !crate::diagnostics::valid_level(level.as_str()) {
+                return;
+            }
+            let Some(window) = log_window.upgrade() else {
+                return;
+            };
+            if let Some(library) = log_controller.borrow_mut().graphics_library() {
+                let result = library.set_app_state(LOG_LEVEL_KEY, level.as_str())
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| crate::diagnostics::set_level(level.as_str()));
+                match result {
+                    Ok(()) => window.global::<Settings>().set_log_level(level),
+                    Err(error) => report_error(&window, &error),
+                }
+            }
+        });
         let limit_controller = controller.clone();
         let limit_window = weak.clone();
         settings.on_presentation_limit_changed(move |choice| {
-            if !matches!(choice.as_str(), "unlimited" | "30" | "60" | "120") {
+            if !valid_presentation_limit(choice.as_str()) {
                 return;
             }
             let Some(window) = limit_window.upgrade() else {
@@ -1197,12 +1250,21 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                             // Resolve deferred game scenes before Slint samples the
                             // stage on the same native render thread.
                             let now = std::time::Instant::now();
-                            let minimum_interval_ns = window_weak.upgrade().map_or(0, |window| {
-                                let limit = window.global::<Settings>().get_presentation_limit();
-                                limit.parse::<u64>().ok().filter(|fps| *fps > 0).map_or(0, |fps| {
-                                    1_000_000_000u64.div_ceil(fps)
-                                })
+                            let window = window_weak.upgrade();
+                            let send_presentation_hint = window.as_ref().is_some_and(|window| {
+                                window.global::<Session>().get_active()
+                                    && event_controller.borrow().has_game_presentation_extensions()
                             });
+                            let (minimum_interval_ns, refresh_period_ns) =
+                                window.as_ref().map_or((0, 0), |window| {
+                                    let limit = window.global::<Settings>().get_presentation_limit();
+                                    let period = if limit == FOLLOW_REFRESH_RATE || send_presentation_hint {
+                                        window_events::estimated_refresh_period_ns(window.window())
+                                    } else {
+                                        0
+                                    };
+                                    (presentation_interval_ns(limit.as_str(), period), period)
+                                });
                             let delay = last_presentation.get().and_then(|last| {
                                 std::time::Duration::from_nanos(minimum_interval_ns)
                                     .checked_sub(now.saturating_duration_since(last))
@@ -1224,7 +1286,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                     last_presentation.set(Some(now));
                                 }
                             }
-                            if let Some(window) = window_weak.upgrade() {
+                            if let Some(window) = window {
                                 let scaling = window.global::<Settings>().get_output_scaling();
                                 let scale = window.window().scale_factor();
                                 let active = window.global::<Session>().get_active();
@@ -1251,12 +1313,11 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                                 renderer.scale_stage_for_window(
                                     context, stable.filter(|_| scaling == "lanczos3"),
                                 );
-                                if active && event_controller.borrow().has_game_presentation_extensions() {
-                                    let period = window_events::estimated_refresh_period_ns(window.window());
+                                if send_presentation_hint {
                                     event_controller.borrow_mut().update_game_presentation(
                                         shinki_emu_abi::FramePacingHint {
-                                            next_refresh_in_ns: period,
-                                            refresh_period_ns: period,
+                                            next_refresh_in_ns: refresh_period_ns,
+                                            refresh_period_ns,
                                             minimum_interval_ns,
                                         },
                                         stable,
