@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           lfs: true
-      - run: rustup show
+      - run: |
+          rustup update stable --no-self-update
+          rustup show
       - name: Compile check
         run: cargo check --workspace
