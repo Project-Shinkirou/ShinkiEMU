@@ -399,7 +399,12 @@ mod tests {
         for target in &targets {
             let dir = id.root.join(&target.triple);
             fs::create_dir(&dir).unwrap();
-            let archive = dir.join("asset");
+            let name = if target.triple == "x86_64-unknown-linux-gnu" {
+                "asset.AppImage"
+            } else {
+                "asset"
+            };
+            let archive = dir.join(name);
             if target.platform == "ios" {
                 crate::apple::ios_frameworks::tests::release_archive_fixture(
                     &target.triple,
@@ -424,7 +429,7 @@ mod tests {
                     "source_commit": id.commit,
                     "android_signing": (target.platform == "android").then_some("release"),
                     "archive": {
-                        "name": "asset",
+                        "name": name,
                         "sha256": package::sha256(&archive).unwrap(),
                         "size": fs::metadata(&archive).unwrap().len(),
                     },
