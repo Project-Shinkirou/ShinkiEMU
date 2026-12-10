@@ -54,7 +54,7 @@ git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
 git push origin "refs/tags/$VERSION"
 ```
 
-七个构建目标通过后，CI 自动公开六个 `ShinkiEMU-Manager-*` 文件：Windows 和 Linux ZIP、macOS Universal DMG、Android 双 ABI 正式签名 APK、iOS 真机 IPA 与 OHOS ARM64 测试签名 HAP。DMG 内含 ad hoc 签名应用与 Applications 快捷方式，不做 Apple 公证。iOS 模拟器可继续用 `cargo xtask package` 测试，不进入 Release。任务失败应修正配置后重跑，不移动已公开 tag。
+七个构建目标通过后，CI 自动公开六个 `ShinkiEMU-Manager-*` 文件：Windows ZIP、Linux x86_64 AppImage、macOS Universal DMG、Android 双 ABI 正式签名 APK、iOS 真机 IPA 与 OHOS ARM64 测试签名 HAP。DMG 内含 ad hoc 签名应用与 Applications 快捷方式，不做 Apple 公证。iOS 模拟器可继续用 `cargo xtask package` 测试，不进入 Release。任务失败应修正配置后重跑，不移动已公开 tag。
 
 ### 通过 tag 发布独立核心
 

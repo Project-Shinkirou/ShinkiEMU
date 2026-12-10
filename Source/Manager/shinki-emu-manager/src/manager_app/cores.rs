@@ -355,7 +355,7 @@ fn core_state_rank(state: &str) -> u8 {
 
 fn capability_label(capability: FamilyCapability) -> &'static str {
     match capability {
-        FamilyCapability::CpuFrame => tr!("软件渲染"),
+        FamilyCapability::CpuFrame => tr!("CPU 帧输出"),
         FamilyCapability::RenderExtent => tr!("可调渲染分辨率"),
         FamilyCapability::TextReplacement => tr!("实时翻译"),
         FamilyCapability::AsyncTextReplacement => tr!("非阻塞翻译"),

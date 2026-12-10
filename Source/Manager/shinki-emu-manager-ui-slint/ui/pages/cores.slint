@@ -239,12 +239,6 @@ component CoreEngineCard inherits CoreDetailCard {
     for implementation in root.engine.implementations : VerticalLayout {
         spacing: 4px;
         CoreDetailText { text: implementation.id; }
-        if implementation.capabilities.length > 0 : CoreDetailText {
-            text: @tr("能力");
-        }
-        for capability in implementation.capabilities : CoreDetailText {
-            text: capability;
-        }
         CoreDetailText {
             text: !implementation.confirmed ? @tr("扩展尚未确认")
                 : implementation.extensions.length == 0 ? @tr("无扩展") : @tr("扩展");
@@ -661,6 +655,32 @@ component CoreDetails {
                         }
                         if row * 2 + 1 >= root.core.engines.length : Rectangle {
                             horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 12px;
+
+                    if capability-cards.preferred-height > 0px : MaterialText {
+                        text: @tr("能力");
+                        style: MaterialTypography.title-medium;
+                        color: MaterialPalette.on-surface;
+                    }
+
+                    capability-cards := VerticalLayout {
+                        for engine in root.core.engines : VerticalLayout {
+                            for implementation in engine.implementations : VerticalLayout {
+                                if implementation.capabilities.length > 0 : VerticalLayout {
+                                    padding-bottom: 8px;
+                                    CoreDetailCard {
+                                        title: implementation.id;
+                                        for capability in implementation.capabilities : CoreDetailText {
+                                            text: capability;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

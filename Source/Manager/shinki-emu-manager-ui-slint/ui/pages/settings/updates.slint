@@ -7,15 +7,21 @@ export component UpdatesSection inherits PageScroll {
     title: @tr("更新");
 
     property <bool> checking: SelfUpdate.status == "checking";
-    property <bool> available: SelfUpdate.status == "available";
+    property <bool> downloading: SelfUpdate.status == "downloading";
+    property <bool> download-failed: SelfUpdate.status == "download-failed";
+    property <bool> downloaded: SelfUpdate.status == "downloaded";
+    property <bool> available: SelfUpdate.status == "available" || root.download-failed || root.downloaded;
     property <bool> ignored: root.available && SelfUpdate.ignored-version != "" && SelfUpdate.ignored-version == SelfUpdate.latest-version;
     property <string> last-checked: SelfUpdate.last-checked != "" ? @tr("上次检查：{}", SelfUpdate.last-checked) : "";
     property <string> status-label: root.checking ? @tr("正在检查更新…")
         : SelfUpdate.status == "up-to-date" ? @tr("已是最新版本")
+        : root.downloading ? @tr("正在下载更新…")
+        : root.download-failed ? @tr("下载更新失败")
+        : root.downloaded ? @tr("更新已下载")
         : root.available ? @tr("发现新版本 {}", SelfUpdate.latest-version)
         : SelfUpdate.status == "failed" ? @tr("检查失败")
         : @tr("尚未检查更新");
-    property <string> status-detail: SelfUpdate.status == "failed" && SelfUpdate.failure-reason != ""
+    property <string> status-detail: (SelfUpdate.status == "failed" || root.download-failed) && SelfUpdate.failure-reason != ""
         ? (root.last-checked != "" ? SelfUpdate.failure-reason + "\n" + root.last-checked : SelfUpdate.failure-reason)
         : root.last-checked;
     // Narrow windows put 立即检查 under the status text.
@@ -41,11 +47,11 @@ export component UpdatesSection inherits PageScroll {
                     Icon {
                         width: 24px;
                         height: 24px;
-                        source: SelfUpdate.status == "failed" ? Icons.error
+                        source: (SelfUpdate.status == "failed" || root.download-failed) ? Icons.error
                             : SelfUpdate.status == "up-to-date" ? Icons.check
                             : root.available ? Icons.download
                             : Icons.refresh;
-                        colorize: SelfUpdate.status == "failed" ? MaterialPalette.error
+                        colorize: (SelfUpdate.status == "failed" || root.download-failed) ? MaterialPalette.error
                             : root.available ? MaterialPalette.primary
                             : MaterialPalette.on-surface-variant;
                     }
@@ -55,7 +61,7 @@ export component UpdatesSection inherits PageScroll {
                     horizontal-stretch: 1;
                     label: root.status-label;
                     description: root.status-detail;
-                    error: SelfUpdate.status == "failed";
+                    error: SelfUpdate.status == "failed" || root.download-failed;
                 }
 
                 if !root.narrow : VerticalLayout {
@@ -64,7 +70,7 @@ export component UpdatesSection inherits PageScroll {
                     TonalButton {
                         text: @tr("立即检查");
                         icon: Icons.refresh;
-                        enabled: !root.checking;
+                        enabled: !root.checking && !root.downloading;
                         clicked => { SelfUpdate.check-now(); }
                     }
                 }
@@ -75,12 +81,12 @@ export component UpdatesSection inherits PageScroll {
                 TonalButton {
                     text: @tr("立即检查");
                     icon: Icons.refresh;
-                    enabled: !root.checking;
+                    enabled: !root.checking && !root.downloading;
                     clicked => { SelfUpdate.check-now(); }
                 }
             }
 
-            if root.checking : LinearProgressIndicator {
+            if root.checking || root.downloading : LinearProgressIndicator {
                 indeterminate: true;
             }
         }
@@ -125,7 +131,7 @@ export component UpdatesSection inherits PageScroll {
                     overflow: clip;
                 }
 
-                // Narrow windows give 前往下载 its own row.
+                // Narrow windows give the download action its own row.
                 if root.width >= 640px : HorizontalLayout {
                     alignment: end;
                     spacing: 4px;
@@ -134,7 +140,7 @@ export component UpdatesSection inherits PageScroll {
                         clicked => { SelfUpdate.ignore-version(); }
                     }
                     FilledButton {
-                        text: @tr("前往下载");
+                        text: @tr("下载");
                         icon: Icons.download;
                         clicked => { SelfUpdate.open-download(); }
                     }
@@ -142,7 +148,7 @@ export component UpdatesSection inherits PageScroll {
                 if root.width < 640px : VerticalLayout {
                     spacing: 4px;
                     FilledButton {
-                        text: @tr("前往下载");
+                        text: @tr("下载");
                         icon: Icons.download;
                         clicked => { SelfUpdate.open-download(); }
                     }

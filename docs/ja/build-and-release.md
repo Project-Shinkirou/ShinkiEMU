@@ -54,7 +54,7 @@ sudo apt-get install -y --no-install-recommends build-essential cmake ninja-buil
 
 RFVP 側のビルドでは `pkg-config` で GStreamer と GLib を検出します。コア ZIP にはこれらのライブラリを同梱しません。実行先の Ubuntu には `libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libglib2.0-0t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav` を導入します。t64 移行前のリリースでは `libglib2.0-0` を使います。
 
-グラフィックスドライバーを備えた X11 または Wayland 環境で、展開した Manager ディレクトリから `./shinki-emu-manager` を実行します。ディストリビューションの glibc、libstdc++、fontconfig、udev、ALSA と、ストアへのサインインに使う GTK 3、WebKitGTK 4.1 が必要です（Ubuntu では `libwebkit2gtk-4.1-0` を入れると GTK 3 も入ります）。Impacto は `libdrm2` も必要です。KiriKiri2 はシステムの OpenGL、X11、OpenMP、Pango、GTK を使います（Ubuntu 24.04 では `libgl1 libglx0 libopengl0 libx11-6 libgomp1 libpangocairo-1.0-0 libpangoft2-1.0-0 libgtk-3-0t64`）。
+Linux x86_64 の配布形式は AppImage です。ダウンロード後に `chmod +x` で実行権限を付与し、グラフィックスドライバーを備えた X11 または Wayland 環境で起動します。FUSE を使えない場合は `APPIMAGE_EXTRACT_AND_RUN=1` を設定します。ローカルの `cargo xtask package` 出力では `./shinki-emu-manager` を直接実行できます。ディストリビューションの glibc、libstdc++、fontconfig、udev、ALSA と、起動時には GTK 3 と WebKitGTK 4.1 も必要です（Ubuntu では `libwebkit2gtk-4.1-0` を入れると GTK 3 も入ります）。Impacto は `libdrm2` も必要です。KiriKiri2 はシステムの OpenGL、X11、OpenMP、Pango、GTK を使います（Ubuntu 24.04 では `libgl1 libglx0 libopengl0 libx11-6 libgomp1 libpangocairo-1.0-0 libpangoft2-1.0-0 libgtk-3-0t64`）。
 
 ### Android
 

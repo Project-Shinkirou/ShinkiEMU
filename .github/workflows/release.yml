@@ -133,6 +133,18 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: cargo xtask release --component manager --target $env:TARGET --version $env:VERSION --scope $env:RELEASE_SCOPE --bundled-cores $env:BUNDLED_CORES
+      - name: Smoke test the Linux AppImage
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          image=".work/release/$RELEASE_TAG/x86_64-unknown-linux-gnu/ShinkiEMU-Manager-$VERSION-linux-x86_64.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version
+          output=$(mktemp -d)
+          APPIMAGE_EXTRACT_AND_RUN=1 "$image" headless-ui --page library --language zh-CN --output "$output"
+          test -s "$output/library-zh-CN.png"
       - uses: actions/upload-artifact@v7
         with:
           name: release-files-manager@${{ matrix.target }}

@@ -89,9 +89,9 @@ roukaku-media-core = { git = "https://github.com/Project-Shinkirou/RoukakuEngine
 roukaku-platform = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "c065f7df3af8c4822045338a345dbfb4c191c5ba" }
 roukaku-platform-common = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "c065f7df3af8c4822045338a345dbfb4c191c5ba" }
 
-shinki-emu-abi = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae" }
-shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae" }
-shinki-emu-sdk = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae", default-features = false }
+shinki-emu-abi = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "4934ffee76346a77e9189085d1f169bb9b798666" }
+shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "4934ffee76346a77e9189085d1f169bb9b798666" }
+shinki-emu-sdk = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "4934ffee76346a77e9189085d1f169bb9b798666", default-features = false }
 
 [patch.crates-io]
 mlua-sys = { git = "https://github.com/mlua-rs/mlua", rev = "ff96ed786295cae96f43ef1372bd22be0fbf7866" }

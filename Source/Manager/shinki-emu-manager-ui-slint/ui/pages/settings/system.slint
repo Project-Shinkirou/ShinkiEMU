@@ -19,10 +19,14 @@ export component SystemSection inherits PageScroll {
     title: @tr("系统");
 
     SettingGroup {
+        title: @tr("常规");
+
         LanguageChooser { }
     }
 
     if Settings.output-scaling-gpu : SettingGroup {
+        title: @tr("显示");
+
         OutputScalingChooser { }
 
         ChoiceSelect {
@@ -40,6 +44,8 @@ export component SystemSection inherits PageScroll {
     }
 
     if Settings.log-level-configurable : SettingGroup {
+        title: @tr("诊断");
+
         ChoiceSelect {
             label: @tr("日志级别");
             value: Settings.log-level;

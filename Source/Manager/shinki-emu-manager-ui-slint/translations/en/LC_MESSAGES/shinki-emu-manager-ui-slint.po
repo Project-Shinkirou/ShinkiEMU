@@ -2147,6 +2147,9 @@ msgstr "Choose a script and a new output directory"
 msgid "资料库已是最新"
 msgstr "The library is up to date"
 
+msgid "CPU 帧输出"
+msgstr "CPU frame output"
+
 msgid "软件渲染"
 msgstr "Software rendering"
 
@@ -2264,6 +2267,15 @@ msgstr "Last checked: {}"
 
 msgid "正在检查更新…"
 msgstr "Checking for updates…"
+
+msgid "正在下载更新…"
+msgstr "Downloading update…"
+
+msgid "下载更新失败"
+msgstr "Update download failed"
+
+msgid "更新已下载"
+msgstr "Update downloaded"
 
 msgid "已是最新版本"
 msgstr "You're up to date"
@@ -3510,6 +3522,9 @@ msgstr "Native"
 
 msgid "空音频设备"
 msgstr "Null audio device"
+
+msgid "常规"
+msgstr "General"
 
 msgid "系统"
 msgstr "System"

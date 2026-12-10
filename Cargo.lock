@@ -7731,12 +7731,12 @@ dependencies = [
 [[package]]
 name = "shinki-emu-abi"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae#3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=4934ffee76346a77e9189085d1f169bb9b798666#4934ffee76346a77e9189085d1f169bb9b798666"
 
 [[package]]
 name = "shinki-emu-build"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae#3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=4934ffee76346a77e9189085d1f169bb9b798666#4934ffee76346a77e9189085d1f169bb9b798666"
 dependencies = [
  "anyhow",
  "cc",
@@ -7820,7 +7820,7 @@ dependencies = [
 
 [[package]]
 name = "shinki-emu-manager"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "android-activity 0.6.1",
  "bytes",
@@ -8029,7 +8029,7 @@ dependencies = [
 [[package]]
 name = "shinki-emu-sdk"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae#3dfd0f7fe25442eb27e7e34f5e776e9ab066a7ae"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=4934ffee76346a77e9189085d1f169bb9b798666#4934ffee76346a77e9189085d1f169bb9b798666"
 dependencies = [
  "cc",
  "pollster 1.0.1",

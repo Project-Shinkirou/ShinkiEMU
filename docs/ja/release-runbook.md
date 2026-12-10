@@ -55,7 +55,7 @@ git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
 git push origin "refs/tags/$VERSION"
 ```
 
-七つのビルドが揃うと、CI は Windows と Linux の ZIP、macOS Universal DMG、Android の二 ABI 対応 APK、iOS 実機 IPA、OHOS ARM64 テスト署名 HAP を公開します。DMG には ad hoc 署名済みアプリと Applications リンクが入り、公証は行いません。iOS シミュレーターはテスト用に残し、公開しません。公開済みタグは移動しないでください。
+七つのビルドが揃うと、CI は Windows ZIP、Linux x86_64 AppImage、macOS Universal DMG、Android の二 ABI 対応 APK、iOS 実機 IPA、OHOS ARM64 テスト署名 HAP を公開します。DMG には ad hoc 署名済みアプリと Applications リンクが入り、公証は行いません。iOS シミュレーターはテスト用に残し、公開しません。公開済みタグは移動しないでください。
 
 ### コアの公開とカタログ更新
 

@@ -62,7 +62,7 @@ git tag -a "$VERSION" -m "ShinkiEMU Manager $VERSION"
 git push origin "refs/tags/$VERSION"
 ```
 
-CI requires all seven build rows before making the Release public: Windows x64 ZIP, Linux x64 ZIP, two macOS slices combined into one Universal DMG, a dual-ABI production APK, a self-resign iOS device IPA and an experimental ARM64 test-signed HAP. The DMG contains an ad hoc-signed `.app` and an Applications link; it is not notarized. iOS Simulator packages remain available for testing with `cargo xtask package`, not as Release downloads. If a required job fails, correct the configuration and re-run the same CI run; do not move an already published tag.
+CI requires all seven build rows before making the Release public: Windows x64 ZIP, Linux x64 AppImage, two macOS slices combined into one Universal DMG, a dual-ABI production APK, a self-resign iOS device IPA and an experimental ARM64 test-signed HAP. The DMG contains an ad hoc-signed `.app` and an Applications link; it is not notarized. iOS Simulator packages remain available for testing with `cargo xtask package`, not as Release downloads. If a required job fails, correct the configuration and re-run the same CI run; do not move an already published tag.
 
 Publish Manager first. Push the reviewed version tag in the owning repository, following the [CoreKit publication procedure](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/tools/core-ci#publishing-an-independent-core). After CI publishes the verified native ZIPs, verify the downloads and update the core catalog with their URLs, sizes and SHA-256 hashes.
 

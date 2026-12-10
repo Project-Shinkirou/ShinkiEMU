@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 PLATFORMS = {
     'x86_64-pc-windows-msvc': 'windows-x86_64.zip',
-    'x86_64-unknown-linux-gnu': 'linux-x86_64.zip',
+    'x86_64-unknown-linux-gnu': 'linux-x86_64.AppImage',
     'aarch64-linux-android': 'android-universal.apk',
     'aarch64-apple-ios': 'ios-aarch64-device-sideload.ipa',
     'aarch64-unknown-linux-ohos': 'ohos-aarch64-debug-test-signed.hap',
@@ -80,6 +80,7 @@ def publish(repo, plan, paths):
     release_notes = f'\n\n[Release notes](https://github.com/{repo}/blob/{commit}/{notes_path}).' if notes_path.is_file() else ''
     notes = f'''[Source at the tagged Manager commit](https://github.com/{repo}/tree/{commit}).{release_notes}
 
+- Linux: x86_64 AppImage. Mark it executable before launching.
 - macOS: Universal DMG, ad hoc signed, not notarized.
 - Android 9+ (API 28): back up before replacing an installation signed with the old key; it cannot be upgraded in place.
 {ios}

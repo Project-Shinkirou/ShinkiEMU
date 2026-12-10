@@ -180,6 +180,8 @@ pub(crate) fn prepare(
         "apk"
     } else if device {
         "ipa"
+    } else if target == "x86_64-unknown-linux-gnu" {
+        "AppImage"
     } else {
         "zip"
     };
@@ -206,6 +208,16 @@ pub(crate) fn prepare(
                 &archive,
             )?;
             crate::ohos::verify_archive(&archive, target, version, &id.commit)?;
+        } else if extension == "AppImage" {
+            let status = std::process::Command::new("python3")
+                .arg(inv.root.join("build/linux-appimage.py"))
+                .arg(&package_dir)
+                .arg(&archive)
+                .status()
+                .context("run Linux AppImage packager")?;
+            if !status.success() {
+                bail!("Linux AppImage packaging failed: {status}");
+            }
         } else if extension != "zip" {
             let package: Value =
                 serde_json::from_slice(&fs::read(package_dir.join("android.json"))?)?;
@@ -288,6 +300,11 @@ fn verify_records(
             );
         }
         let archive = verify_asset(&directory, &record["archive"])?;
+        if t.triple == "x86_64-unknown-linux-gnu"
+            && archive.extension().and_then(|x| x.to_str()) != Some("AppImage")
+        {
+            bail!("Linux Manager release requires an AppImage");
+        }
         if ios {
             crate::apple::ios_frameworks::verify_archive(
                 &archive, &t.triple, id.version, &id.commit,

@@ -2143,6 +2143,9 @@ msgstr "スクリプトと新しい出力ディレクトリを選んでくださ
 msgid "资料库已是最新"
 msgstr "ライブラリは最新です"
 
+msgid "CPU 帧输出"
+msgstr "CPU フレーム出力"
+
 msgid "软件渲染"
 msgstr "ソフトウェア描画"
 
@@ -2260,6 +2263,15 @@ msgstr "前回の確認：{}"
 
 msgid "正在检查更新…"
 msgstr "アップデートを確認中…"
+
+msgid "正在下载更新…"
+msgstr "アップデートをダウンロード中…"
+
+msgid "下载更新失败"
+msgstr "アップデートのダウンロードに失敗しました"
+
+msgid "更新已下载"
+msgstr "アップデートをダウンロードしました"
 
 msgid "已是最新版本"
 msgstr "最新バージョンです"
@@ -3506,6 +3518,9 @@ msgstr "ネイティブ"
 
 msgid "空音频设备"
 msgstr "ヌル音声デバイス"
+
+msgid "常规"
+msgstr "一般"
 
 msgid "系统"
 msgstr "システム"

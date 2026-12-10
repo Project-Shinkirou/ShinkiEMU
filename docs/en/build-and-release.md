@@ -45,7 +45,7 @@ sudo apt-get install -y --no-install-recommends build-essential cmake ninja-buil
 
 RFVP discovers GStreamer and GLib through `pkg-config`; its core ZIP does not include them. On an Ubuntu runtime system install `libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libglib2.0-0t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav` (use `libglib2.0-0` on releases before the t64 transition).
 
-Run `./shinki-emu-manager` from the unpacked Manager directory on X11 or Wayland with a graphics driver. The package uses the distribution's glibc, libstdc++, fontconfig, udev and ALSA libraries, plus GTK 3 and WebKitGTK 4.1 for store sign-in (`libwebkit2gtk-4.1-0` on Ubuntu pulls in GTK 3). Impacto also needs `libdrm2`. KiriKiri2 uses system OpenGL, X11, OpenMP, Pango and GTK (`libgl1 libglx0 libopengl0 libx11-6 libgomp1 libpangocairo-1.0-0 libpangoft2-1.0-0 libgtk-3-0t64` on Ubuntu 24.04).
+The Linux release ships as an x86_64 AppImage. Make the downloaded file executable and launch it on X11 or Wayland with a graphics driver. On systems without usable FUSE, set `APPIMAGE_EXTRACT_AND_RUN=1` when launching it. For a local staging directory made with `cargo xtask package`, run `./shinki-emu-manager` from that directory. The package uses the distribution's glibc, libstdc++, fontconfig, udev and ALSA libraries, plus GTK 3 and WebKitGTK 4.1 at launch (`libwebkit2gtk-4.1-0` on Ubuntu pulls in GTK 3). Impacto also needs `libdrm2`. KiriKiri2 uses system OpenGL, X11, OpenMP, Pango and GTK (`libgl1 libglx0 libopengl0 libx11-6 libgomp1 libpangocairo-1.0-0 libpangoft2-1.0-0 libgtk-3-0t64` on Ubuntu 24.04).
 
 ### Android
 

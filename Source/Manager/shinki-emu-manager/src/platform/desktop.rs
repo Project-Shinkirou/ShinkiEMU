@@ -77,7 +77,19 @@ pub(super) fn bundled_resource_dir() -> Option<PathBuf> {
 }
 
 pub(super) fn restart() -> Result<(), String> {
-    std::process::Command::new(program_file()?)
+    let executable = program_file()?;
+    #[cfg(target_os = "linux")]
+    let executable = match (std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE")) {
+        (Some(appdir), Some(image))
+            if executable.starts_with(std::path::Path::new(&appdir))
+                && std::path::Path::new(&image).is_absolute()
+                && std::path::Path::new(&image).is_file() =>
+        {
+            image.into()
+        }
+        _ => executable,
+    };
+    std::process::Command::new(executable)
         .args(std::env::args_os().skip(1))
         .spawn()
         .map(drop)

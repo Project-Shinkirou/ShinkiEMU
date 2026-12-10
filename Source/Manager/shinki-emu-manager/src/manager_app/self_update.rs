@@ -6,6 +6,7 @@ pub(super) struct State {
     settings: updates::Settings,
     current: semver::Version,
     job: Option<updates::Job>,
+    download: Option<updates::DownloadJob>,
     latest: Option<Release>,
     status: &'static str,
     failure: String,
@@ -20,7 +21,7 @@ impl State {
         Ok(Self {
             settings: library.app_state(updates::SETTINGS_KEY).map_err(|error| error.to_string())?.unwrap_or_default(),
             current: semver::Version::parse(updates::CURRENT_VERSION).map_err(|error| error.to_string())?,
-            job: None, latest: None, status: "idle", failure: String::new(),
+            job: None, download: None, latest: None, status: "idle", failure: String::new(),
             last_checked: String::new(), dismissed: false, manual: false,
             startup_pending: true, retry_at: None,
         })
@@ -72,6 +73,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn self_update_view(&self) -> SelfUpdateViewModel { self.self_update.view() }
 
     pub(super) fn begin_self_update(&mut self, manual: bool) {
+        if self.self_update.download.is_some() { return; }
         if self.self_update.job.is_some() {
             self.self_update.manual |= manual;
             return;
@@ -96,6 +98,20 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn poll_self_update(&mut self) -> bool {
+        if let Some(result) = self.self_update.download.as_ref().and_then(updates::DownloadJob::poll) {
+            self.self_update.download = None;
+            match result.and_then(|package| package.open()) {
+                Ok(()) => {
+                    self.self_update.status = "downloaded";
+                    self.self_update.dismissed = true;
+                }
+                Err(error) => {
+                    self.self_update.status = "download-failed";
+                    self.self_update.failure = error;
+                }
+            }
+            return true;
+        }
         let Some(result) = self.self_update.job.as_ref().and_then(updates::Job::poll) else { return false; };
         self.self_update.job = None;
         self.self_update.accept(result);
@@ -118,15 +134,24 @@ impl ShinkiEmuManagerController {
                 self.library.set_app_state(updates::SETTINGS_KEY, &settings).map_err(|error| error.to_string())?;
                 self.self_update.settings = settings;
                 self.self_update.job = None;
+                self.self_update.download = None;
                 self.self_update.latest = None;
                 self.self_update.status = "idle";
                 self.self_update.dismissed = false;
                 self.begin_self_update(false);
             }
             SelfUpdateAction::OpenDownload => {
+                if self.self_update.download.is_some() || self.self_update.job.is_some() {
+                    return self.model();
+                }
                 let release = self.self_update.latest.as_ref().ok_or("SHINKI_EMU_MANAGER_UPDATE_UNAVAILABLE")?;
-                if !updates::release_url_allowed(&release.download_url) { return Err("SHINKI_EMU_MANAGER_UPDATE_URL".into()); }
-                shinki_emu_manager::platform::open_url(&release.download_url)?;
+                if let (Some(package), Some(wake)) = (&release.package, self.host_wake.clone()) {
+                    self.self_update.download = Some(updates::DownloadJob::start(package.clone(), wake)?);
+                    self.self_update.status = "downloading";
+                    self.self_update.failure.clear();
+                } else {
+                    shinki_emu_manager::platform::open_url(&release.download_url)?;
+                }
             }
             SelfUpdateAction::IgnoreVersion => {
                 if let Some(latest) = &self.self_update.latest {
@@ -158,10 +183,10 @@ mod tests {
         let library = Library::open(root.path().join("library.sqlite3")).unwrap();
         let mut restored = State::load(&library).unwrap();
         assert_eq!(restored.settings.include_prerelease, Some(false));
-        restored.accept(Ok(Some(Release { version: next, notes: "notes".into(), download_url: String::new() })));
+        restored.accept(Ok(Some(Release { version: next, notes: "notes".into(), download_url: String::new(), package: None })));
         assert!(!restored.view().banner_visible);
         assert_eq!(restored.view().status, "available");
-        restored.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new() })));
+        restored.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new(), package: None })));
         assert!(restored.view().banner_visible);
         restored.dismissed = true;
         assert!(!restored.view().banner_visible);
@@ -184,11 +209,11 @@ mod tests {
     fn equal_version_is_current_and_new_release_clears_session_dismissal() {
         let library = Library::in_memory().unwrap();
         let mut state = State::load(&library).unwrap();
-        state.accept(Ok(Some(Release { version: state.current.clone(), notes: String::new(), download_url: String::new() })));
+        state.accept(Ok(Some(Release { version: state.current.clone(), notes: String::new(), download_url: String::new(), package: None })));
         assert_eq!(state.status, "up-to-date");
         assert!(!state.view().banner_visible);
         state.dismissed = true;
-        state.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new() })));
+        state.accept(Ok(Some(Release { version: semver::Version::parse("99.0.0").unwrap(), notes: String::new(), download_url: String::new(), package: None })));
         assert!(state.view().banner_visible);
     }
 }

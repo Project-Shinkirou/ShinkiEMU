@@ -1,4 +1,6 @@
-//! Manager release detection. No package download or installation is performed.
+//! Manager release detection and verified desktop package download.
+mod download;
+pub use download::DownloadJob;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -38,6 +40,15 @@ pub struct Release {
     pub version: Version,
     pub notes: String,
     pub download_url: String,
+    pub package: Option<DownloadPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPackage {
+    name: String,
+    url: String,
+    size: u64,
+    sha256: [u8; 32],
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +80,8 @@ struct RemoteRelease {
 struct RemoteAsset {
     name: String,
     browser_download_url: String,
+    size: Option<u64>,
+    digest: Option<String>,
 }
 
 /// Only repository release pages/assets can reach any platform URL opener.
@@ -143,7 +156,11 @@ fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
         "ohos" => name.ends_with(&format!("-ohos-{architecture}-debug-test-signed.hap")),
         "ios" => name.ends_with(&format!("-ios-{architecture}-device-sideload.ipa")),
         "macos" if current => name.ends_with("-macos-universal.dmg"),
-        "windows" | "linux" | "macos" => name.ends_with(&format!("-{platform}-{architecture}.zip")),
+        "linux" => {
+            name.ends_with(&format!("-linux-{architecture}.AppImage"))
+                || name.ends_with(&format!("-linux-{architecture}.zip"))
+        }
+        "windows" | "macos" => name.ends_with(&format!("-{platform}-{architecture}.zip")),
         _ => false,
     }
 }
@@ -184,20 +201,26 @@ fn select_release(
         if !release_url_allowed(&page) {
             continue;
         }
-        let download_url = entry
+        let asset = entry
             .assets
             .into_iter()
-            .find(|asset| {
+            .filter(|asset| {
                 platform_asset(&asset.name, platform, architecture)
                     && release_url_allowed(&asset.browser_download_url)
-                    && asset
-                        .browser_download_url
-                        .starts_with(&format!("{RELEASES}download/{}/", entry.tag_name))
+                    && asset.browser_download_url
+                        == format!("{RELEASES}download/{}/{}", entry.tag_name, asset.name)
             })
-            .map_or_else(
-                || format!("{page}#assets"),
-                |asset| asset.browser_download_url,
-            );
+            .min_by_key(|asset| platform == "linux" && asset.name.ends_with(".zip"));
+        let package = asset.as_ref().and_then(|asset| {
+            if !matches!(platform, "windows" | "linux" | "macos") {
+                return None;
+            }
+            DownloadPackage::from_asset(asset)
+        });
+        let download_url = match (platform, asset) {
+            ("ios" | "ohos", _) | (_, None) => format!("{page}#assets"),
+            (_, Some(asset)) => asset.browser_download_url,
+        };
         // Slint displays this as text, never as HTML or actionable remote markup.
         let notes = entry
             .body
@@ -212,6 +235,7 @@ fn select_release(
             version,
             notes,
             download_url,
+            package,
         });
     }
 }
@@ -373,3 +397,104 @@ fn platform() -> &'static str {
     }
 }
 
+#[cfg(test)]
+mod release_delivery_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn linux_prefers_appimage_to_legacy_zip() {
+        let tag = "0.4.3";
+        let assets = ["zip", "AppImage"].map(|extension| {
+            let name = format!("ShinkiEMU-Manager-{tag}-linux-x86_64.{extension}");
+            json!({
+                "name": name,
+                "browser_download_url": format!("{RELEASES}download/{tag}/{name}"),
+                "size": 42,
+                "digest": format!("sha256:{}", "01".repeat(32)),
+            })
+        });
+        let mut latest = None;
+        select_release(
+            vec![json!({"tag_name": tag, "assets": assets})],
+            false,
+            &Version::new(0, 4, 2),
+            "linux",
+            "x86_64",
+            &mut latest,
+        );
+        assert!(latest.unwrap().package.unwrap().name.ends_with(".AppImage"));
+    }
+
+    #[test]
+    fn release_delivery_uses_verified_desktop_assets_and_mobile_install_channels() {
+        let current = Version::new(0, 4, 1);
+        let release = |platform: &str, filename: &str, digest: Option<&str>| {
+            let url = format!("{RELEASES}download/0.4.2/{filename}");
+            let entries = vec![json!({
+                "tag_name": "0.4.2",
+                "assets": [{
+                    "name": filename,
+                    "browser_download_url": url,
+                    "size": 42,
+                    "digest": digest
+                }]
+            })];
+            let mut latest = None;
+            let architecture = if matches!(platform, "windows" | "linux") {
+                "x86_64"
+            } else {
+                "aarch64"
+            };
+            select_release(
+                entries,
+                false,
+                &current,
+                platform,
+                architecture,
+                &mut latest,
+            );
+            latest.unwrap()
+        };
+        let digest = format!("sha256:{}", "01".repeat(32));
+        let dmg = "ShinkiEMU-Manager-0.4.2-macos-universal.dmg";
+        assert_eq!(
+            release("macos", dmg, Some(&digest)).package.unwrap().sha256,
+            [1; 32]
+        );
+        assert!(release("macos", dmg, None).package.is_none());
+        assert!(release("macos", dmg, Some("sha256:bad")).package.is_none());
+        for platform in ["windows", "linux"] {
+            let name = format!("ShinkiEMU-Manager-0.4.2-{platform}-x86_64.zip");
+            assert_eq!(
+                release(platform, &name, Some(&digest))
+                    .package
+                    .unwrap()
+                    .name,
+                name
+            );
+        }
+
+        let apk = release(
+            "android",
+            "ShinkiEMU-Manager-0.4.2-android-universal.apk",
+            Some(&digest),
+        );
+        assert!(apk.package.is_none());
+        assert!(apk.download_url.ends_with(".apk"));
+        for (platform, name) in [
+            (
+                "ios",
+                "ShinkiEMU-Manager-0.4.2-ios-aarch64-device-sideload.ipa",
+            ),
+            (
+                "ohos",
+                "ShinkiEMU-Manager-0.4.2-ohos-aarch64-debug-test-signed.hap",
+            ),
+        ] {
+            let mobile = release(platform, name, Some(&digest));
+            assert!(mobile.package.is_none());
+            assert_eq!(mobile.download_url, format!("{RELEASES}tag/0.4.2#assets"));
+        }
+    }
+}
