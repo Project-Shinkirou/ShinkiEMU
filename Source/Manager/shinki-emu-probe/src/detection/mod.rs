@@ -34,7 +34,7 @@ mod siglus;
 mod softpal;
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 11;
+pub const CACHE_VERSION: u32 = 12;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
@@ -50,17 +50,10 @@ pub struct EngineDetection {
 }
 
 impl EngineDetection {
-    /// A layout suggests a core without establishing the resource format.
-    /// The caller may offer it as a choice, but must not automatically bind it.
+    /// Recognition evidence supports a candidate. A validated XP3 is sufficient
+    /// to identify KiriKiri even if its startup archive needs explicit selection.
     pub fn is_candidate(&self) -> bool {
-        matches!(
-            (self.family_id.as_str(), self.format.as_str()),
-            ("musica", musica::LAYOUT_EVIDENCE)
-                | ("avg32", "avg32.executable-layout")
-                | ("system-nnn", "system-nnn.installed")
-                | ("malie", "malie.encrypted")
-                | ("system4", "system4.encrypted-ain")
-        )
+        self.declared.is_some() || self.family_id != "krkr" || self.format != "xp3"
     }
 }
 
@@ -258,12 +251,17 @@ impl<T: DetectionTree> Scan<'_, T> {
     }
     fn matched(&mut self, family: &str, format: &str) -> DetectionResult<()> {
         self.checkpoint()?;
-        if !self.matches.iter().any(|m| m.family_id == family) {
-            self.matches.push(EngineDetection {
-                family_id: family.into(),
-                format: format.into(),
-                declared: None,
-            });
+        let detection = EngineDetection {
+            family_id: family.into(),
+            format: format.into(),
+            declared: None,
+        };
+        if let Some(existing) = self.matches.iter_mut().find(|m| m.family_id == family) {
+            if existing.is_candidate() && !detection.is_candidate() {
+                *existing = detection;
+            }
+        } else {
+            self.matches.push(detection);
         }
         Ok(())
     }

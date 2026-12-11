@@ -134,24 +134,71 @@ pub(super) fn choices(
     inventory: &RuntimeInventory,
     detections: &[EngineDetection],
 ) -> Vec<Candidate> {
-    inventory
+    let mut choices: Vec<_> = inventory
         .implementations
         .keys()
         .filter_map(|id| {
-            let (_, entry) = inventory.resolve(id)?;
-            detections
+            let (package, entry) = inventory.resolve(id)?;
+            let candidate_only = detections
                 .iter()
-                .any(|hit| hit.declared.is_none() && hit.family_id == entry.family_id)
-                .then(|| Candidate {
+                .filter(|hit| hit.declared.is_none() && hit.family_id == entry.family_id)
+                .map(EngineDetection::is_candidate)
+                .min()?;
+            let multi_family = package.runtime.implementations.iter().any(|implementation| {
+                implementation.family_id != entry.family_id
+            });
+            Some((
+                (candidate_only, multi_family, id),
+                Candidate {
                     plugin_id: id.clone(),
                     family_id: entry.family_id.clone(),
-                })
+                },
+            ))
         })
-        .collect()
+        .collect();
+    // Validated evidence outranks candidate-only evidence. When evidence is
+    // equal, prefer a dedicated core and use the plugin ID as a stable fallback.
+    choices.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    choices.into_iter().map(|(_, candidate)| candidate).collect()
 }
 
 pub(super) fn scan_rules(_: &RuntimeInventory) -> DeclaredRules {
     DeclaredRules::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choices_rank_evidence_before_core_priority() {
+        let mut inventory = RuntimeInventory::test_package(
+            "multi",
+            &[("a-krkr", "krkr"), ("a-bgi", "ethornell")],
+        );
+        for (id, family) in [("z-krkr", "krkr"), ("y-krkr", "krkr"), ("b-bgi", "ethornell")] {
+            let dedicated = RuntimeInventory::test_core(id, family);
+            inventory.packages.extend(dedicated.packages);
+            inventory.implementations.extend(dedicated.implementations);
+        }
+        let detections = [
+            EngineDetection {
+                family_id: "ethornell".into(),
+                format: "bgi-bp-arc".into(),
+                declared: None,
+            },
+            EngineDetection {
+                family_id: "krkr".into(),
+                format: "xp3".into(),
+                declared: None,
+            },
+        ];
+        let ids: Vec<_> = choices(&inventory, &detections)
+            .into_iter()
+            .map(|candidate| candidate.plugin_id)
+            .collect();
+        assert_eq!(ids, ["y-krkr", "z-krkr", "a-krkr", "b-bgi", "a-bgi"]);
+    }
 }
 
 pub(super) fn installed(directories: &[PathBuf]) -> Result<RuntimeInventory, String> {

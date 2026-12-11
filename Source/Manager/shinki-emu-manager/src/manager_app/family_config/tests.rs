@@ -234,15 +234,7 @@ fn global_path_picking_accepts_absolute_paths_and_requires_a_game_for_relative_f
         }],
     )
     .unwrap();
-    app.library
-        .set_game_settings(
-            game_id,
-            &shinki_emu_manager_core::GameSettings {
-                emulator_id: Some(QLIE.into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+    app.install_probe_choice(game_id, QLIE).unwrap();
     app.config_path_pick(game_id, "game_font").unwrap();
     app.set_config_path(game_id, "game_font", &path).unwrap();
     assert_eq!(

@@ -4,6 +4,31 @@ mod generation;
 use shinki_emu_probe::engine_families;
 use std::fs;
 
+#[test]
+fn renamed_xp3_is_sufficient_for_kirikiri() {
+    use shinki_emu_manager_core::NativeCancellation;
+    use shinki_emu_probe::detection::detect_game_directory;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("custom-start.xp3");
+    let mut archive = b"XP3\r\n \n\x1a\x8b\x67\x01".to_vec();
+    archive.extend_from_slice(&19_u64.to_le_bytes());
+    archive.push(0);
+    archive.extend_from_slice(&1_u64.to_le_bytes());
+    fs::write(&path, &archive).unwrap();
+    assert!(detect_game_directory(root.path(), &NativeCancellation::new(0))
+        .unwrap()
+        .is_empty());
+
+    archive.push(0);
+    fs::write(&path, archive).unwrap();
+    let hits = detect_game_directory(root.path(), &NativeCancellation::new(0)).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].family_id, "krkr");
+    assert_eq!(hits[0].format, "xp3");
+    assert!(!hits[0].is_candidate());
+}
+
 fn inventory() -> toml::Value {
     toml::from_str(include_str!("../../../../build/cores.toml")).unwrap()
 }
@@ -82,7 +107,7 @@ use shinki_emu_probe::{detection::detect_game_directory};
     let found = scan();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].format, "lucifen.lpk1-sob");
-    assert!(!found[0].is_candidate());
+    assert!(found[0].is_candidate());
     assert!(found[0].declared.is_none());
     assert_eq!(found[0].family_id, "lucifen");
     assert_eq!(engine_families::label(&found[0].family_id), Some("Lucifen"));

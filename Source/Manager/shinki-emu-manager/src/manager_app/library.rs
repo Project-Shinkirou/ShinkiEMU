@@ -563,10 +563,7 @@ impl ShinkiEmuManagerController {
                 id == choice.plugin_id
                     && game.family_id.as_deref() == Some(choice.family_id.as_str())
             }),
-            None => match choices.as_slice() {
-                [choice] if detected_family == Some(choice.family_id.as_str()) => Some(choice),
-                _ => None,
-            },
+            None => choices.first(),
         };
         if let Some(candidate) = selected {
             if saved.as_deref() != Some(candidate.plugin_id.as_str()) {

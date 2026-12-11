@@ -1250,7 +1250,7 @@ mod scan_import_tests {
         )
         .unwrap();
         app.library.add_game(&original).unwrap();
-        // The first alias mutates recognition and selects an emulator before the
+        // The first alias mutates recognition and selects a core before the
         // second alias fails. Both the SQL and the cached choices must roll back.
         failed.game_ids = vec![original.game_id.clone(), "missing-alias".into()];
         let valid_id = path_id(&valid.path);
