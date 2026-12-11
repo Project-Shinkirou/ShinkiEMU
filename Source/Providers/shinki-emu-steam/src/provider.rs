@@ -35,7 +35,7 @@ impl StoreProvider for Provider {
                 LoginRequest::Credentials { account, password } => {
                     auth::LoginMethod::Credentials { account, password }
                 }
-                LoginRequest::LocalImport => auth::LoginMethod::Token(auth::import_local()?),
+                LoginRequest::LocalImport => auth::LoginMethod::Imported(auth::import_local()?),
                 LoginRequest::Web { .. } => return Err(StoreError::UnsupportedLogin),
             };
             tokio::select! {
@@ -57,7 +57,7 @@ impl StoreProvider for Provider {
             };
             let (_, mut codes) = tokio::sync::mpsc::channel(1);
             tokio::select! {
-                session = auth::login(auth::LoginMethod::Token(saved), secrets, &mut codes, |_| {}) =>
+                session = auth::login(auth::LoginMethod::Restore(saved), secrets, &mut codes, |_| {}) =>
                     Ok(Some(Box::new(session?) as Box<dyn StoreSession>)),
                 _ = cancel.cancelled() => Err(StoreError::Cancelled),
             }

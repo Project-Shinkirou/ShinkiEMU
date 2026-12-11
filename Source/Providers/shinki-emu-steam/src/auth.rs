@@ -27,7 +27,8 @@ pub enum LoginMethod {
         password: zeroize::Zeroizing<String>,
     },
     Qr,
-    Token(StoredLogin),
+    Imported(StoredLogin),
+    Restore(StoredLogin),
 }
 
 /// Small side-channel: steamroom 0.3 can discard unrelated messages, including
@@ -173,10 +174,10 @@ pub async fn login(
     notify: impl Fn(LoginUpdate),
 ) -> Result<Session, Error> {
     notify(LoginUpdate::Connecting);
-    let (ready, wire) = connect().await?;
+    let (ready, mut wire) = connect().await?;
     let builder = PreparedLoginBuilder::new(ready).device_name("ShinkiEMU");
     let (client, account) = match method {
-        LoginMethod::Token(saved) => {
+        LoginMethod::Imported(saved) => {
             let client = builder
                 .with_refresh_token(saved.account.clone(), saved.secret.clone())
                 .login()
@@ -184,6 +185,31 @@ pub async fn login(
                 .map_err(login_error)?;
             store.save("steam", &saved)?;
             (client, saved.account.clone())
+        }
+        LoginMethod::Restore(saved) => {
+            let result = builder
+                .with_refresh_token(saved.account.clone(), saved.secret.clone())
+                .login()
+                .await
+                .map_err(login_error);
+            match result {
+                Ok(client) => (client, saved.account.clone()),
+                Err(Error::SessionExpired) => {
+                    let fresh = replacement_import(&saved, import_local().ok())
+                        .ok_or(Error::SessionExpired)?;
+                    let (ready, new_wire) = connect().await?;
+                    let client = PreparedLoginBuilder::new(ready)
+                        .device_name("ShinkiEMU")
+                        .with_refresh_token(fresh.account.clone(), fresh.secret.clone())
+                        .login()
+                        .await
+                        .map_err(login_error)?;
+                    store.save("steam", &fresh)?;
+                    wire = new_wire;
+                    (client, fresh.account.clone())
+                }
+                Err(error) => return Err(error),
+            }
         }
         LoginMethod::Qr => {
             let flow = builder.with_qr().begin().await.map_err(login_error)?;
@@ -367,9 +393,28 @@ pub fn import_local() -> Result<StoredLogin, Error> {
     }
 }
 
+fn replacement_import(saved: &StoredLogin, imported: Option<StoredLogin>) -> Option<StoredLogin> {
+    imported.filter(|fresh| {
+        fresh.account.eq_ignore_ascii_case(&saved.account) && fresh.secret != saved.secret
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_restore_retries_only_a_changed_token_for_the_same_account() {
+        let login = |account: &str, secret: &str| StoredLogin {
+            account: account.into(),
+            secret: secret.into(),
+        };
+        let saved = login("player", "old");
+        assert!(replacement_import(&saved, Some(login("Player", "new"))).is_some());
+        assert!(replacement_import(&saved, Some(login("player", "old"))).is_none());
+        assert!(replacement_import(&saved, Some(login("someone-else", "new"))).is_none());
+        assert!(replacement_import(&saved, None).is_none());
+    }
     #[test]
     fn guard_challenge_uses_supported_mobile_or_email_mechanism() {
         assert_eq!(
