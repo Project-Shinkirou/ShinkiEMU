@@ -119,18 +119,19 @@ impl Log {
         mirror_stdout: bool,
     ) {
         for (name, value) in &mut fields {
-            if private_field(name) || value.as_str().is_some_and(private_location) {
+            if private_field(name) {
                 *value = Value::String("[redacted]".into());
+            } else if let Some(text) = value.as_str()
+                && let Some(redacted) = redact_locations(text)
+            {
+                *value = Value::String(redacted);
             }
         }
         let timestamp = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_default();
-        let sanitized_event = if private_location(event) {
-            "[redacted]"
-        } else {
-            event
-        };
+        let sanitized_event = redact_locations(event);
+        let sanitized_event = sanitized_event.as_deref().unwrap_or(event);
         let record = Record {
             schema: SCHEMA,
             timestamp: timestamp.clone(),
@@ -226,12 +227,120 @@ fn private_field(name: &str) -> bool {
         })
 }
 
-fn private_location(text: &str) -> bool {
-    text.starts_with(['/', '\\'])
-        || text.contains("://")
-        || text.as_bytes().windows(3).any(|bytes| {
-            bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/')
-        })
+/// 只把绝对位置本身替换为 `[path]`。消息里的逻辑资源路径与错误原因保留，
+/// 这样脚本路径之外的可操作信息不会随整条字段一起消失。
+fn redact_locations(text: &str) -> Option<String> {
+    let mut redacted = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut changed = false;
+    while let Some((start, end)) = location_span(rest) {
+        redacted.push_str(&rest[..start]);
+        redacted.push_str("[path]");
+        changed = true;
+        rest = &rest[end..];
+    }
+    if !changed {
+        return None;
+    }
+    redacted.push_str(rest);
+    Some(redacted)
+}
+
+fn location_span(text: &str) -> Option<(usize, usize)> {
+    let start = location_start(text)?;
+    Some((start, location_end(text, start)))
+}
+
+fn location_start(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    for (index, byte) in bytes.iter().enumerate() {
+        let byte = *byte;
+        if byte == b':'
+            && bytes.get(index + 1) == Some(&b'/')
+            && bytes.get(index + 2) == Some(&b'/')
+        {
+            let mut start = index;
+            while start > 0 {
+                let previous = bytes[start - 1];
+                if previous.is_ascii_alphanumeric() || matches!(previous, b'+' | b'-' | b'.') {
+                    start -= 1;
+                } else {
+                    break;
+                }
+            }
+            if start < index && bytes[start].is_ascii_alphabetic() {
+                return Some(start);
+            }
+        }
+        if !is_boundary(bytes, index) {
+            continue;
+        }
+        if byte.is_ascii_alphabetic()
+            && bytes.get(index + 1) == Some(&b':')
+            && matches!(bytes.get(index + 2), Some(&b'\\') | Some(&b'/'))
+        {
+            return Some(index);
+        }
+        if byte == b'\\' && bytes.get(index + 1) == Some(&b'\\') {
+            return Some(index);
+        }
+        if matches!(byte, b'/' | b'\\') && is_rooted_path(text, index) {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// 绝对位置在出现前不能紧接名称字符，否则 `http://` 的 scheme 或相对路径
+/// 的中间段会被当成绝对路径起点。
+fn is_boundary(bytes: &[u8], index: usize) -> bool {
+    match index.checked_sub(1).map(|previous| bytes[previous]) {
+        None => true,
+        Some(previous) => !(previous.is_ascii_alphanumeric() || matches!(previous, b'/' | b'\\')),
+    }
+}
+
+/// 单分隔符起始的路径要再出现一个分隔符才算绝对位置。这样 `e:tag{/chgmsg}`
+/// 这类标签名不会被误判成文件路径。
+fn is_rooted_path(text: &str, index: usize) -> bool {
+    let token = &text[index..token_end(text, index)];
+    token.len() > 1 && token[1..].contains(['/', '\\'])
+}
+
+fn location_end(text: &str, start: usize) -> usize {
+    let mut end = token_end(text, start);
+    loop {
+        let mut next = end;
+        let mut spaces = 0;
+        for character in text[next..].chars() {
+            if character != ' ' {
+                break;
+            }
+            spaces += 1;
+            next += character.len_utf8();
+        }
+        let candidate = token_end(text, next);
+        let token = &text[next..candidate];
+        // 目录名可以含空格；只有后续词还像路径时才继续吞并。
+        if spaces == 0 || token.is_empty() || !token.contains(['/', '\\']) {
+            return end;
+        }
+        end = candidate;
+    }
+}
+
+fn token_end(text: &str, index: usize) -> usize {
+    text[index..]
+        .find(is_token_break)
+        .map_or(text.len(), |offset| index + offset)
+}
+
+fn is_token_break(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '|' | '<' | '>' | '='
+        )
 }
 
 struct NativeCallsite;
@@ -276,5 +385,33 @@ mod level_tests {
         assert!(dispatch.enabled(&debug));
         handle.reload(EnvFilter::new("warn")).unwrap();
         assert!(!dispatch.enabled(&info));
+    }
+
+    #[test]
+    fn redaction_keeps_the_actionable_message_text() {
+        let message = "include 读取 C:\\Games\\Title\\system\\dmm.lua 失败: IO 错误: not found: system/dmm.lua";
+        assert_eq!(
+            redact_locations(message).unwrap(),
+            "include 读取 [path] 失败: IO 错误: not found: system/dmm.lua"
+        );
+        assert_eq!(redact_locations("not found: sound/sysse/none.ogg"), None);
+        assert_eq!(redact_locations("state transition failed"), None);
+    }
+
+    #[test]
+    fn redaction_covers_absolute_paths_with_spaces_and_urls() {
+        assert_eq!(
+            redact_locations("open C:\\Program Files\\Title\\system\\a.lua failed").unwrap(),
+            "open [path] failed"
+        );
+        assert_eq!(
+            redact_locations("GET https://example.invalid/pack").unwrap(),
+            "GET [path]"
+        );
+        assert_eq!(
+            redact_locations("read /opt/title/system/a.lua failed").unwrap(),
+            "read [path] failed"
+        );
+        assert_eq!(redact_locations("e:tag{/chgmsg}"), None);
     }
 }
