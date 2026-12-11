@@ -272,10 +272,10 @@ fn config_labels_translate_known_fields_and_preserve_producer_fallbacks() {
     assert_eq!(known.label, tr!("文本编码"));
     assert_eq!(known.group, tr!("语言"));
     assert_eq!(known.description, "Producer description");
-    assert_eq!(known.display_value, tr!("Shift_JIS"));
+    assert_eq!(known.display_value, "Producer SJIS");
     assert_eq!(
         known.options,
-        [tr!("自动"), tr!("Shift_JIS"), tr!("GBK"), "Producer other"]
+        [tr!("自动"), "Producer SJIS", "Producer GBK", "Producer other"]
     );
     assert_eq!(known.option_values, ["auto", "sjis", "gbk", "other"]);
     assert_eq!(unknown.label, "Producer NLS");

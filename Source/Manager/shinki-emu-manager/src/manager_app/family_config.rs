@@ -565,8 +565,8 @@ fn choice_label(field: &ConfigField, index: usize) -> &str {
     }
     match value.as_str() {
         "auto" => tr!("自动"),
-        "sjis" => tr!("Shift_JIS"),
-        "gbk" => tr!("GBK"),
+        "sjis" if matches!(fallback.as_str(), "sjis" | "Shift-JIS") => tr!("Shift_JIS"),
+        "gbk" if matches!(fallback.as_str(), "gbk" | "GBK") => tr!("GBK"),
         "big5" => tr!("Big5"),
         "utf8" => tr!("UTF-8"),
         "western" => tr!("西欧语言"),
