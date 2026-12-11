@@ -1,5 +1,5 @@
 use super::*;
-use shinki_emu_manager::self_update::{self as updates, Release};
+use shinki_emu_self_update::{self as updates, Release};
 use shinki_emu_manager_ui_slint::{SelfUpdateAction, SelfUpdateViewModel, tr};
 
 pub(super) struct State {
@@ -20,7 +20,7 @@ impl State {
     pub(super) fn load(library: &Library) -> Result<Self, String> {
         Ok(Self {
             settings: library.app_state(updates::SETTINGS_KEY).map_err(|error| error.to_string())?.unwrap_or_default(),
-            current: semver::Version::parse(updates::CURRENT_VERSION).map_err(|error| error.to_string())?,
+            current: semver::Version::parse(shinki_emu_manager::version()).map_err(|error| error.to_string())?,
             job: None, download: None, latest: None, status: "idle", failure: String::new(),
             last_checked: String::new(), dismissed: false, manual: false,
             startup_pending: true, retry_at: None,
@@ -29,7 +29,7 @@ impl State {
     fn view(&self) -> SelfUpdateViewModel {
         let ignored = self.latest.as_ref().is_some_and(|latest| self.settings.is_ignored(&latest.version));
         SelfUpdateViewModel {
-            current_version: updates::CURRENT_VERSION.into(),
+            current_version: shinki_emu_manager::version().into(),
             include_prerelease: self.settings.include_prerelease(&self.current),
             status: self.status.into(), failure_reason: self.failure.clone(),
             latest_version: self.latest.as_ref().map(|r| r.version.to_string()).unwrap_or_default(),
@@ -55,7 +55,7 @@ impl State {
                 self.status = if self.latest.is_some() { "available" } else { "up-to-date" };
                 self.failure.clear();
                 self.retry_at = None;
-                tracing::info!(event = "shinki.emu.manager.self_update_checked", current = updates::CURRENT_VERSION,
+                tracing::info!(event = "shinki.emu.manager.self_update_checked", current = shinki_emu_manager::version(),
                     latest = ?self.latest.as_ref().map(|r| r.version.to_string()), status = self.status);
             }
             Err(error) => {
@@ -91,7 +91,7 @@ impl ShinkiEmuManagerController {
         self.self_update.manual = manual;
         self.self_update.failure.clear();
         let prerelease = self.self_update.settings.include_prerelease(&self.self_update.current);
-        match updates::Job::start(self.self_update.current.clone(), prerelease, wake) {
+        match updates::Job::start(self.self_update.current.clone(), shinki_emu_manager::version(), prerelease, wake) {
             Ok(job) => { self.self_update.job = Some(job); self.self_update.status = "checking"; }
             Err(error) => self.self_update.accept(Err(updates::CheckError { reason: error, retry_at: None })),
         }
@@ -100,7 +100,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn poll_self_update(&mut self) -> bool {
         if let Some(result) = self.self_update.download.as_ref().and_then(updates::DownloadJob::poll) {
             self.self_update.download = None;
-            match result.and_then(|package| package.open()) {
+            match result.and_then(|package| package.open(shinki_emu_manager::platform::open_path)) {
                 Ok(()) => {
                     self.self_update.status = "downloaded";
                     self.self_update.dismissed = true;

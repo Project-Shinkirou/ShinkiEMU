@@ -1,5 +1,5 @@
 use crate::{
-    core_package, metadata_cache, metadata_runtime, platform_secret, stage_renderer,
+    metadata_cache, metadata_runtime, platform_secret,
     text_service::TextReplacementBridge,
 };
 use std::{
@@ -14,15 +14,13 @@ use metadata_runtime::{
 };
 use platform_secret::ManagerSecretStore;
 use shinki_emu_manager::modal_service::ModalBridge;
-use shinki_emu_manager::{HostExit, HostWake, ManagerController, run_manager_with_initial_state};
+use shinki_emu_manager::{HostExit, ManagerController, run_manager_with_initial_state};
 use shinki_emu_manager_core::model::{
     FamilyEvent, FamilyStatus, KeyCode, KeyModifiers, KeyState, ProbeRequest, WindowState,
 };
-use shinki_emu_manager_core::{
-    FamilyPluginDescriptor, FamilyProbeSelection, FamilyProviderRegistry, GameRecord, GameRelease,
-    GamepadDeadzone, GamepadInput, Library, NativeOpenRequest, NativeSession, PlaySessionEndReason,
-    default_vn_preset, input_key_code as key_code,
-};
+use shinki_emu_core_host::{FamilyProviderRegistry, NativeOpenRequest, NativeSession};
+use shinki_emu_probe::family::{FamilyPluginDescriptor, FamilyProbeSelection};
+use shinki_emu_manager_core::{GameRecord, GameRelease, GamepadDeadzone, GamepadInput, Library, PlaySessionEndReason, default_vn_preset, input_key_code as key_code};
 use shinki_emu_manager_ui_slint::{
     AppearanceViewModel, ConfigFieldViewModel, GamepadBindingViewModel, ManagerViewModel,
 };
@@ -31,9 +29,9 @@ use shinki_emu_metadata::{
     MetadataRecord, MetadataRelease, MetadataSearchQuery, plain_description, unique_exact_match,
 };
 use shinki_emu_translation::{OpenAiApi, SecretResolver, TranslationProfile, TranslationProvider};
-use stage_renderer::{FrameMailbox, ManagerStageRenderer};
+use shinki_emu_render::{self as stage_renderer, FrameMailbox, HostWake, ManagerStageRenderer};
+use shinki_emu_core_distribution::core_package;
 
-const MAX_SCAN_DEPTH: usize = 5;
 
 mod background;
 mod connection_test;
@@ -70,7 +68,7 @@ mod owner_worker;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(super) use owner_worker::apply_cli_patch;
 mod preferences;
-mod probe_cache;
+use shinki_emu_probe::cache as probe_cache;
 mod probe_worker;
 mod recognition;
 use recognition::Candidate;
@@ -185,7 +183,7 @@ struct ShinkiEmuManagerController {
     /// Bumped by every successful card save.
     translation_saved: u32,
     connection_test: Option<connection_test::ConnectionTest>,
-    core_downloads: crate::core_download::CoreDownloads,
+    core_downloads: shinki_emu_core_distribution::core_download::CoreDownloads,
     core_sources: core_sources::State,
     core_replacement: Option<cores::PendingReplacement>,
     /// Last download error of each core, by plugin id, until it is retried.
@@ -282,7 +280,7 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         let controller = ShinkiEmuManagerController::open(mailbox.clone())?;
         shinki_emu_manager::startup::mark("cached_controller_ready");
         let exit =
-            run_manager_with_initial_state(controller, ManagerStageRenderer::new(mailbox), false)?;
+            run_manager_with_initial_state(controller, ManagerStageRenderer::new(mailbox, shinki_emu_manager::filter_platform::configured_dxc_path(), shinki_emu_manager::filter_platform::options()), false)?;
         if matches!(exit, HostExit::Restart) {
             shinki_emu_manager::platform::restart()?;
         }

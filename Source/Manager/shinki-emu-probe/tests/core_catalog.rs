@@ -1,0 +1,118 @@
+#[path = "../build_support/catalog.rs"]
+mod generation;
+
+use shinki_emu_probe::engine_families;
+use std::fs;
+
+fn inventory() -> toml::Value {
+    toml::from_str(include_str!("../../../../build/cores.toml")).unwrap()
+}
+
+#[test]
+fn host_recognizes_canonical_families_independently_of_package_ids() {
+    use shinki_emu_probe::engine_families::label;
+
+    assert_eq!(label("ethornell"), Some("BGI/Ethornell"));
+    assert_eq!(label("qlie"), Some("QLIE"));
+    assert_eq!(label("crysirror-qlie"), None);
+    assert_eq!(label("QLIE"), None);
+    let mut cores = inventory();
+    cores["cores"][0]["family_id"] = "new-engine".into();
+    let families = include_str!("../../../../build/engine-families.toml");
+    assert!(generation::generate_families(&toml::to_string(&cores).unwrap(), families).is_err());
+}
+
+#[test]
+fn recognized_family_has_a_label_without_any_core_installation() {
+    let root = tempfile::tempdir().unwrap();
+    let mut script = vec![0u8; 50];
+    script[..4].copy_from_slice(b"PS2A");
+    for (offset, value) in [(4, 48u32), (20, 2), (40, 2)] {
+        script[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fs::write(root.path().join("arbitrary-name.bin"), script).unwrap();
+    let detected = shinki_emu_probe::detection::detect_game_directory(
+        root.path(),
+        &shinki_emu_manager_core::NativeCancellation::new(1),
+    )
+    .unwrap();
+    assert_eq!(detected.len(), 1);
+    assert_eq!(engine_families::label(&detected[0].family_id), Some("CMVS"));
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+fn lucifen_header(encoded_index: u32) -> [u8; 8] {
+    let mut header = *b"LPK1\0\0\0\0";
+    header[4..].copy_from_slice(&encoded_index.to_le_bytes());
+    header
+}
+
+#[test]
+fn lucifen_recognizes_root_indexed_header_without_loading_a_core() {
+    use shinki_emu_manager_core::{NativeCancellation};
+use shinki_emu_probe::{detection::detect_game_directory};
+
+    const INDEX_BYTES: u32 = 70;
+    const INDEX_END: usize = 8 + INDEX_BYTES as usize;
+    let mut script = [0x5a; INDEX_END + 8];
+    // Opaque index bytes suffice; the built-in rule only inspects the header.
+    script[..8].copy_from_slice(&lucifen_header((0x0200_0000 | INDEX_BYTES) ^ 0xa742_f274));
+
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("data")).unwrap();
+    fs::write(root.path().join("data/SCRIPT.LPK"), script).unwrap();
+    fs::write(root.path().join("sample.lpk"), script).unwrap();
+    let path = root.path().join("ScRiPt.LpK");
+    let scan = || detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+
+    // Even at the expected path, magic with a truncated index is insufficient.
+    fs::write(&path, &script[..8]).unwrap();
+    assert!(scan().is_empty());
+
+    // The LPK1 signature is not enough even when the advertised span fits.
+    let mut invalid = script;
+    invalid[7] ^= 0x02; // Clear the trie-index flag.
+    fs::write(&path, &invalid).unwrap();
+    assert!(scan().is_empty());
+
+    // Cut off one byte before the end of the declared index span.
+    fs::write(&path, &script[..INDEX_END - 1]).unwrap();
+    assert!(scan().is_empty());
+
+    fs::write(&path, script).unwrap();
+    let found = scan();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].format, "lucifen.lpk1-sob");
+    assert!(!found[0].is_candidate());
+    assert!(found[0].declared.is_none());
+    assert_eq!(found[0].family_id, "lucifen");
+    assert_eq!(engine_families::label(&found[0].family_id), Some("Lucifen"));
+}
+
+#[test]
+fn lucifen_aligned_index_span_must_fit_and_stay_bounded() {
+    use shinki_emu_manager_core::{NativeCancellation};
+use shinki_emu_probe::{detection::detect_game_directory};
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("SCRIPT.LPK");
+    let scan = || detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+    let write_header = |sectors: u32, size: u64| {
+        // Second standard SCRIPT header variant, with trie and aligned-index flags.
+        let code = (0x0300_0000 | sectors) ^ 0xc54d_c345;
+        fs::write(&path, lucifen_header(code)).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+    };
+    write_header(1, 2047);
+    assert!(scan().is_empty());
+    write_header(1, 2048);
+    let found = scan();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].family_id, "lucifen");
+    write_header(16_385, 16_385 * 2048);
+    assert!(scan().is_empty());
+}

@@ -47,87 +47,16 @@ mod web_login;
 mod window_commands;
 #[path = "host_events.rs"]
 mod window_events;
+#[cfg(target_env = "ohos")]
+#[path = "host_software_frame.rs"]
+mod software_frame;
 #[path = "host_wiring.rs"]
 mod wiring;
 
 type HostCallback = Box<dyn FnMut()>;
 type HostCallbackSlot = std::rc::Rc<std::cell::RefCell<Option<HostCallback>>>;
 
-/// Thread-safe edge-triggered wake used by workers to notify the Slint host.
-/// The callback only schedules work back onto the UI thread; it never mutates
-/// controller or renderer state from a worker.
-pub type HostWake = Arc<dyn Fn() + Send + Sync + 'static>;
-
-#[derive(Clone, Copy)]
-pub struct WgpuFrameContext<'a> {
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-}
-
-/// A rendered stage plus the content rectangle in the texture shown by the
-/// Manager. The rectangle is in output-texture pixels, so it remains valid
-/// when a final-frame filter changes the texture dimensions.
-pub struct StageTextureUpdate {
-    pub texture: wgpu::Texture,
-    pub logical_width: u32,
-    pub logical_height: u32,
-    pub raster_width: u32,
-    pub raster_height: u32,
-    pub content: Viewport2D,
-}
-
-/// A software-presented stage: the CPU image Slint draws, with the same
-/// geometry as [`StageTextureUpdate`].
-#[cfg(target_env = "ohos")]
-pub struct StageImageUpdate {
-    pub image: slint::Image,
-    pub logical_width: u32,
-    pub logical_height: u32,
-    pub raster_width: u32,
-    pub raster_height: u32,
-    pub content: Viewport2D,
-}
-
-pub trait ShinkiUnderlayRenderer: 'static {
-    fn configure_filter(&mut self, _settings: &FilterSettings) -> Result<FilterApplyState, String> {
-        Err("SHINKI_EMU_FILTER_RENDERER_NOT_CONFIGURED".into())
-    }
-    fn take_filter_event(&mut self) -> Option<FilterEvent> {
-        None
-    }
-    fn supports_filter_perf(&self) -> bool {
-        false
-    }
-    fn has_pending_frame(&self) -> bool {
-        false
-    }
-    fn displayed_frame_count(&self) -> Option<u64> {
-        None
-    }
-    fn scale_stage_for_window(
-        &mut self,
-        _context: WgpuFrameContext<'_>,
-        _viewport: Option<(u32, u32)>,
-    ) {
-    }
-    fn displayed_frame_size(&self) -> Option<(u32, u32)> {
-        None
-    }
-    fn set_filter_perf_enabled(&mut self, _enabled: bool) {}
-    fn filter_perf_snapshot(&mut self) -> Option<crate::filter_perf::FilterPerfSnapshot> {
-        None
-    }
-    fn setup(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String>;
-    fn take_stage_texture_update(&mut self) -> Result<Option<StageTextureUpdate>, String> {
-        Ok(None)
-    }
-    fn render(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String>;
-    /// Converts the newest stage frame for the software renderer; None when
-    /// the shown image is current.
-    #[cfg(target_env = "ohos")]
-    fn take_stage_image_update(&mut self) -> Result<Option<StageImageUpdate>, String>;
-    fn teardown(&mut self) -> Result<(), String>;
-}
+use shinki_emu_render::{HostWake, ShinkiUnderlayRenderer, WgpuFrameContext, StageTextureUpdate, FilterApplyState, FilterEvent};
 
 pub trait ManagerController: 'static {
     fn graphics_library(&mut self) -> Option<&mut shinki_emu_manager_core::Library> {
@@ -525,7 +454,7 @@ pub struct ConfigPathPick {
     pub directory: bool,
     pub title: String,
     /// File types offered for a file pick; absent accepts any file.
-    pub filter: Option<shinki_emu_manager_core::ConfigFileFilter>,
+    pub filter: Option<shinki_emu_core_host::ConfigFileFilter>,
 }
 
 pub enum SnackbarOutcome {
@@ -558,17 +487,7 @@ pub fn close_requested<C: ManagerController>(controller: &mut C) -> CloseDecisio
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FilterApplyState {
-    Applied,
-    Deferred,
-}
 
-pub enum FilterEvent {
-    Activated,
-    Rejected(String),
-    RenderFailed(String),
-}
 
 /// Zero-based indices in the user-visible chain, before backend expansion.
 pub enum FilterChainEdit<'a> {
@@ -677,6 +596,12 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             .set_page("onboarding".into());
     }
     let settings = adapter.window().global::<Settings>();
+    if let Some(library) = controller.graphics_library()
+        && let Ok(Some(depth)) = library.app_state::<usize>(crate::SCAN_DEPTH_KEY)
+        && depth <= crate::MAX_CONFIGURED_SCAN_DEPTH
+    {
+        settings.set_scan_depth(depth.to_string().into());
+    }
     const LOG_LEVEL_KEY: &str = "diagnostics.log_level";
     settings.set_log_level_configurable(crate::diagnostics::level_is_configurable());
     if crate::diagnostics::level_is_configurable()
@@ -881,6 +806,19 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     {
         let controller = controller.clone();
         let weak = adapter.window().as_weak();
+        let scan_controller = controller.clone();
+        let scan_window = weak.clone();
+        settings.on_scan_depth_changed(move |choice| {
+            let Ok(depth) = choice.as_str().parse::<usize>() else { return; };
+            if depth > crate::MAX_CONFIGURED_SCAN_DEPTH { return; }
+            let Some(window) = scan_window.upgrade() else { return; };
+            if let Some(library) = scan_controller.borrow_mut().graphics_library() {
+                match library.set_app_state(crate::SCAN_DEPTH_KEY, &depth) {
+                    Ok(()) => window.global::<Settings>().set_scan_depth(choice),
+                    Err(error) => report_error(&window, &error.to_string()),
+                }
+            }
+        });
         let scaling_controller = controller.clone();
         let scaling_window = weak.clone();
         settings.on_output_scaling_changed(move |choice| {
@@ -1373,6 +1311,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let software_controller = controller.clone();
         let software_adapter = std::rc::Rc::downgrade(&adapter);
         let initialized = Cell::new(false);
+        let pixels = std::cell::RefCell::new(software_frame::SlintFrameBuffer::default());
         let before_fatal = fatal_error_callback.clone();
         let before = move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1391,9 +1330,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                     }
                 }
                 service_frame();
+                let mut pixels = pixels.borrow_mut();
                 let (update, event) = {
                     let mut renderer = stage_renderer.borrow_mut();
-                    (renderer.take_stage_image_update()?, renderer.take_filter_event())
+                    (renderer.take_stage_image_update(&mut *pixels)?, renderer.take_filter_event())
                 };
                 if let Some(update) = update {
                     let window = window_weak.upgrade().ok_or_else(|| {
@@ -1401,7 +1341,7 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                     })?;
                     apply_stage_image(
                         &window,
-                        update.image,
+                        pixels.present(update.has_pixels),
                         (update.logical_width, update.logical_height),
                         (update.raster_width, update.raster_height),
                         update.content,
@@ -1485,7 +1425,7 @@ fn select_wgpu_backend(launch: &Launch) -> Result<(), HostError> {
     }
     let (backends, fallback) = launch.backends(Platform::CURRENT, settings.backends);
     settings.backends = backends;
-    settings.device_required_features |= crate::effects::FilterEngine::format4_features();
+    settings.device_required_features |= shinki_emu_filter::FilterEngine::format4_features();
     filter_perf::probe_adapter(&mut settings, fallback);
     let config = slint::wgpu_30::WGPUConfiguration::Automatic(settings);
     let selector = slint::BackendSelector::new();

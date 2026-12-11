@@ -178,7 +178,7 @@ fn parse_sidecar(
     }
     let core: Sidecar = serde_json::from_slice(bytes).map_err(invalid)?;
     if core.schema != shinki_emu_metadata::CORE_PACKAGE_V2_SCHEMA
-        || core.abi != shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT
+        || core.abi != shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT
         || core.plugin_id != sealed.package_id
         || core.library != basename
         || !core
@@ -246,7 +246,7 @@ mod tests {
         let mut sidecar = json!({
             "schema": shinki_emu_metadata::CORE_PACKAGE_V2_SCHEMA,
             "plugin_id": package_id, "version": VERSION, "library": basename,
-            "abi": shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT,
+            "abi": shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT,
             "runtime": {"display_name":"Demo", "target": TARGET, "android_context":"optional",
                 "implementations":[{"plugin_id":"demo.actual", "family_id":"fvp"}]},
             "files": [{"path": basename, "sha256": sha256},

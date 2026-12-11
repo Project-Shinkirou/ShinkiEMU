@@ -1,0 +1,20 @@
+[package]
+name = "shinki-emu-filter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+hassle-rs = "=0.12.0"
+naga = { version = "30.0.1", features = ["spv-in", "wgsl-out"] }
+sha2.workspace = true
+thiserror.workspace = true
+wgpu = { version = "30.0.1", features = ["static-dxc"] }
+
+pollster.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+hex.workspace = true

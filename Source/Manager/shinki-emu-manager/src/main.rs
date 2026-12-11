@@ -1,13 +1,12 @@
-mod core_download;
-mod core_package;
+#[cfg(target_os = "android")]
+#[path = "core_download/android.rs"]
+mod core_download_android;
 mod manager_app;
 mod metadata_cache;
 mod metadata_runtime;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 mod patch_cli;
 mod platform_secret;
-#[cfg(not(any(target_os = "android", target_env = "ohos")))]
-use shinki_emu_manager::stage_renderer;
 mod text_service;
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]

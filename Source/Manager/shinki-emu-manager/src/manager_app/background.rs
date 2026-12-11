@@ -592,8 +592,14 @@ impl ShinkiEmuManagerController {
             .collect();
         let cancel = shinki_emu_manager_core::NativeCancellation::new(0);
         self.clear_unrecognized_offer(None);
+        let max_depth = self.library
+            .app_state::<usize>(shinki_emu_manager::SCAN_DEPTH_KEY)
+            .map_err(|error| error.to_string())?
+            .filter(|depth| *depth <= shinki_emu_manager::MAX_CONFIGURED_SCAN_DEPTH)
+            .unwrap_or(shinki_emu_manager::DEFAULT_SCAN_DEPTH);
         self.registry.scan(ScanRequest {
             kind,
+            max_depth,
             offer_unrecognized,
             paths,
             games,
@@ -1177,7 +1183,7 @@ impl ScanProbeState {
 mod scan_import_tests {
     use super::*;
     use probe_worker::GameProbe;
-    use shinki_emu_manager_core::detection::EngineDetection;
+    use shinki_emu_probe::detection::EngineDetection;
     use shinki_emu_patch::OutputProfile;
 
     const AVAILABLE: &str = "test.available";

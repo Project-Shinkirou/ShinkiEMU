@@ -4,10 +4,7 @@ use shinki_emu_manager::{
     modal_service::{ModalId, ModalUiUpdate},
     window_service::{WindowCommand, WindowOutcome, WindowPresentation},
 };
-use shinki_emu_manager_core::{
-    AppearanceSettings, FilterSettings, InputMapping, RenderPreference,
-    model::{FamilyPointerRequest, FamilyWindowIcon, ModalResponse},
-};
+use shinki_emu_manager_core::{AppearanceSettings, FilterSettings, InputMapping, RenderPreference, model::{FamilyPointerRequest, FamilyWindowIcon, ModalResponse}};
 use shinki_emu_manager_ui_slint::{SelfUpdateAction, StoreAction, TranslationFormViewModel};
 use shinki_emu_store::{WebCookie, WebLogin};
 

@@ -1,0 +1,315 @@
+//! Local filesystem scanning with caller-provided game classification hooks.
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    cache::ProbeCache,
+    detection::{DetectionError, EngineDetection},
+};
+use shinki_emu_manager_core::{GameRecord, NativeCancellation};
+
+pub(crate) const SCAN_PROGRESS_INTERVAL: usize = 64;
+
+pub fn canonical_directory(path: &Path) -> Result<Option<PathBuf>, String> {
+    let canonical = match fs::canonicalize(path) {
+        Ok(path) => path,
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(format!("SHINKI_EMU_GAME_DIRECTORY_IO: {error}")),
+    };
+    match fs::metadata(&canonical) {
+        Ok(metadata) => Ok(metadata.is_dir().then_some(canonical)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("SHINKI_EMU_GAME_DIRECTORY_IO: {error}")),
+    }
+}
+
+fn confirmed_missing_local_directory(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        use windows::Win32::{
+            Storage::FileSystem::GetDriveTypeW, System::WindowsProgramming::DRIVE_FIXED,
+        };
+        use windows::core::PCWSTR;
+
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return false;
+        };
+        let drive = match prefix.kind() {
+            Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => drive,
+            _ => return false,
+        };
+        let root = [u16::from(drive), u16::from(b':'), u16::from(b'\\'), 0];
+        // SAFETY: the drive root is a live, nul-terminated UTF-16 string.
+        if unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } != DRIVE_FIXED {
+            return false;
+        }
+    }
+    // A broken link still exists, and a lost parent cannot prove that its
+    // child was deleted rather than temporarily disconnected.
+    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        && path
+            .parent()
+            .is_some_and(|parent| fs::read_dir(parent).is_ok())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanKind {
+    Full,
+    RootsOnly,
+    Import,
+}
+
+pub struct LocalRequest<'a> {
+    pub kind: ScanKind,
+    pub max_depth: usize,
+    pub offer_unrecognized: bool,
+    pub paths: &'a [PathBuf],
+    pub games: &'a [GameRecord],
+    pub excluded: &'a BTreeSet<PathBuf>,
+    pub cancel: &'a NativeCancellation,
+    pub bypass_cache: bool,
+}
+
+pub struct UnrecognizedRoot {
+    pub requested: PathBuf,
+    pub path: PathBuf,
+}
+
+pub struct LocalGameProbe<P> {
+    pub path: PathBuf,
+    pub game_ids: Vec<String>,
+    pub detections: Vec<EngineDetection>,
+    pub patch_profile: Option<P>,
+}
+
+pub struct LocalReport<P> {
+    pub games: Vec<LocalGameProbe<P>>,
+    pub unrecognized_root: Option<UnrecognizedRoot>,
+    pub missing_local_games: BTreeSet<String>,
+    pub skipped_io: usize,
+    pub cache_hits: usize,
+    pub skipped_candidates: usize,
+    pub traversal_limited: bool,
+}
+
+impl<P> Default for LocalReport<P> {
+    fn default() -> Self {
+        Self {
+            games: Vec::new(),
+            unrecognized_root: None,
+            missing_local_games: BTreeSet::new(),
+            skipped_io: 0,
+            cache_hits: 0,
+            skipped_candidates: 0,
+            traversal_limited: false,
+        }
+    }
+}
+
+pub fn scan_local<P>(
+    cache: &mut ProbeCache,
+    request: LocalRequest<'_>,
+    cancelled: impl Fn() -> Option<&'static str>,
+    skip_path: impl Fn(&Path) -> bool,
+    patch_profile: impl Fn(&Path) -> Result<Option<P>, ()>,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<LocalReport<P>, String> {
+    let excluded: BTreeSet<PathBuf> = request
+        .excluded
+        .iter()
+        .map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()))
+        .collect();
+    let mut report = LocalReport::default();
+    let mut known = BTreeMap::<PathBuf, Vec<String>>::new();
+    for game in request.games {
+        if let Some(error) = cancelled() {
+            return Err(error.into());
+        }
+        let location = Path::new(&game.location);
+        match canonical_directory(location) {
+            Ok(Some(path)) if excluded.contains(&path) => continue,
+            Ok(Some(path)) if !skip_path(&path) => {
+                known.entry(path).or_default().push(game.game_id.clone())
+            }
+            Ok(Some(_)) => continue,
+            Ok(None) | Err(_) if request.kind == ScanKind::RootsOnly => continue,
+            Ok(None) => {
+                report.skipped_io += 1;
+                if confirmed_missing_local_directory(location) {
+                    report.missing_local_games.insert(game.game_id.clone());
+                }
+            }
+            Err(_) => report.skipped_io += 1,
+        }
+    }
+    let mut roots = BTreeSet::new();
+    let mut selected = None;
+    if request.kind == ScanKind::Full {
+        roots.extend(known.keys().cloned());
+        cache.retain_registered(request.games);
+    }
+    for root in request.paths {
+        let path = match canonical_directory(root) {
+            Ok(Some(path)) if skip_path(&path) => {
+                if request.kind != ScanKind::Import {
+                    continue;
+                }
+                return Err(
+                    "SHINKI_EMU_PATCH_INVALID_REQUEST: private staging cannot be imported".into(),
+                );
+            }
+            Ok(Some(path)) => path,
+            Ok(None) | Err(_) => {
+                report.skipped_io += 1;
+                continue;
+            }
+        };
+        if request.offer_unrecognized && !known.contains_key(&path) && !excluded.contains(&path) {
+            selected = Some(UnrecognizedRoot {
+                requested: root.clone(),
+                path: path.clone(),
+            });
+        }
+        roots.insert(path);
+    }
+    let mut visited = BTreeSet::new();
+    let mut recognized = std::collections::HashSet::<PathBuf>::new();
+    let mut saw_file = false;
+    for root in roots {
+        let mut queue = vec![(root, 0_usize)];
+        while let Some((path, depth)) = queue.pop() {
+            if let Some(error) = cancelled() {
+                return Err(error.into());
+            }
+            if excluded.contains(&path)
+                || (!known.contains_key(&path)
+                    && path
+                        .ancestors()
+                        .any(|ancestor| recognized.contains(ancestor)))
+                || visited.contains(&path)
+            {
+                continue;
+            }
+            visited.insert(path.clone());
+            if visited.len() % SCAN_PROGRESS_INTERVAL == 0 {
+                progress(visited.len(), recognized.len());
+            }
+            let allow_hint = request.kind != ScanKind::Import && known.contains_key(&path);
+            let detection = if request.bypass_cache {
+                // The ordinary probe cache is path-keyed; a drive path can
+                // identify entirely different game data after an eject.
+                cache
+                    .rules()
+                    .detect_game_directory(&path, request.cancel)
+                    .map(|detections| (detections, false))
+            } else {
+                cache.detect(&path, allow_hint, request.cancel)
+            };
+            let detected = match detection {
+                Ok((detections, hit)) => {
+                    report.cache_hits += usize::from(hit);
+                    Some(detections)
+                }
+                Err(DetectionError::ReadLimit) => {
+                    report.skipped_candidates += 1;
+                    None
+                }
+                Err(DetectionError::Cancelled) => return Err("SHINKI_EMU_SCAN_CANCELLED".into()),
+                Err(DetectionError::Io(_)) => {
+                    report.skipped_io += 1;
+                    None
+                }
+            };
+            let examined = detected.is_some();
+            let detections = detected.unwrap_or_default();
+            let matched = !detections.is_empty();
+            // Refresh can find games whose import was interrupted after saving
+            // the root. Validate the receipt before registering those games.
+            let patch_profile = if examined
+                && (request.kind == ScanKind::Import || (matched && !known.contains_key(&path)))
+            {
+                let Ok(profile) = patch_profile(&path) else {
+                    report.skipped_io += 1;
+                    continue;
+                };
+                profile
+            } else {
+                None
+            };
+            let has_receipt = patch_profile.is_some();
+            if matched || (examined && known.contains_key(&path)) || has_receipt {
+                report.games.push(LocalGameProbe {
+                    path: path.clone(),
+                    game_ids: known.get(&path).cloned().unwrap_or_default(),
+                    detections,
+                    patch_profile,
+                });
+            }
+            if matched || has_receipt {
+                recognized.insert(path);
+            } else {
+                let mut children = Vec::new();
+                let Ok(entries) = fs::read_dir(&path) else {
+                    report.skipped_io += 1;
+                    continue;
+                };
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        report.skipped_io += 1;
+                        continue;
+                    };
+                    let Ok(kind) = entry.file_type() else {
+                        report.skipped_io += 1;
+                        continue;
+                    };
+                    if selected.is_some() && kind.is_file() {
+                        saw_file = true;
+                    }
+                    let child = entry.path();
+                    if kind.is_dir() && !kind.is_symlink() && !skip_path(&child) {
+                        if depth >= request.max_depth {
+                            record_traversal_limit(&mut report.traversal_limited, "local_depth");
+                            if selected.as_ref().is_some_and(|root| root.path == path) && !saw_file
+                            {
+                                continue;
+                            }
+                            break;
+                        }
+                        children.push(child);
+                    }
+                }
+                children.sort();
+                queue.extend(children.into_iter().rev().map(|path| (path, depth + 1)));
+            }
+        }
+    }
+    if saw_file {
+        report.unrecognized_root = selected.filter(|root| visited.contains(&root.path));
+    }
+    if let Some(error) = cancelled() {
+        return Err(error.into());
+    }
+    Ok(report)
+}
+
+pub(crate) fn record_traversal_limit(limited: &mut bool, scope: &str) {
+    tracing::info!(
+        event = "shinki.emu.manager.library_scan_traversal_limited",
+        scope
+    );
+    *limited = true;
+}

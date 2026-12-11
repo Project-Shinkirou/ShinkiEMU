@@ -1,11 +1,10 @@
 use super::*;
+use shinki_emu_filter::format4::EffectSource;
+use shinki_emu_render::FilterApplyState;
 use shinki_emu_manager::{
-    FilterApply, FilterApplyState, FilterChainEdit, effects::format4::EffectSource,
+    FilterApply, FilterChainEdit,
 };
-use shinki_emu_manager_core::{
-    Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FILTER_SOURCE_BYTE_LIMIT,
-    FilterSettings, FilterStage,
-};
+use shinki_emu_manager_core::{Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FILTER_SOURCE_BYTE_LIMIT, FilterSettings, FilterStage};
 use shinki_emu_manager_ui_slint::{FilterStageViewModel, FiltersViewModel, tr};
 
 const UNKNOWN_FIELD: &str = "SHINKI_EMU_FILTER_CONFIG_FIELD_UNKNOWN";
@@ -400,7 +399,7 @@ fn unsupported_reason(id: &str) -> &'static str {
         // The compiler path is fixed for this process. A present library is
         // only a prerequisite; shader validation and activation still run.
         static DXC_PRESENT: std::sync::LazyLock<bool> =
-            std::sync::LazyLock::new(|| crate::stage_renderer::configured_dxc_path().is_file());
+            std::sync::LazyLock::new(|| shinki_emu_manager::filter_platform::configured_dxc_path().is_file());
         if !*DXC_PRESENT {
             return tr!("找不到 DXC，无法编译 HLSL 滤镜。");
         }

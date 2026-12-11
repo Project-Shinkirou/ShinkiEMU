@@ -1,5 +1,6 @@
 use super::*;
-use shinki_emu_manager_core::{LibraryError, detection::EngineDetection, engine_families};
+use shinki_emu_manager_core::{LibraryError};
+use shinki_emu_probe::{detection::EngineDetection, engine_families};
 use shinki_emu_manager_ui_slint::tr;
 
 #[cfg(target_os = "android")]
@@ -471,7 +472,12 @@ impl ShinkiEmuManagerController {
             translation_test_for: String::new(),
             translation_saved: 0,
             connection_test: None,
-            core_downloads: crate::core_download::CoreDownloads::online(),
+            #[cfg(not(target_os = "android"))]
+            core_downloads: shinki_emu_core_distribution::core_download::CoreDownloads::online(),
+            #[cfg(target_os = "android")]
+            core_downloads: shinki_emu_core_distribution::core_download::CoreDownloads::new(
+                std::sync::Arc::new(|target| Box::pin(crate::core_download_android::open(target))),
+            ),
             core_failures: BTreeMap::new(),
             core_download_sources: BTreeMap::new(),
             core_batch: None,

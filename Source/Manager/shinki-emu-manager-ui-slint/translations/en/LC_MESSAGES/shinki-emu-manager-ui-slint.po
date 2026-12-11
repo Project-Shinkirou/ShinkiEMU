@@ -3588,3 +3588,15 @@ msgstr "Follow display refresh rate"
 
 msgid "日志级别"
 msgstr "Log level"
+
+msgid "目录探测"
+msgstr "Directory detection"
+
+msgid "最大嵌套深度"
+msgstr "Maximum nesting depth"
+
+msgid "从库根目录开始计数，设置在下次扫描时生效。"
+msgstr "Count levels from the library root. This setting applies to the next scan."
+
+msgid "仅根目录"
+msgstr "Root directory only"

@@ -15,26 +15,26 @@ use std::thread::JoinHandle;
 
 pub(super) fn require_profile_capabilities(
     profile: &OutputProfile,
-    descriptor: &shinki_emu_manager_core::FamilyPluginDescriptor,
+    descriptor: &shinki_emu_probe::family::FamilyPluginDescriptor,
 ) -> Result<(), String> {
     if profile.required_capabilities == 0 {
         return Ok(());
     }
     let mut supported = 0;
-    if descriptor.has_capability(shinki_emu_manager_core::FamilyCapability::NativeScriptIdentity) {
+    if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeScriptIdentity) {
         supported |= shinki_emu_abi::CAP_NATIVE_SCRIPT_IDENTITY;
     }
-    if descriptor.has_capability(shinki_emu_manager_core::FamilyCapability::ConfiguredFontPriority)
+    if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::ConfiguredFontPriority)
     {
         supported |= shinki_emu_abi::CAP_CONFIGURED_FONT_PRIORITY;
     }
-    if descriptor.has_capability(shinki_emu_manager_core::FamilyCapability::NativeEmbeddedText) {
+    if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeEmbeddedText) {
         supported |= shinki_emu_abi::CAP_NATIVE_EMBEDDED_TEXT;
     }
-    if descriptor.has_capability(shinki_emu_manager_core::FamilyCapability::NativeNameResources) {
+    if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeNameResources) {
         supported |= shinki_emu_abi::CAP_NATIVE_NAME_RESOURCES;
     }
-    if descriptor.has_capability(shinki_emu_manager_core::FamilyCapability::AuthoredGalleryClip) {
+    if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::AuthoredGalleryClip) {
         supported |= shinki_emu_abi::CAP_AUTHORED_GALLERY_CLIP;
     }
     if descriptor.plugin_id != profile.plugin_id || profile.required_capabilities & !supported != 0

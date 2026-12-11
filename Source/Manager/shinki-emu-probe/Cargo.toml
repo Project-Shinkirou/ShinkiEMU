@@ -1,0 +1,27 @@
+[package]
+name = "shinki-emu-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+encoding_rs.workspace = true
+flate2.workspace = true
+serde.workspace = true
+schemars.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+toml = "1.1.8"
+
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_Foundation"] }
+
+[dev-dependencies]
+toml = "1.1.8"

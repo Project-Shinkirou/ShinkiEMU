@@ -10,7 +10,7 @@ use shinki_emu_manager_ui_slint::{
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::ShinkiUnderlayRenderer;
-use crate::filter_perf::FilterPerfSnapshot;
+use shinki_emu_filter::filter_perf::FilterPerfSnapshot;
 
 pub(super) fn install<R: ShinkiUnderlayRenderer>(
     manager: &ManagerWindow,
@@ -149,7 +149,7 @@ fn stats(game_fps: Option<f64>, snapshot: Option<FilterPerfSnapshot>) -> Perform
                 .stages
                 .into_iter()
                 .map(|stage| FilterPerfRow {
-                    label: stage.label,
+                    label: stage.label.into(),
                     cpu: metric(stage.cpu_ms, 3, ""),
                     gpu: metric(stage.gpu_ms, 3, ""),
                 })

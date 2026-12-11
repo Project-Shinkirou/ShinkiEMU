@@ -235,7 +235,7 @@ impl FamilyEvent {
     }
 }
 
-pub(crate) fn validate_events(events: &[FamilyEvent]) -> FamilyResult<()> {
+pub fn validate_events(events: &[FamilyEvent]) -> FamilyResult<()> {
     if events.len() > MAX_INPUT_EVENTS {
         return Err(FamilyError::invalid(
             "SHINKI_EMU_FAMILY_EVENTS",

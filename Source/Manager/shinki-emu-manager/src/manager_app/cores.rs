@@ -1,12 +1,12 @@
 use super::*;
-use crate::core_download::Phase;
-use crate::core_package::{
+use shinki_emu_core_distribution::core_download::Phase;
+use shinki_emu_core_distribution::core_package::{
     self, CorePackageV2, InstallIntent, InstallSource, PendingKind, ReplacementConsent,
 };
 use shinki_emu_manager::diagnostics;
-use shinki_emu_manager_core::{
-    FamilyCapability, FamilyExtension, INDEPENDENT_FAMILY_ABI_FINGERPRINT, engine_families,
-};
+use shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
+use shinki_emu_probe::family::{FamilyCapability, FamilyExtension};
+use shinki_emu_probe::{engine_families};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
     ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel, CoreEngineViewModel,

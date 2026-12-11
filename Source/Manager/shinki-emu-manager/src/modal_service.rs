@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use crate::HostWake;
+use shinki_emu_render::HostWake;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModalId {

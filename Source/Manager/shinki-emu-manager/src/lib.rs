@@ -1,14 +1,15 @@
 pub mod diagnostics;
-pub mod effects;
-pub mod filter_perf;
 mod gamepad;
 mod graphics_backend;
 mod host;
 pub mod modal_service;
 pub mod platform;
-pub mod self_update;
+
+pub const SCAN_DEPTH_KEY: &str = "library.scan_depth";
+pub const DEFAULT_SCAN_DEPTH: usize = 5;
+pub const MAX_CONFIGURED_SCAN_DEPTH: usize = 16;
 pub mod startup;
-pub mod stage_renderer;
+pub mod filter_platform;
 pub mod window_service;
 
 extern crate self as shinki_emu_manager;
@@ -18,12 +19,9 @@ pub const fn version() -> &'static str {
     env!("SHINKI_EMU_PRODUCT_VERSION")
 }
 
-#[cfg(target_env = "ohos")]
-pub use host::StageImageUpdate;
 pub use host::{
-    CloseDecision, ConfigPathPick, FilterApply, FilterApplyState, FilterChainEdit, FilterEvent,
-    HostError, HostExit, HostWake, KeyCaptureState, ManagerController, ShinkiUnderlayRenderer,
-    SnackbarOutcome, StageTextureUpdate, WgpuFrameContext, close_requested, run_manager,
+    CloseDecision, ConfigPathPick, FilterApply, FilterChainEdit,
+    HostError, HostExit, KeyCaptureState, ManagerController, SnackbarOutcome, close_requested, run_manager,
     run_manager_with_initial_state,
 };
 

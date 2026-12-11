@@ -6,7 +6,10 @@ use jni::{
     strings::JNIStr,
 };
 use serde::Deserialize;
-use shinki_emu_manager_core::detection::{DetectionError, DetectionTree, EntryKind};
+use shinki_emu_probe::{
+    detection::{DetectionError, DetectionTree, EntryKind},
+    documents::{Document, DocumentSource},
+};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -35,21 +38,31 @@ pub fn authority(uri: &str) -> &str {
         .map_or("", |(authority, _)| authority)
 }
 
-#[derive(Deserialize)]
-#[serde(from = "(String, String, bool)")]
-pub struct Document {
-    pub uri: String,
-    pub name: String,
-    pub directory: bool,
-}
+pub struct SafSource;
 
-impl From<(String, String, bool)> for Document {
-    fn from((uri, name, directory): (String, String, bool)) -> Self {
-        Self {
-            uri,
-            name,
-            directory,
-        }
+impl DocumentSource for SafSource {
+    fn is_document_uri(&self, value: &str) -> bool {
+        is_library_uri(value)
+    }
+
+    fn identity<'a>(&self, uri: &'a str) -> (&'a str, &'a str) {
+        (authority(uri), document_identity(uri))
+    }
+
+    fn document(&self, uri: &str) -> Result<Document, DetectionError> {
+        document(uri)
+    }
+
+    fn child_directories(&self, uri: &str, limit: usize) -> Result<Vec<Document>, DetectionError> {
+        child_directories(uri, limit)
+    }
+
+    fn local_path(&self, uri: &str) -> Result<Option<PathBuf>, String> {
+        local_path(uri)
+    }
+
+    fn tree<'a>(&'a self, document: &'a Document) -> impl DetectionTree + 'a {
+        SafTree::new(document)
     }
 }
 

@@ -25,6 +25,12 @@ store-dmm = ["dep:shinki-emu-dmm"]
 no-core-download = []
 
 [dependencies]
+shinki-emu-render = { path = "../shinki-emu-render" }
+shinki-emu-filter = { path = "../shinki-emu-filter" }
+shinki-emu-core-distribution = { path = "../shinki-emu-core-distribution" }
+shinki-emu-self-update = { path = "../shinki-emu-self-update" }
+shinki-emu-probe = { path = "../shinki-emu-probe" }
+shinki-emu-core-host = { path = "../shinki-emu-core-host" }
 shinki-emu-http.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
@@ -38,15 +44,12 @@ shinki-emu-store = { path = "../../Providers/shinki-emu-store" }
 shinki-emu-steam = { path = "../../Providers/shinki-emu-steam", optional = true }
 shinki-emu-dlsite = { path = "../../Providers/shinki-emu-dlsite", optional = true }
 shinki-emu-dmm = { path = "../../Providers/shinki-emu-dmm", optional = true }
-object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "pe"] }
 file-rotate = "0.8.0"
 roukaku-media-core = { workspace = true }
 roukaku-platform.workspace = true
-roukaku-platform-common.workspace = true
 clap.workspace = true
 serde.workspace = true
 crossbeam-channel.workspace = true
-naga = { version = "30.0.1", features = ["spv-in", "wgsl-out"] }
 cap-std = "=4.0.3"
 cap-fs-ext = "=4.0.3"
 tokio.workspace = true
@@ -71,7 +74,6 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url.workspace = true
 zeroize.workspace = true
-hassle-rs = "=0.12.0"
 wgpu = { version = "30.0.1", features = ["static-dxc"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -153,7 +155,5 @@ cc = "1.10.0"
 
 [dev-dependencies]
 raw-window-handle = "0.6"
-crc32fast = "1.5.3"
-flate2.workspace = true
 slint = { workspace = true, features = ["renderer-software"] }
-shinki-emu-manager-core = { path = "../shinki-emu-manager-core", features = ["test-fixtures"] }
+shinki-emu-core-host = { path = "../shinki-emu-core-host", features = ["test-fixtures"] }

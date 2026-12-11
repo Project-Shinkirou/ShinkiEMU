@@ -1,0 +1,22 @@
+[package]
+name = "shinki-emu-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-filter = { path = "../shinki-emu-filter" }
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+shinki-emu-abi.workspace = true
+shinki-emu-sdk = { workspace = true, features = ["gpu-render"] }
+roukaku-media-core.workspace = true
+roukaku-platform.workspace = true
+roukaku-platform-common.workspace = true
+pollster.workspace = true
+tracing.workspace = true
+wgpu = { version = "30.0.1", features = ["static-dxc"] }
+
+
+[dev-dependencies]
+slint = { workspace = true, features = ["std", "compat-1-2", "unstable-wgpu-30"] }

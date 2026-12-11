@@ -1,5 +1,5 @@
 use super::*;
-use shinki_emu_manager_core::detection::EngineDetection;
+use shinki_emu_probe::detection::EngineDetection;
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
     AppViewModel, BangumiViewModel, ChoiceViewModel, CoresViewModel, EngineActionViewModel,
@@ -1082,7 +1082,7 @@ fn matches_game_term(ctx: &GameSearchContext<'_>, term_lower: &str) -> bool {
             .is_some_and(contains)
         || ctx.detections.iter().any(|hit| {
             contains(&hit.family_id)
-                || shinki_emu_manager_core::engine_families::label(&hit.family_id)
+                || shinki_emu_probe::engine_families::label(&hit.family_id)
                     .is_some_and(contains)
         })
         || ctx.emulator.is_some_and(contains)
@@ -1134,10 +1134,8 @@ fn menu_icon_name(icon: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shinki_emu_manager_core::{
-        ExternalIdentityRecord, MetadataSnapshotRecord, MetadataSnapshotState,
-        detection::EngineDetection,
-    };
+    use shinki_emu_manager_core::{ExternalIdentityRecord, MetadataSnapshotRecord, MetadataSnapshotState};
+use shinki_emu_probe::{detection::EngineDetection};
     use shinki_emu_metadata::LocalizedTitle;
 
     fn sample_controller() -> (tempfile::TempDir, ShinkiEmuManagerController) {

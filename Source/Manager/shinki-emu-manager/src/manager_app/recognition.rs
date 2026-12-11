@@ -1,9 +1,6 @@
 use super::*;
-use crate::core_package::{CorePackageV2, InstallSource};
-use shinki_emu_manager_core::{
-    detection::{DeclaredRules, EngineDetection},
-    engine_families,
-};
+use shinki_emu_core_distribution::core_package::{CorePackageV2, InstallSource};
+use shinki_emu_probe::{detection::{DeclaredRules, EngineDetection}, engine_families};
 use shinki_emu_metadata::{CoreIdentity, CoreImplementation, RuntimeDescriptor};
 
 /// An explicit action for an identified core.
@@ -219,13 +216,13 @@ pub(super) fn installed(directories: &[PathBuf]) -> Result<RuntimeInventory, Str
             *claims.entry(key).or_default() += 1;
         }
         *stems
-            .entry(shinki_emu_manager_core::library_stem(&core.library))
+            .entry(shinki_emu_core_host::library_stem(&core.library))
             .or_default() += 1;
     }
     let mut inventory = RuntimeInventory::default();
     for core in &records {
         if claims[core.package_id.as_str()] != 1
-            || stems[&shinki_emu_manager_core::library_stem(&core.library)] != 1
+            || stems[&shinki_emu_core_host::library_stem(&core.library)] != 1
             || core
                 .runtime
                 .implementations

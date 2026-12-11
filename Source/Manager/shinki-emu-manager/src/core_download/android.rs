@@ -1,4 +1,4 @@
-use super::{Body, CANCELLED, DownloadTarget, REDIRECT};
+use shinki_emu_core_distribution::core_download::{Body, CANCELLED, DownloadTarget, REDIRECT};
 use crate::platform::android::call_activity;
 use bytes::Bytes;
 use jni::{
@@ -46,7 +46,7 @@ fn read_response(
                 jni_str!("org/shinkirou/shinkiemu/ShinkiCoreConnection"),
                 false,
             )?;
-            let mut url = target.url.clone();
+            let mut url = target.url().clone();
             for followed in 0..=target.max_redirects() {
                 if chunks.is_closed() {
                     return Ok(Err(CANCELLED.into()));

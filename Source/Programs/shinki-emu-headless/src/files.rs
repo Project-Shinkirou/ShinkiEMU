@@ -217,7 +217,7 @@ fn find_library(root: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
         if entry.file_type()?.is_dir() {
             find_library(&entry.path(), output)?;
         } else if entry.file_type()?.is_file()
-            && shinki_emu_manager_core::is_family_library_path(&entry.path())
+            && shinki_emu_core_host::is_family_library_path(&entry.path())
         {
             output.push(entry.path());
         }

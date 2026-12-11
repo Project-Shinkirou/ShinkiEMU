@@ -1,7 +1,7 @@
 use super::*;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use parking_lot::Mutex;
-use shinki_emu_manager_core::SessionMenuEntry;
+use shinki_emu_probe::family::SessionMenuEntry;
 use shinki_emu_manager_core::model::{
     ConfigEntry, ConfigField, FamilyPointerRequest, FamilyWindowIcon,
 };
@@ -99,8 +99,8 @@ pub(super) struct CoreMetadata {
     pub(super) descriptor: FamilyPluginDescriptor,
     pub(super) configuration: Vec<ConfigField>,
     pub(super) menu: Vec<SessionMenuEntry>,
-    pub(super) config_paths: BTreeMap<String, shinki_emu_manager_core::ConfigPathOptions>,
-    pub(super) extensions: Vec<shinki_emu_manager_core::FamilyExtension>,
+    pub(super) config_paths: BTreeMap<String, shinki_emu_core_host::ConfigPathOptions>,
+    pub(super) extensions: Vec<shinki_emu_probe::family::FamilyExtension>,
 }
 
 pub(super) type Metadata = BTreeMap<String, CoreMetadata>;
@@ -383,7 +383,7 @@ impl FamilyOwner {
         self.metadata.get(id).map(|meta| &meta.descriptor)
     }
 
-    pub(super) fn extensions(&self, id: &str) -> &[shinki_emu_manager_core::FamilyExtension] {
+    pub(super) fn extensions(&self, id: &str) -> &[shinki_emu_probe::family::FamilyExtension] {
         self.metadata
             .get(id)
             .map(|meta| meta.extensions.as_slice())
@@ -435,7 +435,7 @@ impl FamilyOwner {
         &self,
         plugin_id: &str,
         field_id: &str,
-    ) -> Option<&shinki_emu_manager_core::ConfigPathOptions> {
+    ) -> Option<&shinki_emu_core_host::ConfigPathOptions> {
         self.metadata.get(plugin_id)?.config_paths.get(field_id)
     }
 

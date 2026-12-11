@@ -3,7 +3,7 @@ use shinki_emu_manager_ui_slint::ChoiceViewModel;
 
 impl ShinkiEmuManagerController {
     pub(super) fn engine_label(&self, family_id: &str) -> String {
-        shinki_emu_manager_core::engine_families::label(family_id)
+        shinki_emu_probe::engine_families::label(family_id)
             .unwrap_or(family_id)
             .to_owned()
     }

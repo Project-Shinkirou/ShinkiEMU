@@ -1,0 +1,23 @@
+[package]
+name = "shinki-emu-core-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+shinki-emu-abi.workspace = true
+libloading.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+shinki-emu-probe = { path = "../shinki-emu-probe" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[features]
+test-fixtures = []
+
+[dev-dependencies]
+tempfile.workspace = true
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }

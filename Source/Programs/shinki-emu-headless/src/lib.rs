@@ -9,10 +9,8 @@ use clap::Args;
 use roukaku_headless_protocol::TICK_DURATION_NS;
 use serde::Serialize;
 use shinki_emu_abi as abi;
-use shinki_emu_manager_core::{
-    LoadedFamilyPlugin, NativeCancellation, NativeOpenRequest, NativeSession, model::*,
-    no_host_services,
-};
+use shinki_emu_core_host::{LoadedFamilyPlugin, NativeOpenRequest, NativeSession, no_host_services};
+use shinki_emu_manager_core::{NativeCancellation, model::*};
 use std::{
     path::PathBuf,
     process::ExitCode,
@@ -271,7 +269,7 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
     let game = private.path().join("game");
     files::copy_game(&arguments.game_dir, &game)?;
     let detected = if manager {
-        use shinki_emu_manager_core::{detection::detect_game_directory, engine_families};
+        use shinki_emu_probe::{detection::detect_game_directory, engine_families};
         let mut matches = detect_game_directory(&game, &NativeCancellation::new(0))
             .map_err(|error| Error::Run(error.to_string()))?;
         matches.retain(|hit| engine_families::label(&hit.family_id).is_some());
@@ -349,7 +347,7 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
             ),
         });
     }
-    use shinki_emu_manager_core::FamilyExtension;
+    use shinki_emu_probe::family::FamilyExtension;
     if arguments.core_fps_limit.is_some()
         && !plugin.extensions().contains(&FamilyExtension::FramePacing)
     {

@@ -8,14 +8,9 @@ license.workspace = true
 [lib]
 doctest = false
 
-[features]
-test-fixtures = []
-
 [dependencies]
 shinki-emu-abi.workspace = true
 encoding_rs.workspace = true
-flate2.workspace = true
-libloading.workspace = true
 parking_lot = "0.13.0"
 shinki-emu-translation = { path = "../../Providers/shinki-emu-translation" }
 rusqlite.workspace = true
@@ -26,10 +21,3 @@ tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
-
-[build-dependencies]
-toml = "1.1.8"
-
-[dev-dependencies]
-toml = "1.1.8"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }

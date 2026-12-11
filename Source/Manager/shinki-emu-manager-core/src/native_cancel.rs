@@ -27,7 +27,7 @@ impl NativeCancellation {
         let _guard = self.0.publication.lock();
         self.0.cancelled.store(true, Ordering::Release);
     }
-    pub(crate) fn publish(&self) -> bool {
+    pub fn publish(&self) -> bool {
         let _guard = self.0.publication.lock();
         !self.is_cancelled()
     }
@@ -37,7 +37,7 @@ impl NativeCancellation {
     pub fn epoch(&self) -> u64 {
         self.0.epoch
     }
-    pub(crate) fn service(&self) -> abi::CancellationService {
+    pub fn service(&self) -> abi::CancellationService {
         abi::CancellationService {
             context: Arc::as_ptr(&self.0).cast_mut().cast(),
             is_cancelled: Some(is_cancelled),

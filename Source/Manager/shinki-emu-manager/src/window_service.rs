@@ -1,4 +1,5 @@
-use crate::{HostWake, modal_service::ModalBridge};
+use crate::modal_service::ModalBridge;
+use shinki_emu_render::HostWake;
 use parking_lot::{Condvar, Mutex};
 use shinki_emu_abi as abi;
 use shinki_emu_manager_core::model::{

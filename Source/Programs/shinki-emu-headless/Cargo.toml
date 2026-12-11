@@ -10,6 +10,8 @@ default = ["manager-ui"]
 manager-ui = ["dep:shinki-emu-manager-ui-slint", "dep:slint"]
 
 [dependencies]
+shinki-emu-probe = { path = "../../Manager/shinki-emu-probe" }
+shinki-emu-core-host = { path = "../../Manager/shinki-emu-core-host" }
 shinki-emu-manager-ui-slint = { path = "../../Manager/shinki-emu-manager-ui-slint", optional = true }
 slint = { workspace = true, optional = true, features = ["std", "compat-1-2", "renderer-software"] }
 shinki-emu-manager-core = { path = "../../Manager/shinki-emu-manager-core" }

@@ -91,8 +91,14 @@ pub struct FilterSettings {
 
 impl FilterSettings {
     pub fn validate(&self) -> Result<(), String> {
-        if self.stages.len() > 16
-            || self.stages.iter().any(|stage| match stage {
+        FilterStage::validate_chain(&self.stages)
+    }
+}
+
+impl FilterStage {
+    pub fn validate_chain(stages: &[Self]) -> Result<(), String> {
+        if stages.len() > 16
+            || stages.iter().any(|stage| match stage {
                 FilterStage::Scale { scale }
                 | FilterStage::Lanczos3 { scale }
                 | FilterStage::SharpBilinear { scale } => !(1.0..=4.0).contains(scale),

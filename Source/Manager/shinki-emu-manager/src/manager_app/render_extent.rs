@@ -1,7 +1,6 @@
 use super::*;
-use shinki_emu_manager_core::{
-    GameSettings, RENDER_PRESET_HEIGHTS, RenderPreference, RenderSupport, SurfaceRecord,
-};
+use shinki_emu_manager_core::{GameSettings, RENDER_PRESET_HEIGHTS, RenderPreference, SurfaceRecord};
+use shinki_emu_probe::family::{RenderSupport};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{ChoiceViewModel, RenderViewModel};
 

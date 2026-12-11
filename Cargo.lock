@@ -7756,6 +7756,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-core-distribution"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc32fast",
+ "flate2",
+ "futures-util",
+ "hex",
+ "object 0.40.0",
+ "parking_lot 0.13.0",
+ "reqwest 0.13.5",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "shinki-emu-core-host",
+ "shinki-emu-http",
+ "shinki-emu-metadata",
+ "shinki-emu-probe",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "zip 9.1.0",
+]
+
+[[package]]
+name = "shinki-emu-core-host"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.9.0",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "shinki-emu-abi",
+ "shinki-emu-manager-core",
+ "shinki-emu-probe",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "shinki-emu-dlsite"
 version = "0.1.0"
 dependencies = [
@@ -7791,6 +7834,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-filter"
+version = "0.1.0"
+dependencies = [
+ "hassle-rs",
+ "hex",
+ "naga",
+ "pollster 1.0.1",
+ "sha2 0.11.1",
+ "shinki-emu-manager-core",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "shinki-emu-headless"
 version = "0.1.0"
 dependencies = [
@@ -7801,8 +7859,10 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "shinki-emu-abi",
+ "shinki-emu-core-host",
  "shinki-emu-manager-core",
  "shinki-emu-manager-ui-slint",
+ "shinki-emu-probe",
  "slint",
  "tempfile",
  "thiserror 2.0.21",
@@ -7828,31 +7888,26 @@ dependencies = [
  "cap-std",
  "cc",
  "clap",
- "crc32fast",
  "crossbeam-channel",
  "ctrlc",
  "directories",
  "dunce",
  "file-rotate",
- "flate2",
  "fontique",
  "futures-util",
  "gilrs",
  "gtk",
- "hassle-rs",
  "hex",
  "i-slint-core",
  "ico",
  "jni 0.22.4",
  "libc",
  "mlua",
- "naga",
  "ndk 0.9.0",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
- "object 0.40.0",
  "open",
  "parking_lot 0.13.0",
  "pollster 1.0.1",
@@ -7862,7 +7917,6 @@ dependencies = [
  "rfd",
  "roukaku-media-core",
  "roukaku-platform",
- "roukaku-platform-common",
  "rustls",
  "rustls-platform-verifier",
  "semver",
@@ -7871,15 +7925,21 @@ dependencies = [
  "sha2 0.11.1",
  "shinki-emu-abi",
  "shinki-emu-build",
+ "shinki-emu-core-distribution",
+ "shinki-emu-core-host",
  "shinki-emu-dlsite",
  "shinki-emu-dmm",
+ "shinki-emu-filter",
  "shinki-emu-headless",
  "shinki-emu-http",
  "shinki-emu-manager-core",
  "shinki-emu-manager-ui-slint",
  "shinki-emu-metadata",
  "shinki-emu-patch",
+ "shinki-emu-probe",
+ "shinki-emu-render",
  "shinki-emu-sdk",
+ "shinki-emu-self-update",
  "shinki-emu-steam",
  "shinki-emu-store",
  "shinki-emu-translation",
@@ -7906,8 +7966,6 @@ name = "shinki-emu-manager-core"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
- "flate2",
- "libloading 0.9.0",
  "parking_lot 0.13.0",
  "rusqlite",
  "schemars",
@@ -7917,9 +7975,7 @@ dependencies = [
  "shinki-emu-translation",
  "tempfile",
  "thiserror 2.0.21",
- "toml 1.1.8+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 
@@ -8027,6 +8083,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-probe"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "flate2",
+ "schemars",
+ "serde",
+ "serde_json",
+ "shinki-emu-manager-core",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 1.1.8+spec-1.1.0",
+ "tracing",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "shinki-emu-render"
+version = "0.1.0"
+dependencies = [
+ "pollster 1.0.1",
+ "roukaku-media-core",
+ "roukaku-platform",
+ "roukaku-platform-common",
+ "shinki-emu-abi",
+ "shinki-emu-filter",
+ "shinki-emu-manager-core",
+ "shinki-emu-sdk",
+ "slint",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "shinki-emu-sdk"
 version = "0.1.0"
 source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=4934ffee76346a77e9189085d1f169bb9b798666#4934ffee76346a77e9189085d1f169bb9b798666"
@@ -8042,6 +8132,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "shinki-emu-self-update"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "hex",
+ "reqwest 0.13.5",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "shinki-emu-http",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]

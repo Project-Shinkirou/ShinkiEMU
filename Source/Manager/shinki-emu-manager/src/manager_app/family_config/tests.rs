@@ -1,5 +1,6 @@
 use super::*;
-use shinki_emu_manager_core::{ConfigFileFilter, ConfigPathOptions, model::ConfigFlags};
+use shinki_emu_core_host::{ConfigFileFilter, ConfigPathOptions};
+use shinki_emu_manager_core::{model::ConfigFlags};
 
 const QLIE: &str = "crysirror-qlie";
 const REALLIVE: &str = "crysirror-reallive";
@@ -82,9 +83,9 @@ fn multi_core_controller() -> (tempfile::TempDir, ShinkiEmuManagerController) {
             descriptor: FamilyPluginDescriptor {
                 family_id: family.into(),
                 plugin_id: plugin.into(),
-                abi_fingerprint: shinki_emu_manager_core::INDEPENDENT_FAMILY_ABI_FINGERPRINT.into(),
+                abi_fingerprint: shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT.into(),
                 version: "1.0.0".into(),
-                capabilities: vec![shinki_emu_manager_core::FamilyCapability::CpuFrame],
+                capabilities: vec![shinki_emu_probe::family::FamilyCapability::CpuFrame],
                 supported_formats: vec!["test".into()],
                 display_name: plugin.into(),
                 family_name: family.into(),
@@ -226,7 +227,7 @@ fn global_path_picking_accepts_absolute_paths_and_requires_a_game_for_relative_f
         .unwrap();
     app.set_recognition(
         game_id,
-        vec![shinki_emu_manager_core::detection::EngineDetection {
+        vec![shinki_emu_probe::detection::EngineDetection {
             family_id: "qlie".into(),
             format: "fixture".into(),
             declared: None,

@@ -361,9 +361,9 @@ pub(super) fn execute_activity(
 
 #[cfg(test)]
 mod tests {
+    use shinki_emu_render::HostWake;
     use super::*;
     use crate::{
-        HostWake,
         modal_service::ModalBridge,
         window_service::{WindowBridge, WindowOutcome},
     };

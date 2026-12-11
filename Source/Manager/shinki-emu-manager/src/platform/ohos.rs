@@ -744,7 +744,7 @@ pub mod bundled {
     use super::{CStr, Path, PathBuf, c_void};
     use crate::platform::bundle_receipt::{self, VerifiedBundledCore};
     use crate::platform::ohos_bundle_path;
-    use shinki_emu_manager_core::LoadedFamilyPlugin;
+    use shinki_emu_core_host::LoadedFamilyPlugin;
     use std::os::unix::ffi::OsStringExt;
 
     const BUNDLE_CODE: &str = "/data/storage/el1/bundle";

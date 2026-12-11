@@ -2,10 +2,7 @@ use crossbeam_channel::{Sender, bounded};
 use mlua::LuaSerdeExt;
 use parking_lot::{Condvar, Mutex};
 use shinki_emu_abi as abi;
-use shinki_emu_manager_core::{
-    extensions::LocalExtension,
-    model::{FamilyError, FamilyResult},
-};
+use shinki_emu_manager_core::{extensions::LocalExtension, model::{FamilyError, FamilyResult}};
 use shinki_emu_translation::{
     AsyncTranslationService, SecretResolver, TranslationClient, TranslationPoll,
     TranslationProfile, TranslationSegment, TranslationSession,

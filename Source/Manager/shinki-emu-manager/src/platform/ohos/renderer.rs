@@ -75,7 +75,7 @@ impl WgpuState {
             label: Some("ShinkiEMU OHOS EGL"),
             required_limits: limits,
             required_features: adapter.features()
-                & crate::effects::FilterEngine::format4_features(),
+                & shinki_emu_filter::FilterEngine::format4_features(),
             ..Default::default()
         }))
         .map_err(|error| error.to_string())?;

@@ -1,0 +1,31 @@
+[package]
+name = "shinki-emu-core-distribution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-probe = { path = "../shinki-emu-probe" }
+shinki-emu-core-host = { path = "../shinki-emu-core-host" }
+shinki-emu-http.workspace = true
+shinki-emu-metadata.workspace = true
+bytes = "1.12.1"
+futures-util.workspace = true
+hex.workspace = true
+object = { workspace = true, features = ["read_core", "elf", "macho", "pe"] }
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+semver.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+crc32fast = "1.5.3"
+flate2.workspace = true

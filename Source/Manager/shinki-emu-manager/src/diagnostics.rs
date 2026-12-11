@@ -85,11 +85,11 @@ pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error:
     );
     tracing::dispatcher::set_global_default(dispatch.clone())?;
     let _ = FILTER.set(handle);
-    shinki_emu_manager_core::set_diagnostic_enabled(move |level, target| {
+    shinki_emu_core_host::set_diagnostic_enabled(move |level, target| {
         dispatch.enabled(&native_metadata(level, target))
     });
     let native_log = log.clone();
-    shinki_emu_manager_core::set_diagnostic_emit(move |record| {
+    shinki_emu_core_host::set_diagnostic_emit(move |record| {
         native_log.write_record(
             record.level,
             &record.target,
@@ -98,7 +98,7 @@ pub fn install(directory: &Path, filter: &str) -> Result<(), Box<dyn std::error:
             cfg!(not(any(target_os = "android", target_env = "ohos"))),
         );
     });
-    shinki_emu_manager_core::set_diagnostic_flush(move || {
+    shinki_emu_core_host::set_diagnostic_flush(move || {
         let _ = log.0.lock().flush();
         let _ = io::stdout().flush();
     });

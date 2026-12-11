@@ -23,7 +23,7 @@ pub(super) struct ActiveFamilySession {
     mailbox: FrameMailbox,
     pub(super) status: FamilyStatus,
     next_poll: Instant,
-    render_support: Option<shinki_emu_manager_core::RenderSupport>,
+    render_support: Option<shinki_emu_probe::family::RenderSupport>,
     last_requested_extent: Option<(u32, u32)>,
     idle_polls: u8,
     suspended: bool,
@@ -38,7 +38,7 @@ impl ActiveFamilySession {
             Vec<shinki_emu_manager_core::model::ConfigEntry>,
             u64,
         ),
-        candidate: &shinki_emu_manager_core::FamilyProbeCandidate,
+        candidate: &shinki_emu_probe::family::FamilyProbeCandidate,
         registry: &mut FamilyProviderRegistry,
         mailbox: FrameMailbox,
         initial_window: WindowState,
@@ -53,7 +53,7 @@ impl ActiveFamilySession {
             return Err("SHINKI_EMU_FAMILY_BINDING_MISMATCH".into());
         }
         mailbox.activate(epoch).map_err(|e| e.to_string())?;
-        let mut host = shinki_emu_manager_core::no_host_services(&services.cancellation);
+        let mut host = shinki_emu_core_host::no_host_services(&services.cancellation);
         if let Some(text) = &services.text {
             host.text = text.sink();
         }

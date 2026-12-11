@@ -461,6 +461,8 @@ export struct Excluded {
 }
 
 export global Settings {
+    in property <string> scan-depth: "5";
+    callback scan-depth-changed(string);
     in property <string> graphics-backend-active;
     in property <string> graphics-backend-active-choice;
     in property <string> graphics-backend-choice: "auto";

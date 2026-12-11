@@ -3,6 +3,12 @@ resolver = "3"
 default-members = ["Source/Manager/shinki-emu-manager"]
 members = [
     "xtask",
+    "Source/Manager/shinki-emu-render",
+    "Source/Manager/shinki-emu-filter",
+    "Source/Manager/shinki-emu-core-distribution",
+    "Source/Manager/shinki-emu-self-update",
+    "Source/Manager/shinki-emu-core-host",
+    "Source/Manager/shinki-emu-probe",
     "Source/Examples/shinki-emu-tilefix",
     "Source/Programs/shinki-emu-headless",
     "Source/Tools/shinki-emu-patch",

@@ -157,7 +157,7 @@ impl ShinkiEmuManagerController {
         let epoch = shinki_emu_manager_core::model::allocate_session_epoch()
             .map_err(|error| error.to_string())?;
         let text = if descriptor
-            .has_capability(shinki_emu_manager_core::FamilyCapability::TextReplacement)
+            .has_capability(shinki_emu_probe::family::FamilyCapability::TextReplacement)
         {
             let profile = self.launch_translation_profile()?;
             let extensions =
@@ -218,9 +218,9 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?;
         let extensions = self.registry.extensions(&candidate.plugin_id);
         let frame_pacing =
-            extensions.contains(&shinki_emu_manager_core::FamilyExtension::FramePacing);
+            extensions.contains(&shinki_emu_probe::family::FamilyExtension::FramePacing);
         let adaptive_extent = preference == shinki_emu_manager_core::RenderPreference::Adaptive
-            && extensions.contains(&shinki_emu_manager_core::FamilyExtension::DynamicRenderExtent);
+            && extensions.contains(&shinki_emu_probe::family::FamilyExtension::DynamicRenderExtent);
         self.registry.open(owner::OpenSession {
             epoch,
             game,
@@ -302,7 +302,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn set_engine_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
         if !filter.is_empty()
             && filter != "unrecognized"
-            && shinki_emu_manager_core::engine_families::label(filter).is_none()
+            && shinki_emu_probe::engine_families::label(filter).is_none()
         {
             return Err("SHINKI_EMU_ENGINE_FILTER_INVALID".into());
         }

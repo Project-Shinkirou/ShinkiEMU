@@ -522,7 +522,7 @@ fn activate(
         let data = directory(shinki_emu_manager::platform::default_data_dir()?)?;
         // SAFETY: the host holds these handles for the process lifetime.
         unsafe {
-            shinki_emu_manager_core::LoadedFamilyPlugin::load_android(
+            shinki_emu_core_host::LoadedFamilyPlugin::load_android(
                 &core.library,
                 plugin_id,
                 vm,
@@ -543,7 +543,7 @@ fn activate(
         {
             return Err("SHINKI_EMU_IOS_FRAMEWORK_EXECUTABLE".into());
         }
-        shinki_emu_manager_core::LoadedFamilyPlugin::load_for_plugin(&core.library, plugin_id)
+        shinki_emu_core_host::LoadedFamilyPlugin::load_for_plugin(&core.library, plugin_id)
             .map_err(|error| error.to_string())?
     };
     #[cfg(target_env = "ohos")]
