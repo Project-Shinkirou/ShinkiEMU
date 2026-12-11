@@ -79,7 +79,10 @@ impl SelectedRoot {
             8
         } else {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if !name.eq_ignore_ascii_case("scene.pck") && !name.eq_ignore_ascii_case("scene.chs") {
+            if !["scene.pck", "scene.chs", "sceneen.pck", "scenezh.pck"]
+                .iter()
+                .any(|candidate| name.eq_ignore_ascii_case(candidate))
+            {
                 return None;
             }
             0

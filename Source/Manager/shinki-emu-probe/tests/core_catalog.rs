@@ -5,6 +5,58 @@ use shinki_emu_probe::engine_families;
 use std::fs;
 
 #[test]
+fn siglus_steam_language_packs_require_a_valid_scene_index() {
+    use shinki_emu_manager_core::NativeCancellation;
+    use shinki_emu_probe::detection::detect_game_directory;
+    let temp = tempfile::tempdir().unwrap();
+    let mut scene = [0_u8; 109];
+    for (offset, value) in [(0, 92_u32), (52, 92), (56, 1), (64, 1), (68, 100),
+        (72, 1), (76, 108), (80, 1), (104, 1)]
+    {
+        scene[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let detect = || detect_game_directory(temp.path(), &NativeCancellation::new(0)).unwrap();
+    for file in ["SceneEN.pck", "SceneZH.pck"] {
+        let path = temp.path().join(file);
+        fs::write(&path, &scene[..108]).unwrap();
+        assert!(detect().is_empty());
+        fs::write(&path, scene).unwrap();
+        assert!(detect().iter().any(|hit| hit.family_id == "siglus"));
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn luca_pak_installation_requires_a_valid_script_and_parameter_pair() {
+    use shinki_emu_manager_core::NativeCancellation;
+    use shinki_emu_probe::detection::detect_game_directory;
+
+    let temp = tempfile::tempdir().unwrap();
+    let files = temp.path().join("files");
+    fs::create_dir(&files).unwrap();
+    let mut pak = vec![0; 80];
+    pak[..4].copy_from_slice(&64_u32.to_le_bytes());
+    pak[4..8].copy_from_slice(&2_u32.to_le_bytes());
+    pak[12..16].copy_from_slice(&4_u32.to_le_bytes());
+    pak[32..36].copy_from_slice(&[1, 6, 11, 8]);
+    for (index, word) in [16_u32, 8, 18, 8].into_iter().enumerate() {
+        let start = 44 + index * 4;
+        pak[start..start + 4].copy_from_slice(&word.to_le_bytes());
+    }
+
+    fs::write(files.join("SCRIPT.PAK"), &pak).unwrap();
+    let detect = || detect_game_directory(temp.path(), &NativeCancellation::new(0)).unwrap();
+    assert!(detect().is_empty());
+    fs::write(files.join("PARAM.PAK"), &pak[..79]).unwrap();
+    assert!(detect().is_empty());
+    fs::write(files.join("PARAM.PAK"), &pak).unwrap();
+    let hits = detect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].family_id, "luca-system");
+    assert!(hits[0].is_candidate());
+}
+
+#[test]
 fn renamed_xp3_is_sufficient_for_kirikiri() {
     use shinki_emu_manager_core::NativeCancellation;
     use shinki_emu_probe::detection::detect_game_directory;

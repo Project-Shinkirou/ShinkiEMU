@@ -5,6 +5,9 @@ const CONFIG_LIMIT: usize = 64 * 1024;
 impl<T: DetectionTree> Project<'_, '_, T> {
     pub(super) fn native_projects(&mut self) -> DetectionResult<()> {
         self.visualart()?;
+        if self.luca_pak("files/SCRIPT.PAK")? && self.luca_pak("files/PARAM.PAK")? {
+            self.scan.matched("luca-system", "luca-system.pak")?;
+        }
         for prefix in ["", "data/"] {
             if self.catsystem2(prefix)? {
                 self.scan.matched("catsystem2", "catsystem2.kif")?;
@@ -33,6 +36,46 @@ impl<T: DetectionTree> Project<'_, '_, T> {
             self.scan.matched("malie", "malie.encrypted")?;
         }
         self.native_archives()
+    }
+
+    fn luca_pak(&mut self, path: &str) -> DetectionResult<bool> {
+        let Some(path) = self.find(path, EntryKind::File)? else {
+            return Ok(false);
+        };
+        let Some(mut archive) = self.open(&path)? else {
+            return Ok(false);
+        };
+        let mut head = [0; 36];
+        if archive.length < head.len() as u64 {
+            return Ok(false);
+        }
+        self.scan.read_at(&mut archive, 0, &mut head)?;
+        let end = u32le(&head, 0);
+        let count = u32le(&head, 4);
+        let block = u32le(&head, 12);
+        if head[32..36] != [1, 6, 11, 8]
+            || !(1..=65_536).contains(&count)
+            || !block.is_power_of_two()
+            || block > 65_536
+            || end % block != 0
+            || !(36 + count * 8..=1024 * 1024).contains(&end)
+            || end >= archive.length
+        {
+            return Ok(false);
+        }
+        let table = self.scan.bytes(&mut archive, 0, end as usize)?;
+        for start in (36..=(end - count * 8).min(256) as usize).step_by(4) {
+            if u32le(&table, start) * block != end {
+                continue;
+            }
+            let rows = table[start..start + count as usize * 8].chunks_exact(8);
+            if rows.map(|row| (u32le(row, 0) * block, u32le(row, 4))).all(|(offset, length)| {
+                offset >= end && offset + length <= archive.length
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn visualart(&mut self) -> DetectionResult<()> {
