@@ -1,5 +1,5 @@
 use super::owner::{
-    BackgroundEvent, BackgroundSender, Command, Commands, PresentationUpdate, Update,
+    BackgroundEvent, BackgroundSender, Command, Commands, EventSlot, PresentationUpdate, Update,
     collect_metadata,
 };
 use super::*;
@@ -19,6 +19,7 @@ pub(super) fn run(
     commands: Commands,
     shared: Arc<Mutex<Update>>,
     presentation: Arc<Mutex<Option<PresentationUpdate>>>,
+    event_slot: Arc<Mutex<EventSlot>>,
     results: BackgroundSender,
     wake: Arc<Mutex<Option<HostWake>>>,
     cancelled: Arc<AtomicBool>,
@@ -246,37 +247,9 @@ pub(super) fn run(
                 }
                 notify(&wake);
             }
-            Ok(Command::Presentation) => {
-                let update = presentation.lock().take();
-                if let Some(update) = update
-                    && let Some(session) = active
-                        .as_mut()
-                        .filter(|session| session.epoch() == update.epoch)
-                {
-                    session.presentation(update);
-                }
-            }
-            Ok(Command::Events { epoch, events }) => {
-                if let Some(session) = active.as_mut().filter(|session| session.epoch() == epoch) {
-                    if pending.len() + events.len()
-                        > shinki_emu_manager_core::model::MAX_INPUT_EVENTS
-                    {
-                        tracing::warn!(
-                            event = "shinki.emu.host.input_dropped",
-                            diagnostic_code = "SHINKI_EMU_INPUT_QUEUE_FULL",
-                            dropped = events.len()
-                        );
-                    } else {
-                        pending.extend(events);
-                        let result = session.input(&pending);
-                        pending.clear();
-                        if let Err(error) = result {
-                            finish(&mut active, Some(error), &shared);
-                        }
-                        notify(&wake);
-                    }
-                }
-            }
+            // Input and presentation live in their slots; these commands only
+            // wake the owner so the next iteration drains the newest state.
+            Ok(Command::Presentation) | Ok(Command::Events) => {}
             Ok(Command::Action { epoch, control }) => {
                 if let Some(session) = active.as_mut().filter(|session| session.epoch() == epoch)
                     && let Err(error) = session.control(control)
@@ -335,6 +308,35 @@ pub(super) fn run(
             finish(&mut active, None, &shared);
             pending.clear();
             notify(&wake);
+        }
+        if let Some(session) = active.as_mut() {
+            let epoch = session.epoch();
+            let events = {
+                let mut slot = event_slot.lock();
+                if slot.epoch == epoch {
+                    std::mem::take(&mut slot.events)
+                } else {
+                    Vec::new()
+                }
+            };
+            if !events.is_empty() {
+                if pending.len() + events.len()
+                    > shinki_emu_manager_core::model::MAX_INPUT_EVENTS
+                {
+                    tracing::warn!(
+                        event = "shinki.emu.host.input_dropped",
+                        diagnostic_code = "SHINKI_EMU_INPUT_QUEUE_FULL",
+                        dropped = events.len()
+                    );
+                } else {
+                    pending.extend(events);
+                }
+            }
+            if let Some(update) = presentation.lock().take()
+                && update.epoch == epoch
+            {
+                session.presentation(update);
+            }
         }
         // Polling observes native production; it never drives VM scheduling.
         if let Some(session) = active.as_mut() {

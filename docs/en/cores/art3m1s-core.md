@@ -17,7 +17,7 @@ Artemis loads `system.ini`, PFS archives (PF6/PF8) and native scenario/tag/Lua r
 
 The core uses Luau on every platform, with an Artemis compatibility layer for legacy Lua APIs, alongside the native graphics path and FFmpeg. The standalone Android core binds its application context on explicit activation. The adapter owns scheduling and device audio, with bounded immutable CPU frame slots. Native modal dialogs use typed host services; exit ends the session rather than terminating Manager.
 
-`extra_archive` explicitly selects an additional relative PFS after the normal active numeric chain. It does not scan backups or rewrite the base package. The descriptor does not offer adjustable render extent. An optional script `include` target that is absent is skipped, and a missing audio resource drops that playback request; unsupported native UI/media commands remain errors. A clickable title screen alone is not a complete-game result.
+`extra_archive` explicitly selects an additional relative PFS after the normal active numeric chain. It does not scan backups or rewrite the base package. The descriptor does not offer adjustable render extent. An optional script `include` target that is absent is skipped, and a missing audio resource plays as silence; unsupported native UI/media commands remain errors. A clickable title screen alone is not a complete-game result.
 
 ## Save paths
 

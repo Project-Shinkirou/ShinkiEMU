@@ -138,10 +138,7 @@ pub(super) enum Command {
     },
     Open(Box<OpenSession>),
     Presentation,
-    Events {
-        epoch: u64,
-        events: Vec<FamilyEvent>,
-    },
+    Events,
     Action {
         epoch: u64,
         control: u32,
@@ -151,6 +148,31 @@ pub(super) enum Command {
         events: Vec<FamilyEvent>,
     },
     Shutdown,
+}
+
+impl Command {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Scan(_) => "scan",
+            Self::Activate(_) => "activate",
+            Self::PatchTransform(_) => "patch",
+            Self::ValidateConfigPath { .. } => "config_path",
+            Self::Open(_) => "open",
+            Self::Presentation => "presentation",
+            Self::Events => "events",
+            Self::Action { .. } => "action",
+            Self::Close { .. } => "close",
+            Self::Shutdown => "shutdown",
+        }
+    }
+}
+
+/// Input waiting for the owner thread. The queue slot, not the command channel,
+/// carries the events, so a busy owner never loses input to a full channel.
+#[derive(Default)]
+pub(super) struct EventSlot {
+    pub(super) epoch: u64,
+    pub(super) events: Vec<FamilyEvent>,
 }
 
 pub(super) struct OpenSession {
@@ -232,6 +254,7 @@ pub(super) struct Update {
 pub(super) struct FamilyOwner {
     commands: Sender<Command>,
     presentation: Arc<Mutex<Option<PresentationUpdate>>>,
+    events: Arc<Mutex<EventSlot>>,
     updates: Arc<Mutex<Update>>,
     worker: Option<JoinHandle<Result<(), String>>>,
     background: Receiver<BackgroundEvent>,
@@ -262,6 +285,7 @@ impl FamilyOwner {
         Self {
             commands,
             presentation: Arc::new(Mutex::new(None)),
+            events: Arc::new(Mutex::new(EventSlot::default())),
             updates: Arc::new(Mutex::new(Update::default())),
             worker: None,
             background,
@@ -285,6 +309,7 @@ impl FamilyOwner {
         };
         let shared = self.updates.clone();
         let presentation = self.presentation.clone();
+        let events = self.events.clone();
         let wake = self.wake.clone();
         let cancelled = self.cancelled.clone();
         self.worker = Some(
@@ -299,6 +324,7 @@ impl FamilyOwner {
                             receiver,
                             shared.clone(),
                             presentation,
+                            events,
                             results.clone(),
                             wake.clone(),
                             cancelled,
@@ -481,6 +507,8 @@ impl FamilyOwner {
         *self.window_service.lock() = Some(window_service);
         *self.text.lock() = request.text.clone();
         *self.cancellation.lock() = Some(request.cancellation.clone());
+        *self.events.lock() = EventSlot::default();
+        *self.presentation.lock() = None;
         if let Err(error) = self.send(Command::Open(Box::new(request))) {
             modal.cancel_pending();
             self.modal.lock().take();
@@ -502,10 +530,13 @@ impl FamilyOwner {
             update.viewport = update.viewport.or(previous.viewport);
             update.pacing = update.pacing.or(previous.pacing);
         }
-        if pending.is_none() {
-            self.send(Command::Presentation)?;
-        }
+        // The slot keeps the newest update; losing the wake-up only defers it.
+        let signal = pending.is_none();
         *pending = Some(update);
+        drop(pending);
+        if signal {
+            let _ = self.send(Command::Presentation);
+        }
         Ok(())
     }
 
@@ -513,7 +544,33 @@ impl FamilyOwner {
         if events.len() > shinki_emu_manager_core::model::MAX_INPUT_EVENTS {
             return Err("SHINKI_EMU_INPUT_QUEUE_FULL".into());
         }
-        self.send(Command::Events { epoch, events })
+        if events.is_empty() {
+            return Ok(());
+        }
+        let mut slot = self.events.lock();
+        if slot.epoch != epoch {
+            slot.epoch = epoch;
+            slot.events.clear();
+        }
+        // One wake-up per drained batch, not per call: a burst of input must not
+        // fill the command channel and starve action or close.
+        let signal = slot.events.is_empty();
+        let room =
+            shinki_emu_manager_core::model::MAX_INPUT_EVENTS.saturating_sub(slot.events.len());
+        if events.len() > room {
+            tracing::warn!(
+                event = "shinki.emu.host.input_dropped",
+                diagnostic_code = "SHINKI_EMU_INPUT_QUEUE_FULL",
+                dropped = events.len() - room
+            );
+        }
+        slot.events.extend(events.into_iter().take(room));
+        drop(slot);
+        if signal {
+            // The slot owns the payload; this command only wakes the owner thread.
+            let _ = self.send(Command::Events);
+        }
+        Ok(())
     }
 
     pub(super) fn action(&self, epoch: u64, control: u32) -> Result<(), String> {
@@ -521,6 +578,27 @@ impl FamilyOwner {
     }
 
     pub(super) fn close(&self, epoch: u64, events: Vec<FamilyEvent>) -> Result<(), String> {
+        // Queued input still belongs to this session: the click that closed the
+        // game is often the last event, so it must reach the core with the close.
+        let mut events = events;
+        let mut slot = self.events.lock();
+        let queued = if slot.epoch == epoch {
+            std::mem::take(&mut slot.events)
+        } else {
+            Vec::new()
+        };
+        *slot = EventSlot::default();
+        drop(slot);
+        if !queued.is_empty() {
+            let mut merged = queued;
+            merged.extend(events);
+            if merged.len() > shinki_emu_manager_core::model::MAX_INPUT_EVENTS {
+                let excess = merged.len() - shinki_emu_manager_core::model::MAX_INPUT_EVENTS;
+                merged.drain(..excess);
+            }
+            events = merged;
+        }
+        *self.presentation.lock() = None;
         // A native waiter must see cancellation before its service wakes it.
         if let Some(cancellation) = self.cancellation.lock().as_ref() {
             cancellation.cancel();
@@ -540,7 +618,7 @@ impl FamilyOwner {
         if let Some(modal) = modal {
             modal.cancel_pending();
         }
-        self.send(Command::Close { epoch, events })
+        self.send_blocking(Command::Close { epoch, events })
     }
 
     pub(super) fn set_wake(&self, wake: HostWake) {
@@ -616,11 +694,39 @@ impl FamilyOwner {
         self.commands
             .try_send(command)
             .map_err(|error| match error {
-                crossbeam_channel::TrySendError::Full(_) => "SHINKI_EMU_OWNER_QUEUE_FULL".into(),
+                crossbeam_channel::TrySendError::Full(command) => {
+                    tracing::warn!(
+                        event = "shinki.emu.owner.command_rejected",
+                        diagnostic_code = "SHINKI_EMU_OWNER_QUEUE_FULL",
+                        command = command.kind()
+                    );
+                    "SHINKI_EMU_OWNER_QUEUE_FULL".into()
+                }
                 crossbeam_channel::TrySendError::Disconnected(_) => {
                     "SHINKI_EMU_OWNER_DISCONNECTED".into()
                 }
             })
+    }
+
+    /// Closing must reach the owner even while a burst of commands is queued.
+    fn send_blocking(&self, command: Command) -> Result<(), String> {
+        match self
+            .commands
+            .send_timeout(command, Duration::from_millis(500))
+        {
+            Ok(()) => Ok(()),
+            Err(crossbeam_channel::SendTimeoutError::Timeout(command)) => {
+                tracing::warn!(
+                    event = "shinki.emu.owner.command_rejected",
+                    diagnostic_code = "SHINKI_EMU_OWNER_QUEUE_FULL",
+                    command = command.kind()
+                );
+                Err("SHINKI_EMU_OWNER_QUEUE_FULL".into())
+            }
+            Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => {
+                Err("SHINKI_EMU_OWNER_DISCONNECTED".into())
+            }
+        }
     }
 
     pub(super) fn shutdown(&mut self) -> Result<(), String> {
@@ -678,4 +784,8 @@ pub(super) fn collect_metadata(
 
 pub(super) type BackgroundSender = Sender<BackgroundEvent>;
 pub(super) type Commands = Receiver<Command>;
+
+#[cfg(test)]
+#[path = "owner/tests.rs"]
+mod tests;
 
