@@ -26,9 +26,23 @@ pub(super) struct HostPointer {
     position: Option<PhysicalPosition<f64>>,
     #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     inside_window: bool,
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+    pending_warp: Option<PendingWarp>,
     timer: slint::Timer,
     #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     after_event: slint::Timer,
+}
+
+/// Geometry of the most recent script-requested warp, kept until the OS reports
+/// where the cursor actually landed.
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+struct PendingWarp {
+    requested: PhysicalPosition<f64>,
+    logical: (Option<i32>, Option<i32>),
+    rect: [f64; 4],
+    stage: [f64; 2],
+    scale: f64,
+    at: Instant,
 }
 
 struct PointerVisibility {
@@ -111,6 +125,8 @@ impl HostPointer {
             position: None,
             #[cfg(not(any(target_os = "android", target_env = "ohos")))]
             inside_window: false,
+            #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+            pending_warp: None,
             timer: slint::Timer::default(),
             #[cfg(not(any(target_os = "android", target_env = "ohos")))]
             after_event: slint::Timer::default(),
@@ -185,16 +201,41 @@ impl HostPointer {
                         warn_ignored("pointer_position", "Wayland requires a locked pointer");
                         return Ok(None);
                     }
+                    let scale_factor = native.scale_factor();
                     let position =
-                        match map_position(x, y, current, rect, stage, native.scale_factor()) {
+                        match map_position(x, y, current, rect, stage, scale_factor) {
                             Ok(position) => position,
                             Err(reason) => {
                                 warn_ignored("pointer_position", reason);
                                 return Ok(None);
                             }
                         };
+                    tracing::debug!(
+                        event = "shinki.emu.host.pointer_position",
+                        logical_x = ?x,
+                        logical_y = ?y,
+                        viewport_x = rect[0],
+                        viewport_y = rect[1],
+                        viewport_width = rect[2],
+                        viewport_height = rect[3],
+                        stage_width = stage[0],
+                        stage_height = stage[1],
+                        scale = scale_factor,
+                        physical_x = position.x,
+                        physical_y = position.y,
+                    );
                     match native.set_cursor_position(position) {
-                        Ok(()) => Ok(Some(position)),
+                        Ok(()) => {
+                            pointer.borrow_mut().pending_warp = Some(PendingWarp {
+                                requested: position,
+                                logical: (x, y),
+                                rect,
+                                stage,
+                                scale: scale_factor,
+                                at: Instant::now(),
+                            });
+                            Ok(Some(position))
+                        }
                         Err(error @ (ExternalError::NotSupported(_) | ExternalError::Ignored)) => {
                             warn_ignored("pointer_position", &error.to_string());
                             Ok(None)
@@ -259,6 +300,38 @@ impl HostPointer {
                     state.position = Some(*position);
                     state.inside_window = true;
                     state.visibility.activity(Instant::now());
+                    // The OS reports the pointer after a warp. Convert it back to
+                    // stage coordinates and compare; a mismatch reveals a host
+                    // mapping error rather than a core coordinate error.
+                    if let Some(warp) = state.pending_warp.take() {
+                        let now = Instant::now();
+                        if now.duration_since(warp.at) < Duration::from_secs(1)
+                            && warp.rect[2] > 0.0
+                            && warp.rect[3] > 0.0
+                            && warp.stage[0] > 0.0
+                            && warp.stage[1] > 0.0
+                            && warp.scale > 0.0
+                        {
+                            // Back to stage coordinates, the space the game uses.
+                            let landed_stage_x = (position.x / warp.scale - warp.rect[0])
+                                / warp.rect[2]
+                                * warp.stage[0];
+                            let landed_stage_y = (position.y / warp.scale - warp.rect[1])
+                                / warp.rect[3]
+                                * warp.stage[1];
+                            tracing::debug!(
+                                event = "shinki.emu.host.pointer_landed",
+                                requested_stage_x = ?warp.logical.0,
+                                requested_stage_y = ?warp.logical.1,
+                                landed_stage_x = landed_stage_x as i32,
+                                landed_stage_y = landed_stage_y as i32,
+                                requested_x = warp.requested.x,
+                                requested_y = warp.requested.y,
+                                landed_x = position.x,
+                                landed_y = position.y,
+                            );
+                        }
+                    }
                 }
                 WindowEvent::MouseInput { .. } => {
                     state.visibility.activity(Instant::now());

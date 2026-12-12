@@ -536,6 +536,104 @@ mod tests {
         bridge.close();
     }
 
+    /// Cursor warps must not cost the script a UI round trip: the game's
+    /// cursor-follow animation sends one per frame, and waiting for the UI
+    /// thread to apply each step is what made the glide stutter.
+    #[test]
+    fn cursor_requests_are_acknowledged_without_waiting_for_the_ui_thread() {
+        let (sender, wakes) = mpsc::channel();
+        let wake: HostWake = Arc::new(move || {
+            let _ = sender.send(());
+        });
+        let bridge = WindowBridge::new(1, ModalBridge::new(1, wake.clone()).unwrap(), wake);
+        let pointer = |flags: u32, x: i32, y: i32, id: u64| {
+            let mut request = raw(abi::WINDOW_POINTER);
+            request.flags = flags;
+            request.x = x;
+            request.y = y;
+            request.request_id = id;
+            request
+        };
+
+        // A visibility request, then three animation steps, all with no UI
+        // consumer in between.
+        assert_eq!(
+            call(
+                &bridge,
+                &pointer(abi::POINTER_SET_VISIBILITY, 0, 0, 1)
+            )
+            .0,
+            abi::OK
+        );
+        for (index, (x, y)) in [(10, 20), (30, 40), (50, 60)].into_iter().enumerate() {
+            assert_eq!(
+                call(
+                    &bridge,
+                    &pointer(abi::POINTER_SET_X | abi::POINTER_SET_Y, x, y, index as u64 + 2)
+                )
+                .0,
+                abi::OK,
+                "a cursor warp must return without waiting for the host"
+            );
+        }
+
+        let delivered = std::iter::from_fn(|| bridge.take()).collect::<Vec<_>>();
+        assert_eq!(delivered.len(), 1, "cursor requests coalesce into one");
+        match &delivered[0].command {
+            WindowCommand::Pointer(request) => {
+                assert_eq!(
+                    (request.logical_x, request.logical_y),
+                    (Some(50), Some(60)),
+                    "the newest position wins"
+                );
+                assert_eq!(
+                    request.visible,
+                    Some(false),
+                    "the earlier visibility request must not be dropped"
+                );
+            }
+            other => panic!("expected a pointer command, got {other:?}"),
+        }
+        bridge.close();
+    }
+
+    /// A queued cursor request must survive a blocking command draining first.
+    #[test]
+    fn draining_a_blocking_command_keeps_the_queued_cursor_request() {
+        let (sender, wakes) = mpsc::channel();
+        let wake: HostWake = Arc::new(move || {
+            let _ = sender.send(());
+        });
+        let bridge = WindowBridge::new(1, ModalBridge::new(1, wake.clone()).unwrap(), wake);
+
+        let mut warp = raw(abi::WINDOW_POINTER);
+        warp.flags = abi::POINTER_SET_X | abi::POINTER_SET_Y;
+        warp.x = 120;
+        warp.y = 80;
+        warp.request_id = 1;
+        assert_eq!(call(&bridge, &warp).0, abi::OK);
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        let blocking_bridge = bridge.clone();
+        let worker = std::thread::spawn(move || {
+            let mut request = raw(abi::WINDOW_SIZE);
+            request.width = 320;
+            request.height = 240;
+            request.request_id = 2;
+            call(&blocking_bridge, &request).0
+        });
+        wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        let first = bridge.take().expect("the answerable command comes first");
+        assert!(matches!(first.command, WindowCommand::Size { .. }));
+        let second = bridge.take().expect("the cursor request must survive");
+        assert!(matches!(second.command, WindowCommand::Pointer(_)));
+
+        bridge.respond(&first, Ok(WindowOutcome::default())).unwrap();
+        assert_eq!(worker.join().unwrap(), abi::OK);
+        bridge.close();
+    }
+
     #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     #[test]
     fn wayland_only_ignores_actions_the_compositor_does_not_allow() {

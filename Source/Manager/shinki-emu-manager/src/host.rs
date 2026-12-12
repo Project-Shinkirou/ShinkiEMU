@@ -848,8 +848,20 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                 let request = controller.borrow_mut().take_window_request();
                 if let Some(request) = request {
                     needs_redraw = true;
+                    // Cursor requests were already acknowledged when they were
+                    // enqueued; only the newest one is delivered here, so there
+                    // is nothing left to answer.
+                    let acknowledged = matches!(
+                        request.command,
+                        crate::window_service::WindowCommand::Pointer(_)
+                    );
                     let result = window_commands::execute(&window, &pointer, &request.command);
-                    if let Err(error) = controller.borrow_mut().respond_window(&request, result) {
+                    if acknowledged {
+                        if let Err(error) = result {
+                            report_error(&window, &error);
+                        }
+                    } else if let Err(error) = controller.borrow_mut().respond_window(&request, result)
+                    {
                         report_error(&window, &error);
                     }
                 }

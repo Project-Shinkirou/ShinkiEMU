@@ -51,6 +51,16 @@ struct Shared {
     context: AtomicU64,
     closed: AtomicBool,
     pending: Mutex<Option<Pending>>,
+    /// Newest cursor request waiting for the UI thread.
+    ///
+    /// Cursor warps are the only window command a script issues every frame:
+    /// the game's cursor-follow animation sends `[mouse]` once per step. Waiting
+    /// for the UI thread to apply each one stretched a 60 ms glide into half a
+    /// second of stutter, so a cursor request is acknowledged at once and its
+    /// properties are merged into a single slot. Nothing is lost: a newer
+    /// position supersedes an older one, while visibility and auto-hide are
+    /// kept until the host applies them.
+    pointer: Mutex<Option<WindowPresentation>>,
     changed: Condvar,
     modal: ModalBridge,
     wake: HostWake,
@@ -64,6 +74,7 @@ impl WindowBridge {
             context: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             pending: Mutex::new(None),
+            pointer: Mutex::new(None),
             changed: Condvar::new(),
             modal,
             wake,
@@ -77,13 +88,18 @@ impl WindowBridge {
         }
     }
     pub fn take(&self) -> Option<WindowPresentation> {
-        let mut state = self.0.pending.lock();
-        let pending = state.as_mut()?;
-        if pending.taken {
-            return None;
+        {
+            let mut state = self.0.pending.lock();
+            if let Some(pending) = state.as_mut()
+                && !pending.taken
+            {
+                pending.taken = true;
+                return Some(pending.value.clone());
+            }
         }
-        pending.taken = true;
-        Some(pending.value.clone())
+        // A queued cursor request never blocks its caller, so it can wait for
+        // the next tick without being dropped here.
+        self.0.pointer.lock().take()
     }
     pub fn respond(
         &self,
@@ -107,6 +123,7 @@ impl WindowBridge {
         self.0.closed.store(true, Ordering::Release);
         self.0.modal.cancel_pending();
         self.0.pending.lock().take();
+        self.0.pointer.lock().take();
         self.0.changed.notify_all();
     }
 }
@@ -121,6 +138,8 @@ unsafe extern "C" fn invalidate(context: *mut c_void, epoch: u64, next: u64) {
         }
         state.context.store(next, Ordering::Release);
         state.pending.lock().take();
+        // The queued cursor request belongs to the previous context epoch.
+        state.pointer.lock().take();
         state.changed.notify_all();
         state.modal.invalidate_pending();
     }));
@@ -310,6 +329,32 @@ unsafe fn execute(
     if stale() {
         return Err((abi::CANCELLED, "SHINKI_EMU_WINDOW_CANCELLED"));
     }
+    if let WindowCommand::Pointer(request) = command {
+        // Answer at once: the caller is the script thread, and a per-frame
+        // round trip is what made the cursor-follow animation stutter. The
+        // newest position wins, but properties are merged rather than
+        // replaced so a visibility or auto-hide request queued just before a
+        // move still reaches the host.
+        drop(pending);
+        let mut slot = state.pointer.lock();
+        let mut merged = match slot.take() {
+            Some(WindowPresentation {
+                command: WindowCommand::Pointer(previous),
+                ..
+            }) => previous,
+            _ => FamilyPointerRequest::default(),
+        };
+        merged.merge(request);
+        *slot = Some(WindowPresentation {
+            session_epoch: raw.session_epoch,
+            context_epoch: raw.context_epoch,
+            request_id: raw.request_id,
+            command: WindowCommand::Pointer(merged),
+        });
+        drop(slot);
+        (state.wake)();
+        return Ok(());
+    }
     if pending.is_some() {
         return Err((abi::CAPACITY, "SHINKI_EMU_WINDOW_BUSY"));
     }
@@ -350,4 +395,3 @@ unsafe fn execute(
         state.changed.wait(&mut pending);
     }
 }
-
