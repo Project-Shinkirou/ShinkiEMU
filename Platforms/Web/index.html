@@ -37,6 +37,23 @@
     button {
       cursor: pointer;
     }
+    #about {
+      position: fixed;
+      right: 12px;
+      bottom: 6px;
+      font: 12px system-ui;
+      color: #54678a;
+      background: #f2f5fd;
+      padding: 3px 9px;
+      border-radius: 12px;
+    }
+    #about a {
+      color: inherit;
+    }
+    body:has(#stage:not([hidden])) #about,
+    body:has(#status:not(:empty)) #about {
+      display: none;
+    }
   </style>
   <canvas id="canvas" tabindex="0"></canvas>
   <div id="stage" hidden>
@@ -49,9 +66,8 @@
   <input type="file" webkitdirectory multiple hidden id="folder" />
   <dialog id="options">
     <form method="dialog">
-      <h2>BGI / Ethornell</h2>
-      <label><input id="gbk" type="checkbox" />GBK</label>
-      <label><input id="silent" type="checkbox" />静音 / Silent</label>
+      <h2 id="core-name"></h2>
+      <div id="fields"></div>
       <input type="file" id="font" accept=".ttf,.otf,.ttc" />
       <button id="export" type="button">导出存档 / Export</button>
       <button>OK</button>
@@ -65,5 +81,16 @@
       <menu id="prompt-buttons"></menu>
     </form>
   </dialog>
+  <footer id="about">
+    Web · ABI 4 ·
+    <a
+      target="_blank"
+      rel="noopener"
+      href="https://github.com/Project-Shinkirou/ShinkiEMU/tree/codex/experimental-wasm/Platforms/Web"
+      >Source</a
+    >
+    · <a href="LICENSE-GPL-3.0" target="_blank" rel="noopener">GPL-3.0</a> ·
+    <a id="help" href="#help">?</a>
+  </footer>
   <script type="module" src="manager.js"></script>
 </html>

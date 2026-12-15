@@ -7756,12 +7756,12 @@ dependencies = [
 [[package]]
 name = "shinki-emu-abi"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=b28177811fd979b77ca0d993eae3d2dd93b4de92#b28177811fd979b77ca0d993eae3d2dd93b4de92"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf#58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf"
 
 [[package]]
 name = "shinki-emu-build"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=b28177811fd979b77ca0d993eae3d2dd93b4de92#b28177811fd979b77ca0d993eae3d2dd93b4de92"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf#58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf"
 dependencies = [
  "anyhow",
  "cc",
@@ -8169,7 +8169,7 @@ dependencies = [
 [[package]]
 name = "shinki-emu-sdk"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=b28177811fd979b77ca0d993eae3d2dd93b4de92#b28177811fd979b77ca0d993eae3d2dd93b4de92"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf#58ad6ac36a4fbfc659af6ddcc3b83c28ed3ffcbf"
 dependencies = [
  "cc",
  "pollster 1.0.1",
@@ -8238,6 +8238,7 @@ dependencies = [
  "shinki-emu-build",
  "shinki-emu-sdk",
  "tempfile",
+ "wasm-bindgen",
 ]
 
 [[package]]

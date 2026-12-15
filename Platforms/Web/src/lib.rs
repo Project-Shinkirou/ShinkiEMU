@@ -8,6 +8,13 @@ use slint::ComponentHandle;
 const TARGET: &str = "wasm32-unknown-unknown";
 use ui::*;
 use wasm_bindgen::prelude::*;
+thread_local! {static NAV:std::cell::RefCell<LibraryController>=Default::default();}
+fn navigate(action: impl FnOnce(&mut LibraryController) -> Result<(), String>) {
+    match NAV.with_borrow_mut(action) {
+        Ok(()) => shinki("draw", ""),
+        Err(e) => shinki("error", &e),
+    }
+}
 thread_local! {static WINDOW: std::cell::OnceCell<SlintManagerAdapter> = const { std::cell::OnceCell::new() };}
 #[wasm_bindgen]
 extern "C" {
@@ -37,23 +44,33 @@ pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
     let l = window.global::<Library>();
     l.on_add_directory(|| shinki("add", ""));
     l.on_prepare(|| shinki("add", ""));
-    l.on_select(|id| shinki("select", &id));
+    l.on_select(|id| {
+        navigate(|c| {
+            c.select(&id);
+            Ok(())
+        })
+    });
     l.on_launch(|id| shinki("play", &id));
     l.on_remove(|id| shinki("remove", &id));
-    l.on_search(|q| shinki("search", &q));
-    l.on_set_sort(|q| shinki("sort", &q));
-    l.on_set_engine_filter(|id| shinki("filter:engine", &id));
-    l.on_set_play_status_filter(|id| shinki("filter:play_status", &id));
-    l.on_set_compat_filter(|id| shinki("filter:compat", &id));
-    l.on_set_metadata_filter(|id| shinki("filter:metadata", &id));
-    l.on_set_playability_filter(|id| shinki("filter:playability", &id));
-    l.on_reset_filters(|| shinki("reset", ""));
+    l.on_search(|q| navigate(|c| c.search(&q)));
+    l.on_set_sort(|q| navigate(|c| c.set_library_sort(&q)));
+    l.on_set_engine_filter(|v| navigate(|c| c.set_engine_filter(&v)));
+    l.on_set_play_status_filter(|v| navigate(|c| c.set_play_status_filter(&v)));
+    l.on_set_compat_filter(|v| navigate(|c| c.set_compatibility_filter(&v)));
+    l.on_set_metadata_filter(|v| navigate(|c| c.set_metadata_filter(&v)));
+    l.on_set_playability_filter(|v| navigate(|c| c.set_playability_filter(&v)));
+    l.on_reset_filters(|| navigate(LibraryController::reset_library_filters));
     l.on_open_game_settings(|id| shinki("options", &id));
     let c = window.global::<Cores>();
     c.set_online_downloads(true);
     c.on_refresh_sources(|| shinki("refresh", ""));
-    c.on_install_online(|_, origin| shinki("install", &origin));
-    c.on_uninstall(|_| shinki("uninstall", ""));
+    c.on_install_online(|id, origin| {
+        shinki(
+            "install",
+            &serde_json::json!([id.as_str(), origin.as_str()]).to_string(),
+        )
+    });
+    c.on_uninstall(|id| shinki("uninstall", &id));
     c.on_add_source(|s| shinki("source", &s));
     c.on_remove_source(|s| shinki("forget", &s));
     c.on_toggle_source(|s, b| shinki(if b { "enable" } else { "disable" }, &s));
@@ -77,7 +94,8 @@ pub fn repository_index(bytes: &[u8]) -> Result<String, JsValue> {
 pub fn repository_entry(bytes: &[u8]) -> Result<String, JsValue> {
     let catalog = parse_core_repository(bytes).map_err(|e| e.to_string())?;
     let entries = latest_releases(&catalog.entries, TARGET);
-    serde_json::to_string(&entries.get("ethornell-rs")).map_err(|e| e.to_string().into())
+    serde_json::to_string(&entries.into_values().collect::<Vec<_>>())
+        .map_err(|e| e.to_string().into())
 }
 #[wasm_bindgen]
 pub fn source_url(url: &str) -> Result<String, JsValue> {
@@ -100,21 +118,34 @@ pub fn newer(left: &str, right: &str) -> Result<bool, JsValue> {
     )
     .is_gt())
 }
-fn candidate(hits: &[EngineDetection], core: Option<&RuntimeRelease>) -> Option<Candidate> {
-    let runtime = &core?.runtime;
-    choices(runtime.implementations.iter().map(|i| (runtime, i)), hits)
-        .into_iter()
-        .next()
+fn candidate(hits: &[EngineDetection], installed: &[RuntimeRelease]) -> Option<Candidate> {
+    choices(
+        installed
+            .iter()
+            .flat_map(|e| e.runtime.implementations.iter().map(|i| (&e.runtime, i))),
+        hits,
+    )
+    .into_iter()
+    .next()
 }
 #[wasm_bindgen]
-pub fn runnable(hits: &str, entry: &str) -> bool {
-    let Ok(hits) = serde_json::from_str::<Vec<EngineDetection>>(hits) else {
-        return false;
-    };
-    let Ok(entry) = serde_json::from_str::<Value>(entry) else {
-        return false;
-    };
-    candidate(&hits, release(&entry).as_ref()).is_some()
+pub fn resolve_core(hits: &str, entries: &str) -> Option<String> {
+    let hits = serde_json::from_str::<Vec<EngineDetection>>(hits).ok()?;
+    let installed = serde_json::from_str::<Vec<Value>>(entries)
+        .ok()?
+        .iter()
+        .filter_map(release)
+        .collect::<Vec<_>>();
+    let selected = candidate(&hits, &installed)?;
+    installed
+        .iter()
+        .find(|e| {
+            e.runtime
+                .implementations
+                .iter()
+                .any(|i| i.plugin_id == selected.plugin_id)
+        })
+        .map(|e| e.plugin_id.clone())
 }
 #[wasm_bindgen]
 pub fn render(json: &str) -> Result<(), JsValue> {
@@ -134,21 +165,19 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             reduce_motion: a.reduce_motion,
             cover_badges: a.cover_badges,
         };
-        let installed = release(&v["installed"]);
+        let installed = v["installed"]
+            .as_array()
+            .ok_or("invalid inventory")?
+            .iter()
+            .filter_map(release)
+            .collect::<Vec<_>>();
         let library = &mut model.library;
-        library.sort = string(&v, "sort");
-        library.query = string(&v, "query");
-        library.selected_id = string(&v, "selected");
+        let nav = NAV.with_borrow(Clone::clone);
+        library.sort = nav.library_sort.clone();
+        library.query = nav.search_query.clone();
+        library.selected_id = nav.selected_case_id.clone().unwrap_or_default();
         let terms = parse_search_terms(&library.query);
-        let f = &v["filters"];
-        let get = |name: &str| f[name].as_str().unwrap_or("all");
-        let filters = shinki_emu_manager_domain::Filters {
-            engine: f["engine"].as_str().unwrap_or_default(),
-            compatibility: get("compat"),
-            play_status: get("play_status"),
-            metadata: get("metadata"),
-            playability: get("playability"),
-        };
+        let filters = nav.filters();
         library.active_filter_count = filters.count();
         library.compat_filter = filters.compatibility.into();
         library.engine_filter = filters.engine.into();
@@ -160,7 +189,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             library.total_count += 1;
             let hits = serde_json::from_value::<Vec<EngineDetection>>(game["hits"].clone())
                 .unwrap_or_default();
-            let selected = candidate(&hits, installed.as_ref());
+            let selected = candidate(&hits, &installed);
             let family = selected
                 .as_ref()
                 .map(|c| c.family_id.as_str())
@@ -253,7 +282,12 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             let id = string(s, "id");
             let official = s["official"] == true;
             let enabled = s["enabled"] == true;
-            let available = release(&s["entry"]);
+            let available: Vec<_> = s["entries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(release)
+                .collect();
             cores.sources.push(CoreSourceViewModel {
                 id: id.clone(),
                 url: string(s, "url"),
@@ -262,46 +296,63 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                 enabled,
                 status: string(s, "status"),
                 error: string(s, "error"),
-                core_count: i32::from(available.is_some()),
+                core_count: available.len() as i32,
                 ..Default::default()
             });
-            let active = installed.as_ref().filter(|_| v["origin"] == id);
-            let next = available.as_ref().filter(|_| enabled);
-            let Some(row) = active.or(next) else { continue };
-            let Some(implementation) = row.runtime.implementations.first() else {
-                continue;
-            };
-            let family = &implementation.family_id;
-            let update = next.filter(|n| active.is_some() && order_releases(n, row).is_gt());
-            cores.updates_available += i32::from(update.is_some());
-            cores.items.push(CoreViewModel {
-                id: row.plugin_id.clone(),
-                name: row.runtime.display_name.clone(),
-                engine: engine_families::label(family).unwrap_or_default().into(),
-                engine_id: family.clone(),
-                engine_ids: vec![family.clone()],
-                version: core_card_version(&row.version, row.identity.as_ref()),
-                state: if active.is_some() {
-                    "installed"
-                } else {
-                    "available"
-                }
-                .into(),
-                origin_id: id,
-                origin_label: string(s, "name"),
-                origin_kind: if official { "official" } else { "third-party" }.into(),
-                removable: active.is_some(),
-                replace_action: active.is_none() && installed.is_some(),
-                update_version: update.map(|n| n.version.clone()).unwrap_or_default(),
-                download: CoreDownloadViewModel {
-                    phase: string(s, "phase"),
+            let ids = available
+                .iter()
+                .chain(
+                    installed
+                        .iter()
+                        .filter(|r| v["origins"][&r.plugin_id] == id),
+                )
+                .map(|r| r.plugin_id.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            for plugin in ids {
+                let current = installed.iter().find(|r| r.plugin_id == plugin);
+                let active = current.filter(|_| v["origins"][plugin] == id);
+                let next = available.iter().find(|r| enabled && r.plugin_id == plugin);
+                let Some(row) = active.or(next) else { continue };
+                let Some(implementation) = row.runtime.implementations.first() else {
+                    continue;
+                };
+                let family = &implementation.family_id;
+                let update = next.filter(|n| active.is_some() && order_releases(n, row).is_gt());
+                cores.updates_available += i32::from(update.is_some());
+                cores.items.push(CoreViewModel {
+                    id: row.plugin_id.clone(),
+                    name: row.runtime.display_name.clone(),
+                    engine: engine_families::label(family).unwrap_or_default().into(),
+                    engine_id: family.clone(),
+                    engine_ids: vec![family.clone()],
+                    version: core_card_version(&row.version, row.identity.as_ref()),
+                    state: if active.is_some() {
+                        "installed"
+                    } else {
+                        "available"
+                    }
+                    .into(),
+                    origin_id: id.clone(),
+                    origin_label: string(s, "name"),
+                    origin_kind: if official { "official" } else { "third-party" }.into(),
+                    removable: active.is_some(),
+                    replace_action: active.is_none() && current.is_some(),
+                    update_version: update.map(|n| n.version.clone()).unwrap_or_default(),
+                    download: CoreDownloadViewModel {
+                        phase: if s["loading"] == plugin {
+                            "downloading".into()
+                        } else {
+                            String::new()
+                        },
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
-                ..Default::default()
-            });
+                });
+            }
         }
         cores.update_all_count = cores.updates_available;
-        if library.selected_id.is_empty() {
+        if model.selection.game.id.is_empty() {
+            NAV.with_borrow_mut(|n| n.select(""));
             w.global::<Library>().set_detail_open(false)
         }
         adapter.apply(&model);

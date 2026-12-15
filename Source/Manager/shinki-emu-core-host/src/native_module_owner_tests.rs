@@ -286,11 +286,8 @@ fn pause_requires_opt_in_and_never_falls_back_to_control() {
             supported
         );
         let mut session = plugin.open(request()).unwrap();
-        for command in [
-            shinki_emu_abi::CONTROL_PAUSE,
-            shinki_emu_abi::CONTROL_RESUME,
-        ] {
-            assert_eq!(session.control(command).is_ok(), supported);
+        for paused in [true,false] {
+            assert_eq!(session.set_paused(paused).is_ok(), supported);
         }
         let calls = calls.lock();
         assert!(!calls.iter().any(|call| call.name == "control"));

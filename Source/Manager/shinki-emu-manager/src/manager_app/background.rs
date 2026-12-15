@@ -449,7 +449,7 @@ impl ShinkiEmuManagerController {
             self.saf_paths.insert(game.game_id.clone(), path);
         }
         self.set_recognition(&game.game_id, Vec::new())?;
-        self.selected_case_id = Some(game.game_id);
+        self.navigation.selected_case_id = Some(game.game_id);
         self.model()
     }
 
@@ -1012,7 +1012,7 @@ impl ShinkiEmuManagerController {
         }
         if kind == ScanKind::Import && automatic.is_none() {
             if let Some(id) = imported.first() {
-                self.selected_case_id = Some(id.clone());
+                self.navigation.selected_case_id = Some(id.clone());
             }
             if imported.is_empty() && !incomplete {
                 if let Some(root) = report.unrecognized_root
@@ -1033,8 +1033,8 @@ impl ShinkiEmuManagerController {
         if update_missing {
             self.apply_missing_local_games(report.missing_local_games)?;
         }
-        if self.selected_case_id.is_none() && automatic.is_none() {
-            self.selected_case_id = self.first_visible_game()?;
+        if self.navigation.selected_case_id.is_none() && automatic.is_none() {
+            self.navigation.selected_case_id = self.first_visible_game()?;
         }
         if automatic.is_none() {
             self.last_scan = Some(ScanSummary { added, warnings, ..summary });

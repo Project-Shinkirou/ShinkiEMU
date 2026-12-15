@@ -10,6 +10,7 @@ with sync_playwright() as pw:
     )
     page = browser.new_page(locale="zh-CN")
     errors = []
+    page.on("dialog", lambda dialog: dialog.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
     page.goto("http://127.0.0.1:8092/")
@@ -19,9 +20,9 @@ with sync_playwright() as pw:
         const {mount,list,state} = await import('./storage.js')
         const {local,latest,install} = await import('./catalog.js')
         const source={id:local,url:local}
-        const entry=await latest(source)
+        const [entry]=await latest(source)
         const core=await install(source,entry)
-        if (entry.abi!=='shinki.emu.native.c.v3')throw Error('wrong ABI')
+        if (entry.abi!=='shinki.emu.native.c.v4')throw Error('wrong ABI')
         const module = await WebAssembly.compile(core.wasm)
         if(!WebAssembly.Module.exports(module).some(e=>e.name==='shinki_emu_query')) throw Error('missing query')
         const url=URL.createObjectURL(new Blob([core.glue],{type:'text/javascript'}))
@@ -29,10 +30,10 @@ with sync_playwright() as pw:
         URL.revokeObjectURL(url)
         const slot=api.__wbindgen_malloc(4,4)
         const memory=new DataView(api.memory.buffer)
-        if(api.shinki_emu_query(3,slot)!==0)throw Error('v3 query')
+        if(api.shinki_emu_query(4,slot)!==0)throw Error('v4 query')
         const table=memory.getUint32(slot,true)
-        if(!table||memory.getUint32(table+4,true)!==3)throw Error('v3 table')
-        if(api.shinki_emu_query(4,slot)!==1||memory.getUint32(slot,true)!==0)throw Error('unsupported version must return null')
+        if(!table||memory.getUint32(table+4,true)!==4)throw Error('v4 table')
+        if(api.shinki_emu_query(3,slot)!==1||memory.getUint32(slot,true)!==0)throw Error('unsupported version must return null')
         api.__wbindgen_free(slot,4,4)
         let rejected=false
         try { await install(source,{...entry,sha256:'0'.repeat(64)}) }
@@ -70,7 +71,7 @@ with sync_playwright() as pw:
     page.wait_for_function(
         """async () => {
         const {state}=await import('./storage.js')
-        return (await state('sources'))?.some(row=>row.entry)
+        return (await state('sources'))?.some(row=>row.entries?.length)
     }"""
     )
     page.wait_for_timeout(1800)
@@ -78,21 +79,23 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1250)
     page.mouse.click(225, 235)
     page.wait_for_timeout(1250)
-    with page.expect_response("**/ethornell-web.zip", timeout=8000):
+    with page.expect_response("**/*-web.zip", timeout=8000):
         page.mouse.click(1198, 113)
     page.wait_for_timeout(1300)
     assert page.evaluate(
-        "async()=>!!await (await import('./storage.js')).state('core')"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
     page.route("**/v2/**", lambda route: route.abort())
     page.reload()
     page.wait_for_function("document.querySelector('#status').textContent === ''")
     assert page.evaluate(
-        "async()=>!!await (await import('./storage.js')).state('core')"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
     page.evaluate("shinki('uninstall','ethornell-rs')")
     page.wait_for_timeout(300)
-    assert page.evaluate("async()=>!await (await import('./storage.js')).state('core')")
+    assert page.evaluate(
+        "async()=>!(await (await import('./storage.js')).state('cores-v4'))?.length"
+    )
     assert not errors, errors
     print(
         "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen and uninstall passed"

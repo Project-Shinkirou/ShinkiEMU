@@ -502,7 +502,7 @@ fn execute(
     let mut report = RunReport {
         schema: "shinki.emu.headless_run.v1",
         core: args.core.clone(),
-        abi: "shinki.emu.native.c.v3",
+        abi: "shinki.emu.native.c.v4",
         clock: "60hz_host_observation_native_owned_game_time",
         audio_device: args.audio_device.clone().unwrap_or_else(|| "native".into()),
         presented_samples: ticks,

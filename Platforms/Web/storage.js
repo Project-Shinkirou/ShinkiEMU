@@ -26,7 +26,7 @@ export async function list(dir, prefix = '') {
   }
   return entries
 }
-export async function mount(game, entries) {
+export async function mount(game, entries, userFiles = []) {
   const key = 'writes:' + game.id
   const log = (await state(key)) ?? {}
   const index = new Map(entries.map((e) => [e.path.toLowerCase(), e]))
@@ -34,7 +34,14 @@ export async function mount(game, entries) {
     bases = new Map()
   // Seed the upstream hosted user tree with its existing aliases and previous writes.
   for (const { path, file } of entries) {
-    if (/^(userdata\/|bgi\.gdb$)/i.test(path) || Object.hasOwn(log, path)) {
+    if (
+      userFiles.some((prefix) =>
+        prefix.endsWith('/')
+          ? path.toLowerCase().startsWith(prefix.toLowerCase())
+          : path.toLowerCase() === prefix.toLowerCase(),
+      ) ||
+      Object.hasOwn(log, path)
+    ) {
       if (file.size > 64 * 1024 * 1024)
         throw Error('User file exceeds the core limit: ' + path)
       const bytes = new Uint8Array(await file.arrayBuffer())

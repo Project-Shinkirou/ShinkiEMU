@@ -197,8 +197,8 @@ impl ShinkiEmuManagerController {
             .exclude_game(game_id)
             .map_err(|error| error.to_string())?;
         self.auto_link_queue.retain(|id| id != game_id);
-        if self.selected_case_id.as_deref() == Some(game_id) {
-            self.selected_case_id = None;
+        if self.navigation.selected_case_id.as_deref() == Some(game_id) {
+            self.navigation.selected_case_id = None;
         }
         if self.patch_game_id.as_deref() == Some(game_id) && !self.patch_busy() {
             self.patch_game_id = None;
@@ -263,11 +263,11 @@ impl ShinkiEmuManagerController {
             self.clear_probe_state(id)?;
         }
         if self
-            .selected_case_id
+            .navigation.selected_case_id
             .as_ref()
             .is_some_and(|id| missing.contains(id))
         {
-            self.selected_case_id = None;
+            self.navigation.selected_case_id = None;
         }
         if self
             .patch_game_id
@@ -397,6 +397,7 @@ impl ShinkiEmuManagerController {
             &data_dir,
         );
         let mut controller = Self {
+            navigation: Default::default(),
             library,
             self_update,
             core_sources,
@@ -411,8 +412,6 @@ impl ShinkiEmuManagerController {
             config_path_error: None,
             probe_choices: BTreeMap::new(),
             missing_local_games: BTreeSet::new(),
-            selected_case_id: None,
-            search_query: String::new(),
             diagnostic: String::new(),
             retired_diagnostic: None,
             diagnostic_severity: "info",
@@ -432,12 +431,6 @@ impl ShinkiEmuManagerController {
             deferred_game_launch: None,
             host_wake: None,
             physical_keys: Vec::new(),
-            library_sort: "title".into(),
-            compatibility_filter: "all".into(),
-            engine_filter: String::new(),
-            playability_filter: "all".into(),
-            metadata_filter: "all".into(),
-            play_status_filter: "all".into(),
             metadata_catalog,
             metadata_sync: metadata_sync::SyncState {
                 record: metadata_sync_record,
@@ -525,7 +518,7 @@ impl ShinkiEmuManagerController {
             last_excluded: None,
             key_capture: None,
         };
-        controller.selected_case_id = controller.first_visible_game()?;
+        controller.navigation.selected_case_id = controller.first_visible_game()?;
         controller.restore_recognition()?;
         Ok(controller)
     }
@@ -538,7 +531,7 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn selected_game(&self) -> Result<GameRecord, String> {
-        self.selected_case_id
+        self.navigation.selected_case_id
             .as_deref()
             .ok_or_else(|| "SHINKI_EMU_CASE_SELECTION_MISSING".to_owned())
             .and_then(|id| self.game(id))

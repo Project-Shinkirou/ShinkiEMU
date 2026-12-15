@@ -680,7 +680,7 @@ mod tests {
         fs::create_dir_all(release.parent().unwrap()).unwrap();
         let repository = "https://github.com/Project-Shinkirou/demo";
         let row = json!({
-            "plugin_id":"demo.fvp", "version":"1.0.0", "abi":"shinki.emu.native.c.v3",
+            "plugin_id":"demo.fvp", "version":"1.0.0", "abi":"shinki.emu.native.c.v4",
             "platform":"windows-x86_64", "url":format!("{repository}/releases/download/1.0.0/demo.zip"),
             "size":1, "sha256":"a".repeat(64), "license":"MIT", "release_tag":"1.0.0", "repo":repository,
             "runtime":{"display_name":"Demo", "target":"x86_64-pc-windows-msvc", "android_context":"optional",
@@ -760,7 +760,7 @@ mod tests {
             display_name: "RFVP".into(),
             family_name: "FVP".into(),
             version: "0.1.0-beta.1".into(),
-            abi: "shinki.emu.native.c.v3".into(),
+            abi: "shinki.emu.native.c.v4".into(),
             platform: "windows-x86_64".into(),
             url: format!("{LEGACY_CORE_RELEASE_URL_PREFIX}core-rfvp-0.1.0-beta.1/core.zip"),
             sha256: digest(b"rfvp-old"),
@@ -800,7 +800,7 @@ mod tests {
             display_name: "Shinki Musica".into(),
             family_name: "Musica".into(),
             version: "0.9.0".into(),
-            abi: "shinki.emu.native.c.v3".into(),
+            abi: "shinki.emu.native.c.v4".into(),
             platform: "windows-x86_64".into(),
             url: "https://github.com/Project-Shinkirou/shinki-emu-musica/releases/download/0.9.0/core.zip".into(),
             sha256: digest(b"musica-new"),
@@ -934,7 +934,7 @@ mod tests {
             "display_name": "Unregistered",
             "family_name": "Minori",
             "version": "0.1.0-beta.3",
-            "abi": "shinki.emu.native.c.v3",
+            "abi": "shinki.emu.native.c.v4",
             "platform": "windows-x86_64",
             "url": format!("{LEGACY_CORE_RELEASE_URL_PREFIX}core-reminori-0.1.0-beta.3/core.zip"),
             "sha256": digest(b"unregistered"),

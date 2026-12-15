@@ -489,19 +489,7 @@ impl LoadedFamilyPlugin {
         selection: Option<CoreSelection<'_>>,
         setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
     ) -> Result<Self, FamilyLoadError> {
-        let mut table = std::ptr::null();
-        if unsafe { query(abi::ABI_VERSION, &mut table) } != abi::OK
-            || table.is_null()
-            || !table.is_aligned()
-        {
-            return Err(FamilyLoadError::AbiLayout);
-        }
-        // Read the prefix before copying the full table.
-        if !unsafe { (*table).header }.accepts::<abi::CoreApi>() {
-            return Err(FamilyLoadError::AbiLayout);
-        }
-        let mut api = unsafe { *table };
-        api.validate().map_err(|_| FamilyLoadError::AbiLayout)?;
+        let mut api=unsafe{abi::query_core(query)}.map_err(|_|FamilyLoadError::AbiLayout)?;
         if let Some(selection) = selection {
             api = unsafe { select_core_api(api, selection) }?;
         }
@@ -521,9 +509,27 @@ impl LoadedFamilyPlugin {
             error,
         )
         .map_err(FamilyLoadError::DescriptorError)?;
-        let (descriptor, configuration) =
+        let (mut descriptor, configuration) =
             unsafe { super::native_config::descriptor(descriptor.assume_init()) }
                 .map_err(FamilyLoadError::DescriptorError)?;
+        for (name, capability) in [
+            ("native_script_identity", shinki_emu_probe::family::FamilyCapability::NativeScriptIdentity),
+            ("configured_font_priority", shinki_emu_probe::family::FamilyCapability::ConfiguredFontPriority),
+            ("native_embedded_text", shinki_emu_probe::family::FamilyCapability::NativeEmbeddedText),
+            ("native_name_resources", shinki_emu_probe::family::FamilyCapability::NativeNameResources),
+            ("authored_gallery_clip", shinki_emu_probe::family::FamilyCapability::AuthoredGalleryClip),
+        ] {
+            let key = format!("shinki.emu.{}.{}",descriptor.family_id,name);
+            let mut raw = std::ptr::null();
+            let status = unsafe { api.extension.unwrap()(abi::Bytes::new(key.as_bytes()),1,&mut raw) };
+            if status == abi::UNSUPPORTED && raw.is_null() { continue; }
+            let header = raw.cast::<abi::Header>();
+            if status!=abi::OK || header.is_null() || !header.is_aligned()
+                || unsafe{(*header).version != 1 || (*header).size < size_of::<abi::Header>() as u32} {
+                return Err(FamilyLoadError::AbiLayout);
+            }
+            descriptor.capabilities.push(capability);
+        }
         let (path_rules, has_config_paths) = native_config::path_rules(&api, &configuration)?;
         let pointer_cancel = supports_pointer_cancel(&api)?;
         let resources = crate::native_module_owner::ModuleResources::discover(&api)
@@ -767,57 +773,32 @@ impl LoadedFamilyPlugin {
         crate::model::validate_game_path(&request.game_path)?;
         let resolved = resolve_config(&self.configuration, &request.configuration)?;
         let entries = super::native_config::entries(&resolved);
-        let raw = abi::OpenRequestDirectoriesV1 {
-            gpu: abi::OpenRequestGpuV1 {
-                text: abi::OpenRequestTextV1 {
-                    base: abi::OpenRequest {
-                        header: if self.directories.is_some() {
-                            abi::Header::of::<abi::OpenRequestDirectoriesV1>()
-                        } else if request.gpu_scene.is_some() {
-                            abi::Header::of::<abi::OpenRequestGpuV1>()
-                        } else {
-                            abi::Header::of::<abi::OpenRequestTextV1>()
-                        },
-                        game_path: abi::Bytes::new(request.game_path.as_bytes()),
-                        session_epoch: request.session_epoch,
-                        configuration: entries.as_ptr(),
-                        configuration_count: entries.len(),
-                        window: native_window(request.initial_window),
-                        host: request.host,
-                        module_owner: self
-                            .inner
-                            .resources
-                            .as_ref()
-                            .map_or(std::ptr::null_mut(), |resources| resources.handle()),
-                        render_extent: request.render_extent.map_or(
-                            abi::Extent::default(),
-                            |(width, height)| abi::Extent { width, height },
-                        ),
-                    },
-                    text_async: request
-                        .text_async
-                        .as_ref()
-                        .map_or(std::ptr::null(), |service| service),
-                },
-                gpu_scene: request
-                    .gpu_scene
-                    .as_ref()
-                    .map_or(std::ptr::null(), |service| {
-                        std::ptr::from_ref(service).cast()
-                    }),
-            },
-            cache_directory: self
-                .directories
-                .as_ref()
-                .map_or(abi::Bytes::EMPTY, |paths| {
-                    abi::Bytes::new(paths.cache.as_bytes())
-                }),
-            data_directory: self
-                .directories
-                .as_ref()
-                .map_or(abi::Bytes::EMPTY, |paths| {
-                    abi::Bytes::new(paths.data.as_bytes())
-                }),
+        let mut services = Vec::with_capacity(3);
+        if let Some(text) = request.text_async.as_ref() {
+            services.push(abi::ServiceEntry::new(abi::TEXT_ASYNC_SERVICE, 1, text));
+        }
+        if let Some(gpu) = request.gpu_scene.as_ref() {
+            services.push(abi::ServiceEntry::new(abi::GPU_SCENE_SERVICE, 1, gpu));
+        }
+        let directories = self.directories.as_ref().map(|paths| abi::HostDirectoriesV1 {
+            cache_directory: abi::Bytes::new(paths.cache.as_bytes()),
+            data_directory: abi::Bytes::new(paths.data.as_bytes()),
+        });
+        if let Some(dirs) = &directories {
+            services.push(abi::ServiceEntry::new(abi::DIRECTORIES_SERVICE, 1, dirs));
+        }
+        let raw = abi::OpenRequest {
+            header: abi::Header::of::<abi::OpenRequest>(),
+            game_path: abi::Bytes::new(request.game_path.as_bytes()),
+            session_epoch: request.session_epoch,
+            configuration: entries.as_ptr(),
+            configuration_count: entries.len(),
+            window: native_window(request.initial_window),
+            host: request.host,
+            module_owner: self.inner.resources.as_ref().map_or(std::ptr::null_mut(), |r| r.handle()),
+            render_extent: request.render_extent.map_or(abi::Extent::default(), |(width,height)| abi::Extent{width,height}),
+            services: services.as_ptr(),
+            service_count: services.len(),
         };
         let mut output = MaybeUninit::<abi::OpenResult>::zeroed();
         let mut error = abi::Error::default();
@@ -1130,14 +1111,14 @@ impl NativeSession {
         })?;
         Ok(state)
     }
+    pub fn set_paused(&mut self, paused: bool) -> FamilyResult<()> {
+        let set = self.inner.as_ref().and_then(|m| m.pause?.set_paused);
+        self.call("session_pause", |_, handle, error| match set {
+            Some(set) => unsafe { set(handle, u32::from(paused), error) },
+            None => abi::UNSUPPORTED,
+        })
+    }
     pub fn control(&mut self, control: u32) -> FamilyResult<()> {
-        if matches!(control, abi::CONTROL_PAUSE | abi::CONTROL_RESUME) {
-            let set = self.inner.as_ref().and_then(|m| m.pause?.set_paused);
-            return self.call("session_pause", |_, handle, error| match set {
-                Some(set) => unsafe { set(handle, u32::from(control == abi::CONTROL_PAUSE), error) },
-                None => abi::UNSUPPORTED,
-            });
-        }
         self.call("control", |api, handle, error| unsafe {
             api.control.unwrap()(handle, control, error)
         })

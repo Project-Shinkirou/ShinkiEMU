@@ -1,33 +1,188 @@
-// Only the checked wasm-bindgen glue is imported. No directory handles enter the worker.
-let init, CoreKitSession, createRenderer, renderAudio, setAudioSampleRate
-globalThis.ethornellSaveUserFile = (path, bytes) =>
-  postMessage({ type: 'persist', path, bytes: bytes.slice() })
-globalThis.ethornellRemoveUserFile = (path) =>
-  postMessage({ type: 'persist', path, bytes: null })
+// SPDX-License-Identifier: MPL-2.0
+// Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
+let adapter, module
 async function load(message) {
-  const url = URL.createObjectURL(
-    new Blob([message.glue], { type: 'text/javascript' }),
-  )
-  try {
-    ;({
-      default: init,
-      CoreKitSession,
-      createRenderer,
-      renderAudio,
-      setAudioSampleRate,
-    } = await import(url))
-  } finally {
-    URL.revokeObjectURL(url)
+  const loadModule = async (bytes) => {
+    const url = URL.createObjectURL(
+      new Blob([bytes], { type: 'text/javascript' }),
+    )
+    try {
+      return await import(url)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
   }
+  module = await loadModule(message.glue)
+  adapter = await loadModule(message.adapter)
   await start(message)
 }
-
 let capture = false
-globalThis.shinkiReadSurface = () => {
+const readSurface = () => {
   const copy = new OffscreenCanvas(canvas.width, canvas.height)
   const ctx = copy.getContext('2d')
   ctx.drawImage(canvas, 0, 0)
   return new Uint8Array(
     ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer,
   )
+}
+
+const files = [] // id -> File, the order handed to adapter
+const reader = new FileReaderSync()
+let engine = null
+let canvas = null
+
+let stopped = false
+
+// --- Functions the wasm module imports from the worker's global scope ----
+
+const readAt = (id, offset, out) => {
+  const file = files[id]
+  if (!file) throw new Error(`no file ${id}`)
+  const bytes = reader.readAsArrayBuffer(
+    file.slice(offset, offset + out.length),
+  )
+  out.set(new Uint8Array(bytes))
+  return bytes.byteLength
+}
+
+// --- Engine loop ----------------------------------------------------------
+
+const nextFrame = globalThis.requestAnimationFrame
+  ? (callback) => requestAnimationFrame(callback)
+  : (callback) => setTimeout(() => callback(performance.now()), 16)
+
+function report(error) {
+  stopped = true
+  engine?.free()
+  engine = null
+  postMessage({
+    type: 'error',
+    message: String(error && error.message ? error.message : error),
+  })
+}
+
+function drainEvents() {
+  for (;;) {
+    const event = engine.pollEvent()
+    if (!event) return
+    const { kind, requestId, code, text } = event
+    event.free()
+    if (kind === 5) {
+      postMessage({
+        type: 'dialog',
+        id: requestId,
+        payload: engine.requestPayload(requestId),
+      })
+    } else if (kind === 2) {
+      postMessage({ type: 'confirm', id: requestId, code, text })
+    } else if (kind === 3) {
+      stopped = true
+      engine?.free()
+      engine = null
+      postMessage({ type: 'closed' })
+    } else if (kind === 4) {
+      postMessage({ type: 'title', text })
+    } else {
+      console.info(`CoreKit: ${text}`)
+    }
+  }
+}
+
+function frame(now) {
+  if (stopped) return
+  try {
+    engine.step(now)
+    if (capture) {
+      capture = false
+      postMessage({ type: 'surface', size: engine.snapshot().byteLength })
+    }
+    drainEvents()
+  } catch (error) {
+    report(error)
+    return
+  }
+  nextFrame(frame)
+}
+
+function guarded(action) {
+  if (!engine || stopped) return
+  try {
+    action()
+    drainEvents()
+  } catch (error) {
+    report(error)
+  }
+}
+
+async function start(message) {
+  const exports = await module.default({ module_or_path: message.wasm })
+  if (typeof exports.shinki_emu_query !== 'function')
+    throw Error('Missing CoreKit ABI')
+  files.push(...message.files)
+  canvas = message.canvas
+  canvas.width = message.width
+  canvas.height = message.height
+  const write = (path, bytes) =>
+    postMessage({ type: 'persist', path, bytes: bytes.slice() })
+  const remove = (path) => postMessage({ type: 'persist', path, bytes: null })
+  engine = await adapter.open(module, exports.shinki_emu_query, {
+    ...message,
+    readAt,
+    write,
+    remove,
+    readSurface,
+  })
+  if (message.audioPort) {
+    // The AudioWorklet asks for frames; render and transfer them.
+    message.audioPort.onmessage = (event) => {
+      const chunk = new Float32Array(event.data * 2)
+      module.renderAudio?.(chunk)
+      message.audioPort.postMessage(chunk, [chunk.buffer])
+    }
+  }
+  drainEvents()
+  postMessage({ type: 'started' })
+  nextFrame(frame)
+}
+
+onmessage = (event) => {
+  const message = event.data
+  switch (message.type) {
+    case 'snapshot':
+      capture = true
+      break
+    case 'start':
+      load(message).catch(report)
+      break
+    case 'input':
+      guarded(() =>
+        engine.input(
+          message.kind,
+          message.x,
+          message.y,
+          message.code,
+          message.value,
+        ),
+      )
+      break
+    case 'resize':
+      guarded(() => {
+        canvas.width = message.width
+        canvas.height = message.height
+        engine.resize(message.width, message.height)
+      })
+      break
+    case 'pause':
+      guarded(() => engine.pause(message.mask))
+      break
+    case 'answer':
+      guarded(() => engine.completeRequest(message.id, message.result))
+      break
+    case 'dialog':
+      guarded(() => engine.completeDialog(message.id, message.response))
+      break
+    case 'close':
+      guarded(() => engine.requestClose())
+      break
+  }
 }

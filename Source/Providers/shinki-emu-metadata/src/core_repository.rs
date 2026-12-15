@@ -47,7 +47,7 @@ impl RuntimeRelease {
         self.runtime.validate()?;
         validate_core_version(&self.version, self.identity.as_ref())?;
         if !is_core_id(&self.plugin_id)
-            || self.abi != "shinki.emu.native.c.v3"
+            || !matches!(self.abi.as_str(),"shinki.emu.native.c.v3"|"shinki.emu.native.c.v4")
             || target_platform(&self.runtime.target) != Some(&self.platform)
             || self.runtime.target.contains("-ios")
             || self.runtime.target.ends_with("-ohos")

@@ -73,6 +73,11 @@ impl<T: DetectionTree> Scan<'_, T> {
         siglus: &SelectedRoot,
     ) -> ScanResult<()> {
         self.checkpoint()?;
+        if path == Path::new("tilefix.dat") && source.length == 12 && head.starts_with(b"TILE\x01") {
+            require(head.len()>=9 && [5,7].iter().all(|&i|(1..=256).contains(&u16::from_le_bytes([head[i],head[i+1]]))))?;
+            self.matched("tilefix","tilefix.v1")?;
+            return Ok(());
+        }
         if head.starts_with(b"MajiroArcV") {
             require(path.parent() == Some(Path::new("")) && extension(path, "arc"))?;
             require(crysirror::majiro_archive(head, source.length))?;

@@ -3,7 +3,6 @@ import {
   repository_entry,
   repository_index,
 } from './pkg/shinki_emu_manager_web.js'
-import { binding } from './binding.js'
 export const official = 'https://project-shinkirou.github.io/data/shinkiemu/v2/'
 export const local = new URL('./v2/', location.href).href
 export const sha = async (bytes) =>
@@ -62,23 +61,25 @@ export async function install(source, entry, signal) {
       !url.password &&
       (source.official
         ? url.href.startsWith(
-            'https://github.com/Project-Shinkirou/ethornell-rs/releases/download/',
+            entry.repo + '/releases/download/' + entry.release_tag + '/',
           )
         : url.origin === new URL(source.url).origin),
     'asset origin',
   )
   const bytes = await fetchBytes(url, entry, signal)
   const archive = new Package(new Uint8Array(bytes), JSON.stringify(entry))
-  let wasm, glue
+  let wasm, glue, adapter, spec
   try {
-    wasm = archive.take('shinki_emu_ethornell_web_bg.wasm')
-    glue = archive.take('shinki_emu_ethornell_web.js')
+    wasm = archive.take('shinki_emu_core.wasm')
+    glue = archive.take('bindings.js')
+    adapter = archive.take('adapter.js')
+    spec = JSON.parse(new TextDecoder().decode(archive.take('web.json')))
   } finally {
     archive.free()
   }
   check(
-    glue && (await sha(glue)) === binding && WebAssembly.validate(wasm),
+    glue && spec.plugin_id === entry.plugin_id && WebAssembly.validate(wasm),
     'module',
   )
-  return { wasm, glue, entry, source: source.id }
+  return { wasm, glue, adapter, spec, entry, source: source.id }
 }

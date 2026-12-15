@@ -22,20 +22,20 @@ pub(super) fn require_profile_capabilities(
     }
     let mut supported = 0;
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeScriptIdentity) {
-        supported |= shinki_emu_abi::CAP_NATIVE_SCRIPT_IDENTITY;
+        supported |= shinki_emu_patch::PROFILE_NATIVE_SCRIPT_IDENTITY;
     }
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::ConfiguredFontPriority)
     {
-        supported |= shinki_emu_abi::CAP_CONFIGURED_FONT_PRIORITY;
+        supported |= shinki_emu_patch::PROFILE_CONFIGURED_FONT_PRIORITY;
     }
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeEmbeddedText) {
-        supported |= shinki_emu_abi::CAP_NATIVE_EMBEDDED_TEXT;
+        supported |= shinki_emu_patch::PROFILE_NATIVE_EMBEDDED_TEXT;
     }
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::NativeNameResources) {
-        supported |= shinki_emu_abi::CAP_NATIVE_NAME_RESOURCES;
+        supported |= shinki_emu_patch::PROFILE_NATIVE_NAME_RESOURCES;
     }
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::AuthoredGalleryClip) {
-        supported |= shinki_emu_abi::CAP_AUTHORED_GALLERY_CLIP;
+        supported |= shinki_emu_patch::PROFILE_AUTHORED_GALLERY_CLIP;
     }
     if descriptor.plugin_id != profile.plugin_id || profile.required_capabilities & !supported != 0
     {

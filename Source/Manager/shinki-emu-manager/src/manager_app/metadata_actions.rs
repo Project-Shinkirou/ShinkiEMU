@@ -54,7 +54,7 @@ impl ShinkiEmuManagerController {
             .get(candidate_id)
             .cloned()
             .ok_or_else(|| "SHINKI_EMU_METADATA_MATCH_NOT_PENDING".to_owned())?;
-        if self.selected_case_id.as_deref() != Some(game_id.as_str()) {
+        if self.navigation.selected_case_id.as_deref() != Some(game_id.as_str()) {
             return Err("SHINKI_EMU_METADATA_MATCH_GAME_MISMATCH".into());
         }
         let game = self.game(&game_id)?;

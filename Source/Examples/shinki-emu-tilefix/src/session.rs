@@ -92,7 +92,11 @@ impl Shared {
 
 pub(super) struct Session {
     shared: Arc<Shared>,
+    #[cfg(target_arch = "wasm32")]
+    tile: Tile,
+    #[cfg(not(target_arch = "wasm32"))]
     commands: SyncSender<Command>,
+    #[cfg(not(target_arch = "wasm32"))]
     worker: JoinHandle<bool>,
 }
 
@@ -115,36 +119,49 @@ impl Session {
         surface: abi::SurfaceInfo,
     ) -> Result<Self, Failure> {
         let shared = Arc::new(Shared::new(services, surface));
-        let (commands, receiver) = sync_channel(QUEUE_CAPACITY);
-        let worker_shared = Arc::clone(&shared);
-        let worker = thread::Builder::new()
-            .name("tilefix".into())
-            .spawn(move || {
-                let completed =
-                    catch_unwind(AssertUnwindSafe(|| run(&worker_shared, receiver, tile))).is_ok();
-                worker_shared.services.invalidate();
-                worker_shared.state.store(
-                    if completed {
-                        abi::SESSION_FINISHED
-                    } else {
-                        abi::SESSION_FAILED
-                    },
-                    Ordering::Release,
-                );
-                completed
+        #[cfg(target_arch = "wasm32")]
+        {
+            *shared.published.lock().unwrap() = Some(Published {
+                generation: 1,
+                timestamp_ns: 0,
+                pixels: Arc::new(tile.render(false)),
+            });
+            Ok(Self { shared, tile })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (commands, receiver) = sync_channel(QUEUE_CAPACITY);
+            let worker_shared = Arc::clone(&shared);
+            let worker = thread::Builder::new()
+                .name("tilefix".into())
+                .spawn(move || {
+                    let completed =
+                        catch_unwind(AssertUnwindSafe(|| run(&worker_shared, receiver, tile)))
+                            .is_ok();
+                    worker_shared.services.invalidate();
+                    worker_shared.state.store(
+                        if completed {
+                            abi::SESSION_FINISHED
+                        } else {
+                            abi::SESSION_FAILED
+                        },
+                        Ordering::Release,
+                    );
+                    completed
+                })
+                .map_err(|_| {
+                    Failure::new(
+                        abi::CORE_ERROR,
+                        "TILEFIX_WORKER_START",
+                        "could not start the Tilefix worker",
+                    )
+                })?;
+            Ok(Self {
+                shared,
+                commands,
+                worker,
             })
-            .map_err(|_| {
-                Failure::new(
-                    abi::CORE_ERROR,
-                    "TILEFIX_WORKER_START",
-                    "could not start the Tilefix worker",
-                )
-            })?;
-        Ok(Self {
-            shared,
-            commands,
-            worker,
-        })
+        }
     }
 
     pub(super) fn check_cancelled(&self) -> Result<(), Failure> {
@@ -153,6 +170,30 @@ impl Session {
 
     pub(super) fn enqueue(&self, command: Command) -> Result<(), Failure> {
         self.check_cancelled()?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            match command {
+                Command::Flip
+                    if self.shared.state.load(Ordering::Acquire) == abi::SESSION_RUNNING =>
+                {
+                    let mut frame = self.shared.published.lock().unwrap();
+                    let f = frame.as_mut().unwrap();
+                    f.generation += 1;
+                    f.pixels = Arc::new(self.tile.render(f.generation % 2 == 0));
+                }
+                Command::SetPaused(v) => self.shared.state.store(
+                    if v {
+                        abi::SESSION_PAUSED
+                    } else {
+                        abi::SESSION_RUNNING
+                    },
+                    Ordering::Release,
+                ),
+                _ => {}
+            }
+            Ok(())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         self.commands
             .try_send(command)
             .map_err(|error| match error {
@@ -192,11 +233,18 @@ impl Session {
     pub(super) fn cancel(&self) {
         self.shared.services.cancel();
         // A full queue already wakes the worker; a disconnected queue needs no wakeup.
+        #[cfg(not(target_arch = "wasm32"))]
         let _ = self.commands.try_send(Command::Wake);
     }
 
     pub(super) fn stop(self) -> Result<(), Failure> {
         self.cancel();
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.shared.services.invalidate();
+            Ok(())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         match self.worker.join() {
             Ok(true) => Ok(()),
             Ok(false) | Err(_) => Err(worker_failure()),

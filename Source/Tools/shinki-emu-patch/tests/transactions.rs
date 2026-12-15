@@ -487,7 +487,7 @@ fn recipe_cannot_write_game_state_namespace() {
 fn native_capability_requirements_survive_real_conversion_and_receipt_loading() {
     for required in [
         0,
-        shinki_emu_abi::CAP_NATIVE_SCRIPT_IDENTITY | shinki_emu_abi::CAP_CONFIGURED_FONT_PRIORITY,
+        shinki_emu_patch::PROFILE_NATIVE_SCRIPT_IDENTITY | shinki_emu_patch::PROFILE_CONFIGURED_FONT_PRIORITY,
     ] {
         let fixture = Fixture::new();
         fixture.recipe(&format!(

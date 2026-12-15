@@ -36,6 +36,10 @@ impl Tile {
         if source.read(&mut [0])? != 0 {
             return Ok(None);
         }
+        Self::decode(bytes)
+    }
+
+    pub(super) fn decode(bytes: [u8; RESOURCE_BYTES]) -> io::Result<Option<Self>> {
         let [b'T', b'I', b'L', b'E', 1, w0, w1, h0, h1, r, g, b] = bytes else {
             return Ok(None);
         };

@@ -1,4 +1,6 @@
 //! Manager decisions shared by filesystem and browser hosts.
+mod navigation;
+pub use navigation::LibraryController;
 use shinki_emu_manager_ui_slint::GameCardViewModel;
 use shinki_emu_metadata::{
     CoreIdentity, CoreImplementation, MetadataRecord, RuntimeDescriptor, RuntimeRelease,

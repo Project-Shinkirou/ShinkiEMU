@@ -8,18 +8,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import tomllib
 from zipfile import ZipFile, ZipInfo
 
 HERE = Path(__file__).absolute().parent
 ROOT = HERE.parents[1]
-PIN = tomllib.loads((ROOT / "build/core-producers.toml").read_text("utf8"))[
-    "ethornell-rs"
-]
 TARGET = "wasm32-unknown-unknown"
-ABI = "shinki.emu.native.c.v3"
-# Local experimental producer, descended from the reviewed native source.
-WEB_COMMIT = "e54c92fb8c12c344541a7959fc4fb8125c6c541c"
+ABI = "shinki.emu.native.c.v4"
 
 
 def digest(data):
@@ -65,34 +59,41 @@ def build(repo, package, target, output):
     )
 
 
-def package_core(repo, pkg, out, base):
+def package_core(repo, descriptor, pkg, out, base):
     feed = out / "v2"
     feed.mkdir(exist_ok=True)
+    spec = json.loads(descriptor.read_text("utf8"))
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    stem = spec["crate"].replace("-", "_")
     runtime = dict(
-        display_name="ethornell-rs",
+        display_name=spec["display_name"],
         target=TARGET,
         android_context="optional",
-        implementations=[dict(plugin_id="ethornell-rs", family_id="ethornell")],
+        implementations=[
+            dict(plugin_id=spec["plugin_id"], family_id=spec["family_id"])
+        ],
     )
     common = dict(
-        plugin_id="ethornell-rs", version="0.1.0-web.2", abi=ABI, runtime=runtime
+        plugin_id=spec["plugin_id"], version=spec["version"], abi=ABI, runtime=runtime
     )
-    # Bind the worker to the JS import surface of this reviewed producer.
-    glue_hash = digest((pkg / "shinki_emu_ethornell_web.js").read_bytes())
-    (out / "binding.js").write_text(
-        "export const binding = " + json.dumps(glue_hash), "utf8"
-    )
-    files = {p.name: p.read_bytes() for p in pkg.iterdir() if p.is_file()}
-    for name in ["LICENSE-MPL-2.0", "MODIFICATIONS.md"]:
-        files["licenses/" + name] = (repo / name).read_bytes()
-    files["source-commit.txt"] = WEB_COMMIT.encode()
+    files = {
+        "shinki_emu_core.wasm": (pkg / (stem + "_bg.wasm")).read_bytes(),
+        "bindings.js": (pkg / (stem + ".js")).read_bytes(),
+        "adapter.js": (descriptor.parent / "adapter.js").read_bytes(),
+        "web.json": descriptor.read_bytes(),
+        "source-commit.txt": revision.encode(),
+    }
+    for name in spec.get("licenses", []):
+        files["licenses/" + Path(name).name] = (repo / name).read_bytes()
     manifest = dict(
         schema="shinki.emu.core_package.v2",
         **common,
-        library="shinki_emu_ethornell_web_bg.wasm",
-        files=[dict(path=k, sha256=digest(v)) for k, v in files.items()]
+        library="shinki_emu_core.wasm",
+        files=[dict(path=k, sha256=digest(v)) for k, v in files.items()],
     )
-    archive = feed / "ethornell-web.zip"
+    archive = feed / (spec["plugin_id"] + "-web.zip")
     with ZipFile(archive, "w") as z:
         z.writestr(ZipInfo("core.json"), json.dumps(manifest))
         for k, v in files.items():
@@ -100,19 +101,27 @@ def package_core(repo, pkg, out, base):
     entry = dict(
         **common,
         platform="web-wasm32",
-        license="MPL-2.0",
+        license=spec["license"],
         release_tag=common["version"],
         url=base.rstrip("/") + "/v2/" + archive.name,
         size=archive.stat().st_size,
-        sha256=digest(archive.read_bytes())
+        sha256=digest(archive.read_bytes()),
     )
+    return entry
+
+
+def write_feed(out, entries):
+    feed = out / "v2"
+    feed.mkdir(exist_ok=True)
     data = json.dumps(
-        dict(schema="shinki.emu.core_repository.v2", entries=[entry])
+        dict(schema="shinki.emu.core_repository.v2", entries=entries)
     ).encode()
     (feed / "cores.json").write_bytes(data)
     index = dict(
         schema="shinki.emu.metadata.index.v1",
-        source_commit=WEB_COMMIT,
+        source_commit=subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
         generated_at_unix_ms=0,
         files=[dict(path="cores.json", size=len(data), sha256=digest(data))],
     )
@@ -122,7 +131,7 @@ def package_core(repo, pkg, out, base):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "serve"])
-    parser.add_argument("--core-dir", type=Path, default=os.getenv("BGI_REPO"))
+    parser.add_argument("--producer", type=Path, action="append", default=[])
     parser.add_argument("--base-url", default="http://127.0.0.1:8092")
     parser.add_argument("--port", type=int, default=8092)
     args = parser.parse_args()
@@ -143,80 +152,31 @@ def main():
             check=True,
         )
         return
-    sibling = ROOT.parent / "ethornell-rs"
-    repo = args.core_dir or (
-        sibling if (sibling / ".git").exists() else target / "ethornell-src"
-    )
-    if not repo.exists():
-        raise RuntimeError(
-            "Provide the local experimental ethornell-rs checkout via --core-dir or BGI_REPO"
-        )
-
-    def git(*cmd):
-        return subprocess.check_output(["git", *cmd], cwd=repo, text=True).strip()
-
-    if git("rev-parse", "HEAD") != WEB_COMMIT or git("status", "--porcelain"):
-        raise RuntimeError("Use a clean ethornell-rs checkout at " + WEB_COMMIT)
-    subprocess.run(
-        ["git", "merge-base", "--is-ancestor", PIN["commit"], WEB_COMMIT],
-        cwd=repo,
-        check=True,
-    )
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target) as tmp:
-        build(repo, "shinki-emu-ethornell-web", target / "web-exp", Path(tmp))
-        package_core(repo, Path(tmp), out, args.base_url)
-    upstream = repo / "platform/wasm"
-    for name in ["audio-worklet.js", "style.css"]:
-        shutil.copy(upstream / name, out)
-    for name in ["index.html", "manager.js", "storage.js", "catalog.js", "probe.js"]:
-        shutil.copy(HERE / name, out)
-    # Keep upstream browser input, dialogs, audio and frame scheduling at the exact pin.
-    js = (upstream / "main.js").read_text("utf8")
-    player = js[js.index("const MOVE") : js.index("async function setting")].split(
-        "// --- Settings"
-    )[0]
-    player += js[
-        js.index("async function startAudio") : js.index("async function start(gameId")
-    ]
-    player += js[
-        js.index("function onWorkerMessage") : js.index(
-            'showFont();\nif (!("transferControl'
-        )
-    ].replace("location.reload();", "finish();")
-    (out / "player.js").write_text(
-        (HERE / "player.js").read_text("utf8") + "\n" + player, "utf8"
-    )
-    worker = (upstream / "worker.js").read_text("utf8")
-    worker = (
-        worker[
-            worker.index("const files") : worker.index(
-                "globalThis.ethornellSaveUserFile"
+    entries = []
+    for descriptor in args.producer:
+        descriptor = descriptor.absolute()
+        repo = next(p for p in descriptor.parents if (p / ".git").exists())
+        spec = json.loads(descriptor.read_text("utf8"))
+        with tempfile.TemporaryDirectory(dir=target) as tmp:
+            build(repo, spec["crate"], target / "web-exp", Path(tmp))
+            entries.append(
+                package_core(repo, descriptor, Path(tmp), out, args.base_url)
             )
-        ]
-        + worker[worker.index("// --- Engine loop") :]
-    )
-    worker = (
-        worker.replace("start(message).catch", "load(message).catch")
-        .replace("new WebEngine(", "new CoreKitSession(exports.shinki_emu_query,")
-        .replace(
-            "message.hidpiText,", "message.hidpiText, message.width, message.height,"
-        )
-        .replace("stopped = true;", "stopped = true; engine?.free(); engine = null;")
-        .replace(
-            "engine.step(now);",
-            "engine.step(now); if (capture) { capture=false; postMessage({type:'surface', size:engine.snapshot().byteLength}); }",
-        )
-        .replace('case "start":', 'case "snapshot": capture=true; break; case "start":')
-        .replace(
-            "await init();",
-            "const exports=await init({module_or_path:message.wasm}); if (typeof exports.shinki_emu_query !== 'function') throw Error('Missing CoreKit ABI');",
-        )
-        .replace("await loadSaves(gameId)", "message.saves")
-    )
-    (out / "worker.js").write_text(
-        (HERE / "worker.js").read_text("utf8") + "\n" + worker, "utf8"
-    )
+    write_feed(out, entries)
+    for name in [
+        "index.html",
+        "manager.js",
+        "storage.js",
+        "catalog.js",
+        "probe.js",
+        "worker.js",
+        "player.js",
+        "audio-worklet.js",
+        "style.css",
+    ]:
+        shutil.copy(HERE / name, out)
+    shutil.copy(ROOT / "LICENSE-GPL-3.0", out)
     for name in [
         "NotoSansJP-Variable.ttf",
         "NotoSansSC-Variable.ttf",
@@ -225,6 +185,16 @@ def main():
     ]:
         shutil.copy(ROOT / "Assets/Fonts" / name, out)
     build(ROOT, "shinki-emu-manager-web", target / "web-slint", out / "pkg")
+    html = out / "index.html"
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    html.write_text(
+        html.read_text("utf8").replace(
+            "tree/codex/experimental-wasm/", f"tree/{commit}/"
+        ),
+        "utf8",
+    )
     print(out)
 
 

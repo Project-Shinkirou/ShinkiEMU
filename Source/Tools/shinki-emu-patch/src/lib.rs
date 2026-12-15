@@ -58,11 +58,17 @@ pub enum PatchMode {
     InPlace,
 }
 
-pub(crate) const PROFILE_CAPABILITIES: u64 = shinki_emu_abi::CAP_NATIVE_SCRIPT_IDENTITY
-    | shinki_emu_abi::CAP_CONFIGURED_FONT_PRIORITY
-    | shinki_emu_abi::CAP_NATIVE_EMBEDDED_TEXT
-    | shinki_emu_abi::CAP_NATIVE_NAME_RESOURCES
-    | shinki_emu_abi::CAP_AUTHORED_GALLERY_CLIP;
+// Patch receipt schema flags, independent of CoreKit capability bits.
+pub const PROFILE_NATIVE_SCRIPT_IDENTITY:u64=64;
+pub const PROFILE_CONFIGURED_FONT_PRIORITY:u64=128;
+pub const PROFILE_NATIVE_EMBEDDED_TEXT:u64=256;
+pub const PROFILE_NATIVE_NAME_RESOURCES:u64=512;
+pub const PROFILE_AUTHORED_GALLERY_CLIP:u64=1024;
+pub(crate) const PROFILE_CAPABILITIES: u64 = PROFILE_NATIVE_SCRIPT_IDENTITY
+    | PROFILE_CONFIGURED_FONT_PRIORITY
+    | PROFILE_NATIVE_EMBEDDED_TEXT
+    | PROFILE_NATIVE_NAME_RESOURCES
+    | PROFILE_AUTHORED_GALLERY_CLIP;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

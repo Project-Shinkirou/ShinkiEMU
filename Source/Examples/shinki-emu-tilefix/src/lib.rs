@@ -3,6 +3,8 @@
 //! A local-only example core for the authored TILE v1 checkerboard format.
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[cfg(target_arch = "wasm32")]
+mod browser;
 mod session;
 mod tile;
 
@@ -62,7 +64,7 @@ pub unsafe extern "C" fn tilefix_query(
 ///
 /// # Safety
 /// A non-null `output` must be writable for one table pointer.
-#[cfg(feature = "dynamic-plugin-export")]
+#[cfg(any(feature = "dynamic-plugin-export", target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn shinki_emu_query(
     version: u32,
@@ -138,7 +140,11 @@ fn load_tile(path: &Path) -> Result<Tile, Failure> {
     if path.as_os_str().is_empty() {
         return Err(invalid(abi::INVALID_ARGUMENT));
     }
-    match Tile::load(path) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let tile = Tile::load(path);
+    #[cfg(target_arch = "wasm32")]
+    let tile = browser::TILE.with_borrow(|bytes| Tile::decode(*bytes));
+    match tile {
         Ok(Some(tile)) => Ok(tile),
         Ok(None) => Err(Failure::new(abi::NO_MATCH, "", "")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

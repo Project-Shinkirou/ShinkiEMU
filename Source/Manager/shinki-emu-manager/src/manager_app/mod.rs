@@ -108,6 +108,7 @@ struct PendingMetadata {
 }
 
 struct ShinkiEmuManagerController {
+    navigation: shinki_emu_manager_domain::LibraryController,
     library: Library,
     registry: owner::FamilyOwner,
     candidates: BTreeMap<String, Candidate>,
@@ -119,8 +120,6 @@ struct ShinkiEmuManagerController {
     config_path_error: Option<family_config::ConfigPathError>,
     probe_choices: BTreeMap<String, Vec<Candidate>>,
     missing_local_games: BTreeSet<String>,
-    selected_case_id: Option<String>,
-    search_query: String,
     diagnostic: String,
     /// The diagnostic text last written by `report_retired_configuration`; new
     /// retired-path notices append while `diagnostic` still equals it.
@@ -141,12 +140,6 @@ struct ShinkiEmuManagerController {
     deferred_game_launch: Option<String>,
     host_wake: Option<HostWake>,
     physical_keys: Vec<KeyCode>,
-    library_sort: String,
-    compatibility_filter: String,
-    engine_filter: String,
-    playability_filter: String,
-    metadata_filter: String,
-    play_status_filter: String,
     metadata_catalog: Option<metadata_cache::MetadataCatalog>,
     metadata_sync: metadata_sync::SyncState,
     pinned_releases: BTreeMap<String, GameRelease>,

@@ -14,7 +14,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn model(&mut self) -> Result<ManagerViewModel, String> {
         let now_ms = unix_time_ms()?;
         let locale = shinki_emu_manager_ui_slint::i18n::current().id();
-        let query_terms = parse_search_terms(self.search_query.trim());
+        let query_terms = parse_search_terms(self.navigation.search_query.trim());
         let patch_query_terms = parse_search_terms(self.patch_query.trim());
         let shinki_emu_manager_core::LibrarySnapshot {
             mut games,
@@ -30,11 +30,7 @@ impl ShinkiEmuManagerController {
         let mut selected = None;
         let mut metadata = None;
         let mut launch_title = None;
-        let filters = shinki_emu_manager_domain::Filters {
-            engine: &self.engine_filter, compatibility: &self.compatibility_filter,
-            playability: &self.playability_filter, metadata: &self.metadata_filter,
-            play_status: &self.play_status_filter,
-        };
+        let filters = self.navigation.filters();
         let active_filter_count = filters.count();
         let mut rows = Vec::new();
         let mut patch_games = Vec::new();
@@ -138,7 +134,7 @@ impl ShinkiEmuManagerController {
             let patch_listed = patch_link_matches
                 && matches_game_query(&search_ctx, &patch_query_terms);
             let library_listed = matches_game_query(&search_ctx, &query_terms);
-            let is_selected = self.selected_case_id.as_deref() == Some(game.game_id.as_str());
+            let is_selected = self.navigation.selected_case_id.as_deref() == Some(game.game_id.as_str());
             let patch_selected = self.patch_game_id.as_deref() == Some(game.game_id.as_str());
             if self
                 .active
@@ -242,8 +238,8 @@ impl ShinkiEmuManagerController {
             };
             rows.push((card, stats.total_duration_ms, stats.last_played_unix_ms));
         }
-        sort_library(&mut rows, &self.library_sort);
-        if self.selected_case_id.is_some() && selected.is_none() {
+        sort_library(&mut rows, &self.navigation.library_sort);
+        if self.navigation.selected_case_id.is_some() && selected.is_none() {
             return Err("SHINKI_EMU_GAME_NOT_FOUND".into());
         }
         let cards = rows.into_iter().map(|(card, _, _)| card).collect();
@@ -296,13 +292,13 @@ impl ShinkiEmuManagerController {
             .into_iter()
             .map(|root| root.path)
             .collect();
-        if !self.engine_filter.is_empty()
-            && self.engine_filter != "unrecognized"
-            && !engine_labels.contains_key(&self.engine_filter)
+        if !self.navigation.engine_filter.is_empty()
+            && self.navigation.engine_filter != "unrecognized"
+            && !engine_labels.contains_key(&self.navigation.engine_filter)
         {
             engine_labels.insert(
-                self.engine_filter.clone(),
-                self.engine_label(&self.engine_filter),
+                self.navigation.engine_filter.clone(),
+                self.engine_label(&self.navigation.engine_filter),
             );
         }
         let mut engine_choices: Vec<ChoiceViewModel> = engine_labels
@@ -312,7 +308,7 @@ impl ShinkiEmuManagerController {
         engine_choices.sort_by(|left, right| {
             cmp_ascii(&left.label, &right.label).then_with(|| left.id.cmp(&right.id))
         });
-        if has_unrecognized_engine || self.engine_filter == "unrecognized" {
+        if has_unrecognized_engine || self.navigation.engine_filter == "unrecognized" {
             engine_choices.push(ChoiceViewModel {
                 id: "unrecognized".into(),
                 label: tr!("未识别引擎").into(),
@@ -333,13 +329,13 @@ impl ShinkiEmuManagerController {
             library: LibraryViewModel {
                 games: cards,
                 total_count,
-                query: self.search_query.clone(),
-                sort: self.library_sort.clone(),
-                compat_filter: self.compatibility_filter.clone(),
-                engine_filter: self.engine_filter.clone(),
-                playability_filter: self.playability_filter.clone(),
-                metadata_filter: self.metadata_filter.clone(),
-                play_status_filter: self.play_status_filter.clone(),
+                query: self.navigation.search_query.clone(),
+                sort: self.navigation.library_sort.clone(),
+                compat_filter: self.navigation.compatibility_filter.clone(),
+                engine_filter: self.navigation.engine_filter.clone(),
+                playability_filter: self.navigation.playability_filter.clone(),
+                metadata_filter: self.navigation.metadata_filter.clone(),
+                play_status_filter: self.navigation.play_status_filter.clone(),
                 active_filter_count,
                 engine_choices,
                 prepare_state: prepare_state.into(),
@@ -349,7 +345,7 @@ impl ShinkiEmuManagerController {
                 prepare_progress: None,
                 can_refresh: self.can_refresh_library(),
                 can_cancel_prepare,
-                selected_id: self.selected_case_id.clone().unwrap_or_default(),
+                selected_id: self.navigation.selected_case_id.clone().unwrap_or_default(),
             },
             selection,
             game_settings,

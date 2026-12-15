@@ -25,22 +25,19 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE".into());
         }
         if case_id.is_empty() {
-            self.selected_case_id = None;
+            self.navigation.select("");
         } else {
             if self.missing_local_games.contains(case_id) {
                 return Err("SHINKI_EMU_GAME_NOT_FOUND".into());
             }
             self.game(case_id)?;
-            self.selected_case_id = Some(case_id.into());
+            self.navigation.select(case_id);
         }
         self.model()
     }
 
     pub(super) fn search(&mut self, query: &str) -> Result<ManagerViewModel, String> {
-        if query.chars().count() > 256 {
-            return Err("SHINKI_EMU_SEARCH_QUERY_BOUNDS".into());
-        }
-        self.search_query = query.into();
+        self.navigation.search(query)?;
         self.model()
     }
 
@@ -241,7 +238,7 @@ impl ShinkiEmuManagerController {
             window_service: None,
             cancellation: shinki_emu_manager_core::NativeCancellation::new(epoch),
         })?;
-        self.selected_case_id = Some(case_id.into());
+        self.navigation.select(case_id);
         self.session_mapping = Some(session_mapping);
         self.pending_events.clear();
         let mut active = owner::ActiveSessionView::opening(epoch, case_id.into());
@@ -278,10 +275,7 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn set_library_sort(&mut self, mode: &str) -> Result<ManagerViewModel, String> {
-        if !matches!(mode, "title" | "recent" | "play_time") {
-            return Err("SHINKI_EMU_LIBRARY_SORT_INVALID".into());
-        }
-        self.library_sort = mode.into();
+        self.navigation.set_library_sort(mode)?;
         self.model()
     }
 
@@ -289,24 +283,12 @@ impl ShinkiEmuManagerController {
         &mut self,
         filter: &str,
     ) -> Result<ManagerViewModel, String> {
-        if !matches!(
-            filter,
-            "all" | "unknown" | "perfect" | "completable" | "flawed" | "boot_only" | "unplayable"
-        ) {
-            return Err("SHINKI_EMU_COMPATIBILITY_FILTER_INVALID".into());
-        }
-        self.compatibility_filter = filter.into();
+        self.navigation.set_compatibility_filter(filter)?;
         self.model()
     }
 
     pub(super) fn set_engine_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
-        if !filter.is_empty()
-            && filter != "unrecognized"
-            && shinki_emu_probe::engine_families::label(filter).is_none()
-        {
-            return Err("SHINKI_EMU_ENGINE_FILTER_INVALID".into());
-        }
-        self.engine_filter = filter.into();
+        self.navigation.set_engine_filter(filter)?;
         self.model()
     }
 
@@ -314,18 +296,12 @@ impl ShinkiEmuManagerController {
         &mut self,
         filter: &str,
     ) -> Result<ManagerViewModel, String> {
-        if !matches!(filter, "all" | "ready" | "missing_core" | "unrecognized") {
-            return Err("SHINKI_EMU_PLAYABILITY_FILTER_INVALID".into());
-        }
-        self.playability_filter = filter.into();
+        self.navigation.set_playability_filter(filter)?;
         self.model()
     }
 
     pub(super) fn set_metadata_filter(&mut self, filter: &str) -> Result<ManagerViewModel, String> {
-        if !matches!(filter, "all" | "linked" | "unlinked") {
-            return Err("SHINKI_EMU_METADATA_FILTER_INVALID".into());
-        }
-        self.metadata_filter = filter.into();
+        self.navigation.set_metadata_filter(filter)?;
         self.model()
     }
 
@@ -333,20 +309,12 @@ impl ShinkiEmuManagerController {
         &mut self,
         filter: &str,
     ) -> Result<ManagerViewModel, String> {
-        if !matches!(filter, "all" | "played" | "unplayed") {
-            return Err("SHINKI_EMU_PLAY_STATUS_FILTER_INVALID".into());
-        }
-        self.play_status_filter = filter.into();
+        self.navigation.set_play_status_filter(filter)?;
         self.model()
     }
 
     pub(super) fn reset_library_filters(&mut self) -> Result<ManagerViewModel, String> {
-        self.search_query.clear();
-        self.compatibility_filter = "all".into();
-        self.engine_filter.clear();
-        self.playability_filter = "all".into();
-        self.metadata_filter = "all".into();
-        self.play_status_filter = "all".into();
+        self.navigation.reset_library_filters()?;
         self.model()
     }
 }
