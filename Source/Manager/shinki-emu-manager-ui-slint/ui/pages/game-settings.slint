@@ -215,7 +215,11 @@ export component GameSettingsPage inherits FocusScope {
 
             if root.section-index == 0 : EmulatorSection { }
             if root.section-index == 1 : InputSection { }
-            if root.section-index == 2 : MetadataSection {
+            if root.section-index == 2 && App.web : MaterialText {
+                text: @tr("文件补丁、GPU 滤镜和联网资料暂未接入网页版。");
+                wrap: word-wrap;
+            }
+            if root.section-index == 2 && !App.web : MetadataSection {
                 narrow: scroll.column < 480px;
             }
         }

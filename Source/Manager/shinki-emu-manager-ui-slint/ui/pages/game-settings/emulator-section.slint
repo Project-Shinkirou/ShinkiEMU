@@ -1,5 +1,5 @@
 import { MaterialPalette, MaterialText, MaterialTypography, FilledCard, TonalButton, TextButton, Icon, CircularProgressIndicator } from "@material";
-import { Cores, GameSettings, Selection } from "../../globals.slint";
+import { App, Cores, GameSettings, Selection } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Theme } from "../../theme.slint";
 import { ChoiceSelect } from "../../components/select.slint";
@@ -67,6 +67,19 @@ export component EmulatorSection {
 
     VerticalLayout {
         spacing: Theme.space-xl;
+
+        if App.web : HorizontalLayout {
+            spacing: Theme.space-md;
+            alignment: start;
+            TonalButton {
+                text: @tr("选择字体");
+                clicked => { GameSettings.pick-path("font"); }
+            }
+            TonalButton {
+                text: @tr("导出存档");
+                clicked => { GameSettings.pick-path("export"); }
+            }
+        }
 
         if GameSettings.configuration-state == "unrecognized" : Panel {
             SectionTitle {

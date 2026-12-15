@@ -5,6 +5,28 @@ use serde::{Deserialize, Serialize};
 
 use crate::input_mapping::InputMapping;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSupport {
+    pub min: (u32, u32),
+    pub max: (u32, u32),
+    pub default: Option<(u32, u32)>,
+    pub preserve_aspect: bool,
+}
+
+impl RenderSupport {
+    pub fn contains(&self, (width, height): (u32, u32)) -> bool {
+        (self.min.0..=self.max.0).contains(&width) && (self.min.1..=self.max.1).contains(&height)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let axis = |min: u32, max: u32| 1 <= min && min <= max && max <= MAX_RENDER_EXTENT;
+        axis(self.min.0, self.max.0)
+            && axis(self.min.1, self.max.1)
+            && self.default.is_none_or(|default| self.contains(default))
+    }
+}
+
 pub const RENDER_PRESET_HEIGHTS: [u32; 4] = [720, 1080, 1440, 2160];
 pub const MAX_RENDER_EXTENT: u32 = 16_384;
 
@@ -88,7 +110,9 @@ impl GameSettings {
             mapping.validate()?;
         }
         if let Some(id) = &self.emulator_id {
-            crate::library::validate_id(id).map_err(|_| "SHINKI_EMU_EMULATOR_ID".to_owned())?;
+            if !crate::records::is_safe_identifier(id) {
+                return Err("SHINKI_EMU_EMULATOR_ID".into());
+            }
         }
         if let Some(render) = &self.render {
             render.validate()?;

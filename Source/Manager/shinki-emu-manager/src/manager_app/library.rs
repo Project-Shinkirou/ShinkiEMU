@@ -553,14 +553,10 @@ impl ShinkiEmuManagerController {
             [detection] if !detection.is_candidate() => Some(detection.family_id.as_str()),
             _ => None,
         };
-        let selected = match saved.as_deref() {
-            Some(id) if !self.plugin_available(id) => self.replacement_core(&game, &choices),
-            Some(id) => choices.iter().find(|choice| {
-                id == choice.plugin_id
-                    && game.family_id.as_deref() == Some(choice.family_id.as_str())
-            }),
-            None => choices.first(),
-        };
+        let selected=shinki_emu_manager_domain::lifecycle::select_candidate(
+            &choices,saved.as_deref(),game.family_id.as_deref(),
+            |id|self.plugin_available(id),||self.replacement_core(&game,&choices)
+        );
         if let Some(candidate) = selected {
             if saved.as_deref() != Some(candidate.plugin_id.as_str()) {
                 self.library

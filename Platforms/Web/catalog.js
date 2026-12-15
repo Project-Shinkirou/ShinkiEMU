@@ -67,6 +67,9 @@ export async function install(source, entry, signal) {
     'asset origin',
   )
   const bytes = await fetchBytes(url, entry, signal)
+  return unpack(source.id, entry, bytes)
+}
+export function unpack(origin, entry, bytes) {
   const archive = new Package(new Uint8Array(bytes), JSON.stringify(entry))
   let wasm, glue, adapter, spec
   try {
@@ -81,5 +84,5 @@ export async function install(source, entry, signal) {
     glue && spec.plugin_id === entry.plugin_id && WebAssembly.validate(wasm),
     'module',
   )
-  return { wasm, glue, adapter, spec, entry, source: source.id }
+  return { wasm, glue, adapter, spec, entry, source: origin }
 }

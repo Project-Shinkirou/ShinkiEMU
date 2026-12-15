@@ -8010,10 +8010,13 @@ name = "shinki-emu-manager-domain"
 version = "0.1.0"
 dependencies = [
  "semver",
+ "serde",
+ "serde_json",
  "shinki-emu-manager-core",
  "shinki-emu-manager-ui-slint",
  "shinki-emu-metadata",
  "shinki-emu-probe",
+ "slint",
  "url",
 ]
 

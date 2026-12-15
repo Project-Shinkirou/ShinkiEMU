@@ -20,9 +20,9 @@ use shinki_emu_manager_core::model::{
 };
 use shinki_emu_core_host::{FamilyProviderRegistry, NativeOpenRequest, NativeSession};
 use shinki_emu_probe::family::{FamilyPluginDescriptor, FamilyProbeSelection};
-use shinki_emu_manager_core::{GameRecord, GameRelease, GamepadDeadzone, GamepadInput, Library, PlaySessionEndReason, default_vn_preset, input_key_code as key_code};
+use shinki_emu_manager_core::{GameRecord, GameRelease, GamepadInput, Library, PlaySessionEndReason, default_vn_preset, input_key_code as key_code};
 use shinki_emu_manager_ui_slint::{
-    AppearanceViewModel, ConfigFieldViewModel, GamepadBindingViewModel, ManagerViewModel,
+    AppearanceViewModel, ConfigFieldViewModel, ManagerViewModel,
 };
 use shinki_emu_metadata::{
     BangumiPlayStatus, BangumiPlayUpdate, CompatibilityEntry, CoverAsset, MetadataProviderId,

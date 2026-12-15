@@ -113,3 +113,84 @@ pub fn apply_upstream(card: &mut CoreViewModel, identity: Option<&CoreIdentity>)
         card.upstream_commit_url = format!("{}/commit/{}", upstream.repo, upstream.commit);
     }
 }
+
+pub fn batch_target(item: &CoreViewModel, running: bool) -> bool {
+    !item.update_version.is_empty() && !running
+}
+pub fn removable_source(official: bool) -> Result<(), String> {
+    if official {
+        Err("SHINKI_EMU_CORE_SOURCE_OFFICIAL".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Return the minimal change for a repository subscription. Transports
+/// keep their cached snapshots and in-flight requests out of this layer.
+pub fn subscription(
+    action: &str,
+    key: &str,
+    builtin: &str,
+    rows: &[serde_json::Value],
+    origins: &[String],
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    if action == "source" {
+        let url = admit_source(
+            key,
+            rows.iter()
+                .filter(|s| s["official"] != true && s["id"] != builtin)
+                .filter_map(|s| s["url"].as_str()),
+        )?;
+        if url.as_str() == builtin {
+            return Err(tr!("该软件源已存在。").into());
+        }
+        return Ok(
+            json!({"insert":{"id":url.as_str(),"url":url.as_str(),"name":url.host_str(),"enabled":true}}),
+        );
+    }
+    let row = rows
+        .iter()
+        .find(|s| s["id"] == key)
+        .ok_or("SHINKI_EMU_CORE_SOURCE_UNKNOWN")?;
+    match action {
+        "forget" => {
+            removable_source(row["official"] == true || key == builtin)?;
+            if origins.iter().any(|s| s == key) {
+                return Err("SHINKI_EMU_CORE_SOURCE_IN_USE".into());
+            }
+            Ok(json!({"remove":key}))
+        }
+        "enable" | "disable" => Ok(json!({"enabled":action=="enable"})),
+        _ => Err("SHINKI_EMU_CORE_SOURCE_UNKNOWN".into()),
+    }
+}
+
+/// Bind a local archive to the exact catalog revision, never by its filename.
+pub fn identify_archive(
+    sources: &[serde_json::Value],
+    target: &str,
+    size: u64,
+    digest: &str,
+) -> Result<(String, RuntimeRelease), String> {
+    for source in sources.iter().filter(|s| s["enabled"] == true) {
+        for value in source["entries"].as_array().into_iter().flatten() {
+            if value["size"] != size || value["sha256"] != digest {
+                continue;
+            }
+            let release: RuntimeRelease =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            release.validate().map_err(|e| e.to_string())?;
+            if super::matches_target(&release, target) {
+                return Ok((
+                    source["id"]
+                        .as_str()
+                        .ok_or("SHINKI_EMU_CORE_SOURCE_UNKNOWN")?
+                        .into(),
+                    release,
+                ));
+            }
+        }
+    }
+    Err(tr!("请从已启用的软件源选择与目录校验值一致的 Web 核心包。").into())
+}

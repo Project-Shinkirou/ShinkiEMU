@@ -3661,3 +3661,27 @@ msgstr "Return to game details"
 
 msgid "方向键移动，底部按钮确认，右侧按钮返回。游戏中按未绑定的 R3 打开菜单。"
 msgstr "Move with the D-pad. The bottom face button confirms and the right one goes back. Press R3 in game to open the menu if unassigned."
+
+msgid "选择字体"
+msgstr "Choose font"
+
+msgid "导出存档"
+msgstr "Export saves"
+
+msgid "请从已启用的软件源选择与目录校验值一致的 Web 核心包。"
+msgstr "Choose a Web core ZIP matching a checksum in an enabled catalog."
+
+msgid "浏览器功能"
+msgstr "Browser features"
+
+msgid "商店登录和本地翻译进程需要桌面版。跨域下载需要来源网站允许。"
+msgstr "Store sign-in and local translation processes require the desktop app. Cross-origin downloads require permission from the source site."
+
+msgid "文件补丁、GPU 滤镜和联网资料暂未接入网页版。"
+msgstr "File patches, GPU filters and online metadata are not yet available on the Web."
+
+msgid "只读导入的存档保存在浏览器中。清除网站数据前，请在游戏设置中导出存档。"
+msgstr "Read-only imports keep saves in the browser. Export saves from Game settings before clearing site data."
+
+msgid "核心可读写授权的游戏目录。请仅安装可信来源的核心包。"
+msgstr "Cores can read and write the granted game directory. Install only packages you trust."

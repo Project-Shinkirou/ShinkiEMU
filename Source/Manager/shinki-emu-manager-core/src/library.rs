@@ -530,13 +530,7 @@ pub(crate) fn validate_id(value: &str) -> Result<(), LibraryError> {
     Ok(())
 }
 
-fn is_safe_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':'))
-}
+use crate::records::is_safe_identifier;
 
 fn validate_title(value: &str) -> Result<(), LibraryError> {
     if value.trim().is_empty() || value.chars().count() > MAX_TITLE_CHARS || value.contains('\0') {

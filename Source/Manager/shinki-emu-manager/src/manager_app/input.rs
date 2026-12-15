@@ -387,12 +387,7 @@ impl ShinkiEmuManagerController {
         &mut self,
         deadzone: &str,
     ) -> Result<ManagerViewModel, String> {
-        let deadzone =
-            GamepadDeadzone::parse(deadzone).ok_or("SHINKI_EMU_INPUT_DEADZONE_INVALID")?;
-        self.update_global_mapping(|mapping| {
-            mapping.deadzone = deadzone;
-            Ok(())
-        })
+        self.update_global_mapping(|mapping|shinki_emu_manager_domain::lifecycle::set_deadzone(mapping,deadzone))
     }
 
     pub(super) fn set_gamepad_binding(
@@ -404,10 +399,7 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn reset_gamepad_bindings(&mut self) -> Result<ManagerViewModel, String> {
-        self.update_global_mapping(|mapping| {
-            mapping.gamepad = default_vn_preset().gamepad;
-            Ok(())
-        })
+        self.update_global_mapping(shinki_emu_manager_domain::lifecycle::reset_bindings)
     }
 
     pub(super) fn set_game_input_override(
@@ -494,22 +486,7 @@ pub(super) struct KeyCapture {
     hint: String,
 }
 
-fn bind(
-    mapping: &mut shinki_emu_manager_core::InputMapping,
-    button: &str,
-    key: &str,
-) -> Result<(), String> {
-    let button =
-        GamepadInput::parse(button).ok_or_else(|| "SHINKI_EMU_GAMEPAD_BUTTON_INVALID".to_owned())?;
-    if key.is_empty() {
-        mapping.gamepad.remove(&button);
-    } else if key_code(key).is_some() {
-        mapping.gamepad.insert(button, key.into());
-    } else {
-        return Err("SHINKI_EMU_INPUT_KEY_INVALID".into());
-    }
-    Ok(())
-}
+use shinki_emu_manager_domain::lifecycle::bind;
 
 fn pointer_button(control: &str) -> Option<shinki_emu_manager_core::model::PointerButton> {
     use shinki_emu_manager_core::model::PointerButton;

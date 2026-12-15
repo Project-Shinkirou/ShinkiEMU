@@ -144,6 +144,7 @@ async function start(message) {
     }
   }
   drainEvents()
+  if(stopped)return
   postMessage({ type: 'started' })
   nextFrame(frame)
 }

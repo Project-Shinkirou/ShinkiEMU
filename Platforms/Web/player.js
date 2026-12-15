@@ -1,30 +1,68 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
+import { sample_pad, backing_size } from './pkg/shinki_emu_manager_web.js'
 const $ = (id) => document.getElementById(id)
 let worker,
   audio,
   queue = Promise.resolve(),
   error,
-  onClosed
+  sessionEvent,
+  started = false,
+  finished = false,
+  settle,
+  cleanup,
+  padFrame
 function status(text) {
   $('status').textContent = text
 }
-function fail(message) {
-  status(String(message))
-  audio?.context.close()
+async function finish(message) {
+  if (finished) return
+  finished = true
   worker?.terminate()
-  $('stage').hidden = true
-  $('canvas').hidden = false
-  $('status').onclick = () => location.reload()
+  try {
+    await queue
+    if (started) await sessionEvent(message ? 'error' : 'closed')
+    settle(message || error)
+  } catch (reason) {
+    settle(reason)
+  }
 }
-async function finish() {
-  await onClosed()
-  await queue
-  if (error) fail(error)
-  else location.reload()
+
+export async function play(core, entries, storage, font, settings, notify) {
+  const title = document.title
+  started = finished = false
+  error = worker = audio = cleanup = undefined
+  queue = Promise.resolve()
+  sessionEvent = notify
+  const completion = new Promise((resolve) => {
+    settle = resolve
+  })
+  try {
+    await open(core, entries, storage, font, settings)
+    const problem = await completion
+    if (problem) throw problem
+  } finally {
+    finished = true
+    worker?.terminate()
+    cleanup?.()
+    cancelAnimationFrame(padFrame)
+    if (audio) await audio.context.close().catch(() => {})
+    if (document.fullscreenElement === $('stage'))
+      await document.exitFullscreen().catch(() => {})
+    if (dialog.open) dialog.close()
+    $('exit').onclick = $('full').onclick = null
+    $('stage').hidden = true
+    // OffscreenCanvas transfers ownership permanently. Replace only the
+    // presentation surface; preserve the running Manager and its grants.
+    const surface = $('screen')
+    surface.replaceWith(surface.cloneNode(false))
+    document.title = title
+    $('canvas').hidden = false
+    $('canvas').focus()
+    sessionEvent = settle = cleanup = audio = worker = undefined
+  }
 }
-export async function play(core, entries, storage, font, settings, closed) {
-  onClosed = closed
+async function open(core, entries, storage, font, settings) {
   audio = await startAudio(settings)
   $('stage').hidden = false
   $('canvas').hidden = true
@@ -32,7 +70,7 @@ export async function play(core, entries, storage, font, settings, closed) {
   const size = backingSize(canvas)
   const offscreen = canvas.transferControlToOffscreen()
   worker = new Worker('worker.js', { type: 'module' })
-  worker.onerror = (e) => fail(e.message)
+  worker.onerror = (e) => finish(e.message || 'Worker failed')
   worker.onmessage = (e) => {
     if (e.data.type === 'persist') {
       const { path, bytes } = e.data
@@ -42,7 +80,7 @@ export async function play(core, entries, storage, font, settings, closed) {
           error = reason
           status('Save sync failed · ' + reason)
         })
-    } else if (e.data.type === 'error') fail(e.data.message)
+    } else if (e.data.type === 'error') finish(e.data.message)
     else onWorkerMessage(e)
   }
   $('exit').onclick = () => worker.postMessage({ type: 'close' })
@@ -68,7 +106,7 @@ export async function play(core, entries, storage, font, settings, closed) {
     },
     audio ? [offscreen, audio.port] : [offscreen],
   )
-  attachInput(canvas, size)
+  cleanup = attachInput(canvas, size)
   canvas.focus()
 }
 
@@ -85,7 +123,12 @@ const LEFT = 1,
 async function startAudio(settings) {
   if (settings.silent) return null
   const context = new AudioContext()
-  await context.audioWorklet.addModule('audio-worklet.js')
+  try {
+    await context.audioWorklet.addModule('audio-worklet.js')
+  } catch (e) {
+    await context.close()
+    throw e
+  }
   const node = new AudioWorkletNode(context, 'shinki-output', {
     outputChannelCount: [2],
   })
@@ -97,17 +140,28 @@ async function startAudio(settings) {
 
 function backingSize(canvas) {
   const scale = window.devicePixelRatio || 1
-  return {
-    width: Math.max(1, Math.round(canvas.clientWidth * scale)),
-    height: Math.max(1, Math.round(canvas.clientHeight * scale)),
-  }
+  const [width, height] = backing_size(
+    Math.max(1, Math.round(canvas.clientWidth * scale)),
+    Math.max(1, Math.round(canvas.clientHeight * scale)),
+  )
+  return { width, height }
 }
 
 function onWorkerMessage(event) {
   const message = event.data
   switch (message.type) {
     case 'started':
+      queue = queue
+        .then(async () => {
+          await sessionEvent('started')
+          started = true
+        })
+        .catch((reason) => {
+          error = reason
+          status(String(reason))
+        })
       status('')
+      pollGamepad()
       break
     case 'title':
       document.title = message.text || 'ShinkiEMU'
@@ -122,7 +176,7 @@ function onWorkerMessage(event) {
       finish()
       break
     case 'error':
-      fail(message.message)
+      finish(message.message)
       break
   }
 }
@@ -133,6 +187,74 @@ function send(kind, x = 0, y = 0, code = 0, value = 0) {
   worker.postMessage({ type: 'input', kind, x, y, code, value })
 }
 
+// The browser exposes W3C standard button indices. Manager owns mapping,
+// dead zones and edge detection. This host translates keys to the core's VKs.
+const virtualKeys = {
+  enter: 13,
+  return: 13,
+  confirm: 13,
+  escape: 27,
+  esc: 27,
+  cancel: 27,
+  space: 32,
+  tab: 9,
+  backspace: 8,
+  arrow_left: 37,
+  left: 37,
+  arrow_right: 39,
+  right: 39,
+  arrow_up: 38,
+  up: 38,
+  arrow_down: 40,
+  down: 40,
+  page_up: 33,
+  page_down: 34,
+  delete: 46,
+  home: 36,
+  end: 35,
+  control: 17,
+  control_left: 17,
+  control_right: 17,
+  shift: 16,
+  shift_left: 16,
+  shift_right: 16,
+  alt: 18,
+  alt_left: 18,
+  alt_right: 18,
+}
+export function readPad() {
+  let pad
+  if (document.hasFocus() && !document.hidden && !$('prompt').open) {
+    try {
+      pad = Array.from(navigator.getGamepads?.() ?? []).find(
+        (p) => p?.mapping === 'standard',
+      )
+    } catch {}
+  }
+  const buttons =
+    pad?.buttons.reduce(
+      (mask, b, i) => (b.pressed ? mask | (1 << i) : mask),
+      0,
+    ) ?? 0
+  return { pad, buttons }
+}
+function pollGamepad() {
+  if (finished) return
+  padFrame = requestAnimationFrame(pollGamepad)
+  const { pad, buttons } = readPad()
+  const events = sample_pad(buttons, pad?.axes[0] ?? 0, pad?.axes[1] ?? 0)
+  if (events)
+    for (const [key, pressed] of JSON.parse(events)) {
+      const code =
+        virtualKeys[key] ??
+        (/^[a-z]$/.test(key)
+          ? key.toUpperCase().charCodeAt(0)
+          : /^f(1[0-2]|[1-9])$/.test(key)
+            ? 111 + Number(key.slice(1))
+            : 0)
+      if (code) send(pressed ? KEY_DOWN : KEY_UP, 0, 0, code)
+    }
+}
 function attachInput(canvas, size) {
   const point = (event) => {
     const rect = canvas.getBoundingClientRect()
@@ -175,8 +297,10 @@ function attachInput(canvas, size) {
       event.preventDefault()
     send(kind, 0, 0, event.keyCode)
   }
-  window.addEventListener('keydown', key(KEY_DOWN))
-  window.addEventListener('keyup', key(KEY_UP))
+  const controller = new AbortController()
+  const { signal } = controller
+  window.addEventListener('keydown', key(KEY_DOWN), { signal })
+  window.addEventListener('keyup', key(KEY_UP), { signal })
   let resizing = 0
   function resize() {
     cancelAnimationFrame(resizing)
@@ -188,8 +312,9 @@ function attachInput(canvas, size) {
       worker.postMessage({ type: 'resize', ...size })
     })
   }
-  new ResizeObserver(resize).observe(canvas)
-  window.addEventListener('resize', resize)
+  const observer = new ResizeObserver(resize)
+  observer.observe(canvas)
+  window.addEventListener('resize', resize, { signal })
   function watchScale() {
     matchMedia(
       '(resolution: ' + window.devicePixelRatio + 'dppx)',
@@ -199,15 +324,24 @@ function attachInput(canvas, size) {
         resize()
         watchScale()
       },
-      { once: true },
+      { once: true, signal },
     )
   }
   watchScale()
-  document.addEventListener('visibilitychange', () => {
-    worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
-    if (audio)
-      document.hidden ? audio.context.suspend() : audio.context.resume()
-  })
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
+      if (audio)
+        document.hidden ? audio.context.suspend() : audio.context.resume()
+    },
+    { signal },
+  )
+  return () => {
+    controller.abort()
+    observer.disconnect()
+    cancelAnimationFrame(resizing)
+  }
 }
 
 // --- Dialogs -------------------------------------------------------------

@@ -74,3 +74,12 @@ impl ScanSummary {
         lines.join("\n")
     }
 }
+
+/// A recognized location with no previous identities creates exactly one
+/// record. Missing evidence can update existing rows but never creates one.
+pub fn needs_record(
+    ids: &[String],
+    detections: &[shinki_emu_probe::detection::EngineDetection],
+) -> bool {
+    ids.is_empty() && !detections.is_empty()
+}

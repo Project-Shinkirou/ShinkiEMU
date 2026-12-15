@@ -367,9 +367,7 @@ impl State {
     }
 
     fn remove(&mut self, library: &mut Library, key: &str) -> Result<(), String> {
-        if key == OFFICIAL_ID {
-            return Err("SHINKI_EMU_CORE_SOURCE_OFFICIAL".into());
-        }
+        shinki_emu_manager_domain::cores::removable_source(key==OFFICIAL_ID)?;
         let slot = self.find(key).ok_or("SHINKI_EMU_CORE_SOURCE_UNKNOWN")?;
         library
             .set_app_state(&slot_key(slot), &Option::<Record>::None)

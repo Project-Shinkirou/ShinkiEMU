@@ -6,7 +6,7 @@ use shinki_emu_manager_ui_slint::{
     AppViewModel, BangumiViewModel, ChoiceViewModel, CoresViewModel, EngineActionViewModel,
     ExcludedViewModel, GameCardViewModel, GameSettingsViewModel, LibraryViewModel, MatchViewModel,
     NoticeViewModel, NoticesViewModel, OnboardingViewModel, PatchGameViewModel, PatchViewModel,
-    PlaySessionViewModel, ReleaseViewModel, SelectedGameViewModel, SelectionViewModel,
+    ReleaseViewModel, SelectedGameViewModel, SelectionViewModel,
     SessionViewModel, SettingsViewModel, describe_error,
 };
 
@@ -31,7 +31,6 @@ impl ShinkiEmuManagerController {
         let mut metadata = None;
         let mut launch_title = None;
         let filters = self.navigation.filters();
-        let active_filter_count = filters.count();
         let mut rows = Vec::new();
         let mut patch_games = Vec::new();
         let mut engine_labels: BTreeMap<String, String> = BTreeMap::new();
@@ -319,14 +318,6 @@ impl ShinkiEmuManagerController {
             library: LibraryViewModel {
                 games: cards,
                 total_count,
-                query: self.navigation.search_query.clone(),
-                sort: self.navigation.library_sort.clone(),
-                compat_filter: self.navigation.compatibility_filter.clone(),
-                engine_filter: self.navigation.engine_filter.clone(),
-                playability_filter: self.navigation.playability_filter.clone(),
-                metadata_filter: self.navigation.metadata_filter.clone(),
-                play_status_filter: self.navigation.play_status_filter.clone(),
-                active_filter_count,
                 engine_choices,
                 prepare_state: prepare_state.into(),
                 prepare_label: prepare_label.into(),
@@ -335,7 +326,7 @@ impl ShinkiEmuManagerController {
                 prepare_progress: None,
                 can_refresh: self.can_refresh_library(),
                 can_cancel_prepare,
-                selected_id: self.navigation.selected_case_id.clone().unwrap_or_default(),
+                ..self.navigation.view()
             },
             selection,
             game_settings,
@@ -489,17 +480,7 @@ impl ShinkiEmuManagerController {
             .session_history(&game.game_id)
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|session| PlaySessionViewModel {
-                started: local_time_label(session.start_unix_ms),
-                duration: human_duration(session.duration_ms),
-                ended_by: match session.ended_by {
-                    Some(PlaySessionEndReason::Leave) => tr!("返回游戏库").into(),
-                    Some(PlaySessionEndReason::Finished) => tr!("游戏已结束").into(),
-                    Some(PlaySessionEndReason::Shutdown) => tr!("关闭程序").into(),
-                    Some(PlaySessionEndReason::Crash) => tr!("异常结束").into(),
-                    None => tr!("进行中").into(),
-                },
-            })
+            .map(|session|shinki_emu_manager_domain::lifecycle::history_row(&session,local_time_label))
             .collect();
         let (detections, selected_plugin) = routing;
         let candidate = self.launch_candidate_for_game(game, selected_plugin);
@@ -697,12 +678,8 @@ impl ShinkiEmuManagerController {
             configuration_state = "unprepared";
         }
         Ok(GameSettingsViewModel {
-            game_id: game_id.into(),
-            title: game.display_title().into(),
-            emulator_choices: self.emulator_choices(game_id),
             configuration_state: configuration_state.into(),
             configuration_error,
-            emulator_id: selected_plugin.unwrap_or_default().into(),
             render: self.game_render_view(game_id)?,
             fields: if pending_profile {
                 Vec::new()
@@ -711,11 +688,9 @@ impl ShinkiEmuManagerController {
             },
             recommended_available: recommended.is_some(),
             recommended_summary: recommended.unwrap_or_default(),
-            input_override: override_mapping.is_some(),
-            bindings: override_mapping
-                .as_ref()
-                .map(view_fields::binding_views)
-                .unwrap_or_default(),
+            ..shinki_emu_manager_domain::lifecycle::game_settings_view(
+                game,self.emulator_choices(game_id),selected_plugin,override_mapping.as_ref()
+            )
         })
     }
 

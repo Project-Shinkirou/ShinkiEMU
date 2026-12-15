@@ -162,6 +162,20 @@ component SectionHost {
     in property <bool> show-title;
     property <string> category: App.settings-category == "" ? "appearance" : App.settings-category;
 
+    if root.category == "browser" : ScrollView {
+        width: root.width;
+        height: root.height;
+        VerticalLayout {
+            width: root.width - 32px;
+            padding: 16px;
+            spacing: 20px;
+            alignment: start;
+            if root.show-title : MaterialText { text: @tr("浏览器功能"); style: MaterialTypography.title-large; }
+            MaterialText { text: @tr("只读导入的存档保存在浏览器中。清除网站数据前，请在游戏设置中导出存档。"); wrap: word-wrap; }
+            MaterialText { text: @tr("商店登录和本地翻译进程需要桌面版。跨域下载需要来源网站允许。"); wrap: word-wrap; }
+            MaterialText { text: @tr("文件补丁、GPU 滤镜和联网资料暂未接入网页版。"); wrap: word-wrap; }
+        }
+    }
     if root.category == "appearance" : AppearanceSection {
         x: 0px;
         y: 0px;
@@ -233,7 +247,11 @@ component SectionHost {
 export component SettingsPage {
     in property <bool> compact;
 
-    property <[Category]> categories: App.web ? [{ id: "appearance", label: @tr("外观"), icon: Icons.palette }] : [
+    property <[Category]> categories: App.web ? [
+        { id: "appearance", label: @tr("外观"), icon: Icons.palette },
+        { id: "input", label: @tr("输入与手柄"), icon: Icons.sports-esports },
+        { id: "browser", label: @tr("浏览器功能"), icon: Icons.info },
+    ] : [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },
         { id: "system", label: @tr("系统"), icon: Icons.settings },
         { id: "library-roots", label: @tr("库目录"), icon: Icons.folder-open },
@@ -250,6 +268,7 @@ export component SettingsPage {
 
     pure function category-label(id: string) -> string {
         return id == "appearance" ? @tr("外观")
+            : id == "browser" ? @tr("浏览器功能")
             : id == "system" ? @tr("系统")
             : id == "library-roots" ? @tr("库目录")
             : id == "network" ? @tr("联网与资料")

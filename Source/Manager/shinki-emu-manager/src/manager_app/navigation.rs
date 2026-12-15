@@ -1,5 +1,4 @@
 use super::*;
-use shinki_emu_manager_ui_slint::tr;
 
 impl ShinkiEmuManagerController {
     pub(super) fn launch_candidate_for_game(
@@ -54,18 +53,10 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn ensure_game_launch_ready(&self) -> Result<(), String> {
-        if self.patch_busy() {
-            return Err(format!(
-                "SHINKI_EMU_PATCH_INVALID_REQUEST: {}",
-                tr!("文件补丁转换或导入期间不能启动游戏")
-            ));
-        }
         tracing::info!(event = "shinki.emu.manager.launch.opening");
-        self.ensure_owner_idle()?;
-        if self.startup_busy() || !self.cores_ready() {
-            return Err("SHINKI_EMU_FAMILY_INITIALIZING".into());
-        }
-        Ok(())
+        shinki_emu_manager_domain::lifecycle::ready(
+            self.patch_busy(), || self.ensure_owner_idle(), self.startup_busy() || !self.cores_ready()
+        )
     }
 
     fn try_launch(&mut self, case_id: &str) -> Result<ManagerViewModel, String> {
@@ -122,15 +113,10 @@ impl ShinkiEmuManagerController {
                 }
                 None => "SHINKI_EMU_FAMILY_PROVIDER_SELECTION_REQUIRED",
             })?;
-        if !self.plugin_available(&candidate.plugin_id) {
-            return Err("SHINKI_EMU_CORE_MISSING".into());
-        }
-        if !self.installed_candidate(&candidate)
-            || saved_plugin.as_deref() != Some(candidate.plugin_id.as_str())
-            || game.family_id.as_deref() != Some(candidate.family_id.as_str())
-        {
-            return Err("SHINKI_EMU_FAMILY_BINDING_MISMATCH".into());
-        }
+        shinki_emu_manager_domain::lifecycle::check_binding(
+            &candidate, saved_plugin.as_deref(), game.family_id.as_deref(),
+            self.plugin_available(&candidate.plugin_id),self.installed_candidate(&candidate)
+        )?;
         let session_mapping = self.game_input_mapping(case_id)?;
         let Some(descriptor) = self.registry.descriptor(&candidate.plugin_id).cloned() else {
             self.request_activation(recognition::NativeAction::Launch {

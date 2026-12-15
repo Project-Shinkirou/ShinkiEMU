@@ -207,15 +207,8 @@
   </div>
   <output id="status" hidden>Loading…</output>
   <input type="file" webkitdirectory multiple hidden id="folder" />
-  <dialog id="options">
-    <form method="dialog">
-      <h2 id="core-name"></h2>
-      <div id="fields"></div>
-      <input type="file" id="font" accept=".ttf,.otf,.ttc" />
-      <button id="export" type="button">导出存档 / Export</button>
-      <button>OK</button>
-    </form>
-  </dialog>
+  <input type="file" id="package" accept=".zip" hidden />
+  <input type="file" id="font" accept=".ttf,.otf,.ttc" hidden />
   <dialog id="prompt">
     <form method="dialog">
       <h2 id="prompt-title"></h2>

@@ -102,3 +102,21 @@ impl LibraryController {
         Ok(())
     }
 }
+
+impl LibraryController {
+    pub fn view(&self) -> shinki_emu_manager_ui_slint::LibraryViewModel {
+        shinki_emu_manager_ui_slint::LibraryViewModel {
+            query: self.search_query.clone(),
+            sort: self.library_sort.clone(),
+            compat_filter: self.compatibility_filter.clone(),
+            engine_filter: self.engine_filter.clone(),
+            playability_filter: self.playability_filter.clone(),
+            metadata_filter: self.metadata_filter.clone(),
+            play_status_filter: self.play_status_filter.clone(),
+            active_filter_count: self.filters().count(),
+
+            selected_id: self.selected_case_id.clone().unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+}

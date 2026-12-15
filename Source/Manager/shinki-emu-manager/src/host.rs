@@ -1591,26 +1591,7 @@ fn apply_session_progress(
     }
 }
 
-/// Track held gamepad buttons by binding id; true when the set changed.
-fn update_pad_state(pressed: &mut Vec<String>, events: &[crate::gamepad::GameInput]) -> bool {
-    let mut changed = false;
-    for event in events {
-        let Some(button) = event.button else {
-            continue;
-        };
-        let id = button.as_str();
-        let held = pressed.iter().position(|value| value == id);
-        match (event.pressed, held) {
-            (true, None) => pressed.push(id.to_owned()),
-            (false, Some(index)) => {
-                pressed.remove(index);
-            }
-            _ => continue,
-        }
-        changed = true;
-    }
-    changed
-}
+use shinki_emu_manager_domain::pad::{update_pad_state,menu_key,dispatch_menu_keys};
 
 fn session_input_open(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> bool {
     let session = window.global::<Session>();
@@ -1699,48 +1680,6 @@ fn pad_navigation_enabled(window: &shinki_emu_manager_ui_slint::ManagerWindow) -
         && window.global::<GameSettings>().get_capture_button().is_empty()
         && window_events::current_window_state(window.window())
             .is_ok_and(|state| state.focused && state.visible && !state.suspended)
-}
-
-/// Session-menu navigation key for a gamepad button.
-fn menu_key(button: shinki_emu_manager_core::GamepadInput) -> Option<slint::platform::Key> {
-    use shinki_emu_manager_core::GamepadInput as Pad;
-    use slint::platform::Key;
-    Some(match button {
-        Pad::DpadUp | Pad::LeftStickUp => Key::UpArrow,
-        Pad::DpadDown | Pad::LeftStickDown => Key::DownArrow,
-        Pad::DpadLeft | Pad::LeftStickLeft => Key::LeftArrow,
-        Pad::DpadRight | Pad::LeftStickRight => Key::RightArrow,
-        Pad::LeftShoulder => Key::Backtab,
-        Pad::RightShoulder => Key::Tab,
-        Pad::South => Key::Return,
-        Pad::East => Key::Escape,
-        _ => return None,
-    })
-}
-
-fn dispatch_menu_keys(
-    window: &shinki_emu_manager_ui_slint::ManagerWindow,
-    keys: &[(slint::platform::Key, bool)],
-) {
-    let session = window.global::<Session>();
-    let page = window.global::<App>().get_page();
-    let active = session.get_active();
-    let menu = session.get_menu_page();
-    for &(key, pressed) in keys {
-        // Do not carry the tail of a polled batch across a launch or confirmation.
-        if session.get_active() != active
-            || (active && (!session.get_menu_open() || session.get_menu_page() != menu))
-            || window.global::<App>().get_page() != page
-        {
-            break;
-        }
-        let text = slint::SharedString::from(key);
-        window.window().dispatch_event(if pressed {
-            slint::platform::WindowEvent::KeyPressed { text }
-        } else {
-            slint::platform::WindowEvent::KeyReleased { text }
-        });
-    }
 }
 
 fn apply_fatal(

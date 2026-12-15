@@ -8,15 +8,6 @@ use uuid::Uuid;
 
 use crate::library::{Library, LibraryError, validate_id};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlaySessionEndReason {
-    Leave,
-    Finished,
-    Shutdown,
-    Crash,
-}
-
 impl PlaySessionEndReason {
     fn as_str(self) -> &'static str {
         match self {
@@ -38,17 +29,8 @@ impl PlaySessionEndReason {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PlaySessionRecord {
-    pub session_id: String,
-    pub game_id: String,
-    pub start_unix_ms: i64,
-    pub end_unix_ms: Option<i64>,
-    pub duration_ms: i64,
-    pub ended_by: Option<PlaySessionEndReason>,
-}
-
 pub use crate::records::PlayStats;
+pub use crate::records::{PlaySessionEndReason, PlaySessionRecord};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecentGameRecord {
@@ -79,15 +61,19 @@ impl Library {
         if active.is_some() {
             return Err(LibraryError::ActiveSession);
         }
-        let session_id = format!("play-{}", Uuid::new_v4().simple());
+        let session = PlaySessionRecord::start(
+            format!("play-{}", Uuid::new_v4().simple()),
+            game_id.to_owned(),
+            start_unix_ms,
+        );
         self.connection.execute(
             "INSERT INTO play_session(
                 session_id, game_id, start_unix_ms, ended_by)
              VALUES(?1, ?2, ?3, 'active')",
-            rusqlite::params![session_id, game_id, start_unix_ms],
+            rusqlite::params![session.session_id, session.game_id, session.start_unix_ms],
         )?;
         tracing::info!(event = "shinki.emu.play.session_started");
-        Ok(session_id)
+        Ok(session.session_id)
     }
 
     pub fn active_play_session(&self) -> Result<Option<PlaySessionRecord>, LibraryError> {
@@ -110,19 +96,13 @@ impl Library {
         reason: PlaySessionEndReason,
     ) -> Result<(), LibraryError> {
         validate_id(session_id)?;
-        let start: Option<i64> = self
-            .connection
-            .query_row(
-                "SELECT start_unix_ms FROM play_session
-                 WHERE session_id=?1 AND end_unix_ms IS NULL",
-                [session_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(start_unix_ms) = start else {
+        let Some(mut session) = self.active_play_session()? else {
             return Ok(());
         };
-        let duration_ms = end_unix_ms.saturating_sub(start_unix_ms).max(0);
+        if session.session_id != session_id || !session.finish(end_unix_ms, reason) {
+            return Ok(());
+        }
+        let duration_ms = session.duration_ms;
         self.connection.execute(
             "UPDATE play_session SET end_unix_ms=?2, duration_ms=?3, ended_by=?4
              WHERE session_id=?1 AND end_unix_ms IS NULL",

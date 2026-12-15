@@ -2,18 +2,27 @@ import init, {
   boot,
   render,
   download_entry,
-  source_url,
-  resolve_core,
+  subscription,
+  identify_archive,
+  game_edit,
+  activate_input,
+  launch_plan,
+  message,
+  check_ready,
+  capture_key,
+  menu_pad,
+  session_change,
   finish_import,
+  import_rows,
 } from './pkg/shinki_emu_manager_web.js'
-import { official, local, latest, install } from './catalog.js'
-import { state, list, mount } from './storage.js'
-import { play } from './player.js'
+import { official, local, latest, install, sha, unpack } from './catalog.js'
+import { state, list, mount, editRows } from './storage.js'
+import { play, readPad } from './player.js'
 import { runtime } from './startup.js'
 import { inspect, directoryHandle, knownLocations } from './directory.js'
 const $ = (id) => document.getElementById(id)
 const status = (text) => ($('status').textContent = text)
-const report = (e) => status(e.name === 'AbortError' ? '' : String(e))
+const report = (e) => status(e?.name === 'AbortError' ? '' : message(String(e)))
 const games = (await state('games')) ?? []
 const sources = (await state('sources')) ?? [
   {
@@ -25,8 +34,15 @@ const sources = (await state('sources')) ?? [
   },
   { id: local, name: 'Web • Experimental', url: local, enabled: true },
 ]
-for (const game of games)
-  if (!game.settings) game.settings = { gbk: game.gbk, silent: game.silent }
+async function updateGame(id, patch) {
+  const updated = await editRows('games', (rows) => {
+    const current = rows.find((row) => row.id === id)
+    if (!current) throw Error('SHINKI_EMU_GAME_NOT_FOUND')
+    Object.assign(current, patch(current))
+  })
+  games.splice(0, games.length, ...updated)
+}
+globalThis.shinkiLocalTime = (ms) => new Date(ms).toLocaleString()
 const temp = new Map()
 let lastScan = '',
   scan,
@@ -34,13 +50,23 @@ let lastScan = '',
   playing = false
 const installed = new Map((await state('cores-v4')) ?? [])
 const inventory = () => Array.from(installed.values(), (c) => c.entry)
-const saveInventory = () => state('cores-v4', [...installed])
-const choose = (g) =>
-  installed.get(
-    resolve_core(JSON.stringify(g?.hits ?? []), JSON.stringify(inventory())),
-  )
+async function saveInventory(plugin, core) {
+  const next = await editRows('cores-v4', (rows) => {
+    const index = rows.findIndex(([id]) => id === plugin)
+    if (index >= 0) rows.splice(index, 1)
+    if (core) rows.push([plugin, core])
+  })
+  installed.clear()
+  for (const [key, value] of next) installed.set(key, value)
+}
+const plan = (game) =>
+  JSON.parse(launch_plan(JSON.stringify(game), JSON.stringify(inventory())))
 for (const source of sources) delete source.loading
-const language = navigator.language.split('-')[0]
+let language = (
+  localStorage.language && localStorage.language !== 'system'
+    ? localStorage.language
+    : navigator.language
+).split('-')[0]
 const trustText = {
   zh: '核心可读取或更改授权目录，并可访问同源数据和网络。只安装可信来源的核心。',
   ja: 'コアは許可したフォルダー、同一オリジンのデータ、ネットワークにアクセスできます。信頼する提供元のみ許可してください。',
@@ -69,17 +95,15 @@ $('readonly').onclick = () => {
 }
 $('folder').oncancel = () => status('')
 const guide = {
-  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。商店、补丁、翻译及滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
-  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア、パッチ、翻訳、フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
-  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Store, patches, translation and filters are unavailable. Back up saves and use Exit to finish writing.',
+  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录或运行本地翻译进程。跨域下载需来源允许。文件补丁与 GPU 滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
+  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。静的ページではストア認証やローカル翻訳プロセスは使えません。外部配布元は CORS 許可が必要です。パッチと GPU フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
+  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Static hosting cannot manage store sessions or launch local translators. Cross-origin downloads require CORS. File patches and GPU filters are not integrated. Back up saves and use Exit to finish writing.',
 }
 $('help').onclick = (e) => {
   e.preventDefault()
   alert((guide[language] ?? guide.en) + '\n\n' + warning)
 }
 $('exit').textContent = { zh: '退出', ja: '終了' }[language] ?? 'Exit'
-$('export').textContent =
-  { zh: '导出存档', ja: 'セーブを書き出す' }[language] ?? 'Export saves'
 function updateTheme() {
   const setting = localStorage.theme
   document.documentElement.toggleAttribute(
@@ -102,6 +126,7 @@ function draw() {
       lastScan,
       now: Date.now(),
       installed: inventory(),
+      specs: Object.fromEntries([...installed].map(([id, c]) => [id, c.spec])),
       origins: Object.fromEntries(
         [...installed].map(([k, c]) => [k, c.source]),
       ),
@@ -127,7 +152,7 @@ async function refresh() {
   await state('sources', sources)
   draw()
 }
-async function downloadCore(source, plugin) {
+async function downloadCore(source, plugin, archive) {
   if (download || !source?.enabled) return
   const core = installed.get(plugin)
   const raw = download_entry(
@@ -147,17 +172,12 @@ async function downloadCore(source, plugin) {
   source.loading = plugin
   draw()
   try {
-    const next = await install(source, entry, download.signal)
+    const next = archive
+      ? unpack(source.id, entry, archive)
+      : await install(source, entry, download.signal)
     download.signal.throwIfAborted()
     if (!source.enabled || !sources.includes(source)) return
-    installed.set(plugin, next)
-    try {
-      await saveInventory()
-    } catch (e) {
-      if (core) installed.set(plugin, core)
-      else installed.delete(plugin)
-      throw e
-    }
+    await saveInventory(plugin, next)
   } finally {
     download = null
     delete source.loading
@@ -189,50 +209,49 @@ async function add(handle, files) {
         draw()
       },
     })
-    const next = new Map(games.map((game) => [game.id, game]))
+    const next = new Map()
     const links = new Map()
     const records = []
     let reconnect
-    for (const { path, hits, ids } of result.games) {
+    const patches = JSON.parse(
+      import_rows(root, Date.now(), JSON.stringify(result.games)),
+    )
+    for (const { path, ...patch } of patches) {
       signal.throwIfAborted()
-      const name = path ? path.split('/').pop() : root
-      const relative = path ? root + '/' + path : root
-      let child = null
+      const id = patch.id
       if (handle) {
         try {
-          child = await directoryHandle(handle, path)
+          patch.handle = await directoryHandle(handle, path)
         } catch {
           result.errors++
           continue
         }
-      }
-      for (const id of ids.length ? ids : [crypto.randomUUID()]) {
-        const existing = next.get(id)
-        // A read-only rescan may find additional games hidden by the directory
-        // provider. Do not replace a previously granted handle by name.
-        if (existing?.handle && !child) continue
-        if (existing && !child && !temp.has(id)) {
+      } else {
+        const previous = games.find((g) => g.id === id)
+        if (previous?.handle) continue
+        if (previous && !temp.has(id)) {
           reconnect ??= confirm('Reconnect ' + root + '?')
           if (!reconnect) continue
         }
-        next.set(id, {
-          added: Date.now(),
-          ...existing,
-          id,
-          name,
-          relative,
-          handle: child,
-          hits,
-        })
-        if (!child) links.set(id, { entries, prefix: path ? path + '/' : '' })
-        if (hits.length) records.push([id, !existing])
+        links.set(id, { entries, prefix: path ? path + '/' : '' })
       }
+      next.set(id, patch)
     }
     signal.throwIfAborted()
     if (result.games.length) {
       scan.controller = null
-      const updated = [...next.values()]
-      await state('games', updated)
+      const updated = await editRows('games', (rows) => {
+        for (const patch of next.values()) {
+          const existing = rows.find((g) => g.id === patch.id)
+          if (existing?.handle && !patch.handle) continue
+          if (patch.hits.length) records.push([patch.id, !existing])
+          if (existing) {
+            Object.assign(existing, patch, {
+              added: existing.added ?? patch.added,
+            })
+          } else rows.push(patch)
+        }
+      })
       games.splice(0, games.length, ...updated)
       for (const [id, link] of links) temp.set(id, link)
     }
@@ -255,7 +274,8 @@ $('folder').onchange = (e) => {
   if (files.length) add(null, files).catch(report)
 }
 async function launch(game) {
-  if (!game || playing || scan) return
+  check_ready(playing, !!scan || !!download)
+  if (!game) throw Error('SHINKI_EMU_GAME_NOT_FOUND')
   playing = true
   let unlock
   try {
@@ -290,12 +310,13 @@ async function launch(game) {
             path: e.path.slice(link.prefix.length),
           }))
     if (!entries) throw Error('Select the game folder again')
-    game.hits = await inspect({ entries, runtime })
-    const core = choose(game)
-    if (!core) throw Error('No compatible core')
+    const hits = await inspect({ entries, runtime })
+    const launch = plan({ ...game, hits })
+    const core = installed.get(launch.package)
     const storage = await mount(game, entries, core.spec.userFiles ?? [])
     await storage.retry()
-    const settings = game.settings ?? {}
+    activate_input(JSON.stringify(game))
+    const settings = launch.settings
     const font =
       (await state('font:' + game.id)) ??
       (await (
@@ -305,63 +326,41 @@ async function launch(game) {
             : 'NotoSansJP-Variable.ttf',
         )
       ).arrayBuffer())
-    game.time = Date.now()
-    await state('games', games)
-    const started = performance.now()
-    await play(core, entries, storage, font, settings, async () => {
-      game.sessions = (game.sessions ?? 0) + 1
-      game.duration =
-        (game.duration ?? 0) + Math.round(performance.now() - started)
-      await state('games', games)
+    const session = crypto.randomUUID()
+    await play(core, entries, storage, font, settings, async (event) => {
+      await updateGame(game.id, (current) => ({
+        hits,
+        ...JSON.parse(
+          session_change(
+            JSON.stringify(current),
+            session,
+            Date.now(),
+            event,
+            JSON.stringify(launch),
+          ),
+        ),
+      }))
     })
-  } catch (e) {
+  } finally {
     unlock?.()
     playing = false
-    throw e
+    draw()
   }
 }
-function options(g) {
-  const spec = choose(g)?.spec
-  $('core-name').textContent = spec?.display_name ?? g.name
-  $('fields').replaceChildren()
-  for (const field of spec?.settings ?? []) {
-    if (field.type !== 'bool') continue
-    const label = document.createElement('label'),
-      input = document.createElement('input')
-    input.type = 'checkbox'
-    input.name = field.id
-    input.checked = !!g.settings?.[field.id]
-    label.append(input, field.label)
-    $('fields').append(label)
+async function exportSaves(g) {
+  const log = (await state('writes:' + g.id)) ?? {}
+  const data = []
+  for (const [path, record] of Object.entries(log)) {
+    const backup = await state('backup:' + g.id + ':' + path)
+    if (backup)
+      data.push(['backup/' + path, Array.from(new Uint8Array(backup))])
+    if (record.bytes) data.push([path, Array.from(record.bytes)])
   }
-  $('font').value = ''
-  $('export').onclick = async () => {
-    const log = (await state('writes:' + g.id)) ?? {}
-    const data = []
-    for (const [path, record] of Object.entries(log)) {
-      const backup = await state('backup:' + g.id + ':' + path)
-      if (backup)
-        data.push(['backup/' + path, Array.from(new Uint8Array(backup))])
-      if (record.bytes) data.push([path, Array.from(record.bytes)])
-    }
-    const a = document.createElement('a')
-    a.download = g.name + '.json'
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)]))
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
-  $('options').onclose = async () => {
-    g.settings = Object.fromEntries(
-      [...$('fields').querySelectorAll('input')].map((input) => [
-        input.name,
-        input.checked,
-      ]),
-    )
-    if ($('font').files[0])
-      await state('font:' + g.id, await $('font').files[0].arrayBuffer())
-    await state('games', games)
-  }
-  $('options').showModal()
+  const a = document.createElement('a')
+  a.download = g.name + '.json'
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)]))
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 async function action(type, id) {
   status('')
@@ -369,14 +368,38 @@ async function action(type, id) {
     s = sources.find((s) => s.id === id)
   switch (type) {
     case 'error':
-      return status(id)
+      return status(message(id))
     case 'draw':
       return draw()
-    case 'theme':
-    case 'language':
-      localStorage[type] = id
-      if (type === 'theme') updateTheme()
+    case 'appearance': {
+      const a = JSON.parse(id)
+      localStorage.appearance = id
+      localStorage.theme = a.theme_mode
+      localStorage.language = a.language
+      language = (
+        a.language === 'system' ? navigator.language : a.language
+      ).split('-')[0]
+      updateTheme()
       return
+    }
+    case 'mapping':
+      localStorage.mapping = id
+      return
+    case 'binding':
+    case 'game-edit': {
+      const [gameId, value] = JSON.parse(id)
+      const change = type === 'binding' ? ['plugin', value] : value
+      await updateGame(gameId, (current) => {
+        return JSON.parse(
+          game_edit(
+            JSON.stringify(current),
+            JSON.stringify(change),
+            JSON.stringify(inventory()),
+          ),
+        )
+      })
+      break
+    }
     case 'cancel-scan':
       scan?.controller?.abort()
       return
@@ -396,17 +419,56 @@ async function action(type, id) {
       }
       if (!window.showDirectoryPicker) return $('folder').click()
       return add(await showDirectoryPicker({ mode: 'read' }))
-    case 'options':
-      return options(g)
+    case 'export':
+      return exportSaves(g)
+    case 'font':
+      $('font').value = ''
+      $('font').onchange = async () => {
+        try {
+          const file = $('font').files[0]
+          if (file) await state('font:' + id, await file.arrayBuffer())
+        } catch (e) {
+          report(e)
+        }
+      }
+      return $('font').click()
     case 'play':
       return launch(g)
     case 'remove':
       if (g) {
-        games.splice(games.indexOf(g), 1)
+        const updated = await editRows('games', (rows) => {
+          const index = rows.findIndex((row) => row.id === id)
+          if (index >= 0) rows.splice(index, 1)
+        })
+        games.splice(0, games.length, ...updated)
         temp.delete(g.id)
-        await state('games', games)
       }
       break
+    case 'package':
+      $('package').value = ''
+      $('package').onchange = async () => {
+        try {
+          const file = $('package').files[0]
+          if (!file) return
+          if (file.size > 536870912) throw Error('Oversized package')
+          const bytes = await file.arrayBuffer()
+          const [origin, entry] = JSON.parse(
+            identify_archive(
+              JSON.stringify(sources),
+              file.size,
+              await sha(bytes),
+            ),
+          )
+          await downloadCore(
+            sources.find((s) => s.id === origin),
+            entry.plugin_id,
+            bytes,
+          )
+        } catch (e) {
+          report(e)
+        }
+      }
+      return $('package').click()
     case 'install': {
       const [plugin, origin] = JSON.parse(id)
       return downloadCore(
@@ -415,46 +477,37 @@ async function action(type, id) {
       )
     }
     case 'update':
-      for (const [plugin, core] of installed) {
-        const src = sources.find((s) => s.id === core.source)
-        if (src?.enabled && src.entries?.some((e) => e.plugin_id === plugin))
-          await downloadCore(src, plugin)
+      for (const [plugin, origin] of JSON.parse(id)) {
+        await downloadCore(
+          sources.find((s) => s.id === origin),
+          plugin,
+        )
       }
       return
     case 'cancel':
       download?.abort()
       return
     case 'uninstall':
-      installed.delete(id)
-      await saveInventory()
+      await saveInventory(id)
       break
-    case 'source': {
-      const u = new URL(
-        source_url(
+    case 'source':
+    case 'forget':
+    case 'enable':
+    case 'disable': {
+      const patch = JSON.parse(
+        subscription(
+          type,
           id,
-          JSON.stringify(
-            sources
-              .filter((s) => !s.official && s.id !== local)
-              .map((s) => s.url),
-          ),
+          local,
+          JSON.stringify(sources),
+          JSON.stringify([...installed.values()].map((c) => c.source)),
         ),
       )
-      if (!sources.some((s) => s.url === u.href))
-        sources.push({ id: u.href, url: u.href, name: u.host, enabled: true })
+      if (patch.insert) sources.push(patch.insert)
+      else if (patch.remove) sources.splice(sources.indexOf(s), 1)
+      else Object.assign(s, patch)
       return refresh()
     }
-    case 'forget':
-      if (
-        s &&
-        !s.official &&
-        ![...installed.values()].some((core) => core.source === id)
-      )
-        sources.splice(sources.indexOf(s), 1)
-      return refresh()
-    case 'enable':
-    case 'disable':
-      s.enabled = type === 'enable'
-      return refresh()
     case 'refresh':
       return refresh()
   }
@@ -462,6 +515,29 @@ async function action(type, id) {
 }
 globalThis.shinki = (type, id) => action(type, id).catch(report)
 await init()
+// A tab with a live session owns the lease. Only recover orphaned journals.
+if (navigator.locks) {
+  for (const game of games.filter((g) =>
+    g.history?.some((s) => s.end_unix_ms == null),
+  )) {
+    await navigator.locks
+      .request('shinki:' + game.id, { ifAvailable: true }, async (lock) => {
+        if (lock)
+          await updateGame(game.id, (current) =>
+            JSON.parse(
+              session_change(
+                JSON.stringify(current),
+                '',
+                Date.now(),
+                'recover',
+                '{}',
+              ),
+            ),
+          )
+      })
+      .catch(report)
+  }
+}
 // winit 0.30 unwinds to the browser after registering its event loop.
 try {
   boot(
@@ -471,10 +547,38 @@ try {
         : navigator.language.split('-')[0]),
     localStorage.theme ?? 'system',
     matchMedia('(prefers-color-scheme: dark)').matches,
+    localStorage.appearance ?? '',
+    localStorage.mapping ?? '',
   )
 } catch (error) {
   if (!String(error).includes('Using exceptions for control flow')) throw error
 }
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (playing) return
+    const key = e.code
+      .replace(/^Key/, '')
+      .replace(/([a-z])([A-Z])/g, '$1_$2')
+      .toLowerCase()
+    if (capture_key(key)) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+  },
+  true,
+)
+let previousButtons = 0
+function menuInput() {
+  requestAnimationFrame(menuInput)
+  if (playing) return
+  const { buttons } = readPad()
+  if (buttons !== previousButtons) {
+    previousButtons = buttons
+    menu_pad(buttons)
+  }
+}
+menuInput()
 status('')
 draw()
 refresh().catch(report)

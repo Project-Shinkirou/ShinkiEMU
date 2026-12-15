@@ -1,3 +1,7 @@
+import {
+  validate_save_path,
+  needs_save_write,
+} from './pkg/shinki_emu_manager_web.js'
 import { sha } from './catalog.js'
 const db = await new Promise((resolve, reject) => {
   const req = indexedDB.open('shinki-web', 1)
@@ -14,6 +18,28 @@ export function state(key, value) {
     const store = tx.objectStore('state')
     const request = value === undefined ? store.get(key) : store.put(value, key)
     tx.oncomplete = () => resolve(request.result)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+// Read and merge in the same transaction. A tab with a stale library
+// snapshot must never overwrite another game's play history or folder grant.
+export function editRows(key, edit) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('state', 'readwrite')
+    const store = tx.objectStore('state')
+    const request = store.get(key)
+    let rows
+    request.onsuccess = () => {
+      try {
+        rows = request.result ?? []
+        edit(rows)
+        store.put(rows, key)
+      } catch (e) {
+        tx.abort()
+        reject(e)
+      }
+    }
+    tx.oncomplete = () => resolve(rows)
     tx.onabort = () => reject(tx.error)
   })
 }
@@ -51,6 +77,7 @@ export async function mount(game, entries, userFiles = []) {
   }
   for (const [path, record] of Object.entries(log)) {
     if (record.pending) {
+      validate_save_path(path)
       if (record.bytes === null) saves.delete(path)
       else saves.set(path, record.bytes)
     }
@@ -69,8 +96,26 @@ export async function mount(game, entries, userFiles = []) {
       if (e.name !== 'NotFoundError') throw e
     }
     const previous = file ? await file.arrayBuffer() : null
-    if ((previous ? await sha(previous) : null) !== record.base)
-      throw Error('File changed outside Manager: ' + path)
+    const current = previous ? await sha(previous) : null
+    const desired = record.bytes === null ? null : await sha(record.bytes)
+    let write
+    try {
+      write = needs_save_write(record.base, current, desired)
+    } catch (reason) {
+      throw Error(String(reason) + ': ' + path)
+    }
+    if (!write) {
+      if (current === null) {
+        index.delete(path.toLowerCase())
+        bases.delete(path)
+      } else {
+        index.set(path.toLowerCase(), { path, file })
+        bases.set(path, current)
+      }
+      log[path] = { pending: false }
+      await state(key, log)
+      return
+    }
     if (previous) await state('backup:' + game.id + ':' + path, previous)
     if (record.bytes === null) {
       if (file) await dir.removeEntry(name)
@@ -82,25 +127,13 @@ export async function mount(game, entries, userFiles = []) {
       await stream.write(record.bytes)
       await stream.close()
       index.set(path.toLowerCase(), { path, file: await handle.getFile() })
-      bases.set(path, await sha(record.bytes))
+      bases.set(path, desired)
     }
     log[path] = { pending: false }
     await state(key, log)
   }
   async function persist(path, bytes) {
-    if (
-      path
-        .split('/')
-        .some(
-          (p) =>
-            !p ||
-            p === '.' ||
-            p === '..' ||
-            /[\\:\0]/.test(p) ||
-            p === '__proto__',
-        )
-    )
-      throw Error('Invalid path')
+    validate_save_path(path)
     const old = index.get(path.toLowerCase())
     path = old?.path ?? path
     const record = {

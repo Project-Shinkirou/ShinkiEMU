@@ -1077,7 +1077,7 @@ impl ShinkiEmuManagerController {
         } else {
             None
         };
-        let was_added = ids.is_empty();
+        let was_added = shinki_emu_manager_domain::needs_record(&ids,&result.detections);
         if was_added {
             let game = scanned_game(
                 &result.path,

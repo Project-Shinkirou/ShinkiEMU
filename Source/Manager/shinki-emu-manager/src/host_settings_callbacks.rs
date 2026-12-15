@@ -48,15 +48,7 @@ fn install_app<C: ManagerController>(
     }
     let w = wiring.clone();
     app.on_appearance_changed(move |appearance| {
-        let settings = shinki_emu_manager_core::AppearanceSettings {
-            theme_mode: appearance.theme_mode.to_string(),
-            density: appearance.density.to_string(),
-            cover_size: appearance.cover_size.to_string(),
-            view_mode: appearance.view_mode.to_string(),
-            reduce_motion: appearance.reduce_motion,
-            cover_badges: appearance.cover_badges,
-            language: appearance.language.to_string(),
-        };
+        let settings = shinki_emu_manager_domain::lifecycle::appearance_settings(&appearance);
         w.run(|c| c.set_appearance(settings));
     });
     let w = wiring.clone();

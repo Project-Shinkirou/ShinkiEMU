@@ -1,5 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 use serde_json::Value;
+mod host;
 mod tree;
 use shinki_emu_manager_domain::*;
 use shinki_emu_metadata::{RuntimeRelease, parse_core_repository, parse_metadata_index};
@@ -21,26 +22,20 @@ extern "C" {
     fn shinki(action: &str, arg: &str);
 }
 #[wasm_bindgen]
-pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
+pub fn boot(
+    language: &str,
+    theme: &str,
+    dark: bool,
+    appearance: &str,
+    mapping: &str,
+) -> Result<(), JsValue> {
     let adapter = SlintManagerAdapter::new().map_err(|e| JsValue::from_str(&e.to_string()))?;
     let window = adapter.window().clone_strong();
     let app = window.global::<App>();
     app.set_web(true);
     app.set_version("Web • Experimental".into());
     app.set_system_dark(dark);
-    i18n::apply(language);
-    app.set_appearance(Appearance {
-        language: language.into(),
-        theme_mode: theme.into(),
-        ..app.get_appearance()
-    });
-    let weak = window.as_weak();
-    app.on_appearance_changed(move |v| {
-        i18n::apply(&v.language);
-        shinki("theme", &v.theme_mode);
-        shinki("language", &v.language);
-        weak.unwrap().global::<App>().set_appearance(v)
-    });
+    host::settings(&window, language, theme, appearance, mapping);
     let l = window.global::<Library>();
     l.on_add_directory(|| shinki("add", ""));
     l.on_prepare(|| shinki("add", ""));
@@ -61,9 +56,25 @@ pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
     l.on_set_metadata_filter(|v| navigate(|c| c.set_metadata_filter(&v)));
     l.on_set_playability_filter(|v| navigate(|c| c.set_playability_filter(&v)));
     l.on_reset_filters(|| navigate(LibraryController::reset_library_filters));
-    l.on_open_game_settings(|id| shinki("options", &id));
+    l.on_open_game_settings(|id| {
+        navigate(|c| {
+            c.select(&id);
+            Ok(())
+        })
+    });
+    host::wire_game(&window);
+    window.global::<Selection>().on_choose_emulator(|plugin| {
+        let selected = NAV.with_borrow(|c| c.selected_case_id.clone());
+        if let Some(id) = selected {
+            shinki(
+                "binding",
+                &serde_json::json!([id, plugin.as_str()]).to_string(),
+            )
+        }
+    });
     let c = window.global::<Cores>();
     c.set_online_downloads(true);
+    c.on_install_local(|| shinki("package", ""));
     c.on_refresh_sources(|| shinki("refresh", ""));
     c.on_install_online(|id, origin| {
         shinki(
@@ -75,7 +86,7 @@ pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
     c.on_add_source(|s| shinki("source", &s));
     c.on_remove_source(|s| shinki("forget", &s));
     c.on_toggle_source(|s, b| shinki(if b { "enable" } else { "disable" }, &s));
-    c.on_update_all(|| shinki("update", ""));
+    c.on_update_all(|| host::updates());
     c.on_cancel_download(|_| shinki("cancel", ""));
     WINDOW.with(|w| {
         let _ = w.set(adapter);
@@ -99,9 +110,16 @@ pub fn repository_entry(bytes: &[u8]) -> Result<String, JsValue> {
         .map_err(|e| e.to_string().into())
 }
 #[wasm_bindgen]
-pub fn source_url(url: &str, existing: &str) -> Result<String, JsValue> {
-    let sources: Vec<String> = serde_json::from_str(existing).map_err(|e| e.to_string())?;
-    Ok(cores::admit_source(url, sources.iter().map(String::as_str))?.to_string())
+pub fn subscription(
+    action: &str,
+    id: &str,
+    local: &str,
+    rows: &str,
+    origins: &str,
+) -> Result<String, JsValue> {
+    let rows: Vec<Value> = serde_json::from_str(rows).map_err(|e| e.to_string())?;
+    let origins: Vec<String> = serde_json::from_str(origins).map_err(|e| e.to_string())?;
+    Ok(cores::subscription(action, id, local, &rows, &origins)?.to_string())
 }
 fn release(v: &Value) -> Option<RuntimeRelease> {
     let row: RuntimeRelease = serde_json::from_value(v.clone()).ok()?;
@@ -127,35 +145,6 @@ pub fn download_entry(
         serde_json::to_string(entry).map_err(|e| e.to_string())?,
     ))
 }
-fn candidate(hits: &[EngineDetection], installed: &[RuntimeRelease]) -> Option<Candidate> {
-    choices(
-        installed
-            .iter()
-            .flat_map(|e| e.runtime.implementations.iter().map(|i| (&e.runtime, i))),
-        hits,
-    )
-    .into_iter()
-    .next()
-}
-#[wasm_bindgen]
-pub fn resolve_core(hits: &str, entries: &str) -> Option<String> {
-    let hits = serde_json::from_str::<Vec<EngineDetection>>(hits).ok()?;
-    let installed = serde_json::from_str::<Vec<Value>>(entries)
-        .ok()?
-        .iter()
-        .filter_map(release)
-        .collect::<Vec<_>>();
-    let selected = candidate(&hits, &installed)?;
-    installed
-        .iter()
-        .find(|e| {
-            e.runtime
-                .implementations
-                .iter()
-                .any(|i| i.plugin_id == selected.plugin_id)
-        })
-        .map(|e| e.plugin_id.clone())
-}
 #[wasm_bindgen]
 pub fn render(json: &str) -> Result<(), JsValue> {
     let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -165,21 +154,16 @@ pub fn render(json: &str) -> Result<(), JsValue> {
         let a = w.global::<App>().get_appearance();
         let mut model = ManagerViewModel::default();
         model.app.version = "Web • Experimental".into();
-        model.app.appearance = AppearanceViewModel {
-            theme_mode: a.theme_mode.into(),
-            language: a.language.into(),
-            density: a.density.into(),
-            cover_size: a.cover_size.into(),
-            view_mode: a.view_mode.into(),
-            reduce_motion: a.reduce_motion,
-            cover_badges: a.cover_badges,
-        };
+        model.app.appearance = lifecycle::appearance_view(&lifecycle::appearance_settings(&a));
+        host::input_view(&mut model.settings);
         let installed = v["installed"]
             .as_array()
             .ok_or("invalid inventory")?
             .iter()
             .filter_map(release)
             .collect::<Vec<_>>();
+        let nav = NAV.with_borrow(Clone::clone);
+        model.library = nav.view();
         let library = &mut model.library;
         if let Some(scan) = v.get("scan").filter(|s| s.is_object()) {
             let directories = scan["checked"].as_u64().unwrap_or_default();
@@ -189,24 +173,20 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             library.prepare_detail = import_progress(directories as usize, games as usize);
         }
         library.last_scan = string(&v, "lastScan");
-        let nav = NAV.with_borrow(Clone::clone);
-        library.sort = nav.library_sort.clone();
-        library.query = nav.search_query.clone();
-        library.selected_id = nav.selected_case_id.clone().unwrap_or_default();
         let terms = parse_search_terms(&library.query);
         let filters = nav.filters();
-        library.active_filter_count = filters.count();
-        library.compat_filter = filters.compatibility.into();
-        library.engine_filter = filters.engine.into();
-        library.metadata_filter = filters.metadata.into();
-        library.play_status_filter = filters.play_status.into();
-        library.playability_filter = filters.playability.into();
         let mut rows = Vec::new();
         for game in v["games"].as_array().ok_or("invalid library")? {
             library.total_count += 1;
             let hits = serde_json::from_value::<Vec<EngineDetection>>(game["hits"].clone())
                 .unwrap_or_default();
-            let selected = candidate(&hits, &installed);
+            let candidates = lifecycle::installed_choices(&hits, &installed);
+            let selected = lifecycle::resolve_installed(
+                &candidates,
+                &installed,
+                game["work"]["emulator_id"].as_str(),
+                game["family"].as_str(),
+            );
             let family = selected
                 .as_ref()
                 .map(|c| c.family_id.as_str())
@@ -230,13 +210,11 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                     label: engine.into(),
                 });
             }
-            let duration = game["duration"].as_i64().unwrap_or_default();
-            let last = game["time"].as_i64();
-            let stats = PlayStats {
-                total_duration_ms: duration,
-                last_played_unix_ms: last,
-                session_count: game["sessions"].as_u64().unwrap_or_default() as u32,
-            };
+            let history: persistence::History =
+                serde_json::from_value(game.clone()).map_err(|e| e.to_string())?;
+            let stats = history.stats();
+            let duration = stats.total_duration_ms;
+            let last = stats.last_played_unix_ms;
             let row = library_row(
                 &record,
                 &stats,
@@ -248,6 +226,26 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                 },
             );
             if library.selected_id == id {
+                model.selection.history = history
+                    .history
+                    .iter()
+                    .map(|s| lifecycle::history_row(s, |t| host::local_time(t as f64)))
+                    .collect();
+                model.selection.emulator_choices = candidates
+                    .iter()
+                    .map(|c| ChoiceViewModel {
+                        id: c.plugin_id.clone(),
+                        label: c.plugin_id.clone(),
+                    })
+                    .collect();
+                model.game_settings = host::game_view(
+                    &record,
+                    game,
+                    &model.selection.emulator_choices,
+                    plugin,
+                    &v["specs"],
+                    &installed,
+                )?;
                 model.selection.game = SelectedGameViewModel {
                     id: id.clone(),
                     title: title.clone(),
@@ -299,6 +297,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
         library.games = rows.into_iter().map(|r| r.0).collect();
         let cores = &mut model.cores;
         cores.online_downloads = true;
+        cores.local_install = true;
         for s in v["sources"].as_array().ok_or("invalid sources")? {
             let id = string(s, "id");
             let official = s["official"] == true;
@@ -368,7 +367,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                 cores.items.push(card);
             }
         }
-        cores.update_all_count = cores.updates_available;
+        cores.update_all_count = host::set_updates(&cores.items);
         if model.selection.game.id.is_empty() {
             NAV.with_borrow_mut(|n| n.select(""));
             w.global::<Library>().set_detail_open(false)

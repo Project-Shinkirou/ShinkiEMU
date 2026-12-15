@@ -17,7 +17,7 @@ pub use crate::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
 pub const MAX_FAMILY_ID_BYTES: usize = shinki_emu_manager_core::model::MAX_SYMBOL_BYTES;
 pub const MAX_GAME_ID_BYTES: usize = 256;
 pub const MAX_DISPLAY_NAME_BYTES: usize = 64;
-pub const MAX_RENDER_EXTENT: u32 = 16384;
+pub use shinki_emu_manager_core::MAX_RENDER_EXTENT;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -59,14 +59,7 @@ pub struct SessionMenuEntry {
     pub label: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RenderSupport {
-    pub min: (u32, u32),
-    pub max: (u32, u32),
-    pub default: Option<(u32, u32)>,
-    pub preserve_aspect: bool,
-}
+pub use shinki_emu_manager_core::RenderSupport;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,19 +116,6 @@ impl FamilyPluginDescriptor {
 
     pub fn has_capability(&self, capability: FamilyCapability) -> bool {
         self.capabilities.contains(&capability)
-    }
-}
-
-impl RenderSupport {
-    pub fn contains(&self, (width, height): (u32, u32)) -> bool {
-        (self.min.0..=self.max.0).contains(&width) && (self.min.1..=self.max.1).contains(&height)
-    }
-
-    fn is_valid(&self) -> bool {
-        let axis = |min: u32, max: u32| 1 <= min && min <= max && max <= MAX_RENDER_EXTENT;
-        axis(self.min.0, self.max.0)
-            && axis(self.min.1, self.max.1)
-            && self.default.is_none_or(|default| self.contains(default))
     }
 }
 

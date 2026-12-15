@@ -1,6 +1,6 @@
 //! Manager decisions shared by filesystem and browser hosts.
 mod import;
-pub use import::{ImportBatch, ScanSummary, import_progress};
+pub use import::{ImportBatch, ScanSummary, import_progress, needs_record};
 pub mod cores;
 mod navigation;
 pub use navigation::LibraryController;
@@ -307,7 +307,16 @@ impl Filters<'_> {
     }
 }
 
-pub use shinki_emu_manager_core::{GameRecord, PlayStats};
+pub use shinki_emu_manager_core::{
+    AppearanceSettings, GameRecord, GamepadDeadzone, GamepadInput, InputMapping,
+    PlaySessionEndReason, PlaySessionRecord, PlayStats, default_vn_preset, input_key_code,
+};
+pub mod lifecycle;
+pub mod pad;
+pub mod persistence;
+pub mod render;
+pub use shinki_emu_manager_core::GameSettings as WorkSettings;
+pub use shinki_emu_manager_core::{RenderPreference, RenderSupport};
 pub type LibraryRow = (GameCardViewModel, i64, Option<i64>);
 /// All providers project the same library identity, availability and play history.
 pub fn library_row(

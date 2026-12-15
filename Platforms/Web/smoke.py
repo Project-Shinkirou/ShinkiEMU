@@ -1,4 +1,4 @@
-"""Run against the local preview. Only origin-private scratch files are modified."""
+"""Run in a fresh profile against a local preview or an explicitly supplied player URL."""
 
 import sys
 from playwright.sync_api import sync_playwright
@@ -9,19 +9,22 @@ with sync_playwright() as pw:
         args=["--enable-unsafe-swiftshader"],
     )
     page = browser.new_page(locale="zh-CN")
+    page.set_default_timeout(150000)
     errors = []
     page.on("dialog", lambda dialog: dialog.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
+    page.route("https://project-shinkirou.github.io/data/**", lambda route: route.abort())
     page.route(
         "**/shinki_emu_manager_web_bg.wasm",
         lambda route: route.fulfill(status=503),
         times=1,
     )
-    page.goto("http://127.0.0.1:8092/")
+    page.goto(sys.argv[2] if len(sys.argv)>2 else "http://127.0.0.1:8092/")
     page.wait_for_selector("#retry")
     assert page.locator("#retry").text_content() == "重试"
-    page.click("#retry")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.click("#retry")
+    page.wait_for_function("typeof window.shinki === 'function'")
     page.wait_for_selector("#splash", state="detached")
     assert (
         page.evaluate(
@@ -105,25 +108,29 @@ with sync_playwright() as pw:
             document.documentElement.scrollHeight === innerHeight
         }"""
         )
-    page.wait_for_timeout(1800)
+    page.wait_for_timeout(3500)
     page.mouse.click(40, 120)
     page.wait_for_timeout(1250)
     page.mouse.click(225, 235)
     page.wait_for_timeout(1250)
-    with page.expect_response("**/*-web.zip", timeout=8000):
+    with page.expect_response("**/*-web.zip", timeout=90000):
         page.mouse.click(1198, 113)
-    page.wait_for_timeout(1300)
+    for _ in range(120):
+        if page.evaluate("async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"):
+            break
+        page.wait_for_timeout(1000)
     assert page.evaluate(
         "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
     page.route("**/v2/**", lambda route: route.abort())
     page.reload()
+    page.wait_for_selector("#splash", state="detached")
     page.wait_for_function("document.querySelector('#status').textContent === ''")
     assert page.evaluate(
         "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
     page.evaluate("shinki('uninstall','ethornell-rs')")
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(500)
     assert page.evaluate(
         "async()=>!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
@@ -151,10 +158,31 @@ with sync_playwright() as pw:
         await shinki('cancel-scan','')
         await scan
         if((await state('games')).length!==3)throw Error('cancelled import modified library')
+        const {session_change,activate_input,backing_size,sample_pad}=await import('./pkg/shinki_emu_manager_web.js')
+        const id=games[0].id
+        for(const change of [['override',true],['bind','south','space'],['render','custom',960,540],['field','silent','true']]){
+            await shinki('game-edit',JSON.stringify([id,change]))
+        }
+        let game=(await state('games')).find(g=>g.id===id)
+        if(!game.settings.silent||game.work.input_mapping.gamepad.south!=='space')throw Error('missing settings')
+        activate_input(JSON.stringify(game))
+        if(backing_size(123,456).join()!=='960,540')throw Error('wrong surface')
+        if(JSON.parse(sample_pad(1,0,0))[0][0]!=='space'||sample_pad(1,0,0))throw Error('mapping')
+        sample_pad(0,0,0)
+        const plan=JSON.stringify({plugin:'sample',family:'tilefix'})
+        for(const [event,now] of [['started',100],['closed',320],['closed',420]]){
+          Object.assign(game,JSON.parse(session_change(JSON.stringify(game),'sample',now,event,plan)))
+        }
+        if(game.sessions!==1||game.duration!==220||game.history.length!==1)throw Error('session history')
+        await shinki('add','')
+        game=(await state('games')).find(g=>g.id===id)
+        if(!game.settings.silent||game.work.render.width!==960||!game.handle)throw Error('rescan lost settings')
+        await shinki('game-edit',JSON.stringify([id,['reset','silent']]))
+        if((await state('games')).find(g=>g.id===id).settings.silent!==undefined)throw Error('reset')
     }"""
     )
     assert not errors, errors
     print(
-        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen uninstall and library imports passed"
+        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen, uninstall, library imports, settings, gamepad, render and history passed"
     )
     browser.close()

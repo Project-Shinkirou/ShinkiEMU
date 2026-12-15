@@ -1053,7 +1053,7 @@ impl ShinkiEmuManagerController {
     }
 
     fn can_batch_update(&self, item: &CoreViewModel) -> bool {
-        !item.update_version.is_empty() && !self.core_downloads.is_running(&item.id)
+        shinki_emu_manager_domain::cores::batch_target(item,self.core_downloads.is_running(&item.id))
     }
 
     /// The currently installed source and package must still match the batch choice.

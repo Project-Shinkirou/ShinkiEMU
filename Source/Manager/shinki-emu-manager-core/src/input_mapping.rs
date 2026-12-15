@@ -247,8 +247,8 @@ pub fn default_vn_preset() -> InputMapping {
     }
 }
 
-pub fn input_key_code(control: &str) -> Option<crate::model::KeyCode> {
-    use crate::model::KeyCode;
+pub fn input_key_code(control: &str) -> Option<crate::KeyCode> {
+    use crate::KeyCode;
     Some(match control {
         "a" => KeyCode::A,
         "b" => KeyCode::B,
@@ -313,8 +313,8 @@ pub fn input_key_code(control: &str) -> Option<crate::model::KeyCode> {
 }
 
 /// Canonical name of a bindable key; the inverse of [`input_key_code`].
-pub fn input_key_name(code: crate::model::KeyCode) -> Option<&'static str> {
-    use crate::model::KeyCode;
+pub fn input_key_name(code: crate::KeyCode) -> Option<&'static str> {
+    use crate::KeyCode;
     Some(match code {
         KeyCode::A => "a",
         KeyCode::B => "b",
@@ -384,13 +384,13 @@ mod tests {
 
     macro_rules! every_key_code {
         ($($variant:ident),* $(,)?) => {{
-            fn exhaustive(code: crate::model::KeyCode) {
+            fn exhaustive(code: crate::KeyCode) {
                 match code {
-                    $(crate::model::KeyCode::$variant)|* => {}
+                    $(crate::KeyCode::$variant)|* => {}
                 }
             }
             let _ = exhaustive;
-            [$(crate::model::KeyCode::$variant),*]
+            [$(crate::KeyCode::$variant),*]
         }};
     }
 
@@ -508,7 +508,7 @@ mod tests {
                 Some(name.as_str())
             );
         }
-        assert_eq!(input_key_name(crate::model::KeyCode::Digit1), None);
-        assert_eq!(input_key_name(crate::model::KeyCode::Insert), None);
+        assert_eq!(input_key_name(crate::KeyCode::Digit1), None);
+        assert_eq!(input_key_name(crate::KeyCode::Insert), None);
     }
 }
