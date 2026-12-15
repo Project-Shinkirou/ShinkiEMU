@@ -233,7 +233,7 @@ component SectionHost {
 export component SettingsPage {
     in property <bool> compact;
 
-    property <[Category]> categories: [
+    property <[Category]> categories: App.web ? [{ id: "appearance", label: @tr("外观"), icon: Icons.palette }] : [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },
         { id: "system", label: @tr("系统"), icon: Icons.settings },
         { id: "library-roots", label: @tr("库目录"), icon: Icons.folder-open },

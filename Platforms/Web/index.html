@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>ShinkiEMU Web</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    #canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      outline: none;
+    }
+    #status,
+    #tools {
+      position: fixed;
+      bottom: 12px;
+      right: 12px;
+      border-radius: 18px;
+      background: #242333;
+      color: white;
+      padding: 10px 16px;
+      max-width: 80vw;
+    }
+    #status:empty {
+      display: none;
+    }
+    #tools {
+      opacity: 0.25;
+      bottom: auto;
+      top: 8px;
+    }
+    #tools:hover {
+      opacity: 1;
+    }
+    button {
+      cursor: pointer;
+    }
+  </style>
+  <canvas id="canvas" tabindex="0"></canvas>
+  <div id="stage" hidden>
+    <canvas id="screen" tabindex="0"></canvas>
+    <div id="tools">
+      <button id="full">⛶</button> <button id="exit">退出 / Exit</button>
+    </div>
+  </div>
+  <output id="status">ShinkiEMU · Loading…</output>
+  <input type="file" webkitdirectory multiple hidden id="folder" />
+  <dialog id="options">
+    <form method="dialog">
+      <h2>BGI / Ethornell</h2>
+      <label><input id="gbk" type="checkbox" />GBK</label>
+      <label><input id="silent" type="checkbox" />静音 / Silent</label>
+      <input type="file" id="font" accept=".ttf,.otf,.ttc" />
+      <button id="export" type="button">导出存档 / Export</button>
+      <button>OK</button>
+    </form>
+  </dialog>
+  <dialog id="prompt">
+    <form method="dialog">
+      <h2 id="prompt-title"></h2>
+      <p id="prompt-text"></p>
+      <div id="prompt-fields"></div>
+      <menu id="prompt-buttons"></menu>
+    </form>
+  </dialog>
+  <script type="module" src="manager.js"></script>
+</html>

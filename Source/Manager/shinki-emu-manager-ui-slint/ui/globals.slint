@@ -30,6 +30,7 @@ export struct AdapterSource {
 }
 
 export global App {
+    in-out property <bool> web;
     in-out property <string> page: "library";
     in-out property <string> settings-category: "appearance";
     in-out property <Appearance> appearance: {

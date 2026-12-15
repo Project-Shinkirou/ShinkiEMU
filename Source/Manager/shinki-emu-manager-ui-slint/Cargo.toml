@@ -21,7 +21,7 @@ sys-locale = "=0.3.2"
 
 # OpenHarmony uses the Manager's custom platform; Slint
 # itself gates winit and femtovg out of the Android graph.
-[target.'cfg(not(target_env = "ohos"))'.dependencies]
+[target.'cfg(not(any(target_env = "ohos", target_arch = "wasm32")))'.dependencies]
 slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu"] }
 
 # The winit and android-activity backends turn on Slint's embedded image/SVG

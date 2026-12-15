@@ -31,6 +31,11 @@ fn run() -> Result<()> {
         .expect("xtask repository root");
     let inv = cores::Inventory::load(root)?;
     match cli.command {
+        cli::Command::Web { args } => {
+            let status = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" })
+                .current_dir(root).arg("Platforms/Web/web.py").args(args).status()?;
+            anyhow::ensure!(status.success(), "web command failed");
+        }
         cli::Command::AppleImage { target } => apple::image(root, &target)?,
         cli::Command::Matrix {
             json,

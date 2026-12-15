@@ -58,6 +58,11 @@ impl Selection {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Build or serve the experimental browser Manager.
+    Web {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Build a private Apple cross image from SHINKI_APPLE_SDK_DIR.
     AppleImage {
         #[arg(long)]

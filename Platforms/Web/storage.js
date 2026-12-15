@@ -1,0 +1,120 @@
+import { sha } from './catalog.js'
+const db = await new Promise((resolve, reject) => {
+  const req = indexedDB.open('shinki-web', 1)
+  req.onupgradeneeded = () => req.result.createObjectStore('state')
+  req.onsuccess = () => resolve(req.result)
+  req.onerror = () => reject(req.error)
+})
+export function state(key, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(
+      'state',
+      value === undefined ? 'readonly' : 'readwrite',
+    )
+    const store = tx.objectStore('state')
+    const request = value === undefined ? store.get(key) : store.put(value, key)
+    tx.oncomplete = () => resolve(request.result)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+export async function list(dir, prefix = '') {
+  const entries = []
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === 'directory')
+      entries.push(...(await list(h, prefix + name + '/')))
+    else entries.push({ path: prefix + name, file: await h.getFile() })
+  }
+  return entries
+}
+export async function mount(game, entries) {
+  const key = 'writes:' + game.id
+  const log = (await state(key)) ?? {}
+  const index = new Map(entries.map((e) => [e.path.toLowerCase(), e]))
+  const saves = new Map(),
+    bases = new Map()
+  // Seed the upstream hosted user tree with its existing aliases and previous writes.
+  for (const { path, file } of entries) {
+    if (/^(userdata\/|bgi\.gdb$)/i.test(path) || Object.hasOwn(log, path)) {
+      if (file.size > 64 * 1024 * 1024)
+        throw Error('User file exceeds the core limit: ' + path)
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      saves.set(path, bytes)
+      bases.set(path, await sha(bytes))
+    }
+  }
+  for (const [path, record] of Object.entries(log)) {
+    if (record.pending) {
+      if (record.bytes === null) saves.delete(path)
+      else saves.set(path, record.bytes)
+    }
+  }
+  async function commit(path, record) {
+    if (!game.handle) return
+    let dir = game.handle
+    const parts = path.split('/'),
+      name = parts.pop()
+    for (const part of parts)
+      dir = await dir.getDirectoryHandle(part, { create: true })
+    let file
+    try {
+      file = await (await dir.getFileHandle(name)).getFile()
+    } catch (e) {
+      if (e.name !== 'NotFoundError') throw e
+    }
+    const previous = file ? await file.arrayBuffer() : null
+    if ((previous ? await sha(previous) : null) !== record.base)
+      throw Error('File changed outside Manager: ' + path)
+    if (previous) await state('backup:' + game.id + ':' + path, previous)
+    if (record.bytes === null) {
+      if (file) await dir.removeEntry(name)
+      index.delete(path.toLowerCase())
+      bases.delete(path)
+    } else {
+      const handle = await dir.getFileHandle(name, { create: true })
+      const stream = await handle.createWritable()
+      await stream.write(record.bytes)
+      await stream.close()
+      index.set(path.toLowerCase(), { path, file: await handle.getFile() })
+      bases.set(path, await sha(record.bytes))
+    }
+    log[path] = { pending: false }
+    await state(key, log)
+  }
+  async function persist(path, bytes) {
+    if (
+      path
+        .split('/')
+        .some(
+          (p) =>
+            !p ||
+            p === '.' ||
+            p === '..' ||
+            /[\\:\0]/.test(p) ||
+            p === '__proto__',
+        )
+    )
+      throw Error('Invalid path')
+    const old = index.get(path.toLowerCase())
+    path = old?.path ?? path
+    const record = {
+      bytes,
+      pending: true,
+      base: log[path]?.pending
+        ? log[path].base
+        : old
+          ? (bases.get(path) ?? (await sha(await old.file.arrayBuffer())))
+          : null,
+    }
+    log[path] = record
+    await state(key, log)
+    await commit(path, record)
+  }
+  return {
+    saves: [...saves],
+    persist,
+    async retry() {
+      for (const [path, record] of Object.entries(log))
+        if (record.pending) await commit(path, record)
+    },
+  }
+}

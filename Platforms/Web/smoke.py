@@ -1,0 +1,88 @@
+"""Run against the local preview. Only origin-private scratch files are modified."""
+
+import sys
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(
+        channel=sys.argv[1] if len(sys.argv) > 1 else "chrome",
+        args=["--enable-unsafe-swiftshader"],
+    )
+    page = browser.new_page(locale="zh-CN")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto("http://127.0.0.1:8092/")
+    page.evaluate(
+        """async () => {
+        const {mount,list,state} = await import('./storage.js')
+        const {local,latest,install} = await import('./catalog.js')
+        const source={id:local,url:local}
+        const entry=await latest(source)
+        const core=await install(source,entry)
+        if (!core.wasm.byteLength) throw Error('empty core')
+        let rejected=false
+        try { await install(source,{...entry,sha256:'0'.repeat(64)}) }
+        catch (e) {rejected=String(e).includes('SHA-256')}
+        if (!rejected) throw Error('digest')
+        const handle=await navigator.storage.getDirectory()
+        const game={id:crypto.randomUUID(),handle}
+        const open=async()=>mount(game,await list(handle))
+        const path='UserData/slot.sud'
+        let m=await open()
+        await m.persist(path,new Uint8Array([42]))
+        m=await open()
+        if (m.saves[0][1][0]!==42) throw Error('read')
+        await m.persist(path,new Uint8Array([44]))
+        const saved=await state('backup:'+game.id+':'+path)
+        if (new Uint8Array(saved)[0]!==42) throw Error('backup')
+        let denied=false
+        try {await m.persist('../escape',new Uint8Array())} catch {denied=true}
+        if (!denied) throw Error('escape')
+        await m.persist(path,null)
+        if ((await open()).saves.length) throw Error('delete')
+        await m.persist(path,new Uint8Array([19]))
+        const outside=await open()
+        await outside.persist(path,new Uint8Array([20]))
+        let conflict=false
+        try {await m.persist(path,new Uint8Array([21]))}
+        catch (e) { conflict=String(e).includes('outside Manager') }
+        if(!conflict) throw Error('external write')
+        const disk=await (await list(handle))[0].file.arrayBuffer()
+        if(new Uint8Array(disk)[0]!==20) throw Error('changed external file')
+        if((await open()).saves[0][1][0]!==21) throw Error('lost pending bytes')
+    }"""
+    )
+    page.wait_for_function("document.querySelector('#status').textContent === ''")
+    page.wait_for_function(
+        """async () => {
+        const {state}=await import('./storage.js')
+        return (await state('sources'))?.some(row=>row.entry)
+    }"""
+    )
+    page.wait_for_timeout(1000)
+    page.mouse.click(40, 120)
+    page.wait_for_timeout(650)
+    page.mouse.click(225, 235)
+    page.wait_for_timeout(650)
+    with page.expect_response("**/ethornell-web.zip",timeout=8000):
+        page.mouse.click(1198, 113)
+    page.wait_for_timeout(1300)
+    assert page.evaluate(
+        "async()=>!!await (await import('./storage.js')).state('core')"
+    )
+    page.route("**/v2/**", lambda route: route.abort())
+    page.reload()
+    page.wait_for_function("document.querySelector('#status').textContent === ''")
+    assert page.evaluate(
+        "async()=>!!await (await import('./storage.js')).state('core')"
+    )
+    page.evaluate("shinki('uninstall','ethornell-rs')")
+    page.wait_for_timeout(300)
+    assert page.evaluate(
+        "async()=>!await (await import('./storage.js')).state('core')"
+    )
+    assert not errors, errors
+    print(
+        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen and uninstall passed"
+    )
+    browser.close()

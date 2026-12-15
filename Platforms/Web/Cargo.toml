@@ -1,0 +1,12 @@
+[package]
+name = "shinki-emu-manager-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lib]
+crate-type = ["cdylib"]
+[target.'cfg(target_arch="wasm32")'.dependencies]
+ui = { package = "shinki-emu-manager-ui-slint", path = "../../Source/Manager/shinki-emu-manager-ui-slint" }
+slint = { workspace = true, features = ["std","compat-1-2","backend-winit","renderer-femtovg"] }
+wasm-bindgen = "0.2.130"
+serde_json.workspace = true
