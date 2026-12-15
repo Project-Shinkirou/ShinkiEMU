@@ -4,6 +4,7 @@ mod core_recognition;
 mod core_repository;
 mod core_runtime;
 mod cores;
+#[cfg(not(target_arch = "wasm32"))]
 mod cover;
 mod fields;
 mod index;
@@ -11,10 +12,13 @@ mod json;
 mod license;
 mod matcher;
 mod model;
+#[cfg(not(target_arch = "wasm32"))]
 mod nextmoe;
 mod patches;
 mod presets;
+#[cfg(not(target_arch = "wasm32"))]
 mod sync;
+#[cfg(not(target_arch = "wasm32"))]
 mod vndb;
 pub use core_identity::{
     AdapterIdentity, CoreIdentity, UpstreamIdentity, UpstreamRefKind, is_git_ref,
@@ -79,10 +83,10 @@ pub fn metadata_json_schemas() -> std::collections::BTreeMap<String, serde_json:
     ])
 }
 
-#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_env = "ohos")))]
 mod bangumi;
 
-#[cfg(not(any(target_os = "android", target_env = "ohos")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_env = "ohos")))]
 pub use bangumi::{BangumiProvider, BangumiProviderConfig};
 pub use compatibility::{
     COMPATIBILITY_SCHEMA_VERSION, CompatibilityDatabase, CompatibilityEntry, CompatibilityError,
@@ -94,6 +98,7 @@ pub use cores::{
     LEGACY_CORE_CATALOG_SCHEMA_VERSION, LEGACY_CORE_RELEASE_URL_PREFIX, MAX_CORE_PACKAGE_BYTES,
     parse_core_catalog,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use cover::{CoverFetcher, CoverPolicy};
 pub use fields::{is_core_id, is_vndb_vn_id};
 pub use index::{
@@ -105,14 +110,17 @@ pub use matcher::{
     MATCHER_VERSION, MatchInput, match_metadata, normalize_title, unique_exact_match,
 };
 pub use model::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use nextmoe::{
     DEFAULT_NEXTMOE_BASE_URL, NextmoeProvider, NextmoeProviderConfig, NextmoeWorkMatch,
 };
 pub use presets::{PRESET_DATABASE_SCHEMA_VERSION, Preset, PresetDatabase, parse_preset_database};
+#[cfg(not(target_arch = "wasm32"))]
 pub use sync::{
     CoreRepositorySnapshot, CoreRepositorySyncClient, CoreRepositorySyncOutcome,
     DEFAULT_METADATA_BASE_URL, MetadataSyncClient, SyncOutcome,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use vndb::{VndbProvider, VndbProviderConfig, plain_description};
 
 #[allow(async_fn_in_trait)]

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Host metadata identity for the versioned native C protocol.
-pub const INDEPENDENT_FAMILY_ABI_FINGERPRINT: &str = "shinki.emu.native.c.v3";
+pub use crate::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
 pub const MAX_FAMILY_ID_BYTES: usize = shinki_emu_manager_core::model::MAX_SYMBOL_BYTES;
 pub const MAX_GAME_ID_BYTES: usize = 256;
 pub const MAX_DISPLAY_NAME_BYTES: usize = 64;

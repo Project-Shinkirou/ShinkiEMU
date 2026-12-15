@@ -13,6 +13,7 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
     page.goto("http://127.0.0.1:8092/")
+    page.wait_for_function("document.querySelector('#status').textContent === ''")
     page.evaluate(
         """async () => {
         const {mount,list,state} = await import('./storage.js')
@@ -20,7 +21,19 @@ with sync_playwright() as pw:
         const source={id:local,url:local}
         const entry=await latest(source)
         const core=await install(source,entry)
-        if (!core.wasm.byteLength) throw Error('empty core')
+        if (entry.abi!=='shinki.emu.native.c.v3')throw Error('wrong ABI')
+        const module = await WebAssembly.compile(core.wasm)
+        if(!WebAssembly.Module.exports(module).some(e=>e.name==='shinki_emu_query')) throw Error('missing query')
+        const url=URL.createObjectURL(new Blob([core.glue],{type:'text/javascript'}))
+        const api=await (await import(url)).default({module_or_path:module})
+        URL.revokeObjectURL(url)
+        const slot=api.__wbindgen_malloc(4,4)
+        const memory=new DataView(api.memory.buffer)
+        if(api.shinki_emu_query(3,slot)!==0)throw Error('v3 query')
+        const table=memory.getUint32(slot,true)
+        if(!table||memory.getUint32(table+4,true)!==3)throw Error('v3 table')
+        if(api.shinki_emu_query(4,slot)!==1||memory.getUint32(slot,true)!==0)throw Error('unsupported version must return null')
+        api.__wbindgen_free(slot,4,4)
         let rejected=false
         try { await install(source,{...entry,sha256:'0'.repeat(64)}) }
         catch (e) {rejected=String(e).includes('SHA-256')}

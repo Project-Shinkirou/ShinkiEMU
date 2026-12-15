@@ -3,6 +3,7 @@ resolver = "3"
 default-members = ["Source/Manager/shinki-emu-manager"]
 members = [
     "Platforms/Web",
+    "Source/Manager/shinki-emu-manager-domain",
     "xtask",
     "Source/Manager/shinki-emu-render",
     "Source/Manager/shinki-emu-filter",

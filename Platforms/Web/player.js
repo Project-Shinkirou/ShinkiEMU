@@ -3,7 +3,7 @@ let worker,
   audio,
   queue = Promise.resolve(),
   error,
-  closing = false
+  onClosed
 function status(text) {
   $('status').textContent = text
 }
@@ -16,12 +16,13 @@ function fail(message) {
   $('status').onclick = () => location.reload()
 }
 async function finish() {
-  closing = true
+  await onClosed()
   await queue
   if (error) fail(error)
   else location.reload()
 }
-export async function play(core, entries, storage, font) {
+export async function play(core, entries, storage, font, closed) {
+  onClosed = closed
   audio = await startAudio()
   $('stage').hidden = false
   $('canvas').hidden = true

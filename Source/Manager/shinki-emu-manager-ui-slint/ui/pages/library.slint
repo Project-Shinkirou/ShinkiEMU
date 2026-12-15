@@ -331,7 +331,7 @@ export component LibraryPage {
                         enabled: !Library.optical-listing;
                         clicked => { Library.open-optical(); }
                     }
-                    if !root.searching : IconButton {
+                    if !App.web && !root.searching : IconButton {
                         width: 48px;
                         height: 48px;
                         icon: Icons.download;

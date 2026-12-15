@@ -87,9 +87,17 @@ pub trait DetectionTree {
     ) -> Result<(), DetectionError>;
 
     fn kind(&self, path: &Path) -> io::Result<EntryKind>;
-    fn open(&self, path: &Path) -> io::Result<Option<(File, u64)>>;
+    fn open(&self, path: &Path) -> io::Result<Option<(DetectionFile, u64)>>;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub type DetectionFile = File;
+#[cfg(target_arch = "wasm32")]
+pub trait ReadSeek: Read + Seek {}
+#[cfg(target_arch = "wasm32")]
+impl<T: Read + Seek> ReadSeek for T {}
+#[cfg(target_arch = "wasm32")]
+pub type DetectionFile = Box<dyn ReadSeek>;
 struct LocalTree;
 
 impl LocalTree {
@@ -125,12 +133,16 @@ impl DetectionTree for LocalTree {
         fs::symlink_metadata(path).map(|meta| Self::kind_of(meta.file_type()))
     }
 
-    fn open(&self, path: &Path) -> io::Result<Option<(File, u64)>> {
+    fn open(&self, path: &Path) -> io::Result<Option<(DetectionFile, u64)>> {
         let metadata = fs::symlink_metadata(path)?;
         if !metadata.is_file() {
             return Ok(None);
         }
-        File::open(path).map(|file| Some((file, metadata.len())))
+        File::open(path).map(|file| {
+            #[cfg(target_arch = "wasm32")]
+            let file: DetectionFile = Box::new(file);
+            Some((file, metadata.len()))
+        })
     }
 }
 
@@ -324,7 +336,7 @@ impl<T: DetectionTree> Scan<'_, T> {
     }
 }
 struct Source {
-    file: File,
+    file: DetectionFile,
     length: u64,
     read_bytes: u64,
 }

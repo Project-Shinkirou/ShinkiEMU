@@ -42,3 +42,6 @@ tempfile.workspace = true
 slint = { workspace = true, features = ["renderer-software"] }
 # Dispatch real touch events through the pinned Slint runtime in interaction tests.
 i-slint-core = { version = "=1.18.1", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+slint = { workspace = true, features = ["backend-winit", "renderer-femtovg"] }

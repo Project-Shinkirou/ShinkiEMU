@@ -1,0 +1,11 @@
+[package]
+name = "shinki-emu-manager-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
+shinki-emu-probe = { path = "../shinki-emu-probe" }
+shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
+semver.workspace = true

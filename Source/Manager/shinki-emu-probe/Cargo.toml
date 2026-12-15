@@ -6,13 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 encoding_rs.workspace = true
 flate2.workspace = true
 serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 
@@ -25,3 +23,7 @@ windows = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_Sys
 
 [dev-dependencies]
 toml = "1.1.8"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+tempfile.workspace = true

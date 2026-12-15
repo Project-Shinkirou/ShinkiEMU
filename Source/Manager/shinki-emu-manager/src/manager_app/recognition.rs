@@ -24,11 +24,7 @@ impl NativeAction {
         }
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Candidate {
-    pub(super) plugin_id: String,
-    pub(super) family_id: String,
-}
+pub(super) use shinki_emu_manager_domain::Candidate;
 
 pub(super) struct GameConfigurationError {
     pub(super) plugin_id: String,
@@ -134,32 +130,10 @@ pub(super) fn choices(
     inventory: &RuntimeInventory,
     detections: &[EngineDetection],
 ) -> Vec<Candidate> {
-    let mut choices: Vec<_> = inventory
-        .implementations
-        .keys()
-        .filter_map(|id| {
-            let (package, entry) = inventory.resolve(id)?;
-            let candidate_only = detections
-                .iter()
-                .filter(|hit| hit.declared.is_none() && hit.family_id == entry.family_id)
-                .map(EngineDetection::is_candidate)
-                .min()?;
-            let multi_family = package.runtime.implementations.iter().any(|implementation| {
-                implementation.family_id != entry.family_id
-            });
-            Some((
-                (candidate_only, multi_family, id),
-                Candidate {
-                    plugin_id: id.clone(),
-                    family_id: entry.family_id.clone(),
-                },
-            ))
-        })
-        .collect();
-    // Validated evidence outranks candidate-only evidence. When evidence is
-    // equal, prefer a dedicated core and use the plugin ID as a stable fallback.
-    choices.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
-    choices.into_iter().map(|(_, candidate)| candidate).collect()
+    shinki_emu_manager_domain::choices(inventory.implementations.keys().filter_map(|id| {
+        let (package, entry) = inventory.resolve(id)?;
+        Some((&package.runtime, entry))
+    }), detections)
 }
 
 pub(super) fn scan_rules(_: &RuntimeInventory) -> DeclaredRules {

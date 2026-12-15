@@ -1,3 +1,4 @@
+use shinki_emu_manager_domain::{GameSearchContext, cmp_ascii, sort_library, parse_search_terms, matches_game_query};
 use super::*;
 use shinki_emu_probe::detection::EngineDetection;
 use shinki_emu_manager_ui_slint::tr;
@@ -29,6 +30,12 @@ impl ShinkiEmuManagerController {
         let mut selected = None;
         let mut metadata = None;
         let mut launch_title = None;
+        let filters = shinki_emu_manager_domain::Filters {
+            engine: &self.engine_filter, compatibility: &self.compatibility_filter,
+            playability: &self.playability_filter, metadata: &self.metadata_filter,
+            play_status: &self.play_status_filter,
+        };
+        let active_filter_count = filters.count();
         let mut rows = Vec::new();
         let mut patch_games = Vec::new();
         let mut engine_labels: BTreeMap<String, String> = BTreeMap::new();
@@ -106,13 +113,16 @@ impl ShinkiEmuManagerController {
                 })
                 .collect();
             let pinned = self.pinned_releases.get(&game.game_id);
+            let ids: Vec<_> = linked.iter().map(|v| v.remote_id.as_str()).collect();
             let search_ctx = GameSearchContext {
-                game: &game,
+                game_id: &game.game_id,
+                original_title: &game.title,
+                family_id: game.family_id.as_deref(),
                 records: &records,
                 title: &title,
                 folder_name: &folder_name,
-                linked,
-                pinned,
+                linked: &ids,
+                pinned: pinned.map(|p| (p.release_id.as_str(), p.title.as_str())),
                 detections: &detections,
                 engine_label: &engine_label,
                 emulator: emulator.as_deref(),
@@ -181,43 +191,18 @@ impl ShinkiEmuManagerController {
             if !library_listed {
                 continue;
             }
-            if !self.engine_filter.is_empty() {
-                let engine_matches = if self.engine_filter == "unrecognized" {
-                    detections.is_empty() && game.family_id.is_none()
-                } else {
-                    recognized_family(&game, &detections) == Some(self.engine_filter.as_str())
-                        || detections
-                            .iter()
-                            .any(|hit| hit.family_id == self.engine_filter)
-                };
-                if !engine_matches {
-                    continue;
-                }
-            }
-            if !match self.metadata_filter.as_str() {
-                "linked" => !linked.is_empty(),
-                "unlinked" => linked.is_empty(),
-                _ => true,
-            } {
-                continue;
-            }
             let stats = play_stats
                 .get(&game.game_id)
                 .ok_or("SHINKI_EMU_LIBRARY_SNAPSHOT_STATS")?;
-            let played = stats.total_duration_ms > 0 || stats.last_played_unix_ms.is_some();
-            if !match self.play_status_filter.as_str() {
-                "played" => played,
-                "unplayed" => !played,
-                _ => true,
-            } {
-                continue;
-            }
             let compatibility_status = self.compatibility_status(&game.game_id, linked);
-            if self.compatibility_filter != "all"
-                && (self.compatibility_filter == "unknown" && !compatibility_status.is_empty()
-                    || self.compatibility_filter != "unknown"
-                        && self.compatibility_filter != compatibility_status)
-            {
+            if !filters.includes(
+                recognized_family(&game, &detections),
+                &detections,
+                !linked.is_empty(),
+                stats.total_duration_ms,
+                stats.last_played_unix_ms,
+                &compatibility_status,
+            ) {
                 continue;
             }
             let has_core = emulator
@@ -232,12 +217,7 @@ impl ShinkiEmuManagerController {
                     });
             let (problem, provider_access) =
                 self.game_problem(&game, &detections, emulator.as_deref());
-            if !match self.playability_filter.as_str() {
-                "ready" => problem.is_empty(),
-                "missing_core" => !detections.is_empty() && !has_core,
-                "unrecognized" => detections.is_empty(),
-                _ => true,
-            } {
+            if !filters.playable(&detections, has_core, problem.is_empty()) {
                 continue;
             }
             let card = GameCardViewModel {
@@ -262,28 +242,7 @@ impl ShinkiEmuManagerController {
             };
             rows.push((card, stats.total_duration_ms, stats.last_played_unix_ms));
         }
-        let cmp_ascii = |left: &str, right: &str| {
-            left.bytes()
-                .map(|b| b.to_ascii_lowercase())
-                .cmp(right.bytes().map(|b| b.to_ascii_lowercase()))
-        };
-        rows.sort_by(
-            |(left, left_duration, left_played), (right, right_duration, right_played)| {
-                let by_title = || cmp_ascii(&left.title, &right.title);
-                left.missing_core.cmp(&right.missing_core).then_with(|| {
-                    match self.library_sort.as_str() {
-                        "recent" => right_played
-                            .unwrap_or(i64::MIN)
-                            .cmp(&left_played.unwrap_or(i64::MIN))
-                            .then_with(by_title),
-                        "play_time" => right_duration
-                            .cmp(left_duration)
-                            .then_with(|| left.id.cmp(&right.id)),
-                        _ => by_title().then_with(|| left.id.cmp(&right.id)),
-                    }
-                })
-            },
-        );
+        sort_library(&mut rows, &self.library_sort);
         if self.selected_case_id.is_some() && selected.is_none() {
             return Err("SHINKI_EMU_GAME_NOT_FOUND".into());
         }
@@ -359,11 +318,6 @@ impl ShinkiEmuManagerController {
                 label: tr!("未识别引擎").into(),
             });
         }
-        let active_filter_count = i32::from(self.compatibility_filter != "all")
-            + i32::from(!self.engine_filter.is_empty())
-            + i32::from(self.playability_filter != "all")
-            + i32::from(self.metadata_filter != "all")
-            + i32::from(self.play_status_filter != "all");
         let mut inventory_notice = None;
         let cores = self.cores_model(&mut inventory_notice)?;
         Ok(ManagerViewModel {
@@ -1032,90 +986,6 @@ fn recognized_family<'a>(
             [hit] => Some(hit.family_id.as_str()),
             _ => None,
         })
-}
-
-struct GameSearchContext<'a> {
-    game: &'a GameRecord,
-    records: &'a [Option<MetadataRecord>],
-    title: &'a str,
-    folder_name: &'a str,
-    linked: &'a [shinki_emu_manager_core::ExternalIdentityRecord],
-    pinned: Option<&'a GameRelease>,
-    detections: &'a [EngineDetection],
-    engine_label: &'a str,
-    emulator: Option<&'a str>,
-    emulator_label: &'a str,
-    candidate_labels: &'a [(&'a str, String)],
-}
-
-fn parse_search_terms(query: &str) -> Vec<String> {
-    query
-        .split_whitespace()
-        .map(|term| term.to_lowercase())
-        .collect()
-}
-
-fn contains_term(haystack: &str, term_lower: &str) -> bool {
-    if haystack.is_empty() || term_lower.is_empty() {
-        return term_lower.is_empty();
-    }
-    if term_lower.is_ascii() && haystack.is_ascii() {
-        haystack
-            .as_bytes()
-            .windows(term_lower.len())
-            .any(|part| part.eq_ignore_ascii_case(term_lower.as_bytes()))
-    } else {
-        haystack.to_lowercase().contains(term_lower)
-    }
-}
-
-fn matches_game_term(ctx: &GameSearchContext<'_>, term_lower: &str) -> bool {
-    let contains = |text: &str| contains_term(text, term_lower);
-    contains(ctx.title)
-        || (ctx.title != ctx.game.title && contains(&ctx.game.title))
-        || contains(&ctx.game.game_id)
-        || contains(ctx.folder_name)
-        || contains(ctx.engine_label)
-        || ctx
-            .game
-            .family_id
-            .as_deref()
-            .is_some_and(contains)
-        || ctx.detections.iter().any(|hit| {
-            contains(&hit.family_id)
-                || shinki_emu_probe::engine_families::label(&hit.family_id)
-                    .is_some_and(contains)
-        })
-        || ctx.emulator.is_some_and(contains)
-        || contains(ctx.emulator_label)
-        || ctx
-            .candidate_labels
-            .iter()
-            .any(|(id, label)| contains(id) || contains(label))
-        || ctx
-            .linked
-            .iter()
-            .any(|identity| contains(&identity.remote_id))
-        || ctx
-            .pinned
-            .is_some_and(|pin| contains(&pin.release_id) || contains(&pin.title))
-        || ctx.records.iter().flatten().any(|record| {
-            contains(&record.title)
-                || record.alternate_titles.iter().any(|alias| contains(alias))
-                || record
-                    .localized_titles
-                    .iter()
-                    .any(|entry| contains(&entry.title))
-                || record.developers.iter().any(|dev| contains(dev))
-                || record.tags.iter().any(|tag| contains(tag))
-                || record.engine.as_deref().is_some_and(contains)
-        })
-}
-
-fn matches_game_query(ctx: &GameSearchContext<'_>, terms: &[String]) -> bool {
-    terms
-        .iter()
-        .all(|term| matches_game_term(ctx, term.as_str()))
 }
 
 fn menu_icon_name(icon: u32) -> &'static str {

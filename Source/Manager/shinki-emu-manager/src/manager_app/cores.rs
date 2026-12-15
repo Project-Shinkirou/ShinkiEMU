@@ -4,7 +4,6 @@ use shinki_emu_core_distribution::core_package::{
     self, CorePackageV2, InstallIntent, InstallSource, PendingKind, ReplacementConsent,
 };
 use shinki_emu_manager::diagnostics;
-use shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
 use shinki_emu_probe::family::{FamilyCapability, FamilyExtension};
 use shinki_emu_probe::{engine_families};
 use shinki_emu_manager_ui_slint::tr;
@@ -14,7 +13,6 @@ use shinki_emu_manager_ui_slint::{
     describe_error,
 };
 use shinki_emu_metadata::{CoreIdentity, RuntimeDescriptor, RuntimeRelease, target_platform};
-use std::cmp::Ordering;
 use std::io::{self, Read, Seek, SeekFrom};
 
 /// One 全部更新 run: every member ends succeeded, failed or cancelled.
@@ -381,55 +379,9 @@ fn extension_label(extension: FamilyExtension) -> &'static str {
     }
 }
 
-/// Short commits only in the Manager's core list. The identity still owns
-/// the full commits used to compare versions, select packages, and verify installs.
-fn core_card_version(version: &str, identity: Option<&CoreIdentity>) -> String {
-    let Some(identity) = identity else {
-        return version.to_owned();
-    };
-    format!(
-        "{}@{} (adapter {})",
-        identity.upstream.ref_name,
-        &identity.upstream.commit[..8],
-        &identity.adapter.commit[..8],
-    )
-}
-
+use shinki_emu_manager_domain::{core_card_version, release_order, order_releases};
 fn release_matches_target(entry: &RuntimeRelease) -> bool {
-    entry.runtime.target == env!("SHINKI_EMU_BUILD_TARGET")
-        && target_platform(&entry.runtime.target) == Some(entry.platform.as_str())
-        && entry.abi == INDEPENDENT_FAMILY_ABI_FINGERPRINT
-        && entry
-            .runtime
-            .implementations
-            .iter()
-            .any(|item| engine_families::label(&item.family_id).is_some())
-}
-
-fn release_order(
-    left: (&str, Option<&CoreIdentity>),
-    right: (&str, Option<&CoreIdentity>),
-) -> Ordering {
-    match (left.1, right.1) {
-        (Some(left), Some(right)) => left.release_sequence.cmp(&right.release_sequence),
-        (Some(_), None) => Ordering::Greater,
-        (None, Some(_)) => Ordering::Less,
-        (None, None) => match (
-            semver::Version::parse(left.0),
-            semver::Version::parse(right.0),
-        ) {
-            (Ok(left), Ok(right)) => left.cmp_precedence(&right),
-            _ => Ordering::Equal,
-        },
-    }
-}
-
-fn order_releases(left: &RuntimeRelease, right: &RuntimeRelease) -> Ordering {
-    release_order(
-        (&left.version, left.identity.as_ref()),
-        (&right.version, right.identity.as_ref()),
-    )
-    .then_with(|| left.version.cmp(&right.version))
+    shinki_emu_manager_domain::matches_target(entry, env!("SHINKI_EMU_BUILD_TARGET"))
 }
 
 fn newer_release(entry: &RuntimeRelease, installed: &recognition::InstalledCore) -> bool {
@@ -474,17 +426,7 @@ impl ShinkiEmuManagerController {
         }
         self.online_feeds()
             .map(|(origin, entries)| {
-                let mut latest = BTreeMap::<&str, &RuntimeRelease>::new();
-                for entry in entries.iter().filter(|entry| release_matches_target(entry)) {
-                    latest
-                        .entry(entry.plugin_id.as_str())
-                        .and_modify(|previous| {
-                            if order_releases(entry, previous).is_gt() {
-                                *previous = entry;
-                            }
-                        })
-                        .or_insert(entry);
-                }
+                let latest = shinki_emu_manager_domain::latest_releases(entries, env!("SHINKI_EMU_BUILD_TARGET"));
                 (origin, latest)
             })
             .collect()

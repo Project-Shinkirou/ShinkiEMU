@@ -7958,6 +7958,7 @@ dependencies = [
  "shinki-emu-headless",
  "shinki-emu-http",
  "shinki-emu-manager-core",
+ "shinki-emu-manager-domain",
  "shinki-emu-manager-ui-slint",
  "shinki-emu-metadata",
  "shinki-emu-patch",
@@ -8005,6 +8006,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-manager-domain"
+version = "0.1.0"
+dependencies = [
+ "semver",
+ "shinki-emu-manager-ui-slint",
+ "shinki-emu-metadata",
+ "shinki-emu-probe",
+]
+
+[[package]]
 name = "shinki-emu-manager-ui-slint"
 version = "0.1.0"
 dependencies = [
@@ -8027,7 +8038,11 @@ name = "shinki-emu-manager-web"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "shinki-emu-core-distribution",
+ "shinki-emu-manager-domain",
  "shinki-emu-manager-ui-slint",
+ "shinki-emu-metadata",
+ "shinki-emu-probe",
  "slint",
  "wasm-bindgen",
 ]

@@ -74,6 +74,7 @@ pub fn is_engine_family_id(value: &str) -> bool {
 /// Simulator and device packages retain distinct target triples.
 pub fn target_platform(target: &str) -> Option<&'static str> {
     Some(match target {
+        "wasm32-unknown-unknown" => "web-wasm32",
         "x86_64-pc-windows-msvc" => "windows-x86_64",
         "x86_64-unknown-linux-gnu" => "linux-x86_64",
         "x86_64-apple-darwin" => "macos-x86_64",

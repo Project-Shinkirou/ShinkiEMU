@@ -1,5 +1,11 @@
-import init, { boot, render } from './pkg/shinki_emu_manager_web.js'
-import { official, local, latest, install, compare } from './catalog.js'
+import init, {
+  boot,
+  render,
+  newer,
+  source_url,
+  runnable,
+} from './pkg/shinki_emu_manager_web.js'
+import { official, local, latest, install } from './catalog.js'
 import { state, list, mount } from './storage.js'
 import { play } from './player.js'
 const $ = (id) => document.getElementById(id)
@@ -17,7 +23,8 @@ const sources = (await state('sources')) ?? [
   { id: local, name: 'Web • Experimental', url: local, enabled: true },
 ]
 const temp = new Map()
-let query = '',
+let filters = {},
+  query = '',
   sort = 'title',
   selected,
   download,
@@ -27,38 +34,23 @@ for (const s of sources) s.phase = ''
 if (core) {
   const { sha } = await import('./catalog.js')
   const { binding } = await import('./binding.js')
-  if ((await sha(core.glue)) !== binding) core = null
+  if ((await sha(core.glue)) !== binding) {
+    core = null
+    await state('core', null)
+  }
 }
 function draw() {
-  const rows = games.filter((g) =>
-    g.name.toLowerCase().includes(query.toLowerCase()),
-  )
-  rows.sort((a, b) =>
-    sort === 'title' ? a.name.localeCompare(b.name) : b.time - a.time,
-  )
   render(
     JSON.stringify({
-      games: rows,
-      selected,
+      games,
+      filters,
+      now: Date.now(),
+      selected: selected?.id,
       query,
       sort,
-      ready: !!core,
-      sources: sources.map((s) => {
-        const installed = core?.source === s.id
-        const current = installed ? core.entry.version : null
-        return {
-          ...s,
-          installed,
-          version: current ?? (s.enabled ? s.entry?.version : null),
-          update:
-            installed &&
-            s.enabled &&
-            s.entry &&
-            compare(s.entry, core.entry) > 0
-              ? s.entry.version
-              : '',
-        }
-      }),
+      installed: core?.entry,
+      origin: core?.source,
+      sources,
     }),
   )
   // Wake the Winit event loop after an asynchronous file picker or download.
@@ -88,7 +80,7 @@ async function downloadCore(source) {
   if (
     core &&
     source.id === core.source &&
-    compare(source.entry, core.entry) <= 0
+    !newer(JSON.stringify(source.entry), JSON.stringify(core.entry))
   )
     return
   if (
@@ -111,18 +103,26 @@ async function downloadCore(source) {
     draw()
   }
 }
+function recognize(entries) {
+  const worker = new Worker('probe.js', { type: 'module' })
+  return new Promise((resolve, reject) => {
+    worker.onmessage = ({ data }) =>
+      data.error ? reject(Error(data.error)) : resolve(data.hits)
+    worker.onerror = (e) => reject(Error(e.message))
+    worker.postMessage(entries)
+  }).finally(() => worker.terminate())
+}
 async function add(handle, files) {
   const entries = handle ? await list(handle) : files
-  const system = entries.find((e) => e.path.toLowerCase() === 'system.arc')
-  const header = system && (await system.file.slice(0, 16).text())
-  if (
-    !header ||
-    !['PackFile', 'BURIKO ARC20'].some((s) => header.startsWith(s))
-  )
-    throw Error('Choose a BGI game folder with system.arc')
-  const name = handle?.name ?? system.file.webkitRelativePath.split('/')[0]
+  const hits = await recognize(entries)
+  if (!hits.length) throw Error('Unrecognized game directory')
+  const name = handle?.name ?? entries[0].file.webkitRelativePath.split('/')[0]
   for (const g of games) {
-    if (handle && g.handle && (await handle.isSameEntry(g.handle))) return
+    if (handle && g.handle && (await handle.isSameEntry(g.handle))) {
+      g.hits = hits
+      await state('games', games)
+      return draw()
+    }
     if (
       !handle &&
       !g.handle &&
@@ -130,10 +130,12 @@ async function add(handle, files) {
       confirm('Reconnect ' + name + '?')
     ) {
       temp.set(g.id, entries)
-      return
+      g.hits = hits
+      await state('games', games)
+      return draw()
     }
   }
-  const game = { id: crypto.randomUUID(), name, handle, time: Date.now() }
+  const game = { id: crypto.randomUUID(), name, handle, hits }
   games.push(game)
   if (!handle) temp.set(game.id, entries)
   await state('games', games)
@@ -175,6 +177,9 @@ async function launch(game) {
     }
     const entries = game.handle ? await list(game.handle) : temp.get(game.id)
     if (!entries) throw Error('Select the game folder again')
+    game.hits = await recognize(entries)
+    if (!runnable(JSON.stringify(game.hits), JSON.stringify(core.entry)))
+      throw Error('No compatible core')
     const storage = await mount(game, entries)
     await storage.retry()
     $('gbk').checked = !!game.gbk
@@ -188,7 +193,12 @@ async function launch(game) {
       ).arrayBuffer())
     game.time = Date.now()
     await state('games', games)
-    await play(core, entries, storage, font)
+    const started = performance.now()
+    await play(core, entries, storage, font, async () => {
+      game.duration =
+        (game.duration ?? 0) + Math.round(performance.now() - started)
+      await state('games', games)
+    })
   } catch (e) {
     unlock?.()
     playing = false
@@ -227,7 +237,15 @@ async function action(type, id) {
   status('')
   const g = games.find((g) => g.id === id),
     s = sources.find((s) => s.id === id)
+  if (type.startsWith('filter:')) {
+    filters[type.slice(7)] = id
+    return draw()
+  }
   switch (type) {
+    case 'reset':
+      filters = {}
+      query = ''
+      break
     case 'theme':
     case 'language':
       localStorage[type] = id
@@ -267,16 +285,7 @@ async function action(type, id) {
       core = null
       break
     case 'source': {
-      const u = new URL(id)
-      if (
-        u.protocol !== 'https:' ||
-        u.username ||
-        u.password ||
-        u.hash ||
-        u.search
-      )
-        throw Error('HTTPS source required')
-      if (!u.pathname.endsWith('/')) u.pathname += '/'
+      const u = new URL(source_url(id))
       if (!sources.some((s) => s.url === u.href))
         sources.push({ id: u.href, url: u.href, name: u.host, enabled: true })
       return refresh()

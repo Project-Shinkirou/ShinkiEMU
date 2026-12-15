@@ -17,7 +17,9 @@ PIN = tomllib.loads((ROOT / "build/core-producers.toml").read_text("utf8"))[
     "ethornell-rs"
 ]
 TARGET = "wasm32-unknown-unknown"
-ABI = "shinki.emu.web.v1"
+ABI = "shinki.emu.native.c.v3"
+# Local experimental producer, descended from the reviewed native source.
+WEB_COMMIT = "e54c92fb8c12c344541a7959fc4fb8125c6c541c"
 
 
 def digest(data):
@@ -73,21 +75,21 @@ def package_core(repo, pkg, out, base):
         implementations=[dict(plugin_id="ethornell-rs", family_id="ethornell")],
     )
     common = dict(
-        plugin_id="ethornell-rs", version="0.1.0-web.1", abi=ABI, runtime=runtime
+        plugin_id="ethornell-rs", version="0.1.0-web.2", abi=ABI, runtime=runtime
     )
     # Bind the worker to the JS import surface of this reviewed producer.
-    glue_hash = digest((pkg / "ethornell_web.js").read_bytes())
+    glue_hash = digest((pkg / "shinki_emu_ethornell_web.js").read_bytes())
     (out / "binding.js").write_text(
         "export const binding = " + json.dumps(glue_hash), "utf8"
     )
     files = {p.name: p.read_bytes() for p in pkg.iterdir() if p.is_file()}
     for name in ["LICENSE-MPL-2.0", "MODIFICATIONS.md"]:
         files["licenses/" + name] = (repo / name).read_bytes()
-    files["source-commit.txt"] = PIN["commit"].encode()
+    files["source-commit.txt"] = WEB_COMMIT.encode()
     manifest = dict(
         schema="shinki.emu.core_package.v2",
         **common,
-        library="ethornell_web_bg.wasm",
+        library="shinki_emu_ethornell_web_bg.wasm",
         files=[dict(path=k, sha256=digest(v)) for k, v in files.items()]
     )
     archive = feed / "ethornell-web.zip"
@@ -110,7 +112,7 @@ def package_core(repo, pkg, out, base):
     (feed / "cores.json").write_bytes(data)
     index = dict(
         schema="shinki.emu.metadata.index.v1",
-        source_commit=PIN["commit"],
+        source_commit=WEB_COMMIT,
         generated_at_unix_ms=0,
         files=[dict(path="cores.json", size=len(data), sha256=digest(data))],
     )
@@ -141,28 +143,33 @@ def main():
             check=True,
         )
         return
-    repo = args.core_dir or target / "ethornell-src"
-    if not repo.exists() and not args.core_dir:
-        subprocess.run(
-            ["git", "clone", "--no-checkout", PIN["repo"], str(repo)], check=True
-        )
-        subprocess.run(
-            ["git", "checkout", "--detach", PIN["commit"]], cwd=repo, check=True
+    sibling = ROOT.parent / "ethornell-rs"
+    repo = args.core_dir or (
+        sibling if (sibling / ".git").exists() else target / "ethornell-src"
+    )
+    if not repo.exists():
+        raise RuntimeError(
+            "Provide the local experimental ethornell-rs checkout via --core-dir or BGI_REPO"
         )
 
     def git(*cmd):
         return subprocess.check_output(["git", *cmd], cwd=repo, text=True).strip()
 
-    if git("rev-parse", "HEAD") != PIN["commit"] or git("status", "--porcelain"):
-        raise RuntimeError("Use a clean ethornell-rs checkout at " + PIN["commit"])
+    if git("rev-parse", "HEAD") != WEB_COMMIT or git("status", "--porcelain"):
+        raise RuntimeError("Use a clean ethornell-rs checkout at " + WEB_COMMIT)
+    subprocess.run(
+        ["git", "merge-base", "--is-ancestor", PIN["commit"], WEB_COMMIT],
+        cwd=repo,
+        check=True,
+    )
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
-        build(repo, "ethornell-web", target / "web-exp", Path(tmp))
+        build(repo, "shinki-emu-ethornell-web", target / "web-exp", Path(tmp))
         package_core(repo, Path(tmp), out, args.base_url)
     upstream = repo / "platform/wasm"
     for name in ["audio-worklet.js", "style.css"]:
         shutil.copy(upstream / name, out)
-    for name in ["index.html", "manager.js", "storage.js", "catalog.js"]:
+    for name in ["index.html", "manager.js", "storage.js", "catalog.js", "probe.js"]:
         shutil.copy(HERE / name, out)
     # Keep upstream browser input, dialogs, audio and frame scheduling at the exact pin.
     js = (upstream / "main.js").read_text("utf8")
@@ -191,7 +198,20 @@ def main():
     )
     worker = (
         worker.replace("start(message).catch", "load(message).catch")
-        .replace("await init();", "await init({module_or_path:message.wasm});")
+        .replace("new WebEngine(", "new CoreKitSession(exports.shinki_emu_query,")
+        .replace(
+            "message.hidpiText,", "message.hidpiText, message.width, message.height,"
+        )
+        .replace("stopped = true;", "stopped = true; engine?.free(); engine = null;")
+        .replace(
+            "engine.step(now);",
+            "engine.step(now); if (capture) { capture=false; postMessage({type:'surface', size:engine.snapshot().byteLength}); }",
+        )
+        .replace('case "start":', 'case "snapshot": capture=true; break; case "start":')
+        .replace(
+            "await init();",
+            "const exports=await init({module_or_path:message.wasm}); if (typeof exports.shinki_emu_query !== 'function') throw Error('Missing CoreKit ABI');",
+        )
         .replace("await loadSaves(gameId)", "message.saves")
     )
     (out / "worker.js").write_text(

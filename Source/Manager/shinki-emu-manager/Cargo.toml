@@ -25,6 +25,7 @@ store-dmm = ["dep:shinki-emu-dmm"]
 no-core-download = []
 
 [dependencies]
+shinki-emu-manager-domain = { path = "../shinki-emu-manager-domain" }
 shinki-emu-render = { path = "../shinki-emu-render" }
 shinki-emu-filter = { path = "../shinki-emu-filter" }
 shinki-emu-core-distribution = { path = "../shinki-emu-core-distribution" }

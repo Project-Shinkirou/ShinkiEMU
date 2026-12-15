@@ -447,7 +447,8 @@ component NativePrivilegeNote {
 
             MaterialText {
                 horizontal-stretch: 1;
-                text: @tr("核心以原生代码运行，不提供沙箱隔离。请仅安装来自可信来源的核心包。");
+                visible: !App.web;
+            text: @tr("核心以原生代码运行，不提供沙箱隔离。请仅安装来自可信来源的核心包。");
                 style: MaterialTypography.body-small;
                 color: MaterialPalette.on-surface-variant;
                 wrap: word-wrap;

@@ -63,10 +63,21 @@ impl RuntimeRelease {
         Ok(())
     }
 
+    fn preview_url(&self) -> bool {
+        self.runtime.target == "wasm32-unknown-unknown"
+            && self.url.starts_with("http://127.0.0.1:")
+            && Url::parse(&self.url).is_ok_and(|u| {
+                u.host_str() == Some("127.0.0.1")
+                    && u.username().is_empty()
+                    && u.password().is_none()
+                    && u.fragment().is_none()
+            })
+    }
+
     pub fn asset_url(&self) -> Result<Url, MetadataError> {
         let invalid = || MetadataError::SchemaMismatch("runtime_release.url");
         if self.url.len() > 4096
-            || !self.url.starts_with("https://")
+            || !(self.url.starts_with("https://") || self.preview_url())
             || self
                 .url
                 .bytes()
@@ -76,7 +87,7 @@ impl RuntimeRelease {
         }
         Url::parse(&self.url)
             .ok()
-            .filter(is_https_asset)
+            .filter(|url| is_https_asset(url) || self.preview_url())
             .ok_or_else(invalid)
     }
 

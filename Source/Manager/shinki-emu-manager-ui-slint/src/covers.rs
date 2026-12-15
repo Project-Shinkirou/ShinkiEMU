@@ -248,7 +248,7 @@ impl<T: CoverRow> CoverModel<T> {
             revision: AtomicU64::new(0),
         });
         let worker_shared = shared.clone();
-        let worker = std::thread::Builder::new().name("shinki-cover-decode".into()).spawn(move || {
+        let worker = if cfg!(target_arch = "wasm32") { None } else { Some(std::thread::Builder::new().name("shinki-cover-decode".into()).spawn(move || {
             let mut diagnostics = 0_u32;
             while let Some(request) = worker_shared.next() {
                 if !worker_shared.current(&request) {
@@ -276,14 +276,14 @@ impl<T: CoverRow> CoverModel<T> {
                     break;
                 }
             }
-        }).map_err(|_| slint::PlatformError::Other("Cannot start cover decoder".into()))?;
+        }).map_err(|_| slint::PlatformError::Other("Cannot start cover decoder".into()))?) };
         Ok(Self {
             rows: VecModel::default(),
             locators: RefCell::default(),
             indices: RefCell::default(),
             demand: RefCell::default(),
             shared,
-            worker: Some(worker),
+            worker,
         })
     }
 

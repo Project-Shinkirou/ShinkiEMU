@@ -1,5 +1,4 @@
 use super::*;
-use shinki_emu_manager_ui_slint::tr;
 use time::{OffsetDateTime, PlainDateTime};
 
 pub(super) const TRANSLATION_ENABLED_KEY: &str = "translation.enabled";
@@ -154,30 +153,7 @@ pub(super) fn parse_game_roots() -> Vec<PathBuf> {
     roots
 }
 
-pub(super) fn human_duration(ms: i64) -> String {
-    let seconds = (ms.max(0) / 1000) as u64;
-    let hours = seconds / 3600;
-    let minutes = (seconds % 3600) / 60;
-    if hours > 0 {
-        format!("{hours}h {minutes}m")
-    } else if minutes > 0 {
-        format!("{minutes}m")
-    } else {
-        format!("{seconds}s")
-    }
-}
-pub(super) fn human_relative(timestamp: i64, now: i64) -> String {
-    let seconds = ((now.saturating_sub(timestamp)) / 1000).max(0);
-    if seconds >= 86_400 {
-        tr!("{n} 天前", n = seconds / 86_400)
-    } else if seconds >= 3600 {
-        tr!("{n} 小时前", n = seconds / 3600)
-    } else if seconds >= 60 {
-        tr!("{n} 分钟前", n = seconds / 60)
-    } else {
-        tr!("刚刚").into()
-    }
-}
+pub(super) use shinki_emu_manager_domain::{human_duration, human_relative};
 
 pub(super) fn local_time_label(unix_ms: i64) -> String {
     let Ok(utc) = OffsetDateTime::from_unix_timestamp(unix_ms.div_euclid(1_000)) else {

@@ -7,25 +7,29 @@ license.workspace = true
 
 [dependencies]
 shinki-emu-probe = { path = "../shinki-emu-probe" }
-shinki-emu-core-host = { path = "../shinki-emu-core-host" }
-shinki-emu-http.workspace = true
 shinki-emu-metadata.workspace = true
-bytes = "1.12.1"
-futures-util.workspace = true
 hex.workspace = true
-object = { workspace = true, features = ["read_core", "elf", "macho", "pe"] }
 parking_lot.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 semver.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
-zip.workspace = true
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zip = { version = "9.1.0", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 crc32fast = "1.5.3"
 flate2.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zip.workspace = true
+shinki-emu-core-host = { path = "../shinki-emu-core-host" }
+shinki-emu-http.workspace = true
+bytes = "1.12.1"
+futures-util.workspace = true
+object = { workspace = true, features = ["read_core", "elf", "macho", "pe"] }
+reqwest.workspace = true
+tokio.workspace = true

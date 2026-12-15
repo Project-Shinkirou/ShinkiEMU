@@ -11,9 +11,21 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use shinki_emu_core_host::{library_stem};
-use shinki_emu_probe::family::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
+#[cfg(not(target_arch = "wasm32"))]
+use shinki_emu_core_host::library_stem;
+#[cfg(target_arch = "wasm32")]
+fn library_stem(path: &Path) -> String {
+    path.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase()
+}
+use shinki_emu_probe::INDEPENDENT_FAMILY_ABI_FINGERPRINT;
 
+#[cfg(target_arch = "wasm32")]
+#[path = "web_target.rs"]
+mod target;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "core_package_target.rs"]
 mod target;
 
@@ -119,17 +131,14 @@ fn partial_dir(pending: &Path) -> Result<tempfile::TempDir, String> {
         .map_err(io_error("SHINKI_EMU_CORE_INSTALL_COPY"))
 }
 
-type PackageArchive = zip::ZipArchive<io::BufReader<fs::File>>;
+type PackageArchive<R = fs::File> = zip::ZipArchive<io::BufReader<R>>;
 type ZipEntries = BTreeMap<String, usize>;
 
-fn package_archive(
-    file: fs::File,
+fn package_archive<R: Read + io::Seek>(
+    file: R,
+    bytes: u64,
     mut validate_entry: impl FnMut(&str, bool) -> Result<(), String>,
-) -> Result<(PackageArchive, ZipEntries, Vec<u8>), String> {
-    let bytes = file
-        .metadata()
-        .map_err(io_error("SHINKI_EMU_CORE_PACKAGE_READ"))?
-        .len();
+) -> Result<(PackageArchive<R>, ZipEntries, Vec<u8>), String> {
     if bytes > shinki_emu_metadata::MAX_CORE_PACKAGE_BYTES {
         return Err("SHINKI_EMU_CORE_PACKAGE_BOUNDS".into());
     }

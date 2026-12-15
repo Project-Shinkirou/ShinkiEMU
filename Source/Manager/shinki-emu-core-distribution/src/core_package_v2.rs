@@ -401,37 +401,7 @@ fn prepare_archive(
     snapshot
         .seek(SeekFrom::Start(0))
         .map_err(io_error(COPY_ERROR))?;
-    let (zip, entries, manifest_bytes) = {
-        let mut paths = PathTable::default();
-        let (mut zip, entries, manifest_bytes) = package_archive(snapshot, |name, directory| {
-            paths.insert(name, directory, true)
-        })?;
-        if zip.has_duplicate_names() {
-            return Err("SHINKI_EMU_CORE_PACKAGE_DUPLICATE".into());
-        }
-        const FORMAT_ERROR: &str = "SHINKI_EMU_CORE_PACKAGE_FORMAT";
-        zip.validate_header_consistency()
-            .map_err(|_| FORMAT_ERROR)?;
-        if zip.has_overlapping_entries().map_err(|_| FORMAT_ERROR)? {
-            return Err(FORMAT_ERROR.into());
-        }
-        (zip, entries, manifest_bytes)
-    };
-    let manifest: CoreManifestV2 = parse(&manifest_bytes, MANIFEST_ERROR)?;
-    let stem = manifest.validate()?;
-    if let Some(release) = expected {
-        if release.plugin_id != manifest.plugin_id {
-            return Err("SHINKI_EMU_CORE_PACKAGE_PLUGIN_MISMATCH".into());
-        }
-        if release.version != manifest.version
-            || release.identity != manifest.identity.as_ref()
-            || release.runtime != &manifest.runtime
-            || manifest.version == "0.0.0-local"
-        {
-            return Err(MANIFEST_ERROR.into());
-        }
-    }
-    check_file_table(&manifest.files, &entries)?;
+    let (zip, entries, manifest_bytes, manifest, stem) = read_archive(snapshot, size, expected)?;
     Ok(PreparedArchive {
         zip,
         entries,
@@ -1150,3 +1120,92 @@ fn clear_journal(pending: &Path) -> Result<(), String> {
 #[cfg(all(test, not(any(target_os = "ios", target_env = "ohos"))))]
 #[path = "core_package_v2_tests.rs"]
 mod tests;
+
+type VerifiedArchive<R> = (
+    PackageArchive<R>,
+    ZipEntries,
+    Vec<u8>,
+    CoreManifestV2,
+    String,
+);
+
+fn read_archive<R: Read + Seek>(
+    snapshot: R,
+    size: u64,
+    expected: Option<ExpectedReleaseV2<'_>>,
+) -> Result<VerifiedArchive<R>, String> {
+    let (zip, entries, manifest_bytes) = {
+        let mut paths = PathTable::default();
+        let (mut zip, entries, manifest_bytes) =
+            package_archive(snapshot, size, |name, directory| {
+                paths.insert(name, directory, true)
+            })?;
+        if zip.has_duplicate_names() {
+            return Err("SHINKI_EMU_CORE_PACKAGE_DUPLICATE".into());
+        }
+        const FORMAT_ERROR: &str = "SHINKI_EMU_CORE_PACKAGE_FORMAT";
+        zip.validate_header_consistency()
+            .map_err(|_| FORMAT_ERROR)?;
+        if zip.has_overlapping_entries().map_err(|_| FORMAT_ERROR)? {
+            return Err(FORMAT_ERROR.into());
+        }
+        (zip, entries, manifest_bytes)
+    };
+    let manifest: CoreManifestV2 = parse(&manifest_bytes, MANIFEST_ERROR)?;
+    let stem = manifest.validate()?;
+    if let Some(release) = expected {
+        if release.plugin_id != manifest.plugin_id {
+            return Err("SHINKI_EMU_CORE_PACKAGE_PLUGIN_MISMATCH".into());
+        }
+        if release.version != manifest.version
+            || release.identity != manifest.identity.as_ref()
+            || release.runtime != &manifest.runtime
+            || manifest.version == "0.0.0-local"
+        {
+            return Err(MANIFEST_ERROR.into());
+        }
+    }
+    check_file_table(&manifest.files, &entries)?;
+    Ok((zip, entries, manifest_bytes, manifest, stem))
+}
+
+/// Browser storage supplies an immutable buffer instead of a private disk file.
+#[cfg(target_arch = "wasm32")]
+pub fn web_package(
+    bytes: &[u8],
+    release: &RuntimeRelease,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    release.validate().map_err(|error| error.to_string())?;
+    if release.size != bytes.len() as u64 || sha256_hex(bytes) != release.sha256 {
+        return Err("SHINKI_EMU_CORE_PACKAGE_HASH_MISMATCH".into());
+    }
+    let (mut zip, entries, _, manifest, _) =
+        read_archive(io::Cursor::new(bytes), release.size, Some(release.into()))?;
+    let mut files = BTreeMap::new();
+    for file in manifest.files {
+        let mut source = zip
+            .by_index(entries[&file.path])
+            .map_err(|e| e.to_string())?;
+        let mut data = Vec::new();
+        if file.path == PRODUCT_SOURCE_COMMIT {
+            data.extend(read_product_commit(&mut source, &file)?);
+        } else {
+            let len = source.size();
+            if len > release.size {
+                return Err(MANIFEST_ERROR.into());
+            }
+            source
+                .take(len + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| e.to_string())?;
+            if data.len() as u64 != len || sha256_hex(&data) != file.sha256 {
+                return Err(MANIFEST_ERROR.into());
+            }
+        }
+        if file.path == manifest.library {
+            target::check_v2(&file.path, &manifest.runtime.target, io::Cursor::new(&data))?
+        }
+        files.insert(file.path, data);
+    }
+    Ok(files)
+}
