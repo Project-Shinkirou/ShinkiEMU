@@ -11,6 +11,7 @@ with sync_playwright() as pw:
     page = browser.new_page(locale="zh-CN")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
     page.goto("http://127.0.0.1:8092/")
     page.evaluate(
         """async () => {
@@ -59,12 +60,12 @@ with sync_playwright() as pw:
         return (await state('sources'))?.some(row=>row.entry)
     }"""
     )
-    page.wait_for_timeout(1000)
+    page.wait_for_timeout(1800)
     page.mouse.click(40, 120)
-    page.wait_for_timeout(650)
+    page.wait_for_timeout(1250)
     page.mouse.click(225, 235)
-    page.wait_for_timeout(650)
-    with page.expect_response("**/ethornell-web.zip",timeout=8000):
+    page.wait_for_timeout(1250)
+    with page.expect_response("**/ethornell-web.zip", timeout=8000):
         page.mouse.click(1198, 113)
     page.wait_for_timeout(1300)
     assert page.evaluate(
@@ -78,9 +79,7 @@ with sync_playwright() as pw:
     )
     page.evaluate("shinki('uninstall','ethornell-rs')")
     page.wait_for_timeout(300)
-    assert page.evaluate(
-        "async()=>!await (await import('./storage.js')).state('core')"
-    )
+    assert page.evaluate("async()=>!await (await import('./storage.js')).state('core')")
     assert not errors, errors
     print(
         "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen and uninstall passed"
