@@ -83,6 +83,7 @@ pub(super) fn recognize<T: DetectionTree>(
     {
         scan.mages_pc(root)?;
     }
+    scan.luca(root)?;
     crysirror::recognize(scan, root, &directory.files, &directory.children)?;
     if scan.matches.is_empty()
         && let Some(boot) = psp_boot

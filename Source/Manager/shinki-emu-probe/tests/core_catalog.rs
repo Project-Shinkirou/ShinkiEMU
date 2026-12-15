@@ -27,7 +27,7 @@ fn siglus_steam_language_packs_require_a_valid_scene_index() {
 }
 
 #[test]
-fn luca_pak_installation_requires_a_valid_script_and_parameter_pair() {
+fn luca_pak_installation_requires_a_structurally_valid_header() {
     use shinki_emu_manager_core::NativeCancellation;
     use shinki_emu_probe::detection::detect_game_directory;
 
@@ -38,21 +38,31 @@ fn luca_pak_installation_requires_a_valid_script_and_parameter_pair() {
     pak[..4].copy_from_slice(&64_u32.to_le_bytes());
     pak[4..8].copy_from_slice(&2_u32.to_le_bytes());
     pak[12..16].copy_from_slice(&4_u32.to_le_bytes());
-    pak[32..36].copy_from_slice(&[1, 6, 11, 8]);
-    for (index, word) in [16_u32, 8, 18, 8].into_iter().enumerate() {
-        let start = 44 + index * 4;
-        pak[start..start + 4].copy_from_slice(&word.to_le_bytes());
-    }
+    pak[16..20].copy_from_slice(&60_u32.to_le_bytes());
+    pak[32..36].copy_from_slice(&1_u32.to_le_bytes());
+    let detect = || detect_game_directory(temp.path(), &NativeCancellation::new(0)).unwrap();
+
+    // Truncated header.
+    fs::write(files.join("SCRIPT.PAK"), &pak[..35]).unwrap();
+    assert!(detect().is_empty());
+
+    // Payload offset past the end of the file.
+    let mut pak_out_of_bounds = pak.clone();
+    pak_out_of_bounds[..4].copy_from_slice(&81_u32.to_le_bytes());
+    fs::write(files.join("SCRIPT.PAK"), &pak_out_of_bounds).unwrap();
+    assert!(detect().is_empty());
+
+    // Subdirectory table placed outside the name table region.
+    let mut pak_subdir = pak.clone();
+    pak_subdir[16..20].copy_from_slice(&64_u32.to_le_bytes());
+    fs::write(files.join("SCRIPT.PAK"), &pak_subdir).unwrap();
+    assert!(detect().is_empty());
 
     fs::write(files.join("SCRIPT.PAK"), &pak).unwrap();
-    let detect = || detect_game_directory(temp.path(), &NativeCancellation::new(0)).unwrap();
-    assert!(detect().is_empty());
-    fs::write(files.join("PARAM.PAK"), &pak[..79]).unwrap();
-    assert!(detect().is_empty());
-    fs::write(files.join("PARAM.PAK"), &pak).unwrap();
     let hits = detect();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].family_id, "luca-system");
+    assert_eq!(hits[0].family_id, "luca");
+    assert_eq!(hits[0].format, "luca.pak");
     assert!(hits[0].is_candidate());
 }
 
