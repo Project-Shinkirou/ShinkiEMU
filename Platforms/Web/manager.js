@@ -25,6 +25,7 @@ const sources = (await state('sources')) ?? [
 for (const game of games)
   if (!game.settings) game.settings = { gbk: game.gbk, silent: game.silent }
 const temp = new Map()
+let captionAuth
 let download,
   playing = false
 const installed = new Map((await state('cores-v4')) ?? [])
@@ -43,9 +44,9 @@ const trustText = {
 }
 const warning = trustText[language] ?? trustText.en
 const guide = {
-  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。商店、补丁、翻译及滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
-  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア、パッチ、翻訳、フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
-  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Store, patches, translation and filters are unavailable. Back up saves and use Exit to finish writing.',
+  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。商店、补丁及滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
+  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア、パッチ、フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
+  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Store, patches and filters are unavailable. Back up saves and use Exit to finish writing.',
 }
 $('help').onclick = (e) => {
   e.preventDefault()
@@ -204,8 +205,8 @@ async function launch(game) {
     const storage = await mount(game, entries, core.spec.userFiles ?? [])
     await storage.retry()
     const settings = game.settings ?? {}
-    const font =
-      (await state('font:' + game.id)) ??
+    const customFont = await state('font:' + game.id)
+    const font = customFont ??
       (await (
         await fetch(
           language === 'zh'
@@ -216,7 +217,17 @@ async function launch(game) {
     game.time = Date.now()
     await state('games', games)
     const started = performance.now()
-    await play(core, entries, storage, font, settings, async () => {
+    if(core.spec.media){
+      const files=await state('firmware:'+core.spec.plugin_id)??[]
+      const known=new Set(entries.map(e=>e.path.toLowerCase()))
+      for(const file of files){
+        const path=core.spec.media.system+'/'+file.name
+        if(!known.has(path.toLowerCase()))entries.push({file,path})
+      }
+    }
+    const auth=captionAuth
+    captionAuth=null
+    await play(core, entries, storage, font, {...settings,hasCustomFont:!!customFont,auth:auth?.game===game.id?auth:null}, async () => {
       game.duration =
         (game.duration ?? 0) + Math.round(performance.now() - started)
       await state('games', games)
@@ -227,7 +238,7 @@ async function launch(game) {
     throw e
   }
 }
-function options(g) {
+async function options(g) {
   const spec = choose(g)?.spec
   $('core-name').textContent = spec?.display_name ?? g.name
   $('fields').replaceChildren()
@@ -241,6 +252,31 @@ function options(g) {
     label.append(input, field.label)
     $('fields').append(label)
   }
+  $('media').hidden=!spec?.media
+  $('bios').value=''
+  if(spec?.media){
+    const files=g.handle?await list(g.handle):temp.get(g.id)??[]
+    const images=files.map(e=>e.path).filter(p=>!p.includes('/')&&spec.media.extensions.includes(p.split('.').pop().toLowerCase())).sort()
+    $('bootdisk').replaceChildren(new Option('Auto',''),...images.map(p=>new Option(p,p)))
+    $('bootdisk').value=images.includes(g.settings?.boot)?g.settings.boot:''
+  }
+  $('subtitles').hidden=!spec?.captions
+  for(const id of ['mode','size','color','url','model'])$(id).value=g.settings?.[id]??({mode:'source',size:22,color:'#ffffff'}[id]??'')
+  if (spec?.captions) {
+    const inherit = $('inherit-caption')
+    const custom = !!(await state('font:' + g.id))
+    inherit.checked = g.settings?.inheritCaption ??
+      (!custom && !['mode','size','color'].some(key => g.settings?.[key] != null))
+    inherit.onchange = () => {
+      for (const id of ['mode','size','color','font']) $(id).disabled = inherit.checked
+    }
+    inherit.onchange()
+  } else {
+    $('font').disabled = false
+  }
+  $('dict').value=''
+  $('online').checked=false
+  $('secret').value=''
   $('font').value = ''
   $('export').onclick = async () => {
     const log = (await state('writes:' + g.id)) ?? {}
@@ -258,12 +294,32 @@ function options(g) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
   $('options').onclose = async () => {
+    const previous=g.settings
     g.settings = Object.fromEntries(
       [...$('fields').querySelectorAll('input')].map((input) => [
         input.name,
         input.checked,
       ]),
     )
+    if(spec?.media){
+      g.settings.boot=$('bootdisk').value
+      const bios=Array.from($('bios').files).filter(f=>/\.(rom|bmp|wav)$/i.test(f.name)&&f.size<=4194304)
+      if(bios.length)await state('firmware:'+spec.plugin_id,bios)
+    }
+    if(spec?.captions){
+      for(const id of ['mode','size','color','url','model'])g.settings[id]=$(id).value
+      g.settings.inheritCaption = $('inherit-caption').checked
+      g.settings.dict=previous?.dict??{}
+      if($('dict').files[0]){
+        try {
+          const table=JSON.parse(await $('dict').files[0].text())
+          if(!table||typeof table!=='object'||Array.isArray(table)||Object.values(table).some(t=>typeof t!=='string'))throw Error('Expected a JSON object of strings')
+          g.settings.dict=table
+        }catch(e){g.settings=previous;$('secret').value='';report(e);return}
+      }
+      captionAuth={game:g.id,enabled:$('online').checked,key:$('secret').value}
+      $('secret').value=''
+    }
     if ($('font').files[0])
       await state('font:' + g.id, await $('font').files[0].arrayBuffer())
     await state('games', games)
@@ -279,6 +335,7 @@ async function action(type, id) {
       return status(id)
     case 'draw':
       return draw()
+    case 'captions':
     case 'theme':
     case 'language':
       localStorage[type] = id
@@ -364,6 +421,7 @@ try {
         : navigator.language.split('-')[0]),
     localStorage.theme ?? 'system',
     matchMedia('(prefers-color-scheme: dark)').matches,
+    localStorage.captions ?? '',
   )
 } catch (error) {
   if (!String(error).includes('Using exceptions for control flow')) throw error

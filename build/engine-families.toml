@@ -2,6 +2,7 @@ schema = "shinki.emu.engine_families.v1"
 
 # Display names follow the VNDB engine vocabulary where it has an equivalent.
 [families]
+pc98 = "NEC PC-98"
 tilefix = "Tilefix"
 a98sys = "A98SYS"
 adv-engine = "ADVEngine"

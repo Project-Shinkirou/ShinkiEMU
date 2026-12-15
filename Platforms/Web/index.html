@@ -58,6 +58,7 @@
   <canvas id="canvas" tabindex="0"></canvas>
   <div id="stage" hidden>
     <canvas id="screen" tabindex="0"></canvas>
+    <div id="caption" hidden aria-live="polite"></div>
     <div id="tools">
       <button id="full">⛶</button> <button id="exit">退出 / Exit</button>
     </div>
@@ -68,6 +69,24 @@
     <form method="dialog">
       <h2 id="core-name"></h2>
       <div id="fields"></div>
+      <fieldset id="media" hidden>
+        <legend>Media / 磁盘</legend>
+        <label>BIOS <input type="file" webkitdirectory multiple id="bios"/></label>
+        <label>启动盘 / Boot <select id="bootdisk"></select></label>
+        <small>F5 / F6 · Save / Load &nbsp; F7 / F8 · Previous / Next disk &nbsp; F9 · Reset</small>
+      </fieldset>
+      <fieldset id="subtitles" hidden>
+        <legend>字幕 / Captions</legend>
+        <label><input type="checkbox" id="inherit-caption">使用全局字幕样式 / Use global style</label>
+        <select id="mode"><option value="source">原文</option><option value="both">双语</option><option value="target">译文</option><option value="off">关闭</option></select>
+        <input id="size" type="number" min="12" max="50" value="22">
+        <input id="color" type="color" value="#ffffff">
+        <label>译文表 JSON<input id="dict" type="file" accept=".json"></label>
+        <label><input type="checkbox" id="online">在线翻译 · 将原文发至下方地址</label>
+        <input id="url" placeholder="https://…/v1/chat/completions">
+        <input id="model" placeholder="Model">
+        <input id="secret" type="password" autocomplete="off" placeholder="Temporary API key">
+      </fieldset>
       <input type="file" id="font" accept=".ttf,.otf,.ttc" />
       <button id="export" type="button">导出存档 / Export</button>
       <button>OK</button>

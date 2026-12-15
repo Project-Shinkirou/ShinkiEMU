@@ -1,0 +1,104 @@
+import { TextButton } from "@material";
+import { App } from "../../globals.slint";
+import { Segments } from "../../components/segments.slint";
+import { ChoiceSelect } from "../../components/select.slint";
+import { PageScroll, SettingGroup, SwitchRow, FieldBlock, SliderField } from "./common.slint";
+
+export component CaptionSection inherits PageScroll {
+    title: @tr("字幕");
+
+    SettingGroup {
+        title: @tr("浮动字幕");
+        description: @tr("拖动字幕可调整位置，双击恢复底部居中。");
+        Rectangle {
+            min-height: max(124px, sample.preferred-height + 64px);
+            background: @linear-gradient(125deg, #30475d 0%, #7495ae 52%, #d5b498 100%);
+            border-radius: 12px;
+            clip: true;
+            Rectangle {
+                width: parent.width - 32px;
+                height: sample.preferred-height + 30px;
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                background: App.caption-backdrop;
+                border-radius: 12px;
+                Rectangle {
+                    width: 38px; height: 4px;
+                    x: (parent.width - self.width) / 2; y: 7px;
+                    background: #ffffff75; border-radius: 2px;
+                }
+                sample := Text {
+                    x: 12px; y: 18px;
+                    width: max(1px, parent.width - 24px);
+                    height: self.preferred-height;
+                    text: App.caption-mode == 1 ? @tr("明天再见。") : App.caption-mode == 2 ? "また明日。\n" + @tr("明天再见。") : "また明日。";
+                    color: App.caption-ink;
+                    font-size: App.caption-size * 1px;
+                    font-family: App.caption-font;
+                    font-weight: App.caption-weight;
+                    font-italic: App.caption-italic;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        FieldBlock {
+            label: @tr("显示模式");
+            Segments {
+                label: @tr("显示模式");
+                items: [@tr("原文"), @tr("译文"), @tr("双语"), @tr("关闭")];
+                index: App.caption-mode;
+                selected(i) => { App.caption-mode = i; App.save-captions(); }
+            }
+        }
+    }
+    SettingGroup {
+        title: @tr("字体样式");
+        ChoiceSelect {
+            label: @tr("字体");
+            value: App.caption-font == "" ? "default" : App.caption-font;
+            choices: [
+                { id: "default", label: @tr("跟随系统") },
+                { id: "Noto Sans SC", label: "Noto Sans SC" },
+                { id: "Noto Sans JP", label: "Noto Sans JP" },
+                { id: "SimSun", label: @tr("宋体") },
+                { id: "KaiTi", label: @tr("楷体") },
+            ];
+            selected(id) => { App.caption-font = id == "default" ? "" : id; App.save-captions(); }
+        }
+        SliderField {
+            label: @tr("字号");
+            minimum: 12; maximum: 50; value: App.caption-size;
+            released(v) => { App.caption-size = round(v); App.save-captions(); }
+        }
+        FieldBlock {
+            label: @tr("字重");
+            Segments {
+                label: @tr("字重");
+                items: [@tr("常规"), @tr("半粗"), @tr("粗体")];
+                index: App.caption-weight == 400 ? 0 : App.caption-weight == 600 ? 1 : 2;
+                selected(i) => { App.caption-weight = i == 0 ? 400 : i == 1 ? 600 : 700; App.save-captions(); }
+            }
+        }
+        SwitchRow {
+            label: @tr("斜体");
+            value: App.caption-italic;
+            toggled(on) => { App.caption-italic = on; App.save-captions(); }
+        }
+        FieldBlock {
+            label: @tr("文字颜色");
+            Segments {
+                label: @tr("文字颜色");
+                items: [@tr("白色"), @tr("暖黄"), @tr("浅蓝")];
+                index: App.caption-tint;
+                selected(i) => { App.caption-tint = i; App.save-captions(); }
+            }
+        }
+        SliderField {
+            label: @tr("背景不透明度 (%)");
+            minimum: 0; maximum: 100; value: App.caption-opacity;
+            released(v) => { App.caption-opacity = round(v); App.save-captions(); }
+        }
+        TextButton { text: @tr("恢复默认样式"); clicked => { App.reset-captions(); } }
+    }
+}

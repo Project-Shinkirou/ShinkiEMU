@@ -21,11 +21,23 @@ extern "C" {
     fn shinki(action: &str, arg: &str);
 }
 #[wasm_bindgen]
-pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
+pub fn boot(language: &str, theme: &str, dark: bool, captions: &str) -> Result<(), JsValue> {
     let adapter = SlintManagerAdapter::new().map_err(|e| JsValue::from_str(&e.to_string()))?;
     let window = adapter.window().clone_strong();
     let app = window.global::<App>();
     app.set_web(true);
+    if let Ok(style) = serde_json::from_str::<CaptionPreferences>(captions) {
+        style.apply(&app);
+    }
+    let weak = window.as_weak();
+    app.on_save_captions(move || {
+        if let Some(window) = weak.upgrade() {
+            let style = CaptionPreferences::read(&window.global::<App>());
+            if let Ok(json) = serde_json::to_string(&style) {
+                shinki("captions", &json);
+            }
+        }
+    });
     app.set_version("Web • Experimental".into());
     app.set_system_dark(dark);
     i18n::apply(language);

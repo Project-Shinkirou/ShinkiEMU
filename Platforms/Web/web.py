@@ -66,7 +66,7 @@ def package_core(repo, descriptor, pkg, out, base):
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
     ).strip()
-    stem = spec["crate"].replace("-", "_")
+    stem = spec.get("crate", "core").replace("-", "_")
     runtime = dict(
         display_name=spec["display_name"],
         target=TARGET,
@@ -86,7 +86,10 @@ def package_core(repo, descriptor, pkg, out, base):
         "source-commit.txt": revision.encode(),
     }
     for name in spec.get("licenses", []):
-        files["licenses/" + Path(name).name] = (repo / name).read_bytes()
+        destination = "licenses/" + Path(name).name
+        if destination in files:
+            destination = "licenses/" + Path(name).as_posix()
+        files[destination] = (repo / name).read_bytes()
     manifest = dict(
         schema="shinki.emu.core_package.v2",
         **common,
@@ -159,7 +162,10 @@ def main():
         repo = next(p for p in descriptor.parents if (p / ".git").exists())
         spec = json.loads(descriptor.read_text("utf8"))
         with tempfile.TemporaryDirectory(dir=target) as tmp:
-            build(repo, spec["crate"], target / "web-exp", Path(tmp))
+            if "prebuilt" in spec:
+                tmp = descriptor.parent / spec["prebuilt"]
+            else:
+                build(repo, spec["crate"], target / "web-exp", Path(tmp))
             entries.append(
                 package_core(repo, descriptor, Path(tmp), out, args.base_url)
             )

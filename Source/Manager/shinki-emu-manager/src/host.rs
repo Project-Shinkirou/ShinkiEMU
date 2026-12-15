@@ -992,6 +992,16 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                     return;
                 }
             }
+            let session = window.global::<Session>();
+            if !session.get_active() {
+                session.set_caption(Default::default());
+                session.set_caption_translation(Default::default());
+                session.set_caption_available(false);
+            } else if let Some((text, translated)) = shinki_emu_core_host::take_caption() {
+                session.set_caption_available(true);
+                session.set_caption(text.into());
+                session.set_caption_translation(translated.into());
+            }
             let poll_result = controller.borrow_mut().poll_platform();
             match poll_result {
                 Ok(model) => {

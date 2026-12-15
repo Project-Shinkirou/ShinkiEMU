@@ -8,6 +8,49 @@ mod notices;
 
 slint::include_modules!();
 
+/// Global caption defaults shared by desktop and browser settings.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CaptionPreferences {
+    pub mode: i32,
+    pub size: i32,
+    pub font: String,
+    pub weight: i32,
+    pub italic: bool,
+    pub tint: i32,
+    pub opacity: i32,
+}
+
+impl CaptionPreferences {
+    pub fn read(app: &App<'_>) -> Self {
+        Self {
+            mode: app.get_caption_mode(),
+            size: app.get_caption_size(),
+            font: app.get_caption_font().into(),
+            weight: app.get_caption_weight(),
+            italic: app.get_caption_italic(),
+            tint: app.get_caption_tint(),
+            opacity: app.get_caption_opacity(),
+        }
+    }
+
+    pub fn apply(self, app: &App<'_>) {
+        app.set_caption_mode(self.mode.clamp(0, 3));
+        app.set_caption_size(self.size.clamp(12, 50));
+        app.set_caption_font(match self.font.as_str() {
+            "Noto Sans SC" | "Noto Sans JP" | "SimSun" | "KaiTi" => self.font.into(),
+            _ => Default::default(),
+        });
+        app.set_caption_weight(match self.weight {
+            400 | 600 | 700 => self.weight,
+            _ => 600,
+        });
+        app.set_caption_italic(self.italic);
+        app.set_caption_tint(self.tint.clamp(0, 2));
+        app.set_caption_opacity(self.opacity.clamp(0, 100));
+    }
+}
+
+
 pub use adapter::SlintManagerAdapter;
 pub use notices::{ErrorText, describe_error, report_error};
 

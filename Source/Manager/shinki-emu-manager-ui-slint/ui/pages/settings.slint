@@ -1,3 +1,4 @@
+import { CaptionSection } from "./settings/captions.slint";
 import { MaterialPalette, MaterialText, MaterialTypography, SmallAppBar, Icon, ScrollView } from "@material";
 import { App } from "../globals.slint";
 import { Icons } from "../icons.slint";
@@ -169,6 +170,11 @@ component SectionHost {
         height: root.height;
         show-title: root.show-title;
     }
+    if root.category == "captions" : CaptionSection {
+        width: root.width;
+        height: root.height;
+        show-title: root.show-title;
+    }
     if root.category == "system" : SystemSection {
         width: root.width;
         height: root.height;
@@ -233,11 +239,12 @@ component SectionHost {
 export component SettingsPage {
     in property <bool> compact;
 
-    property <[Category]> categories: App.web ? [{ id: "appearance", label: @tr("外观"), icon: Icons.palette }] : [
+    property <[Category]> categories: App.web ? [{ id: "appearance", label: @tr("外观"), icon: Icons.palette }, { id: "captions", label: @tr("字幕"), icon: Icons.captions }] : [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },
         { id: "system", label: @tr("系统"), icon: Icons.settings },
         { id: "library-roots", label: @tr("库目录"), icon: Icons.folder-open },
         { id: "network", label: @tr("联网与资料"), icon: Icons.public },
+        { id: "captions", label: @tr("字幕"), icon: Icons.captions },
         { id: "translation", label: @tr("实时翻译"), icon: Icons.translate },
         { id: "input", label: @tr("输入与手柄"), icon: Icons.sports-esports },
         { id: "updates", label: @tr("管理器更新"), icon: Icons.refresh },
@@ -253,6 +260,7 @@ export component SettingsPage {
             : id == "system" ? @tr("系统")
             : id == "library-roots" ? @tr("库目录")
             : id == "network" ? @tr("联网与资料")
+            : id == "captions" ? @tr("字幕")
             : id == "translation" ? @tr("实时翻译")
             : id == "input" ? @tr("输入与手柄")
             : id == "updates" ? @tr("管理器更新")

@@ -13,9 +13,9 @@ with sync_playwright() as pw:
     page.on("dialog", lambda dialog: dialog.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
-    page.goto("http://127.0.0.1:8092/")
+    page.goto(sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8092/")
     page.wait_for_function("document.querySelector('#status').textContent === ''")
-    page.evaluate(
+    installed_plugin = page.evaluate(
         """async () => {
         const {mount,list,state} = await import('./storage.js')
         const {local,latest,install} = await import('./catalog.js')
@@ -65,6 +65,7 @@ with sync_playwright() as pw:
         const disk=await (await list(handle))[0].file.arrayBuffer()
         if(new Uint8Array(disk)[0]!==20) throw Error('changed external file')
         if((await open()).saves[0][1][0]!==21) throw Error('lost pending bytes')
+        return entry.plugin_id
     }"""
     )
     page.wait_for_function("document.querySelector('#status').textContent === ''")
@@ -91,7 +92,7 @@ with sync_playwright() as pw:
     assert page.evaluate(
         "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
-    page.evaluate("shinki('uninstall','ethornell-rs')")
+    page.evaluate("id=>shinki('uninstall',id)", installed_plugin)
     page.wait_for_timeout(300)
     assert page.evaluate(
         "async()=>!(await (await import('./storage.js')).state('cores-v4'))?.length"

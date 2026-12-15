@@ -73,6 +73,13 @@ impl<T: DetectionTree> Scan<'_, T> {
         siglus: &SelectedRoot,
     ) -> ScanResult<()> {
         self.checkpoint()?;
+        if path.parent()==Some(Path::new("")) && head.len() >= 32 {
+            let disk = (extension(path,"d88") && source.length >= 688 && u32le(head,28)==source.length && matches!(head[27],0|0x10|0x20))
+                || (extension(path,"nhd") && head.starts_with(b"T98HDDIMAGE.R0"))
+                || (["hdi","fdi"].iter().any(|ext|extension(path,ext)) && u32le(head,8)>=32 && u32le(head,8)+u32le(head,12)==source.length && matches!(u32le(head,16),256|512|1024))
+                || (extension(path,"hdm") && source.length==1261568 && matches!(head[0],0xeb|0xe9));
+            if disk {self.matched("pc98","pc98-disk")?;return Ok(());}
+        }
         if path == Path::new("tilefix.dat") && source.length == 12 && head.starts_with(b"TILE\x01") {
             require(head.len()>=9 && [5,7].iter().all(|&i|(1..=256).contains(&u16::from_le_bytes([head[i],head[i+1]]))))?;
             self.matched("tilefix","tilefix.v1")?;

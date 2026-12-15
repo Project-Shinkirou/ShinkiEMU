@@ -97,3 +97,51 @@ menu button, #prompt-fields .options button {
   cursor: pointer;
 }
 menu button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* The caption is a sibling of the full-size input canvas. */
+#caption {
+  position: absolute;
+  left: 50%;
+  bottom: min(48px, 5.5%);
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: min(280px, 90%);
+  max-width: min(740px, 90%);
+  max-height: 40%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px 18px 10px;
+  background: rgb(8 11 18 / 68%);
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 12px;
+  box-shadow: 0 3px 15px rgb(0 0 0 / 15%);
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.38;
+  font-weight: 600;
+  text-shadow: 0 1px 3px #000;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+#caption:empty { display: none; }
+#caption::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 19px);
+  top: 7px;
+  width: 38px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 46%);
+}
+#caption:hover { border-color: rgb(255 255 255 / 33%); }
+#caption:hover::before { background: rgb(255 255 255 / 87%); }
+#caption.dragging { cursor: grabbing; background: rgb(8 11 18 / 84%); }
+#caption.placed {
+  bottom: auto;
+  left: var(--caption-x);
+  top: var(--caption-y);
+  transform: translate(calc(-1 * var(--caption-x)), calc(-1 * var(--caption-y)));
+}

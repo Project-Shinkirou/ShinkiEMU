@@ -3661,3 +3661,72 @@ msgstr "Return to game details"
 
 msgid "方向键移动，底部按钮确认，右侧按钮返回。游戏中按未绑定的 R3 打开菜单。"
 msgstr "Move with the D-pad. The bottom face button confirms and the right one goes back. Press R3 in game to open the menu if unassigned."
+
+msgid "字幕"
+msgstr "Subtitles"
+
+msgid "浮动字幕"
+msgstr "Floating subtitles"
+
+msgid "拖动字幕可调整位置，双击恢复底部居中。"
+msgstr "Drag subtitles to move them. Double-click to return them to the bottom center."
+
+msgid "明天再见。"
+msgstr "See you tomorrow."
+
+msgid "显示模式"
+msgstr "Display mode"
+
+msgid "原文"
+msgstr "Original"
+
+msgid "译文"
+msgstr "Translation"
+
+msgid "双语"
+msgstr "Both"
+
+msgid "字体样式"
+msgstr "Font style"
+
+msgid "字体"
+msgstr "Font"
+
+msgid "宋体"
+msgstr "SimSun"
+
+msgid "楷体"
+msgstr "KaiTi"
+
+msgid "字号"
+msgstr "Font size"
+
+msgid "字重"
+msgstr "Font weight"
+
+msgid "半粗"
+msgstr "Semibold"
+
+msgid "粗体"
+msgstr "Bold"
+
+msgid "斜体"
+msgstr "Italic"
+
+msgid "文字颜色"
+msgstr "Text color"
+
+msgid "白色"
+msgstr "White"
+
+msgid "暖黄"
+msgstr "Warm yellow"
+
+msgid "浅蓝"
+msgstr "Light blue"
+
+msgid "背景不透明度 (%)"
+msgstr "Background opacity (%)"
+
+msgid "恢复默认样式"
+msgstr "Restore defaults"

@@ -23,8 +23,113 @@ async function finish() {
   if (error) fail(error)
   else location.reload()
 }
+// The stage also owns fullscreen, so the panel remains draggable there.
+// Percentage offsets measured against the free space handle text reflow.
+function enableCaptionDrag(panel) {
+  const stage = panel.parentElement
+  let drag = null
+  function place(x, y) {
+    const limit = n => Math.min(1, Math.max(0, n)) * 100 + '%'
+    panel.style.setProperty('--caption-x', limit(x))
+    panel.style.setProperty('--caption-y', limit(y))
+    panel.classList.add('placed')
+  }
+  panel.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0 || drag) return
+    const rect = panel.getBoundingClientRect()
+    drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top }
+    panel.setPointerCapture(event.pointerId)
+    panel.classList.add('dragging')
+  }
+  panel.onpointermove = event => {
+    if (event.pointerId !== drag?.id) return
+    const bounds = stage.getBoundingClientRect()
+    const rect = panel.getBoundingClientRect()
+    place(
+      (event.clientX - bounds.left - drag.dx) / Math.max(1, bounds.width - rect.width),
+      (event.clientY - bounds.top - drag.dy) / Math.max(1, bounds.height - rect.height),
+    )
+  }
+  panel.onlostpointercapture = event => {
+    if (event.pointerId !== drag?.id) return
+    panel.classList.remove('dragging')
+    drag = null
+  }
+  panel.ondblclick = () => panel.classList.remove('placed')
+}
+
+function captionStyle(settings) {
+  let global
+  try { global = JSON.parse(localStorage.captions ?? 'null') } catch {}
+  const override = settings.inheritCaption ? {} : settings
+  return {
+    mode: override.mode ?? ['source', 'target', 'both', 'off'][global?.mode] ?? 'source',
+    color: override.color ?? ['#ffffff', '#ffe9a6', '#a9e8ff'][global?.tint] ?? '#ffffff',
+    size: Math.max(12, Math.min(50, Number(override.size ?? global?.size) || 22)),
+    opacity: Math.max(0, Math.min(100, global?.opacity ?? 68)),
+    family: override.hasCustomFont ? 'custom' : global?.font ?? '',
+    weight: global?.weight ?? 600,
+    italic: global?.italic ?? false,
+  }
+}
+
+async function applyCaptionStyle(panel, style, font) {
+  Object.assign(panel.style, {
+    color: style.color,
+    fontSize: style.size + 'px',
+    fontWeight: String(style.weight),
+    fontStyle: style.italic ? 'italic' : 'normal',
+    backgroundColor: 'rgb(8 11 18 / ' + style.opacity + '%)',
+    fontFamily: 'system-ui, sans-serif',
+  })
+  if (style.family === 'SimSun' || style.family === 'KaiTi') {
+    panel.style.fontFamily = style.family + ', serif'
+    return
+  }
+  const bundled = {'Noto Sans JP':'NotoSansJP-Variable.ttf', 'Noto Sans SC':'NotoSansSC-Variable.ttf'}
+  if (!Object.hasOwn(bundled, style.family) && style.family !== 'custom') return
+  try {
+    const data = style.family === 'custom' ? font : await (await fetch(bundled[style.family])).arrayBuffer()
+    const face = await new FontFace('ShinkiCaption', data, {weight:'100 900'}).load()
+    document.fonts.add(face)
+    panel.style.fontFamily = 'ShinkiCaption, system-ui, sans-serif'
+  } catch {
+    console.warn('Caption font unavailable. Using system fonts.')
+  }
+}
+
 export async function play(core, entries, storage, font, settings, closed) {
   onClosed = closed
+  const {auth,dict,...publicSettings}=settings
+  const panel = $('caption')
+  const style = captionStyle(settings)
+  const mode = style.mode
+  panel.hidden = !core.spec.captions || mode === 'off'
+  if (!panel.hidden) {
+    enableCaptionDrag(panel)
+    await applyCaptionStyle(panel, style, font)
+  }
+  let pending
+  async function caption(text,draft){
+    if(panel.hidden)return
+    pending?.abort()
+    const token=pending=new AbortController()
+    if(panel.textContent!==text)panel.textContent=text
+    if(draft||!text||mode==='source')return
+    let translation=dict&&Object.hasOwn(dict,text)?dict[text]:null
+    if(!translation&&auth?.enabled){
+      try{
+        const url=new URL(settings.url)
+        if(url.protocol!=='https:'&&url.hostname!=='127.0.0.1')return
+        const response=await fetch(url,{method:'POST',redirect:'error',credentials:'omit',
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.key},
+          signal:AbortSignal.any([token.signal,AbortSignal.timeout(15000)]),
+          body:JSON.stringify({model:settings.model,messages:[{role:'system',content:'Translate Japanese to Simplified Chinese. Output only the translation.'},{role:'user',content:text}]})})
+        if(response.ok)translation=(await response.json()).choices[0].message.content
+      }catch{return}
+    }
+    if(!token.signal.aborted&&typeof translation==='string'&&translation)panel.textContent=mode==='both'?text+'\n'+translation:translation
+  }
   audio = await startAudio(settings)
   $('stage').hidden = false
   $('canvas').hidden = true
@@ -34,6 +139,7 @@ export async function play(core, entries, storage, font, settings, closed) {
   worker = new Worker('worker.js', { type: 'module' })
   worker.onerror = (e) => fail(e.message)
   worker.onmessage = (e) => {
+    if(e.data.type==='caption')return void caption(e.data.text,e.data.draft)
     if (e.data.type === 'persist') {
       const { path, bytes } = e.data
       queue = queue
@@ -58,7 +164,7 @@ export async function play(core, entries, storage, font, settings, closed) {
       paths: entries.map((e) => e.path),
       saves: storage.saves,
       font,
-      settings,
+      settings:publicSettings,
       silent: !audio,
       hidpiText: true,
       sampleRate: audio?.context.sampleRate,
@@ -168,6 +274,7 @@ function attachInput(canvas) {
   // Keys use Windows virtual-key codes, which keyCode still reports.
   const key = (kind) => (event) => {
     if ($('prompt').open || event.metaKey || !event.keyCode) return
+    if (event.keyCode >= 116 && event.keyCode <= 120) event.preventDefault()
     if ([9, 13, 27, 32, 33, 34, 37, 38, 39, 40].includes(event.keyCode))
       event.preventDefault()
     send(kind, 0, 0, event.keyCode)

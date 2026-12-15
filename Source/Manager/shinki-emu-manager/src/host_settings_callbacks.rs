@@ -21,6 +21,26 @@ fn install_app<C: ManagerController>(
     restart: &std::rc::Rc<dyn Fn()>,
 ) {
     let app = window.global::<App>();
+    use shinki_emu_manager_ui_slint::CaptionPreferences;
+    let path = wiring.controller.borrow().data_dir().join("captions.json");
+    if let Ok(raw) = std::fs::read(&path)
+        && let Ok(style) = serde_json::from_slice::<CaptionPreferences>(&raw)
+    {
+        style.apply(&app);
+    }
+    let weak = window.as_weak();
+    app.on_save_captions(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let style = CaptionPreferences::read(&window.global::<App>());
+        let save = || -> std::io::Result<()> {
+            let temp = path.with_extension("json.tmp");
+            std::fs::write(&temp, serde_json::to_vec(&style)?)?;
+            std::fs::rename(temp, &path)
+        };
+        if let Err(error) = save() {
+            report_error(&window, &error.to_string());
+        }
+    });
     app.set_android_about(cfg!(target_os = "android"));
     install_about_licenses(window);
     #[cfg(target_os = "android")]

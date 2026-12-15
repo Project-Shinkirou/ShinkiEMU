@@ -20,7 +20,7 @@ The independent [BGI producer](https://github.com/Project-Shinkirou/ethornell-rs
 - The build reuses the pinned producer's generated bindings, input, dialogs, audio and worker loop. The browser adapter supplies local files and persists the user file callbacks. Upstream runtime code and native save bytes remain unchanged. The producer's MPL-2.0 license, modification notes and source commit are in the archive. Review source distribution and bundled licenses before publishing.
 - Grant read/write access to the game folder only. The engine chooses relative write paths. Existing BGI.gdb and UserData files seed the engine user tree. Large archives remain File objects, read by slice. Browser storage holds folder handles, settings, cached core, pending writes and one previous copy per overwritten file. External changes can interrupt sync. Keep independent backups.
 - Without directory handles, reselect the folder after reload. Browser-only changes and backup bytes can be exported as JSON pairs of relative name and byte array from game settings. Clearing site data removes browser-only state.
-- The public experimental source currently offers BGI. Desktop store, patching, translation, filters and native extensions are outside its Web profile. Some desktop commands in shared views are inactive.
+- The public experimental source currently offers BGI. Desktop store, patching, filters and native extensions are outside its Web profile. Some desktop commands in shared views are inactive.
 
 ## Shared runtime
 
@@ -45,3 +45,15 @@ Build against the same CoreKit v4 revision as Manager. Implement `shinki_emu_que
 A browser producer supplies a standalone cdylib built with wasm-bindgen, an adapter.js module exporting `open(module, query, host)`, and a web.json descriptor alongside it. The host provides local file reads, save callbacks, a transferable canvas, clock, input and audio. Return a session with step, input, pause, resize, pollEvent, requestClose, snapshot and free. Optional dialog callbacks handle requests raised by the engine. CPU-only examples and canvas-backed engines use the same Worker. The browser-specific bridge owns all pointers inside the module memory. Use Tilefix as a second example without distributing it in the player feed.
 
 The experimental release does not update the official metadata repository. The portal builds the player at the exact Manager and producer commits pinned in its build inputs. To roll back, restore the previous portal pins or revert the player integration and redeploy the portal.
+
+## C/C++ software cores
+
+The local NP2kai experiment uses the web.json prebuilt property. Its path relative to the descriptor must contain core_bg.wasm and core.js. The adapter.js file is adjacent to web.json. Use the same package command with --producer ../NP2kai/shinki/web.json. Firmware, original game images and credentials must stay outside the package.
+
+Caption-capable producers emit UTF-8 draft updates and final text through the worker. Drag the translucent caption panel by the grip or text. Double-click to center it at the bottom. Placement follows the current stage when resized or fullscreen. The player replaces the displayed draft on each redraw, cancels obsolete requests and translates only stable content. Configure a local JSON dictionary or an opt-in Chat Completions endpoint in game settings. The browser needs CORS support for cross-origin translation. The optional credential stays in memory for one launch.
+
+The smoke test accepts an optional preview URL after the browser channel. Use a single-producer feed during an installation test.
+
+## Subtitle preferences
+
+Settings → Subtitles previews and saves mode, font, size, weight, italic, foreground color and background opacity. The shared Slint settings page uses the same preferences as the Windows caption view. The Web player loads the browser profile from local storage. Existing game-specific overrides are preserved. In game settings, enable Use global style to ignore those overrides. Original and translated text share the selected style. A custom game font is stored separately in IndexedDB. Fonts unavailable on this device fall back to a system face.

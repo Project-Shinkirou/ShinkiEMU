@@ -773,7 +773,9 @@ impl LoadedFamilyPlugin {
         crate::model::validate_game_path(&request.game_path)?;
         let resolved = resolve_config(&self.configuration, &request.configuration)?;
         let entries = super::native_config::entries(&resolved);
-        let mut services = Vec::with_capacity(3);
+        let mut services = Vec::with_capacity(4);
+        let caption=crate::CaptionV1{context:std::ptr::null_mut(),publish:crate::publish_caption, preview:crate::publish_caption};
+        services.push(abi::ServiceEntry::new(b"shinki.emu.caption",1,&caption));
         if let Some(text) = request.text_async.as_ref() {
             services.push(abi::ServiceEntry::new(abi::TEXT_ASYNC_SERVICE, 1, text));
         }
@@ -1168,9 +1170,11 @@ impl NativeSession {
         let module = module.expect("live session retains module");
         unsafe { module.api.cancel.unwrap()(handle) };
         let mut error = abi::Error::default();
+        let status=unsafe { module.api.close.unwrap()(handle, &mut error) };
+        let _ = crate::take_caption();
         checked(
             "close",
-            unsafe { module.api.close.unwrap()(handle, &mut error) },
+            status,
             error,
         )
     }
