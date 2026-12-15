@@ -9,13 +9,15 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+schemars.workspace = true
+serde.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 shinki-emu-abi.workspace = true
 encoding_rs.workspace = true
 parking_lot = "0.13.0"
 shinki-emu-translation = { path = "../../Providers/shinki-emu-translation" }
 rusqlite.workspace = true
-schemars.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true

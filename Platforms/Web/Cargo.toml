@@ -14,3 +14,4 @@ shinki-emu-manager-domain = { path = "../../Source/Manager/shinki-emu-manager-do
 shinki-emu-metadata = { path = "../../Source/Providers/shinki-emu-metadata" }
 shinki-emu-probe = { path = "../../Source/Manager/shinki-emu-probe" }
 shinki-emu-core-distribution = { path = "../../Source/Manager/shinki-emu-core-distribution" }
+wasm-bindgen-futures = "0.4.80"

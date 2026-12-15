@@ -18,15 +18,7 @@ fn scanned_game(
     };
     #[cfg(not(target_os = "android"))]
     let (game_id, title) = (path_id(path), title_for_path(path));
-    Ok(GameRecord {
-        game_id,
-        title,
-        user_title: None,
-        location: location.into(),
-        family_id: None,
-        content_fingerprint: None,
-        added_at_unix_ms: unix_time_ms()?,
-    })
+    Ok(GameRecord::scanned(game_id,title,location.into(),unix_time_ms()?))
 }
 
 fn same_scan_location(a: &str, b: &str) -> bool {
@@ -41,42 +33,7 @@ fn same_scan_location(a: &str, b: &str) -> bool {
     a == b
 }
 
-#[derive(Default)]
-pub(super) struct ScanSummary {
-    found: usize,
-    added: usize,
-    skipped: usize,
-    io_errors: usize,
-    limited: bool,
-    warnings: usize,
-}
-
-impl ScanSummary {
-    fn incomplete(&self) -> bool {
-        self.limited || self.skipped != 0 || self.io_errors != 0 || self.warnings != 0
-    }
-
-    pub(super) fn summary(&self) -> String {
-        let mut lines = vec![tr!(
-            "上次扫描：识别 {found} 部，新增 {added} 部。",
-            found = self.found,
-            added = self.added
-        ).to_string()];
-        if self.limited {
-            lines.push(tr!("部分目录未遍历，请检查扫描深度。").to_string());
-        }
-        if self.skipped > 0 {
-            lines.push(tr!("跳过 {count} 个候选项。", count = self.skipped).to_string());
-        }
-        if self.io_errors > 0 {
-            lines.push(tr!("读取失败 {count} 项，请检查目录权限。", count = self.io_errors).to_string());
-        }
-        if self.warnings > 0 {
-            lines.push(tr!("导入警告 {count} 条，请查看日志。", count = self.warnings).to_string());
-        }
-        lines.join("\n")
-    }
-}
+pub(super) use shinki_emu_manager_domain::ScanSummary;
 
 pub(super) enum StartupState {
     Waiting,
@@ -141,11 +98,8 @@ impl ShinkiEmuManagerController {
             StartupState::Scanning(kind) => {
                 let import = *kind == ScanKind::Import && self.interactive_import();
                 match (self.prepare_progress, import) {
-                    (Some(PrepareProgress::Scan { directories, games }), true) => tr!(
-                        "正在导入游戏目录：已检查 {directories} 个目录，识别 {games} 部作品…",
-                        directories = directories,
-                        games = games
-                    ),
+                    (Some(PrepareProgress::Scan { directories, games }), true) =>
+                        shinki_emu_manager_domain::import_progress(directories, games),
                     (Some(PrepareProgress::Scan { directories, games }), false) => tr!(
                         "正在扫描资料库：已检查 {directories} 个目录，识别 {games} 部作品…",
                         directories = directories,
@@ -928,8 +882,7 @@ impl ShinkiEmuManagerController {
         if kind == ScanKind::Full {
             self.saf_paths.clear();
         }
-        let mut imported = BTreeSet::new();
-        let mut added = 0;
+        let mut imported = shinki_emu_manager_domain::ImportBatch::default();
         let mut warnings = 0;
         let mut batch_previous = BTreeMap::new();
         self.library
@@ -966,8 +919,7 @@ impl ShinkiEmuManagerController {
                         for (id, state) in previous {
                             batch_previous.entry(id).or_insert(state);
                         }
-                        imported.extend(ids);
-                        added += usize::from(was_added);
+                        imported.record(ids, was_added);
                     }
                     Err(error) => {
                         let rollback = self.library.rollback_batch();
@@ -994,6 +946,7 @@ impl ShinkiEmuManagerController {
             }
         }
         loop_result?;
+        let added = imported.added;
         if warnings > 0 {
             tracing::warn!(
                 event = "shinki.emu.manager.scan_import_warnings",
@@ -1011,10 +964,7 @@ impl ShinkiEmuManagerController {
                 .insert(volume.root.clone(), volume.clone());
         }
         if kind == ScanKind::Import && automatic.is_none() {
-            if let Some(id) = imported.first() {
-                self.navigation.selected_case_id = Some(id.clone());
-            }
-            if imported.is_empty() && !incomplete {
+            if !self.navigation.select_import(&imported) && !incomplete {
                 if let Some(root) = report.unrecognized_root
                     && interactive_offer(scan, &root.requested)
                     && self.pending_scan_roots.is_empty()

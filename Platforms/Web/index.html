@@ -72,6 +72,17 @@
       padding: 10px 16px;
       max-width: 80vw;
     }
+    #readonly {
+      border: 0;
+      padding: 0 5px;
+      color: inherit;
+      font: inherit;
+      background: transparent;
+      text-decoration: underline;
+    }
+    #status {
+      white-space: pre-line;
+    }
     #status:empty {
       display: none;
     }
@@ -214,7 +225,7 @@
     </form>
   </dialog>
   <footer id="about">
-    Web · ABI 4 ·
+    <button type="button" id="readonly">Read-only import</button> ·
     <a
       target="_blank"
       rel="noopener"

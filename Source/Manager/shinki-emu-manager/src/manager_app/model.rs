@@ -111,9 +111,7 @@ impl ShinkiEmuManagerController {
             let pinned = self.pinned_releases.get(&game.game_id);
             let ids: Vec<_> = linked.iter().map(|v| v.remote_id.as_str()).collect();
             let search_ctx = GameSearchContext {
-                game_id: &game.game_id,
-                original_title: &game.title,
-                family_id: game.family_id.as_deref(),
+                game: &game,
                 records: &records,
                 title: &title,
                 folder_name: &folder_name,
@@ -222,21 +220,13 @@ impl ShinkiEmuManagerController {
                     .get(&game.game_id)
                     .map(|(_, label)| label.clone())
                     .unwrap_or_default(),
-                title: game.display_title().into(),
-                id: game.game_id,
                 cover_uri,
-                missing_core: !has_core,
-                ready: problem.is_empty(),
                 problem,
                 provider_access: provider_access.into(),
-                play_time: human_duration(stats.total_duration_ms),
-                last_played: stats
-                    .last_played_unix_ms
-                    .map(|value| human_relative(value, now_ms))
-                    .unwrap_or_default(),
                 compat: compatibility_status,
+                ..Default::default()
             };
-            rows.push((card, stats.total_duration_ms, stats.last_played_unix_ms));
+            rows.push(shinki_emu_manager_domain::library_row(&game, stats, now_ms, has_core, card));
         }
         sort_library(&mut rows, &self.navigation.library_sort);
         if self.navigation.selected_case_id.is_some() && selected.is_none() {

@@ -140,6 +140,7 @@ def stage_shell(out):
         "storage.js",
         "catalog.js",
         "probe.js",
+        "directory.js",
         "worker.js",
         "player.js",
         "audio-worklet.js",

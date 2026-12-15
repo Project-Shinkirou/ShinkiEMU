@@ -44,6 +44,7 @@ pub fn boot(language: &str, theme: &str, dark: bool) -> Result<(), JsValue> {
     let l = window.global::<Library>();
     l.on_add_directory(|| shinki("add", ""));
     l.on_prepare(|| shinki("add", ""));
+    l.on_cancel_prepare(|| shinki("cancel-scan", ""));
     l.on_select(|id| {
         navigate(|c| {
             c.select(&id);
@@ -98,10 +99,9 @@ pub fn repository_entry(bytes: &[u8]) -> Result<String, JsValue> {
         .map_err(|e| e.to_string().into())
 }
 #[wasm_bindgen]
-pub fn source_url(url: &str) -> Result<String, JsValue> {
-    shinki_emu_metadata::canonical_core_source(url)
-        .map(|v| v.to_string())
-        .map_err(|e| e.to_string().into())
+pub fn source_url(url: &str, existing: &str) -> Result<String, JsValue> {
+    let sources: Vec<String> = serde_json::from_str(existing).map_err(|e| e.to_string())?;
+    Ok(cores::admit_source(url, sources.iter().map(String::as_str))?.to_string())
 }
 fn release(v: &Value) -> Option<RuntimeRelease> {
     let row: RuntimeRelease = serde_json::from_value(v.clone()).ok()?;
@@ -109,14 +109,23 @@ fn release(v: &Value) -> Option<RuntimeRelease> {
     matches_target(&row, TARGET).then_some(row)
 }
 #[wasm_bindgen]
-pub fn newer(left: &str, right: &str) -> Result<bool, JsValue> {
-    let parse = |s: &str| serde_json::from_str::<RuntimeRelease>(s).map_err(|e| e.to_string());
-    let (a, b) = (parse(left)?, parse(right)?);
-    Ok(release_order(
-        (&a.version, a.identity.as_ref()),
-        (&b.version, b.identity.as_ref()),
-    )
-    .is_gt())
+pub fn download_entry(
+    plugin: &str,
+    available: &str,
+    current: &str,
+) -> Result<Option<String>, JsValue> {
+    let rows: Vec<RuntimeRelease> = serde_json::from_str(available).map_err(|e| e.to_string())?;
+    let entry =
+        cores::downloadable(&rows, TARGET, plugin).ok_or("SHINKI_EMU_CORE_NOT_AVAILABLE")?;
+    entry.validate().map_err(|e| e.to_string())?;
+    if let Some(installed) = release(&serde_json::from_str(current).map_err(|e| e.to_string())?) {
+        if !cores::newer_release(entry, &installed.version, installed.identity.as_ref()) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(
+        serde_json::to_string(entry).map_err(|e| e.to_string())?,
+    ))
 }
 fn candidate(hits: &[EngineDetection], installed: &[RuntimeRelease]) -> Option<Candidate> {
     choices(
@@ -172,6 +181,14 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             .filter_map(release)
             .collect::<Vec<_>>();
         let library = &mut model.library;
+        if let Some(scan) = v.get("scan").filter(|s| s.is_object()) {
+            let directories = scan["checked"].as_u64().unwrap_or_default();
+            let games = scan["found"].as_u64().unwrap_or_default();
+            library.prepare_state = "importing".into();
+            library.can_cancel_prepare = true;
+            library.prepare_detail = import_progress(directories as usize, games as usize);
+        }
+        library.last_scan = string(&v, "lastScan");
         let nav = NAV.with_borrow(Clone::clone);
         library.sort = nav.library_sort.clone();
         library.query = nav.search_query.clone();
@@ -199,6 +216,13 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             let plugin = selected.as_ref().map(|c| c.plugin_id.as_str());
             let id = string(game, "id");
             let title = string(game, "name");
+            let mut record = GameRecord::scanned(
+                id.clone(),
+                title.clone(),
+                string(game, "relative"),
+                game["added"].as_i64().unwrap_or_default(),
+            );
+            record.family_id = (!family.is_empty()).then(|| family.into());
             let ready = selected.is_some();
             if !family.is_empty() && !library.engine_choices.iter().any(|e| e.id == family) {
                 library.engine_choices.push(ChoiceViewModel {
@@ -208,10 +232,21 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             }
             let duration = game["duration"].as_i64().unwrap_or_default();
             let last = game["time"].as_i64();
-            let play_time = human_duration(duration);
-            let last_played = last
-                .map(|t| human_relative(t, v["now"].as_i64().unwrap_or(t)))
-                .unwrap_or_default();
+            let stats = PlayStats {
+                total_duration_ms: duration,
+                last_played_unix_ms: last,
+                session_count: game["sessions"].as_u64().unwrap_or_default() as u32,
+            };
+            let row = library_row(
+                &record,
+                &stats,
+                v["now"].as_i64().unwrap_or_default(),
+                ready,
+                GameCardViewModel {
+                    subtitle: engine.into(),
+                    ..Default::default()
+                },
+            );
             if library.selected_id == id {
                 model.selection.game = SelectedGameViewModel {
                     id: id.clone(),
@@ -221,8 +256,8 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                     engine_id: family.into(),
                     emulator: plugin.unwrap_or_default().into(),
                     emulator_id: plugin.unwrap_or_default().into(),
-                    play_time: play_time.clone(),
-                    last_played: last_played.clone(),
+                    play_time: row.0.play_time.clone(),
+                    last_played: row.0.last_played.clone(),
                     launchable: ready,
                     missing_core: !ready,
                     ..Default::default()
@@ -241,11 +276,10 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             }
             if !matches_game_query(
                 &GameSearchContext {
-                    game_id: &id,
-                    original_title: &title,
+                    game: &record,
                     title: &title,
                     folder_name: &title,
-                    family_id: Some(family),
+
                     detections: &hits,
                     engine_label: engine,
                     emulator: plugin,
@@ -259,20 +293,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             ) {
                 continue;
             }
-            rows.push((
-                GameCardViewModel {
-                    id,
-                    title,
-                    play_time,
-                    last_played,
-                    subtitle: engine.into(),
-                    missing_core: !ready,
-                    ready,
-                    ..Default::default()
-                },
-                duration,
-                last,
-            ));
+            rows.push(row);
         }
         sort_library(&mut rows, &library.sort);
         library.games = rows.into_iter().map(|r| r.0).collect();
@@ -313,18 +334,12 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                 let active = current.filter(|_| v["origins"][plugin] == id);
                 let next = available.iter().find(|r| enabled && r.plugin_id == plugin);
                 let Some(row) = active.or(next) else { continue };
-                let Some(implementation) = row.runtime.implementations.first() else {
-                    continue;
-                };
-                let family = &implementation.family_id;
-                let update = next.filter(|n| active.is_some() && order_releases(n, row).is_gt());
+                let update = next.filter(|n| {
+                    active.is_some() && cores::newer_release(n, &row.version, row.identity.as_ref())
+                });
                 cores.updates_available += i32::from(update.is_some());
-                cores.items.push(CoreViewModel {
+                let mut card = CoreViewModel {
                     id: row.plugin_id.clone(),
-                    name: row.runtime.display_name.clone(),
-                    engine: engine_families::label(family).unwrap_or_default().into(),
-                    engine_id: family.clone(),
-                    engine_ids: vec![family.clone()],
                     version: core_card_version(&row.version, row.identity.as_ref()),
                     state: if active.is_some() {
                         "installed"
@@ -347,7 +362,10 @@ pub fn render(json: &str) -> Result<(), JsValue> {
                         ..Default::default()
                     },
                     ..Default::default()
-                });
+                };
+                cores::apply_runtime(&mut card, &row.runtime);
+                cores::apply_upstream(&mut card, row.identity.as_ref());
+                cores.items.push(card);
             }
         }
         cores.update_all_count = cores.updates_available;
@@ -356,6 +374,11 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             w.global::<Library>().set_detail_open(false)
         }
         adapter.apply(&model);
+        // Worker replies arrive outside winit's event dispatch. Wake it even if
+        // the user never moves the mouse after closing the folder picker.
+        w.as_weak()
+            .upgrade_in_event_loop(|window| window.window().request_redraw())
+            .map_err(|e| e.to_string())?;
         Ok(())
     })
 }
@@ -377,4 +400,33 @@ impl Package {
             .remove(name)
             .ok_or_else(|| JsValue::from_str("missing package payload"))
     }
+}
+
+/// Commit selection only after the provider confirms its storage transaction.
+#[wasm_bindgen]
+pub fn finish_import(
+    records: &str,
+    found: usize,
+    skipped: usize,
+    errors: usize,
+    limited: bool,
+) -> Result<String, JsValue> {
+    let rows: Vec<(String, bool)> = serde_json::from_str(records).map_err(|e| e.to_string())?;
+    let mut batch = ImportBatch::default();
+    for (id, new) in rows {
+        batch.record([id], new)
+    }
+    NAV.with_borrow_mut(|c| c.select_import(&batch));
+    let summary = ScanSummary {
+        found,
+        added: batch.added,
+        skipped,
+        io_errors: errors,
+        limited,
+        warnings: 0,
+    };
+    if found == 0 && !summary.incomplete() {
+        return Ok(tr!("所选目录中未识别到游戏引擎，请选择原生游戏目录。").into());
+    }
+    Ok(summary.summary())
 }

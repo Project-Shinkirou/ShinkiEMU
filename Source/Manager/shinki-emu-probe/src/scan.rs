@@ -1,18 +1,57 @@
-//! Local filesystem scanning with caller-provided game classification hooks.
+//! Shared directory traversal and classification for local and asynchronous providers.
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Path, PathBuf},
 };
 
-use crate::{
-    cache::ProbeCache,
-    detection::{DetectionError, EngineDetection},
-};
+use crate::detection::{DetectionError, EngineDetection};
+#[cfg(not(target_arch = "wasm32"))]
 use shinki_emu_manager_core::{GameRecord, NativeCancellation};
+#[cfg(not(target_arch = "wasm32"))]
+use {crate::cache::ProbeCache, std::fs};
 
+pub const DEFAULT_SCAN_DEPTH: usize = 5;
+pub fn private_path(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str().to_str().is_some_and(|name| {
+            name.eq_ignore_ascii_case(".shinki")
+                || name
+                    .to_ascii_lowercase()
+                    .starts_with(".shinki-patch-staging-")
+        })
+    })
+}
 pub(crate) const SCAN_PROGRESS_INTERVAL: usize = 64;
 
+#[derive(Default)]
+pub struct Directory {
+    pub children: Vec<PathBuf>,
+    pub has_files: bool,
+    pub skipped_io: usize,
+}
+
+/// Providers handle I/O only. The scanner owns ordering, depth, exclusion,
+/// duplicate suppression and when to stop descending into a detected title.
+#[allow(async_fn_in_trait)]
+pub trait ScanSource {
+    async fn detect(
+        &mut self,
+        path: &Path,
+        allow_hint: bool,
+    ) -> Result<(Vec<EngineDetection>, bool), DetectionError>;
+    async fn directory(&mut self, path: &Path) -> std::io::Result<Directory>;
+}
+
+pub struct Traversal<'a> {
+    pub kind: ScanKind,
+    pub max_depth: usize,
+    pub roots: BTreeSet<PathBuf>,
+    pub known: BTreeMap<PathBuf, Vec<String>>,
+    pub excluded: &'a BTreeSet<PathBuf>,
+    pub selected: Option<UnrecognizedRoot>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn canonical_directory(path: &Path) -> Result<Option<PathBuf>, String> {
     let canonical = match fs::canonicalize(path) {
         Ok(path) => path,
@@ -33,6 +72,7 @@ pub fn canonical_directory(path: &Path) -> Result<Option<PathBuf>, String> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn confirmed_missing_local_directory(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
@@ -73,6 +113,7 @@ pub enum ScanKind {
     Import,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct LocalRequest<'a> {
     pub kind: ScanKind,
     pub max_depth: usize,
@@ -120,13 +161,14 @@ impl<P> Default for LocalReport<P> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn scan_local<P>(
     cache: &mut ProbeCache,
     request: LocalRequest<'_>,
     cancelled: impl Fn() -> Option<&'static str>,
     skip_path: impl Fn(&Path) -> bool,
     patch_profile: impl Fn(&Path) -> Result<Option<P>, ()>,
-    mut progress: impl FnMut(usize, usize),
+    progress: impl FnMut(usize, usize),
 ) -> Result<LocalReport<P>, String> {
     let excluded: BTreeSet<PathBuf> = request
         .excluded
@@ -134,6 +176,7 @@ pub fn scan_local<P>(
         .map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()))
         .collect();
     let mut report = LocalReport::default();
+    let skip_path = |path: &Path| private_path(path) || skip_path(path);
     let mut known = BTreeMap::<PathBuf, Vec<String>>::new();
     for game in request.games {
         if let Some(error) = cancelled() {
@@ -186,6 +229,87 @@ pub fn scan_local<P>(
         }
         roots.insert(path);
     }
+    let mut source = LocalSource {
+        cache,
+        cancel: request.cancel,
+        bypass_cache: request.bypass_cache,
+    };
+    // The native provider completes each operation synchronously on the existing scan worker.
+    pollster::block_on(scan_directories(
+        &mut source,
+        Traversal {
+            roots,
+            known,
+            selected,
+            excluded: &excluded,
+            kind: request.kind,
+            max_depth: request.max_depth,
+        },
+        report,
+        cancelled,
+        skip_path,
+        patch_profile,
+        progress,
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct LocalSource<'a> {
+    cache: &'a mut ProbeCache,
+    cancel: &'a NativeCancellation,
+    bypass_cache: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ScanSource for LocalSource<'_> {
+    async fn detect(
+        &mut self,
+        path: &Path,
+        allow_hint: bool,
+    ) -> Result<(Vec<EngineDetection>, bool), DetectionError> {
+        if self.bypass_cache {
+            self.cache
+                .rules()
+                .detect_game_directory(path, self.cancel)
+                .map(|hits| (hits, false))
+        } else {
+            self.cache.detect(path, allow_hint, self.cancel)
+        }
+    }
+    async fn directory(&mut self, path: &Path) -> std::io::Result<Directory> {
+        let mut out = Directory::default();
+        for item in fs::read_dir(path)? {
+            let Ok((entry, kind)) =
+                item.and_then(|entry| entry.file_type().map(|kind| (entry, kind)))
+            else {
+                out.skipped_io += 1;
+                continue;
+            };
+            out.has_files |= kind.is_file();
+            if kind.is_dir() && !kind.is_symlink() {
+                out.children.push(entry.path());
+            }
+        }
+        Ok(out)
+    }
+}
+
+pub async fn scan_directories<P>(
+    source: &mut impl ScanSource,
+    request: Traversal<'_>,
+    mut report: LocalReport<P>,
+    cancelled: impl Fn() -> Option<&'static str>,
+    skip_path: impl Fn(&Path) -> bool,
+    patch_profile: impl Fn(&Path) -> Result<Option<P>, ()>,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<LocalReport<P>, String> {
+    let Traversal {
+        roots,
+        known,
+        excluded,
+        selected,
+        ..
+    } = request;
     let mut visited = BTreeSet::new();
     let mut recognized = std::collections::HashSet::<PathBuf>::new();
     let mut saw_file = false;
@@ -205,20 +329,11 @@ pub fn scan_local<P>(
                 continue;
             }
             visited.insert(path.clone());
-            if visited.len() % SCAN_PROGRESS_INTERVAL == 0 {
+            if visited.len() == 1 || visited.len() % SCAN_PROGRESS_INTERVAL == 0 {
                 progress(visited.len(), recognized.len());
             }
             let allow_hint = request.kind != ScanKind::Import && known.contains_key(&path);
-            let detection = if request.bypass_cache {
-                // The ordinary probe cache is path-keyed; a drive path can
-                // identify entirely different game data after an eject.
-                cache
-                    .rules()
-                    .detect_game_directory(&path, request.cancel)
-                    .map(|detections| (detections, false))
-            } else {
-                cache.detect(&path, allow_hint, request.cancel)
-            };
+            let detection = source.detect(&path, allow_hint).await;
             let detected = match detection {
                 Ok((detections, hit)) => {
                     report.cache_hits += usize::from(hit);
@@ -261,36 +376,20 @@ pub fn scan_local<P>(
             }
             if matched || has_receipt {
                 recognized.insert(path);
+                progress(visited.len(), recognized.len());
             } else {
-                let mut children = Vec::new();
-                let Ok(entries) = fs::read_dir(&path) else {
+                let Ok(directory) = source.directory(&path).await else {
                     report.skipped_io += 1;
                     continue;
                 };
-                for entry in entries {
-                    let Ok(entry) = entry else {
-                        report.skipped_io += 1;
-                        continue;
-                    };
-                    let Ok(kind) = entry.file_type() else {
-                        report.skipped_io += 1;
-                        continue;
-                    };
-                    if selected.is_some() && kind.is_file() {
-                        saw_file = true;
-                    }
-                    let child = entry.path();
-                    if kind.is_dir() && !kind.is_symlink() && !skip_path(&child) {
-                        if depth >= request.max_depth {
-                            record_traversal_limit(&mut report.traversal_limited, "local_depth");
-                            if selected.as_ref().is_some_and(|root| root.path == path) && !saw_file
-                            {
-                                continue;
-                            }
-                            break;
-                        }
-                        children.push(child);
-                    }
+                report.skipped_io += directory.skipped_io;
+                saw_file |=
+                    directory.has_files && selected.as_ref().is_some_and(|root| root.path == path);
+                let mut children = directory.children;
+                children.retain(|child| !skip_path(child));
+                if depth >= request.max_depth && !children.is_empty() {
+                    record_traversal_limit(&mut report.traversal_limited, "local_depth");
+                    continue;
                 }
                 children.sort();
                 queue.extend(children.into_iter().rev().map(|path| (path, depth + 1)));

@@ -8,8 +8,8 @@ use shinki_emu_probe::family::{FamilyCapability, FamilyExtension};
 use shinki_emu_probe::{engine_families};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
-    ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel, CoreEngineViewModel,
-    CoreImplementationViewModel, CoreReplacementViewModel, CoreViewModel, CoresViewModel,
+    ChoiceViewModel, CoreBatchViewModel, CoreDownloadViewModel,
+    CoreReplacementViewModel, CoreViewModel, CoresViewModel,
     describe_error,
 };
 use shinki_emu_metadata::{CoreIdentity, RuntimeDescriptor, RuntimeRelease, target_platform};
@@ -136,49 +136,7 @@ fn apply_core_source(card: &mut CoreViewModel, source: Option<&InstallSource>) {
     };
 }
 
-fn apply_runtime(card: &mut CoreViewModel, runtime: &RuntimeDescriptor) {
-    card.name.clone_from(&runtime.display_name);
-    let families: BTreeSet<_> = runtime
-        .implementations
-        .iter()
-        .map(|item| item.family_id.as_str())
-        .collect();
-    let mut names = Vec::new();
-    for family in families {
-        if let Some(label) = engine_families::label(family) {
-            card.engine_ids.push(family.into());
-            names.push(label);
-            card.engines.push(CoreEngineViewModel {
-                family_id: family.into(),
-                name: label.into(),
-                implementations: runtime
-                    .implementations
-                    .iter()
-                    .filter(|item| item.family_id == family)
-                    .map(|item| CoreImplementationViewModel {
-                        id: item.plugin_id.clone(),
-                        ..CoreImplementationViewModel::default()
-                    })
-                    .collect(),
-            });
-        } else {
-            card.ignored_families.push(family.into());
-        }
-    }
-    if let Some(family) = card.engine_ids.first() {
-        card.engine_id.clone_from(family);
-    }
-    card.engine = names.join(" / ");
-}
-
-fn apply_upstream(card: &mut CoreViewModel, identity: Option<&CoreIdentity>) {
-    if let Some(identity) = identity {
-        let upstream = &identity.upstream;
-        card.upstream_repo.clone_from(&upstream.repo);
-        card.upstream_revision = format!("{} @ {}", upstream.ref_name, &upstream.commit[..8]);
-        card.upstream_commit_url = format!("{}/commit/{}", upstream.repo, upstream.commit);
-    }
-}
+use shinki_emu_manager_domain::cores::{apply_runtime, apply_upstream, downloadable};
 
 fn apply_package(card: &mut CoreViewModel, package: &CorePackageV2) {
     apply_runtime(card, &package.manifest.runtime);
@@ -379,17 +337,13 @@ fn extension_label(extension: FamilyExtension) -> &'static str {
     }
 }
 
-use shinki_emu_manager_domain::{core_card_version, release_order, order_releases};
+use shinki_emu_manager_domain::{core_card_version, release_order};
 fn release_matches_target(entry: &RuntimeRelease) -> bool {
     shinki_emu_manager_domain::matches_target(entry, env!("SHINKI_EMU_BUILD_TARGET"))
 }
 
 fn newer_release(entry: &RuntimeRelease, installed: &recognition::InstalledCore) -> bool {
-    release_order(
-        (&entry.version, entry.identity.as_ref()),
-        (&installed.version, installed.identity.as_ref()),
-    )
-    .is_gt()
+    shinki_emu_manager_domain::cores::newer_release(entry, &installed.version, installed.identity.as_ref())
 }
 
 fn usable_native_ids<'a>(
@@ -436,12 +390,8 @@ impl ShinkiEmuManagerController {
         if !online_core_downloads() {
             return None;
         }
-        self.online_feeds()
-            .find(|(id, _)| *id == source)?
-            .1
-            .iter()
-            .filter(|entry| entry.plugin_id == package_id && release_matches_target(entry))
-            .max_by(|left, right| order_releases(left, right))
+        let (_, entries) = self.online_feeds().find(|(id, _)| *id == source)?;
+        downloadable(entries, env!("SHINKI_EMU_BUILD_TARGET"), package_id)
     }
 
     pub(super) fn core_release(&self, plugin_id: &str) -> (&str, Option<&CoreIdentity>) {

@@ -1,4 +1,7 @@
 //! Manager decisions shared by filesystem and browser hosts.
+mod import;
+pub use import::{ImportBatch, ScanSummary, import_progress};
+pub mod cores;
 mod navigation;
 pub use navigation::LibraryController;
 use shinki_emu_manager_ui_slint::GameCardViewModel;
@@ -127,9 +130,7 @@ pub fn sort_library(rows: &mut [(GameCardViewModel, i64, Option<i64>)], sort: &s
     );
 }
 pub struct GameSearchContext<'a> {
-    pub game_id: &'a str,
-    pub original_title: &'a str,
-    pub family_id: Option<&'a str>,
+    pub game: &'a GameRecord,
     pub records: &'a [Option<MetadataRecord>],
     pub title: &'a str,
     pub folder_name: &'a str,
@@ -166,11 +167,11 @@ fn contains_term(haystack: &str, term_lower: &str) -> bool {
 fn matches_game_term(ctx: &GameSearchContext<'_>, term_lower: &str) -> bool {
     let contains = |text: &str| contains_term(text, term_lower);
     contains(ctx.title)
-        || (ctx.title != ctx.original_title && contains(ctx.original_title))
-        || contains(ctx.game_id)
+        || (ctx.title != ctx.game.title && contains(&ctx.game.title))
+        || contains(&ctx.game.game_id)
         || contains(ctx.folder_name)
         || contains(ctx.engine_label)
-        || ctx.family_id.as_deref().is_some_and(contains)
+        || ctx.game.family_id.as_deref().is_some_and(contains)
         || ctx.detections.iter().any(|hit| {
             contains(&hit.family_id)
                 || shinki_emu_probe::engine_families::label(&hit.family_id).is_some_and(contains)
@@ -304,4 +305,26 @@ impl Filters<'_> {
             _ => true,
         }
     }
+}
+
+pub use shinki_emu_manager_core::{GameRecord, PlayStats};
+pub type LibraryRow = (GameCardViewModel, i64, Option<i64>);
+/// All providers project the same library identity, availability and play history.
+pub fn library_row(
+    game: &GameRecord,
+    stats: &PlayStats,
+    now: i64,
+    has_core: bool,
+    mut card: GameCardViewModel,
+) -> LibraryRow {
+    card.id.clone_from(&game.game_id);
+    card.title = game.display_title().into();
+    card.missing_core = !has_core;
+    card.ready = has_core && card.problem.is_empty();
+    card.play_time = human_duration(stats.total_duration_ms);
+    card.last_played = stats
+        .last_played_unix_ms
+        .map(|t| human_relative(t, now))
+        .unwrap_or_default();
+    (card, stats.total_duration_ms, stats.last_played_unix_ms)
 }

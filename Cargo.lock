@@ -8010,9 +8010,11 @@ name = "shinki-emu-manager-domain"
 version = "0.1.0"
 dependencies = [
  "semver",
+ "shinki-emu-manager-core",
  "shinki-emu-manager-ui-slint",
  "shinki-emu-metadata",
  "shinki-emu-probe",
+ "url",
 ]
 
 [[package]]
@@ -8045,6 +8047,7 @@ dependencies = [
  "shinki-emu-probe",
  "slint",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -8138,6 +8141,7 @@ version = "0.1.0"
 dependencies = [
  "encoding_rs",
  "flate2",
+ "pollster 1.0.1",
  "schemars",
  "serde",
  "serde_json",

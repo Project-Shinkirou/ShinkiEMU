@@ -10,7 +10,7 @@ use shinki_emu_manager_core::LibraryError;
 use shinki_emu_manager_ui_slint::{CoreSourceViewModel, tr};
 use shinki_emu_metadata::{
     CoreRepositorySnapshot, CoreRepositorySyncClient, CoreRepositorySyncOutcome,
-    MAX_METADATA_FILE_BYTES, OFFICIAL_CORE_REPOSITORY, RuntimeRelease, canonical_core_source,
+    MAX_METADATA_FILE_BYTES, OFFICIAL_CORE_REPOSITORY, RuntimeRelease,
     same_https_origin,
 };
 use std::{
@@ -22,8 +22,7 @@ use url::Url;
 
 const OFFICIAL_ID: &str = "official";
 const OFFICIAL_ENABLED_KEY: &str = "core_sources.v1.official_enabled";
-const MAX_SOURCES: usize = 8;
-const MAX_URL_BYTES: usize = 2048;
+use shinki_emu_manager_domain::cores::{MAX_SOURCES, third_party_url, admit_source};
 const MAX_ETAG_BYTES: usize = 256;
 const MAX_ERROR_CHARS: usize = 256;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
@@ -36,30 +35,6 @@ const WORKER_STOPPED: &str = "SHINKI_EMU_CORE_SOURCE_WORKER_STOPPED";
 // source. Removing a subscription clears its snapshot in the same write.
 fn slot_key(slot: usize) -> String {
     format!("core_sources.v1.slot.{slot}")
-}
-
-fn third_party_url(raw: &str) -> Result<Url, String> {
-    let invalid = || tr!("请输入有效的 HTTPS 目录根地址。").to_owned();
-    if raw.len() > MAX_URL_BYTES {
-        return Err(invalid());
-    }
-    // URL parsing can repair an empty authority or drop an empty userinfo.
-    let authority = raw
-        .strip_prefix("https://")
-        .and_then(|rest| rest.split(['/', '?', '#']).next())
-        .filter(|authority| !authority.is_empty() && !authority.contains('@'));
-    if authority.is_none() {
-        return Err(invalid());
-    }
-    let url = canonical_core_source(raw).map_err(|_| invalid())?;
-    if url.as_str() == OFFICIAL_CORE_REPOSITORY {
-        return Err(tr!("该软件源已存在。").into());
-    }
-    // Check the normalized URL too: URL serialization can expand a path.
-    if url.as_str().len() > MAX_URL_BYTES {
-        return Err(invalid());
-    }
-    Ok(url)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -351,15 +326,8 @@ impl State {
     }
 
     fn add(&mut self, library: &mut Library, raw: &str) -> Result<usize, String> {
-        let url = third_party_url(raw)?;
-        if self.find(url.as_str()).is_some() {
-            return Err(tr!("该软件源已存在。").into());
-        }
-        let slot = self
-            .sources
-            .iter()
-            .position(Option::is_none)
-            .ok_or_else(|| tr!("最多可添加 {n} 个第三方软件源。", n = MAX_SOURCES))?;
+        let url = admit_source(raw, self.sources.iter().flatten().map(|s|s.record.url.as_str()))?;
+        let slot = self.sources.iter().position(Option::is_none).expect("source capacity checked");
         let record = Record::new(url.as_str().into());
         library
             .set_app_state(&slot_key(slot), &record)

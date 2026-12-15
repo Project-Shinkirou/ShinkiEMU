@@ -9,3 +9,5 @@ shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
 shinki-emu-probe = { path = "../shinki-emu-probe" }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
 semver.workspace = true
+url.workspace = true
+shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }

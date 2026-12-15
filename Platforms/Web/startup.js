@@ -53,6 +53,7 @@ splash.querySelector('.project').href +=
   (lang === 'zh' ? 'zh-cn' : messages[lang] ? lang : 'en') + '/shinkiemu/'
 const size = Number(document.querySelector('script[data-bytes]')?.dataset.bytes)
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+export let runtime
 async function start() {
   phase.textContent = copy[0]
   const [bindings, response] = await Promise.all([
@@ -89,7 +90,11 @@ async function start() {
     headers: { 'Content-Type': 'application/wasm' },
   })
   const { default: init } = bindings
-  await init({ module_or_path: stream })
+  // Share compiled code with the probe worker without fetching the app again.
+  runtime = WebAssembly.compileStreaming
+    ? await WebAssembly.compileStreaming(stream)
+    : await WebAssembly.compile(await stream.arrayBuffer())
+  await init({ module_or_path: runtime })
   phase.textContent = copy[2]
   amount.textContent = ''
   meter.removeAttribute('aria-valuenow')

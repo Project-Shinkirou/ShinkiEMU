@@ -48,12 +48,7 @@ pub struct PlaySessionRecord {
     pub ended_by: Option<PlaySessionEndReason>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-pub struct PlayStats {
-    pub total_duration_ms: i64,
-    pub last_played_unix_ms: Option<i64>,
-    pub session_count: u32,
-}
+pub use crate::records::PlayStats;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecentGameRecord {

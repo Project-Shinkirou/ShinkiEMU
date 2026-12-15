@@ -13,7 +13,6 @@ pub mod cache;
 pub mod documents;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod family;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod scan;
 
 // A dedicated browser worker is cancelled by terminating the worker.

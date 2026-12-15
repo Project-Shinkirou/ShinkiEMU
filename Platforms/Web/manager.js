@@ -1,13 +1,16 @@
 import init, {
   boot,
   render,
-  newer,
+  download_entry,
   source_url,
   resolve_core,
+  finish_import,
 } from './pkg/shinki_emu_manager_web.js'
 import { official, local, latest, install } from './catalog.js'
 import { state, list, mount } from './storage.js'
 import { play } from './player.js'
+import { runtime } from './startup.js'
+import { inspect, directoryHandle, knownLocations } from './directory.js'
 const $ = (id) => document.getElementById(id)
 const status = (text) => ($('status').textContent = text)
 const report = (e) => status(e.name === 'AbortError' ? '' : String(e))
@@ -25,7 +28,9 @@ const sources = (await state('sources')) ?? [
 for (const game of games)
   if (!game.settings) game.settings = { gbk: game.gbk, silent: game.silent }
 const temp = new Map()
-let download,
+let lastScan = '',
+  scan,
+  download,
   playing = false
 const installed = new Map((await state('cores-v4')) ?? [])
 const inventory = () => Array.from(installed.values(), (c) => c.entry)
@@ -42,6 +47,27 @@ const trustText = {
   en: 'Cores can read and modify the entire granted folder and access same-origin data and the network. Install only from a trusted source.',
 }
 const warning = trustText[language] ?? trustText.en
+const readOnlyLabel = {
+  zh: '只读导入',
+  ja: '読み取り専用',
+  en: 'Read-only import',
+}
+const readOnlyHint = {
+  zh: '选择游戏或游戏库文件夹。浏览器会先列出所有文件，大目录可能需要几分钟。存档保存在浏览器中。重新打开时需再次选择目录。',
+  ja: 'フォルダー全体の列挙に時間がかかることがあります。セーブはブラウザーに保存され、次回はフォルダーを再選択します。',
+  en: 'Choose a game or library folder. Listing large folders can take minutes. Saves stay in the browser. Reselect the folder after reopening.',
+}
+$('readonly').textContent = readOnlyLabel[language] ?? readOnlyLabel.en
+$('readonly').onclick = () => {
+  if (scan || playing) return
+  if (confirm((readOnlyHint[language] ?? readOnlyHint.en) + '\n\n' + warning)) {
+    status(
+      language === 'zh' ? '正在等待浏览器列出文件…' : 'Waiting for file list…',
+    )
+    $('folder').click()
+  }
+}
+$('folder').oncancel = () => status('')
 const guide = {
   zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。商店、补丁、翻译及滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
   ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア、パッチ、翻訳、フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
@@ -72,6 +98,8 @@ function draw() {
   render(
     JSON.stringify({
       games,
+      scan: scan?.progress,
+      lastScan,
       now: Date.now(),
       installed: inventory(),
       origins: Object.fromEntries(
@@ -80,8 +108,6 @@ function draw() {
       sources,
     }),
   )
-  // Wake the Winit event loop after an asynchronous file picker or download.
-  window.dispatchEvent(new Event('resize'))
 }
 async function refresh() {
   await Promise.all(
@@ -102,15 +128,15 @@ async function refresh() {
   draw()
 }
 async function downloadCore(source, plugin) {
-  const entry = source?.entries?.find((row) => row.plugin_id === plugin)
-  if (download || !source?.enabled || !entry)
-    throw Error('No available Web core')
+  if (download || !source?.enabled) return
   const core = installed.get(plugin)
-  if (
-    core?.source === source.id &&
-    !newer(JSON.stringify(entry), JSON.stringify(core.entry))
+  const raw = download_entry(
+    plugin,
+    JSON.stringify(source.entries ?? []),
+    JSON.stringify(core?.source === source.id ? core.entry : null),
   )
-    return
+  if (!raw) return
+  const entry = JSON.parse(raw)
   if (
     !confirm(
       warning + '\n\n' + plugin + ' • ' + entry.version + '\n' + source.url,
@@ -138,54 +164,98 @@ async function downloadCore(source, plugin) {
     draw()
   }
 }
-function recognize(entries) {
-  const worker = new Worker('probe.js', { type: 'module' })
-  return new Promise((resolve, reject) => {
-    worker.onmessage = ({ data }) =>
-      data.error ? reject(Error(data.error)) : resolve(data.hits)
-    worker.onerror = (e) => reject(Error(e.message))
-    worker.postMessage(entries)
-  }).finally(() => worker.terminate())
-}
 async function add(handle, files) {
-  const entries = handle ? await list(handle) : files
-  const hits = await recognize(entries)
-  if (!hits.length) throw Error('Unrecognized game directory')
-  const name = handle?.name ?? entries[0].file.webkitRelativePath.split('/')[0]
-  for (const g of games) {
-    if (handle && g.handle && (await handle.isSameEntry(g.handle))) {
-      g.hits = hits
-      await state('games', games)
-      return draw()
-    }
-    if (
-      !handle &&
-      !g.handle &&
-      g.name === name &&
-      confirm('Reconnect ' + name + '?')
-    ) {
-      temp.set(g.id, entries)
-      g.hits = hits
-      await state('games', games)
-      return draw()
-    }
-  }
-  const game = { id: crypto.randomUUID(), name, handle, hits }
-  games.push(game)
-  if (!handle) temp.set(game.id, entries)
-  await state('games', games)
+  if (scan || playing) return
+  status('')
+  const controller = new AbortController()
+  const { signal } = controller
+  scan = { controller, progress: { checked: 0, found: 0 } }
   draw()
-}
-$('folder').onchange = (e) =>
-  add(
-    null,
-    [...e.target.files].map((file) => ({
+  try {
+    const root = handle?.name ?? files?.[0]?.webkitRelativePath.split('/')[0]
+    if (root === undefined) return
+    const entries = files?.map((file) => ({
       file,
       path: file.webkitRelativePath.split('/').slice(1).join('/'),
-    })),
-  ).catch(report)
+    }))
+    const result = await inspect({
+      known: await knownLocations(handle, root, games, signal),
+      runtime,
+      handle,
+      entries,
+      signal,
+      progress(value) {
+        scan.progress = value
+        draw()
+      },
+    })
+    const next = new Map(games.map((game) => [game.id, game]))
+    const links = new Map()
+    const records = []
+    let reconnect
+    for (const { path, hits, ids } of result.games) {
+      signal.throwIfAborted()
+      const name = path ? path.split('/').pop() : root
+      const relative = path ? root + '/' + path : root
+      let child = null
+      if (handle) {
+        try {
+          child = await directoryHandle(handle, path)
+        } catch {
+          result.errors++
+          continue
+        }
+      }
+      for (const id of ids.length ? ids : [crypto.randomUUID()]) {
+        const existing = next.get(id)
+        // A read-only rescan may find additional games hidden by the directory
+        // provider. Do not replace a previously granted handle by name.
+        if (existing?.handle && !child) continue
+        if (existing && !child && !temp.has(id)) {
+          reconnect ??= confirm('Reconnect ' + root + '?')
+          if (!reconnect) continue
+        }
+        next.set(id, {
+          added: Date.now(),
+          ...existing,
+          id,
+          name,
+          relative,
+          handle: child,
+          hits,
+        })
+        if (!child) links.set(id, { entries, prefix: path ? path + '/' : '' })
+        if (hits.length) records.push([id, !existing])
+      }
+    }
+    signal.throwIfAborted()
+    if (result.games.length) {
+      scan.controller = null
+      const updated = [...next.values()]
+      await state('games', updated)
+      games.splice(0, games.length, ...updated)
+      for (const [id, link] of links) temp.set(id, link)
+    }
+    lastScan = finish_import(
+      JSON.stringify(records),
+      result.games.filter((g) => g.hits.length).length,
+      result.skipped,
+      result.errors,
+      result.limited,
+    )
+    status(lastScan)
+  } finally {
+    scan = null
+    draw()
+  }
+}
+$('folder').onchange = (e) => {
+  const files = Array.from(e.target.files)
+  e.target.value = ''
+  if (files.length) add(null, files).catch(report)
+}
 async function launch(game) {
-  if (!game || playing) return
+  if (!game || playing || scan) return
   playing = true
   let unlock
   try {
@@ -210,9 +280,17 @@ async function launch(game) {
         .catch(() => acquired(false))
       if (!(await locked)) throw Error('Game open in another tab')
     }
-    const entries = game.handle ? await list(game.handle) : temp.get(game.id)
+    const link = temp.get(game.id)
+    const entries = game.handle
+      ? await list(game.handle)
+      : link?.entries
+          .filter((e) => e.path.startsWith(link.prefix))
+          .map((e) => ({
+            file: e.file,
+            path: e.path.slice(link.prefix.length),
+          }))
     if (!entries) throw Error('Select the game folder again')
-    game.hits = await recognize(entries)
+    game.hits = await inspect({ entries, runtime })
     const core = choose(game)
     if (!core) throw Error('No compatible core')
     const storage = await mount(game, entries, core.spec.userFiles ?? [])
@@ -231,6 +309,7 @@ async function launch(game) {
     await state('games', games)
     const started = performance.now()
     await play(core, entries, storage, font, settings, async () => {
+      game.sessions = (game.sessions ?? 0) + 1
       game.duration =
         (game.duration ?? 0) + Math.round(performance.now() - started)
       await state('games', games)
@@ -298,6 +377,9 @@ async function action(type, id) {
       localStorage[type] = id
       if (type === 'theme') updateTheme()
       return
+    case 'cancel-scan':
+      scan?.controller?.abort()
+      return
     case 'add':
       if (!localStorage.folderNotice) {
         if (
@@ -305,15 +387,15 @@ async function action(type, id) {
             warning +
               '\n' +
               (language === 'zh'
-                ? '仅选择游戏目录。写入会直接修改本地文件，建议先备份。'
-                : 'Choose only the game directory. Back up your saves before granting write access.'),
+                ? '可以选择单款游戏或整个游戏库。扫描只读，启动时再授权游戏目录写入。'
+                : 'Choose a game or library folder. Scanning is read-only. Grant write access to the game when playing.'),
           )
         )
           return
         localStorage.folderNotice = '1'
       }
       if (!window.showDirectoryPicker) return $('folder').click()
-      return add(await showDirectoryPicker({ mode: 'readwrite' }))
+      return add(await showDirectoryPicker({ mode: 'read' }))
     case 'options':
       return options(g)
     case 'play':
@@ -321,6 +403,7 @@ async function action(type, id) {
     case 'remove':
       if (g) {
         games.splice(games.indexOf(g), 1)
+        temp.delete(g.id)
         await state('games', games)
       }
       break
@@ -346,7 +429,16 @@ async function action(type, id) {
       await saveInventory()
       break
     case 'source': {
-      const u = new URL(source_url(id))
+      const u = new URL(
+        source_url(
+          id,
+          JSON.stringify(
+            sources
+              .filter((s) => !s.official && s.id !== local)
+              .map((s) => s.url),
+          ),
+        ),
+      )
       if (!sources.some((s) => s.url === u.href))
         sources.push({ id: u.href, url: u.href, name: u.host, enabled: true })
       return refresh()

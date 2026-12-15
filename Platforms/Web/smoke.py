@@ -127,8 +127,34 @@ with sync_playwright() as pw:
     assert page.evaluate(
         "async()=>!(await (await import('./storage.js')).state('cores-v4'))?.length"
     )
+    # Exercise a real directory handle without touching any user game.
+    page.evaluate(
+        """async () => {
+        const {state}=await import('./storage.js')
+        const root=await (await navigator.storage.getDirectory()).getDirectoryHandle("Games",{create:true})
+        for(const path of ["one","one/nested","group/two",".shinki/hidden","a/b/c/d/leaf","a/b/c/d/e/too-deep"]){
+            let h=root
+            for(const part of path.split("/")) h=await h.getDirectoryHandle(part,{create:true})
+            const writer=await (await h.getFileHandle("tilefix.dat",{create:true})).createWritable()
+            await writer.write(new Uint8Array([84,73,76,69,1,64,0,48,0,16,96,153]))
+            await writer.close()
+        }
+        window.showDirectoryPicker=async()=>root
+        await shinki('add','')
+        const games=await state("games")
+        const paths=await Promise.all(games.map(async g=>(await root.resolve(g.handle)).join('/')))
+        if(paths.sort().join(',')!=='a/b/c/d/leaf,group/two,one')throw Error("wrong game roots")
+        await shinki('add','')
+        const refreshed=await state("games")
+        if(refreshed.length!==3||games.some((g,i)=>g.id!==refreshed[i].id))throw Error("duplicate import")
+        const scan=shinki('add','')
+        await shinki('cancel-scan','')
+        await scan
+        if((await state('games')).length!==3)throw Error('cancelled import modified library')
+    }"""
+    )
     assert not errors, errors
     print(
-        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen and uninstall passed"
+        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen uninstall and library imports passed"
     )
     browser.close()
