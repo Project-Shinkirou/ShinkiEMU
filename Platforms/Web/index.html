@@ -1,17 +1,65 @@
 <!doctype html>
 <html lang="zh-CN">
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+  />
   <link rel="icon" href="shinkiemu-icon.svg" />
   <title>ShinkiEMU Web</title>
   <link rel="stylesheet" href="style.css" />
-  <style>/* splash */</style>
   <style>
-    #canvas {
-      display: block;
-      width: 100vw;
+    /* splash */
+  </style>
+  <style>
+    html,
+    body {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    body {
       height: 100vh;
+      height: 100dvh;
+      display: grid;
+      grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+        env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: #f4f8ff;
+    }
+    /* Winit sets inline pixel sizes on startup. Keep the CSS box fluid so
+       its ResizeObserver can report real changes to the Slint layout. */
+    #canvas {
+      grid-area: 1 / 1;
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
       outline: none;
+      touch-action: none;
+    }
+    #canvas[hidden] {
+      display: none;
+    }
+    #stage {
+      height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+        env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    #screen {
+      min-width: 0;
+      min-height: 0;
+    }
+    dialog {
+      max-height: calc(100dvh - 2rem);
+      overflow: auto;
+      overflow-wrap: anywhere;
+    }
+    dialog input {
+      max-width: 100%;
+    }
+    dialog menu {
+      flex-wrap: wrap;
     }
     #status,
     #tools {
@@ -30,49 +78,120 @@
     #tools {
       opacity: 0.25;
       bottom: auto;
-      top: 8px;
+      top: calc(env(safe-area-inset-top) + 8px);
+      right: calc(env(safe-area-inset-right) + 12px);
     }
-    #tools:hover {
+    #tools button {
+      min-width: 36px;
+      min-height: 32px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+    }
+    #tools button:hover {
+      background: #ffffff24;
+    }
+    @media (pointer: coarse) {
+      #tools {
+        opacity: 0.86;
+        padding: 2px 6px;
+      }
+      #tools button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+    #tools:hover,
+    #tools:focus-within {
       opacity: 1;
     }
     button {
       cursor: pointer;
     }
     #about {
-      position: fixed;
-      right: 12px;
-      bottom: 6px;
+      grid-area: 2 / 1;
+      text-align: right;
       font: 12px system-ui;
       color: #54678a;
       background: #f2f5fd;
-      padding: 3px 9px;
-      border-radius: 12px;
+      padding: 6px 14px;
+      line-height: 16px;
+    }
+    #status {
+      overflow-wrap: anywhere;
+      bottom: calc(env(safe-area-inset-bottom) + 32px);
+    }
+    @media (max-width: 599px) {
+      #about {
+        text-align: center;
+      }
+      #about a {
+        padding: 6px 4px;
+      }
+      #status {
+        bottom: calc(env(safe-area-inset-bottom) + 114px);
+      }
+    }
+    @media (max-height: 460px) {
+      #about {
+        padding-block: 2px;
+      }
+    }
+    html[data-dark] body,
+    html[data-dark] #about {
+      background: #101a28;
+      color: #adc6e7;
     }
     #about a {
       color: inherit;
     }
-    body:has(#stage:not([hidden])) #about,
-    body:has(#status:not(:empty)) #about {
+    body:has(#stage:not([hidden])) #about {
       display: none;
     }
   </style>
   <div id="splash" aria-labelledby="brand-title" role="region">
     <div class="vista" aria-hidden="true"><!-- mirage --></div>
     <main>
-      <img class="crest" src="shinkiemu-mark.svg" width="128" height="128" alt="">
+      <img
+        class="crest"
+        src="shinkiemu-mark.svg"
+        width="128"
+        height="128"
+        alt=""
+      />
       <h1 id="brand-title">Shinki<span>EMU</span></h1>
-      <div class="meter" role="progressbar" aria-labelledby="phase" aria-valuemin="0" aria-valuemax="100"><div></div></div>
-      <div class="readout"><span id="phase" role="status">Loading…</span><span id="amount"></span></div>
+      <div
+        class="meter"
+        role="progressbar"
+        aria-labelledby="phase"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <div></div>
+      </div>
+      <div class="readout">
+        <span id="phase" role="status">Loading…</span><span id="amount"></span>
+      </div>
       <button id="retry" hidden>Retry</button>
       <noscript>JavaScript is required to run ShinkiEMU.</noscript>
     </main>
-    <a class="project" href="https://project-shinkirou.github.io/"><img src="shinkirou-mark.svg" width="30" height="30" alt="">Project-Shinkirou</a>
+    <a class="project" href="https://project-shinkirou.github.io/"
+      ><img
+        src="shinkirou-mark.svg"
+        width="30"
+        height="30"
+        alt=""
+      />Project-Shinkirou</a
+    >
   </div>
   <canvas id="canvas" tabindex="0"></canvas>
   <div id="stage" hidden>
     <canvas id="screen" tabindex="0"></canvas>
     <div id="tools">
-      <button id="full">⛶</button> <button id="exit">退出 / Exit</button>
+      <button id="full" aria-label="Fullscreen">⛶</button>
+      <button id="exit">退出 / Exit</button>
     </div>
   </div>
   <output id="status" hidden>Loading…</output>

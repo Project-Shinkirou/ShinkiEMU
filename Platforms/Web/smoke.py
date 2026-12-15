@@ -89,6 +89,22 @@ with sync_playwright() as pw:
         return (await state('sources'))?.some(row=>row.entries?.length)
     }"""
     )
+    # Resize the same running Manager. CSS stretching alone must not pass.
+    for width, height in [(390, 844), (844, 390), (320, 550), (1280, 720)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(
+            """() => {
+          const canvas = document.querySelector('#canvas')
+          const footer = document.querySelector('#about')
+          const scale = devicePixelRatio
+          return canvas.clientWidth === innerWidth &&
+            canvas.clientHeight + footer.offsetHeight === innerHeight &&
+            Math.abs(canvas.width - innerWidth * scale) <= 1 &&
+            Math.abs(canvas.height - canvas.clientHeight * scale) <= 1 &&
+            document.documentElement.scrollWidth === innerWidth &&
+            document.documentElement.scrollHeight === innerHeight
+        }"""
+        )
     page.wait_for_timeout(1800)
     page.mouse.click(40, 120)
     page.wait_for_timeout(1250)

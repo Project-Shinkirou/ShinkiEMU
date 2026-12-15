@@ -135,6 +135,7 @@ def stage_shell(out):
     for name in [
         "index.html",
         "startup.js",
+        "viewport.js",
         "manager.js",
         "storage.js",
         "catalog.js",
@@ -145,6 +146,12 @@ def stage_shell(out):
         "style.css",
     ]:
         shutil.copy(HERE / name, out)
+    # Scope the observer to the generated module. Leave the browser global alone.
+    bindings = out / "pkg/shinki_emu_manager_web.js"
+    shim = "import { ResizeObserver } from '../viewport.js'\n"
+    code = bindings.read_text("utf8")
+    if not code.startswith(shim):
+        bindings.write_text(shim + code, "utf8")
     html = out / "index.html"
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True

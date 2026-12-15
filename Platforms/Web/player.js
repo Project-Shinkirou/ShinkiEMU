@@ -68,7 +68,7 @@ export async function play(core, entries, storage, font, settings, closed) {
     },
     audio ? [offscreen, audio.port] : [offscreen],
   )
-  attachInput(canvas)
+  attachInput(canvas, size)
   canvas.focus()
 }
 
@@ -133,10 +133,13 @@ function send(kind, x = 0, y = 0, code = 0, value = 0) {
   worker.postMessage({ type: 'input', kind, x, y, code, value })
 }
 
-function attachInput(canvas) {
+function attachInput(canvas, size) {
   const point = (event) => {
-    const scale = window.devicePixelRatio || 1
-    return [event.offsetX * scale, event.offsetY * scale]
+    const rect = canvas.getBoundingClientRect()
+    return [
+      ((event.clientX - rect.left) * size.width) / rect.width,
+      ((event.clientY - rect.top) * size.height) / rect.height,
+    ]
   }
   const button = (event) =>
     event.button === 2 ? RIGHT : event.button === 0 ? LEFT : 0
@@ -175,13 +178,31 @@ function attachInput(canvas) {
   window.addEventListener('keydown', key(KEY_DOWN))
   window.addEventListener('keyup', key(KEY_UP))
   let resizing = 0
-  new ResizeObserver(() => {
-    clearTimeout(resizing)
-    resizing = setTimeout(
-      () => worker.postMessage({ type: 'resize', ...backingSize(canvas) }),
-      100,
+  function resize() {
+    cancelAnimationFrame(resizing)
+    resizing = requestAnimationFrame(() => {
+      if (!canvas.clientWidth || !canvas.clientHeight) return
+      const next = backingSize(canvas)
+      if (next.width === size.width && next.height === size.height) return
+      size = next
+      worker.postMessage({ type: 'resize', ...size })
+    })
+  }
+  new ResizeObserver(resize).observe(canvas)
+  window.addEventListener('resize', resize)
+  function watchScale() {
+    matchMedia(
+      '(resolution: ' + window.devicePixelRatio + 'dppx)',
+    ).addEventListener(
+      'change',
+      () => {
+        resize()
+        watchScale()
+      },
+      { once: true },
     )
-  }).observe(canvas)
+  }
+  watchScale()
   document.addEventListener('visibilitychange', () => {
     worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
     if (audio)

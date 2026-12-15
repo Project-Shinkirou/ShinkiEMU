@@ -31,6 +31,7 @@ const reader = new FileReaderSync()
 let engine = null
 let canvas = null
 
+let pendingSize
 let stopped = false
 
 // --- Functions the wasm module imports from the worker's global scope ----
@@ -132,6 +133,7 @@ async function start(message) {
     remove,
     readSurface,
   })
+  if (pendingSize) resize(pendingSize)
   if (message.audioPort) {
     // The AudioWorklet asks for frames; render and transfer them.
     message.audioPort.onmessage = (event) => {
@@ -143,6 +145,19 @@ async function start(message) {
   drainEvents()
   postMessage({ type: 'started' })
   nextFrame(frame)
+}
+
+function resize(message) {
+  if (!engine) {
+    pendingSize = message
+    return
+  }
+  pendingSize = null
+  guarded(() => {
+    canvas.width = message.width
+    canvas.height = message.height
+    engine.resize(message.width, message.height)
+  })
 }
 
 onmessage = (event) => {
@@ -166,11 +181,7 @@ onmessage = (event) => {
       )
       break
     case 'resize':
-      guarded(() => {
-        canvas.width = message.width
-        canvas.height = message.height
-        engine.resize(message.width, message.height)
-      })
+      resize(message)
       break
     case 'pause':
       guarded(() => engine.pause(message.mask))

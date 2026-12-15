@@ -54,6 +54,20 @@ $('help').onclick = (e) => {
 $('exit').textContent = { zh: '退出', ja: '終了' }[language] ?? 'Exit'
 $('export').textContent =
   { zh: '导出存档', ja: 'セーブを書き出す' }[language] ?? 'Export saves'
+function updateTheme() {
+  const setting = localStorage.theme
+  document.documentElement.toggleAttribute(
+    'data-dark',
+    setting === 'dark' ||
+      ((!setting || setting === 'system') &&
+        matchMedia('(prefers-color-scheme: dark)').matches),
+  )
+}
+updateTheme()
+matchMedia('(prefers-color-scheme: dark)').addEventListener(
+  'change',
+  updateTheme,
+)
 function draw() {
   render(
     JSON.stringify({
@@ -282,6 +296,7 @@ async function action(type, id) {
     case 'theme':
     case 'language':
       localStorage[type] = id
+      if (type === 'theme') updateTheme()
       return
     case 'add':
       if (!localStorage.folderNotice) {
