@@ -72,6 +72,10 @@ export component EmulatorSection {
             spacing: Theme.space-md;
             alignment: start;
             TonalButton {
+                text: @tr("封面");
+                clicked => { GameSettings.pick-path("cover"); }
+            }
+            TonalButton {
                 text: @tr("选择字体");
                 clicked => { GameSettings.pick-path("font"); }
             }

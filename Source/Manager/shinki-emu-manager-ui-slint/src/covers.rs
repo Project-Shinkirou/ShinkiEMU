@@ -231,7 +231,24 @@ impl CoverRow for PatchGame {
 
 /// Owns the UI-only images and one joined decoder. Model downcasting lets the
 /// event-loop completion reach this owner without sending Rc or Image across threads.
+#[cfg(target_arch = "wasm32")]
+type Reader = std::rc::Rc<
+    dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<u8>>>>>,
+>;
+#[cfg(target_arch = "wasm32")]
+thread_local! { static READER:RefCell<Option<Reader>>=const{RefCell::new(None)}; }
+
+/// Browser storage supplies content-addressed images asynchronously.
+#[cfg(target_arch = "wasm32")]
+pub fn set_cover_reader<F: std::future::Future<Output = Option<Vec<u8>>> + 'static>(
+    read: impl Fn(String) -> F + 'static,
+) {
+    READER.set(Some(std::rc::Rc::new(move |uri| Box::pin(read(uri)))));
+}
+
 pub(crate) struct CoverModel<T: CoverRow> {
+    #[cfg(target_arch = "wasm32")]
+    window: slint::Weak<ManagerWindow>,
     rows: VecModel<T>,
     locators: RefCell<Vec<String>>,
     indices: RefCell<HashMap<String, usize>>,
@@ -247,8 +264,13 @@ impl<T: CoverRow> CoverModel<T> {
             wake: Condvar::new(),
             revision: AtomicU64::new(0),
         });
+        #[cfg(target_arch = "wasm32")]
+        let weak = window.clone();
         let worker_shared = shared.clone();
-        let worker = if cfg!(target_arch = "wasm32") { None } else { Some(std::thread::Builder::new().name("shinki-cover-decode".into()).spawn(move || {
+        let worker = if cfg!(target_arch = "wasm32") {
+            None
+        } else {
+            Some(std::thread::Builder::new().name("shinki-cover-decode".into()).spawn(move || {
             let mut diagnostics = 0_u32;
             while let Some(request) = worker_shared.next() {
                 if !worker_shared.current(&request) {
@@ -276,8 +298,11 @@ impl<T: CoverRow> CoverModel<T> {
                     break;
                 }
             }
-        }).map_err(|_| slint::PlatformError::Other("Cannot start cover decoder".into()))?) };
+        }).map_err(|_| slint::PlatformError::Other("Cannot start cover decoder".into()))?)
+        };
         Ok(Self {
+            #[cfg(target_arch = "wasm32")]
+            window: weak,
             rows: VecModel::default(),
             locators: RefCell::default(),
             indices: RefCell::default(),
@@ -421,14 +446,64 @@ impl<T: CoverRow> CoverModel<T> {
                 .iter()
                 .find(|entry| entry.source == source)
                 .map(|entry| entry.stamp.clone());
-            self.shared.push(Request {
+            let request = Request {
                 revision: demand.revision,
                 row,
                 case_id: card.id().to_owned(),
                 source,
                 previous,
-            });
+            };
             demand.in_flight.insert(row);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.shared.push(request);
+            #[cfg(target_arch = "wasm32")]
+            {
+                // Never block the browser event loop on the native Condvar.
+                let window = self.window.clone();
+                let shared = self.shared.clone();
+                if slint::spawn_local(async move {
+                    if !shared.current(&request) {
+                        return;
+                    }
+                    let decoded = if let Some(stamp) = request.previous.clone() {
+                        Decoded::Unchanged(stamp)
+                    } else if let Some(read) = READER.with_borrow(Clone::clone) {
+                        match read(request.source.locator.clone()).await {
+                            Some(bytes) if shared.current(&request) => {
+                                let stamp = Stamp {
+                                    path: request.source.locator.clone().into(),
+                                    length: bytes.len() as u64,
+                                    modified: SystemTime::UNIX_EPOCH,
+                                };
+                                match pixels(
+                                    image::ImageReader::new(std::io::Cursor::new(bytes)),
+                                    request.source.grayscale,
+                                ) {
+                                    Ok(value) => Decoded::Image(stamp, value),
+                                    Err(code) => Decoded::Failed(code),
+                                }
+                            }
+                            _ => Decoded::Missing,
+                        }
+                    } else {
+                        Decoded::Missing
+                    };
+                    if let Some(window) = window.upgrade()
+                        && shared.current(&request)
+                    {
+                        let rows = T::model(&window);
+                        if let Some(model) = rows.as_any().downcast_ref::<CoverModel<T>>() {
+                            model.complete(request, decoded, &window);
+                            window.window().request_redraw();
+                        }
+                    }
+                })
+                .is_err()
+                {
+                    demand.in_flight.remove(&row);
+                    demand.completed.insert(row);
+                }
+            }
         }
     }
 
@@ -614,6 +689,39 @@ fn cover_tint(rgba: &[u8]) -> slint::Color {
     )
 }
 
+fn pixels<R: std::io::BufRead + std::io::Seek>(
+    reader: image::ImageReader<R>,
+    grayscale: bool,
+) -> Result<Pixels, &'static str> {
+    let mut reader = reader.with_guessed_format().map_err(|_| "cover_format")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.decode().map_err(|_| "cover_decode")?;
+    let mut rgba = if image.width() <= 384 && image.height() <= 512 {
+        image.into_rgba8()
+    } else {
+        image.thumbnail(384, 512).into_rgba8()
+    };
+    let width = rgba.width();
+    let height = rgba.height();
+    let tint = cover_tint(rgba.as_raw());
+    if grayscale {
+        for pixel in rgba.pixels_mut() {
+            let [luma] = pixel.to_luma().0;
+            pixel.0[..3].fill(luma);
+        }
+    }
+    Ok(Pixels {
+        width,
+        height,
+        rgba: rgba.into_raw(),
+        tint,
+    })
+}
+
 fn decode(request: &Request) -> Decoded {
     let before = match resolve(&request.source.locator) {
         Ok(Some(stamp)) => stamp,
@@ -624,45 +732,18 @@ fn decode(request: &Request) -> Decoded {
         return Decoded::Unchanged(before);
     }
     let result = (|| {
-        let mut reader = image::ImageReader::open(&before.path)
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    "cover_disappeared"
-                } else {
-                    "cover_open"
-                }
-            })?
-            .with_guessed_format()
-            .map_err(|_| "cover_format")?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(16_384);
-        limits.max_image_height = Some(16_384);
-        limits.max_alloc = Some(64 * 1024 * 1024);
-        reader.limits(limits);
-        let image = reader.decode().map_err(|_| "cover_decode")?;
-        let mut rgba = if image.width() <= 384 && image.height() <= 512 {
-            image.into_rgba8()
-        } else {
-            image.thumbnail(384, 512).into_rgba8()
-        };
+        let reader = image::ImageReader::open(&before.path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "cover_disappeared"
+            } else {
+                "cover_open"
+            }
+        })?;
+        let value = pixels(reader, request.source.grayscale)?;
         if resolve(&request.source.locator)?.as_ref() != Some(&before) {
             return Err("cover_changed_during_decode");
         }
-        let width = rgba.width();
-        let height = rgba.height();
-        let tint = cover_tint(rgba.as_raw());
-        if request.source.grayscale {
-            for pixel in rgba.pixels_mut() {
-                let [luma] = pixel.to_luma().0;
-                pixel.0[..3].fill(luma);
-            }
-        }
-        Ok(Pixels {
-            width,
-            height,
-            rgba: rgba.into_raw(),
-            tint,
-        })
+        Ok(value)
     })();
     match result {
         Ok(pixels) => Decoded::Image(before, pixels),
@@ -855,6 +936,8 @@ mod tests {
         shared.cancel(2);
         assert!(!shared.current(&request(0, 1)));
         assert!(shared.queue.lock().pending.is_empty());
+        #[cfg(target_arch = "wasm32")]
+        let weak = window.clone();
         let worker_shared = shared.clone();
         let worker = std::thread::spawn(move || worker_shared.next());
         shared.queue.lock().stopped = true;

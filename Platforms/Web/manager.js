@@ -14,15 +14,39 @@ import init, {
   session_change,
   finish_import,
   import_rows,
+  effect_edit,
+  batch_event,
+  recommended,
 } from './pkg/shinki_emu_manager_web.js'
 import { official, local, latest, install, sha, unpack } from './catalog.js'
 import { state, list, mount, editRows } from './storage.js'
-import { play, readPad } from './player.js'
+import { play, readPad, sessionAction } from './player.js'
+import {
+  options,
+  roots,
+  pending,
+  network,
+  trace,
+  logView,
+  rememberRoot,
+  restoreCatalog,
+  syncCatalog,
+  workQueue,
+  coverFile,
+  localCover,
+  frame,
+  hidePosters,
+} from './platform.js'
 import { runtime } from './startup.js'
 import { inspect, directoryHandle, knownLocations } from './directory.js'
 const $ = (id) => document.getElementById(id)
 const status = (text) => ($('status').textContent = text)
-const report = (e) => status(e?.name === 'AbortError' ? '' : message(String(e)))
+const report = (e) => {
+  if (e?.name === 'AbortError') return status('')
+  const text = message(String(e))
+  trace('error', text)
+  status(text)
+}
 const games = (await state('games')) ?? []
 const sources = (await state('sources')) ?? [
   {
@@ -44,15 +68,27 @@ async function updateGame(id, patch) {
 }
 globalThis.shinkiLocalTime = (ms) => new Date(ms).toLocaleString()
 const temp = new Map()
+const metadata = workQueue(games, updateGame, draw)
+let defaults = '',
+  replacement = null,
+  batch = null
+const diagnostics = Object.create(null)
+const gpu = !!(await navigator.gpu?.requestAdapter().catch(() => null))
 let lastScan = '',
   scan,
   download,
   playing = false
 const installed = new Map((await state('cores-v4')) ?? [])
 const inventory = () => Array.from(installed.values(), (c) => c.entry)
-async function saveInventory(plugin, core) {
+async function saveInventory(plugin, core, expected = installed.get(plugin)) {
   const next = await editRows('cores-v4', (rows) => {
     const index = rows.findIndex(([id]) => id === plugin)
+    const stored = rows[index]?.[1]
+    if (
+      stored?.entry.sha256 !== expected?.entry.sha256 ||
+      stored?.source !== expected?.source
+    )
+      throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
     if (index >= 0) rows.splice(index, 1)
     if (core) rows.push([plugin, core])
   })
@@ -60,7 +96,13 @@ async function saveInventory(plugin, core) {
   for (const [key, value] of next) installed.set(key, value)
 }
 const plan = (game) =>
-  JSON.parse(launch_plan(JSON.stringify(game), JSON.stringify(inventory())))
+  JSON.parse(
+    launch_plan(
+      JSON.stringify(game),
+      JSON.stringify(inventory()),
+      JSON.stringify(options.defaults ?? {}),
+    ),
+  )
 for (const source of sources) delete source.loading
 let language = (
   localStorage.language && localStorage.language !== 'system'
@@ -95,9 +137,9 @@ $('readonly').onclick = () => {
 }
 $('folder').oncancel = () => status('')
 const guide = {
-  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录或运行本地翻译进程。跨域下载需来源允许。文件补丁与 GPU 滤镜尚未接入。备份存档后再授权，使用退出按钮完成写入。',
-  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。静的ページではストア認証やローカル翻訳プロセスは使えません。外部配布元は CORS 許可が必要です。パッチと GPU フィルターは未対応です。セーブをバックアップし、終了ボタンで保存を完了してください。',
-  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Static hosting cannot manage store sessions or launch local translators. Cross-origin downloads require CORS. File patches and GPU filters are not integrated. Back up saves and use Exit to finish writing.',
+  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录或运行本地翻译进程。跨域下载需来源允许。联网匹配会发送游戏标题。文件补丁仍需桌面版。备份存档后再授权，使用退出按钮完成写入。',
+  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。静的ページではストア認証やローカル翻訳プロセスは使えません。外部配布元は CORS 許可が必要です。作品名をオンライン照合します。パッチはデスクトップ版で利用できます。セーブをバックアップし、終了ボタンで保存を完了してください。',
+  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Static hosting cannot manage store sessions or launch local translators. Cross-origin downloads require CORS. Online matching sends game titles. File patches require desktop. Back up saves and use Exit to finish writing.',
 }
 $('help').onclick = (e) => {
   e.preventDefault()
@@ -122,6 +164,14 @@ function draw() {
   render(
     JSON.stringify({
       games,
+      options,
+      pending,
+      ...network,
+      roots: roots.map((r) => r.label),
+      gpu,
+      defaults,
+      replacement: replacement?.info,
+      diagnostics,
       scan: scan?.progress,
       lastScan,
       now: Date.now(),
@@ -152,17 +202,79 @@ async function refresh() {
   await state('sources', sources)
   draw()
 }
-async function downloadCore(source, plugin, archive) {
+async function applyPreset(id) {
+  await updateGame(id, (game) => {
+    const { plugin, package: key } = plan(game)
+    return JSON.parse(
+      recommended(
+        JSON.stringify(game),
+        plugin,
+        JSON.stringify(installed.get(key).spec),
+      ),
+    )
+  })
+  draw()
+}
+async function runBatch(targets) {
+  if (batch || download || !targets.length) return
+  batch = { cancelled: false }
+  batch_event('start', JSON.stringify(targets))
+  try {
+    for (const [plugin, origin] of targets) {
+      let result = 'cancel'
+      try {
+        if (!batch.cancelled && installed.get(plugin)?.source === origin) {
+          result = (await downloadCore(
+            sources.find((s) => s.id === origin),
+            plugin,
+          ))
+            ? 'success'
+            : 'cancel'
+        }
+      } catch (e) {
+        if (e.name !== 'AbortError') {
+          result = 'error'
+          trace('error', e, plugin)
+        }
+      }
+      batch_event(result, plugin)
+      draw()
+    }
+  } finally {
+    batch = null
+    draw()
+  }
+}
+async function downloadCore(source, plugin, archive, consent) {
   if (download || !source?.enabled) return
   const core = installed.get(plugin)
   const raw = download_entry(
     plugin,
     JSON.stringify(source.entries ?? []),
-    JSON.stringify(core?.source === source.id ? core.entry : null),
+    JSON.stringify(core?.entry ?? null),
+    core?.source === source.id,
   )
   if (!raw) return
-  const entry = JSON.parse(raw)
+  const { entry, replace } = JSON.parse(raw)
+  if (consent && (!replace || consent.origin !== core?.source))
+    throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
+  if (replace) {
+    if (!consent) {
+      replacement = {
+        info: { id: plugin, origin: source.id, version: entry.version },
+        sha: entry.sha256,
+        previous: core.entry.sha256,
+        origin: core.source,
+        archive,
+      }
+      draw()
+      return
+    }
+    if (entry.sha256 !== consent.sha || core.entry.sha256 !== consent.previous)
+      throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
+  }
   if (
+    !consent &&
     !confirm(
       warning + '\n\n' + plugin + ' • ' + entry.version + '\n' + source.url,
     )
@@ -177,7 +289,9 @@ async function downloadCore(source, plugin, archive) {
       : await install(source, entry, download.signal)
     download.signal.throwIfAborted()
     if (!source.enabled || !sources.includes(source)) return
-    await saveInventory(plugin, next)
+    await saveInventory(plugin, next, core)
+    trace('info', 'CoreKit · ' + entry.version, plugin)
+    return true
   } finally {
     download = null
     delete source.loading
@@ -199,7 +313,21 @@ async function add(handle, files) {
       path: file.webkitRelativePath.split('/').slice(1).join('/'),
     }))
     const result = await inspect({
-      known: await knownLocations(handle, root, games, signal),
+      known: await knownLocations(
+        handle,
+        root,
+        games.filter((g) => !g.excluded),
+        signal,
+      ),
+      excluded: (
+        await knownLocations(
+          handle,
+          root,
+          games.filter((g) => g.excluded),
+          signal,
+        )
+      ).map(([path]) => path),
+      depth: options.depth ?? 5,
       runtime,
       handle,
       entries,
@@ -235,9 +363,19 @@ async function add(handle, files) {
         }
         links.set(id, { entries, prefix: path ? path + '/' : '' })
       }
+      if (!games.find((g) => g.id === id)?.customCover) {
+        const cover = await localCover(
+          patch.handle,
+          entries,
+          path ? path + '/' : '',
+        )
+        if (cover) patch.cover = cover
+      }
       next.set(id, patch)
     }
     signal.throwIfAborted()
+    scan.controller = null
+    await rememberRoot(handle)
     if (result.games.length) {
       scan.controller = null
       const updated = await editRows('games', (rows) => {
@@ -262,7 +400,9 @@ async function add(handle, files) {
       result.errors,
       result.limited,
     )
+    trace('info', lastScan)
     status(lastScan)
+    metadata.auto().catch(report)
   } finally {
     scan = null
     draw()
@@ -315,7 +455,7 @@ async function launch(game) {
     const core = installed.get(launch.package)
     const storage = await mount(game, entries, core.spec.userFiles ?? [])
     await storage.retry()
-    activate_input(JSON.stringify(game))
+    activate_input(JSON.stringify(game), JSON.stringify(launch.render))
     const settings = launch.settings
     const font =
       (await state('font:' + game.id)) ??
@@ -363,7 +503,10 @@ async function exportSaves(g) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 async function action(type, id) {
-  status('')
+  if (type === 'session') return sessionAction(id)
+  if (type === 'posters') return frame(id)
+  if (type === 'hide-posters') return hidePosters()
+  if (type !== 'draw') status('')
   const g = games.find((g) => g.id === id),
     s = sources.find((s) => s.id === id)
   switch (type) {
@@ -400,6 +543,68 @@ async function action(type, id) {
       })
       break
     }
+    case 'effect': {
+      const effects = JSON.parse(
+        effect_edit(JSON.stringify(options.effects ?? {}), id, gpu),
+      )
+      await state('preferences', { ...options, effects })
+      options.effects = effects
+      sessionAction('filters')
+      break
+    }
+    case 'logs':
+      return logView(id)
+    case 'reload':
+      return location.reload()
+    case 'open-path':
+      if (id === 'third-party-notices')
+        window.open(
+          new URL('./THIRD_PARTY_NOTICES.md', location.href).href,
+          '_blank',
+          'noopener,noreferrer',
+        )
+      return
+    case 'sync':
+      return Promise.all([syncCatalog(draw), refresh()])
+    case 'metadata': {
+      const [gameId, op, value] = JSON.parse(id)
+      if (op === 'preset') return applyPreset(gameId)
+      return metadata.run(gameId, op, value)
+    }
+    case 'preference': {
+      const [key, value] = JSON.parse(id)
+      await state('preferences', { ...options, [key]: value })
+      options[key] = value
+      if (key === 'scaling' || key === 'fps') sessionAction('filters')
+      break
+    }
+    case 'remove-root': {
+      const next = roots.filter((r) => r.label !== id)
+      await state('roots', next)
+      roots.splice(0, roots.length, ...next)
+      break
+    }
+    case 'rescan': {
+      if (scan || playing) return
+      for (const { handle } of roots.slice()) {
+        if ((await handle.requestPermission({ mode: 'read' })) !== 'granted')
+          throw Error('Directory permission required')
+        await add(handle)
+      }
+      return
+    }
+    case 'cover':
+      $('cover').value = ''
+      $('cover').onchange = async () => {
+        try {
+          const cover = await coverFile($('cover').files[0])
+          await updateGame(id, () => ({ cover, customCover: true }))
+          draw()
+        } catch (e) {
+          report(e)
+        }
+      }
+      return $('cover').click()
     case 'cancel-scan':
       scan?.controller?.abort()
       return
@@ -410,8 +615,8 @@ async function action(type, id) {
             warning +
               '\n' +
               (language === 'zh'
-                ? '可以选择单款游戏或整个游戏库。扫描只读，启动时再授权游戏目录写入。'
-                : 'Choose a game or library folder. Scanning is read-only. Grant write access to the game when playing.'),
+                ? '可以选择单款游戏或整个游戏库。将记住库目录并联网匹配游戏标题。扫描只读，启动时再授权游戏目录写入。'
+                : 'Choose a game or library folder. The library folder is remembered and titles are matched online. Scanning is read-only. Grant write access to the game when playing.'),
           )
         )
           return
@@ -435,9 +640,19 @@ async function action(type, id) {
     case 'play':
       return launch(g)
     case 'remove':
-      if (g) {
+    case 'restore':
+      if (g) await updateGame(id, () => ({ excluded: type === 'remove' }))
+      break
+    case 'forget-game':
+      if (g?.excluded) {
         const updated = await editRows('games', (rows) => {
           const index = rows.findIndex((row) => row.id === id)
+          const stored = rows[index]?.[1]
+          if (
+            stored?.entry.sha256 !== expected?.entry.sha256 ||
+            stored?.source !== expected?.source
+          )
+            throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
           if (index >= 0) rows.splice(index, 1)
         })
         games.splice(0, games.length, ...updated)
@@ -477,13 +692,72 @@ async function action(type, id) {
       )
     }
     case 'update':
-      for (const [plugin, origin] of JSON.parse(id)) {
-        await downloadCore(
-          sources.find((s) => s.id === origin),
-          plugin,
-        )
+      return runBatch(JSON.parse(id))
+    case 'retry-batch':
+      return runBatch(JSON.parse(batch_event('retry', '')))
+    case 'dismiss-batch':
+      batch_event('dismiss', '')
+      break
+    case 'cancel-batch':
+      if (batch) {
+        batch.cancelled = true
+        download?.abort()
       }
       return
+    case 'cancel-replace':
+      replacement = null
+      break
+    case 'confirm-replace': {
+      const accepted = replacement
+      replacement = null
+      draw()
+      if (!accepted) return
+      return downloadCore(
+        sources.find((s) => s.id === accepted.info.origin),
+        accepted.info.id,
+        accepted.archive,
+        accepted,
+      )
+    }
+    case 'diagnose': {
+      const core = installed.get(id)
+      if (!core) throw Error('SHINKI_EMU_CORE_MISSING')
+      const wasm = await WebAssembly.compile(core.wasm)
+      if (
+        !WebAssembly.Module.exports(wasm).some(
+          (e) => e.kind === 'function' && e.name === 'shinki_emu_query',
+        )
+      )
+        throw Error('SHINKI_EMU_CORE_ABI_MISMATCH')
+      diagnostics[id] =
+        core.entry.abi + ' · ' + core.wasm.length + ' B · shinki_emu_query ✓'
+      trace('info', diagnostics[id], id)
+      status(diagnostics[id])
+      break
+    }
+    case 'defaults':
+      defaults = id
+      break
+    case 'default-render':
+    case 'default-field': {
+      if (!defaults) return
+      const [key, value, height] = JSON.parse(id)
+      const change =
+        type === 'default-render'
+          ? ['render', key, value, height]
+          : [value === null ? 'reset' : 'field', key, value]
+      const current = options.defaults?.[defaults] ?? {}
+      const patch = JSON.parse(
+        game_edit(JSON.stringify(current), JSON.stringify(change), '[]'),
+      )
+      return action(
+        'preference',
+        JSON.stringify([
+          'defaults',
+          { ...options.defaults, [defaults]: { ...current, ...patch } },
+        ]),
+      )
+    }
     case 'cancel':
       download?.abort()
       return
@@ -571,7 +845,7 @@ window.addEventListener(
 let previousButtons = 0
 function menuInput() {
   requestAnimationFrame(menuInput)
-  if (playing) return
+  if (playing && !document.body.classList.contains('menu-open')) return
   const { buttons } = readPad()
   if (buttons !== previousButtons) {
     previousButtons = buttons
@@ -582,3 +856,8 @@ menuInput()
 status('')
 draw()
 refresh().catch(report)
+restoreCatalog()
+  .catch(report)
+  .finally(() => syncCatalog(draw))
+  .catch(report)
+metadata.auto().catch(report)

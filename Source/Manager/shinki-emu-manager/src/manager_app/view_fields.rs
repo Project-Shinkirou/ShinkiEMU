@@ -2,12 +2,6 @@ use super::*;
 use shinki_emu_manager_ui_slint::ChoiceViewModel;
 
 impl ShinkiEmuManagerController {
-    pub(super) fn engine_label(&self, family_id: &str) -> String {
-        shinki_emu_probe::engine_families::label(family_id)
-            .unwrap_or(family_id)
-            .to_owned()
-    }
-
     pub(super) fn emulator_label(&self, plugin_id: &str) -> String {
         let Some((package, _)) = self.registry.installed().resolve(plugin_id) else {
             return plugin_id.to_owned();

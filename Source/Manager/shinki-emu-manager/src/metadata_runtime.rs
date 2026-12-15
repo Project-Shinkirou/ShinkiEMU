@@ -254,40 +254,25 @@ async fn fetch_work(
         return Err("SHINKI_EMU_METADATA_REMOTE_ID_INVALID".into());
     }
     let nextmoe = nextmoe_client(nextmoe)?;
-    let related = match nextmoe.resolve_work(source, id).await {
-        Ok(related) => related,
-        Err(error) if source == MetadataProviderId::Vndb => {
-            tracing::warn!(event = "shinki.emu.metadata.external_mapping_failed", error = %error);
-            None
-        }
-        Err(error) => return Err(error.to_string()),
-    };
-    let vndb_id = match &related {
-        Some(related) => related.vndb_id.as_str(),
-        None if source == MetadataProviderId::Vndb => id,
-        None => return Err("SHINKI_EMU_METADATA_VNDB_MAPPING_REQUIRED".into()),
-    };
-    let vndb = vndb_client(vndb)?;
-    let record = vndb.fetch_by_id(vndb_id).await.map_err(|error| error.to_string())?;
-    if record.remote_id != vndb_id {
-        return Err("SHINKI_EMU_METADATA_RESPONSE_IDENTITY_MISMATCH".into());
+    use shinki_emu_manager_domain::works::{resolve_identity,check_identity,poster_records};
+    let related=nextmoe.resolve_work(source,id).await.map_err(|e|e.to_string());
+    if let Err(error)=&related && source==MetadataProviderId::Vndb{
+        tracing::warn!(event="shinki.emu.metadata.external_mapping_failed",%error);
     }
-    let nextmoe_record = related.as_ref().map(|related| &related.record);
-    let cover = if let Some(metadata) = nextmoe_record
-        && metadata.cover.is_some()
-        && (!metadata.sensitive || command.allow_sensitive_cover)
-    {
-        nextmoe.fetch_cover(metadata, command.allow_sensitive_cover).await.ok()
-    } else {
-        None
-    };
-    let cover = if cover.is_none() && record.cover.is_some()
-        && (!record.sensitive || command.allow_sensitive_cover)
-    {
-        vndb.fetch_cover(&record, command.allow_sensitive_cover).await.ok()
-    } else {
-        cover
-    };
+    let (vn,related)=resolve_identity(source,id,related)?;
+    let vndb=vndb_client(vndb)?;
+    let record=vndb.fetch_by_id(&vn).await.map_err(|e|e.to_string())?;
+    check_identity(&record,&vn)?;
+    let records=related.iter().map(|v|&v.record).chain(std::iter::once(&record));
+    let mut cover=None;
+    for item in poster_records(records,command.allow_sensitive_cover){
+        cover=if item.provider==MetadataProviderId::Nextmoe{
+            nextmoe.fetch_cover(item,command.allow_sensitive_cover).await.ok()
+        }else{
+            vndb.fetch_cover(item,command.allow_sensitive_cover).await.ok()
+        };
+        if cover.is_some(){break}
+    }
     let bangumi_subject_id = related.as_ref().and_then(|related| related.bangumi_subject_id);
     Ok(MetadataPayload::Fetch(Box::new(WorkMetadata {
         vndb: record,

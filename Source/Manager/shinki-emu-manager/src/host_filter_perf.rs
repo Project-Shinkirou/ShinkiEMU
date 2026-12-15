@@ -22,9 +22,7 @@ pub(super) fn install<R: ShinkiUnderlayRenderer>(
         cadence: FrameCadence::default(),
         timer: Timer::default(),
     });
-    manager
-        .global::<Performance>()
-        .on_set_visible(move |visible| {
+    shinki_emu_manager_domain::commands::bind_performance(manager,move |visible| {
             if visible {
                 overlay.show();
             } else {

@@ -137,6 +137,8 @@ def stage_shell(out):
         "startup.js",
         "viewport.js",
         "manager.js",
+        "platform.js",
+        "gpu.js",
         "storage.js",
         "catalog.js",
         "probe.js",
@@ -147,6 +149,19 @@ def stage_shell(out):
         "style.css",
     ]:
         shutil.copy(HERE / name, out)
+    shutil.copy(ROOT / "THIRD_PARTY_NOTICES.md", out)
+    effects = out / "effects"
+    effects.mkdir(exist_ok=True)
+    for name in (
+        "lanczos3",
+        "xbrz",
+        "scale2x",
+        "deband",
+        "sharp_bilinear",
+        "fsr1_easu",
+        "fsr1_rcas",
+    ):
+        shutil.copy(ROOT / "Assets/Effects/Builtin" / (name + ".wgsl"), effects)
     # Scope the observer to the generated module. Leave the browser global alone.
     bindings = out / "pkg/shinki_emu_manager_web.js"
     shim = "import { ResizeObserver } from '../viewport.js'\n"

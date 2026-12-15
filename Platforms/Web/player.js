@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
-import { sample_pad, backing_size } from './pkg/shinki_emu_manager_web.js'
+import { options, trace } from './platform.js'
+import {
+  sample_pad,
+  backing_size,
+  display_plan,
+  session_menu,
+  session_snapshot,
+  presentation_stats,
+} from './pkg/shinki_emu_manager_web.js'
 const $ = (id) => document.getElementById(id)
 let worker,
   audio,
@@ -40,17 +48,26 @@ export async function play(core, entries, storage, font, settings, notify) {
   try {
     await open(core, entries, storage, font, settings)
     const problem = await completion
-    if (problem) throw problem
+    if (problem) {
+      trace('error', problem, core.entry.plugin_id)
+      throw problem
+    }
   } finally {
     finished = true
     worker?.terminate()
     cleanup?.()
     cancelAnimationFrame(padFrame)
     if (audio) await audio.context.close().catch(() => {})
-    if (document.fullscreenElement === $('stage'))
+    if (document.fullscreenElement === document.documentElement)
       await document.exitFullscreen().catch(() => {})
     if (dialog.open) dialog.close()
-    $('exit').onclick = $('full').onclick = null
+    $('exit').onclick = $('full').onclick = $('pause').onclick = null
+    $('perf').textContent = ''
+    session_menu(false, '', false)
+    document.body.classList.remove('menu-open')
+    const effect = $('effect')
+    effect.hidden = true
+    effect.replaceWith(effect.cloneNode(false))
     $('stage').hidden = true
     // OffscreenCanvas transfers ownership permanently. Replace only the
     // presentation surface; preserve the running Manager and its grants.
@@ -67,6 +84,9 @@ async function open(core, entries, storage, font, settings) {
   $('stage').hidden = false
   $('canvas').hidden = true
   const canvas = $('screen')
+  const display = JSON.parse(display_plan(JSON.stringify(options)))
+  if (display.scaling === 'nearest') canvas.style.imageRendering = 'pixelated'
+  else canvas.style.imageRendering = ''
   const size = backingSize(canvas)
   const offscreen = canvas.transferControlToOffscreen()
   worker = new Worker('worker.js', { type: 'module' })
@@ -83,14 +103,15 @@ async function open(core, entries, storage, font, settings) {
     } else if (e.data.type === 'error') finish(e.data.message)
     else onWorkerMessage(e)
   }
-  $('exit').onclick = () => worker.postMessage({ type: 'close' })
+  const output = $('effect').transferControlToOffscreen()
+  $('pause').onclick = () => sessionAction('menu')
+  $('exit').onclick = () => sessionAction('leave')
   $('full').onclick = () =>
-    document.fullscreenElement
-      ? document.exitFullscreen()
-      : $('stage').requestFullscreen()
+    sessionAction(document.fullscreenElement ? 'windowed' : 'fullscreen')
   worker.postMessage(
     {
       type: 'start',
+      display,
       ...core,
       files: entries.map((e) => e.file),
       paths: entries.map((e) => e.path),
@@ -101,10 +122,11 @@ async function open(core, entries, storage, font, settings) {
       hidpiText: true,
       sampleRate: audio?.context.sampleRate,
       canvas: offscreen,
+      output,
       audioPort: audio?.port,
       ...size,
     },
-    audio ? [offscreen, audio.port] : [offscreen],
+    audio ? [offscreen, output, audio.port] : [offscreen, output],
   )
   cleanup = attachInput(canvas, size)
   canvas.focus()
@@ -147,9 +169,78 @@ function backingSize(canvas) {
   return { width, height }
 }
 
+function menuVisible() {
+  return document.body.classList.contains('menu-open')
+}
+export async function sessionAction(command) {
+  if (!worker || finished) return
+  if (command === 'fullscreen' || command === 'windowed') {
+    if (command === 'fullscreen' && !document.fullscreenElement)
+      await document.documentElement.requestFullscreen()
+    if (command === 'windowed' && document.fullscreenElement)
+      await document.exitFullscreen()
+    return
+  }
+  if (command === 'filters') {
+    $('screen').style.imageRendering =
+      options.scaling === 'nearest' ? 'pixelated' : ''
+    worker.postMessage({
+      type: 'display',
+      plan: JSON.parse(display_plan(JSON.stringify(options))),
+    })
+    return
+  }
+  if (command === 'menu' || command === 'pause') {
+    if (menuVisible() || !started || dialog.open) return
+    document.body.classList.add('menu-open')
+    $('canvas').hidden = false
+    $('canvas').focus()
+    worker.postMessage({ type: 'menu' })
+    if (audio) audio.context.suspend()
+    session_menu(true, document.title, !!document.fullscreenElement)
+    return
+  }
+  if (menuVisible()) {
+    session_menu(false, '', !!document.fullscreenElement)
+    document.body.classList.remove('menu-open')
+    $('canvas').hidden = true
+    $('screen').focus()
+    worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
+    if (audio && !document.hidden) audio.context.resume()
+  }
+  if (command === 'leave') worker.postMessage({ type: 'close' })
+}
 function onWorkerMessage(event) {
   const message = event.data
   switch (message.type) {
+    case 'menu':
+      if (menuVisible())
+        session_snapshot(message.width, message.height, message.data)
+      break
+    case 'effect':
+      $('effect').hidden = !message.active
+      if (message.error) {
+        trace('error', message.error)
+        status(message.error)
+      }
+      break
+    case 'performance':
+      presentation_stats(
+        message.width,
+        message.height,
+        message.fps,
+        message.displayed,
+        !!document.fullscreenElement,
+      )
+      $('perf').textContent = options.performance
+        ? message.width +
+          ' × ' +
+          message.height +
+          ' · ' +
+          message.displayed +
+          ' FPS'
+        : ''
+      break
     case 'started':
       queue = queue
         .then(async () => {
@@ -241,6 +332,7 @@ export function readPad() {
 function pollGamepad() {
   if (finished) return
   padFrame = requestAnimationFrame(pollGamepad)
+  if (menuVisible()) return
   const { pad, buttons } = readPad()
   const events = sample_pad(buttons, pad?.axes[0] ?? 0, pad?.axes[1] ?? 0)
   if (events)
@@ -292,7 +384,13 @@ function attachInput(canvas, size) {
   )
   // Keys use Windows virtual-key codes, which keyCode still reports.
   const key = (kind) => (event) => {
-    if ($('prompt').open || event.metaKey || !event.keyCode) return
+    if (menuVisible() || $('prompt').open || event.metaKey || !event.keyCode)
+      return
+    if (event.code === 'F10') {
+      event.preventDefault()
+      if (kind === KEY_DOWN && !event.repeat) sessionAction('menu')
+      return
+    }
     if ([9, 13, 27, 32, 33, 34, 37, 38, 39, 40].includes(event.keyCode))
       event.preventDefault()
     send(kind, 0, 0, event.keyCode)
@@ -331,6 +429,7 @@ function attachInput(canvas, size) {
   document.addEventListener(
     'visibilitychange',
     () => {
+      if (menuVisible()) return
       worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
       if (audio)
         document.hidden ? audio.context.suspend() : audio.context.resume()

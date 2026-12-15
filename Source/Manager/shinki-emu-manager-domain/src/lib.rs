@@ -311,7 +311,13 @@ pub use shinki_emu_manager_core::{
     AppearanceSettings, GameRecord, GamepadDeadzone, GamepadInput, InputMapping,
     PlaySessionEndReason, PlaySessionRecord, PlayStats, default_vn_preset, input_key_code,
 };
+pub mod commands;
+pub mod documents;
+pub mod effects;
+pub mod library;
 pub mod lifecycle;
+pub mod works;
+pub const MAX_CONFIGURED_SCAN_DEPTH: usize = 16;
 pub mod pad;
 pub mod persistence;
 pub mod render;

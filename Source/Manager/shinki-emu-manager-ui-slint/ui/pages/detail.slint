@@ -9,7 +9,7 @@ import { Theme, Accent } from "../theme.slint";
 import { ChoiceSelect } from "../components/select.slint";
 import { RangeSlider } from "../components/range-slider.slint";
 import { Segments } from "../components/segments.slint";
-import { GameMenu, GameNav, CompatPill } from "../components/cover-card.slint";
+import { GameMenu, GameNav, CompatPill, BrowserPoster } from "../components/cover-card.slint";
 import { SelectableTile } from "./game-settings/parts.slint";
 
 component InfoRow {
@@ -175,6 +175,15 @@ export component DetailPanel {
                                     drop-shadow-offset-y: 4px;
                                     drop-shadow-color: MaterialPalette.shadow-30;
 
+                                    if App.web : BrowserPoster {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        game-id: Selection.game.id;
+                                        kind: "detail";
+                                        needed: root.active && !root.has-cover;
+                                        viewport-top: scroll.absolute-position.y;
+                                        viewport-bottom: scroll.absolute-position.y + scroll.visible-height;
+                                    }
                                     if root.has-cover : Image {
                                         width: 100%;
                                         height: 100%;
@@ -500,7 +509,7 @@ export component DetailPanel {
                             }
                         }
 
-                        Card {
+                        if !App.web : Card {
                             SectionTitle { text: "Bangumi"; }
                             // Five segments do not fit a narrow panel; scroll them horizontally there.
                             status-flick := Flickable {

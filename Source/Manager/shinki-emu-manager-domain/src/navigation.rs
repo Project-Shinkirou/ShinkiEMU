@@ -120,3 +120,10 @@ impl LibraryController {
         }
     }
 }
+
+impl LibraryController {
+    pub fn cards(&self,mut rows:Vec<super::LibraryRow>)->Vec<shinki_emu_manager_ui_slint::GameCardViewModel>{
+        super::sort_library(&mut rows,&self.library_sort);
+        rows.into_iter().map(|row|row.0).collect()
+    }
+}

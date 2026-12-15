@@ -1,11 +1,12 @@
 use super::*;
 use shinki_emu_filter::format4::EffectSource;
-use shinki_emu_render::FilterApplyState;
-use shinki_emu_manager::{
-    FilterApply, FilterChainEdit,
+use shinki_emu_manager::{FilterApply, FilterChainEdit};
+use shinki_emu_manager_core::{
+    FILTER_DEFAULT_STRENGTH, FILTER_SOURCE_BYTE_LIMIT, FilterSettings, FilterStage,
 };
-use shinki_emu_manager_core::{Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FILTER_SOURCE_BYTE_LIMIT, FilterSettings, FilterStage};
-use shinki_emu_manager_ui_slint::{FilterStageViewModel, FiltersViewModel, tr};
+use shinki_emu_manager_domain::effects::{edit_chain, preset_id, project_chain, reset, set_preset};
+use shinki_emu_manager_ui_slint::{FiltersViewModel, tr};
+use shinki_emu_render::FilterApplyState;
 
 const UNKNOWN_FIELD: &str = "SHINKI_EMU_FILTER_CONFIG_FIELD_UNKNOWN";
 const INVALID_STAGE: &str = "SHINKI_EMU_FILTER_STAGE_INDEX";
@@ -46,39 +47,14 @@ const BUILTIN_IDS: &[&str] = &[
 
 impl ShinkiEmuManagerController {
     pub(super) fn filter_view(&self) -> Result<FiltersViewModel, String> {
-        let stages: Vec<_> = self
-            .filter_settings
-            .stages
-            .iter()
-            .map(|stage| stage_view(stage_id(stage), Some(stage)))
-            .collect();
-        let selected = self.filter_selected_stage;
-        let fields = if stages.get(selected).is_some_and(|stage| stage.available) {
-            filter_fields(&self.filter_settings.stages[selected])?
-        } else {
-            Vec::new()
-        };
-        Ok(FiltersViewModel {
-            can_restore: self.filter_previous.is_some() && self.filter_rollback.is_none(),
-            preset: self.filter_preset_id().into(),
-            fields,
-            selected_stage: if stages.is_empty() {
-                -1
-            } else {
-                selected as i32
-            },
-            stages,
-            choices: BUILTIN_IDS.iter().map(|&id| stage_view(id, None)).collect(),
-            source_unavailable_reason: unsupported_reason("external").into(),
-        })
-    }
-
-    fn filter_preset_id(&self) -> &'static str {
-        match self.filter_settings.stages.as_slice() {
-            [] => "none",
-            [stage] => stage_id(stage),
-            _ => "chain",
-        }
+        project_chain(
+            &self.filter_settings,
+            self.filter_selected_stage,
+            self.filter_previous.is_some() && self.filter_rollback.is_none(),
+            BUILTIN_IDS,
+            unsupported_reason,
+            filter_fields,
+        )
     }
 
     /// Prepare a candidate before saving it. Keep the last accepted settings
@@ -103,7 +79,9 @@ impl ShinkiEmuManagerController {
             let previous = std::mem::replace(&mut self.filter_settings, candidate);
             match state {
                 FilterApplyState::Applied => {
-                    self.filter_previous = self.filter_rollback.take()
+                    self.filter_previous = self
+                        .filter_rollback
+                        .take()
                         .or(Some((previous, self.filter_selected_stage)));
                 }
                 FilterApplyState::Deferred => {
@@ -140,21 +118,11 @@ impl ShinkiEmuManagerController {
         id: &str,
         apply: FilterApply<'_>,
     ) -> Result<ManagerViewModel, String> {
-        if self.filter_preset_id() == id && !matches!(id, "chain" | "external") {
+        if preset_id(&self.filter_settings) == id && !matches!(id, "chain" | "external") {
             return self.model();
         }
-        let stage = if id == "none" {
-            None
-        } else {
-            Some(builtin_stage(id)?)
-        };
         self.update_filter(
-            |settings, selected| {
-                settings.stages.clear();
-                settings.stages.extend(stage);
-                *selected = 0;
-                Ok(())
-            },
+            |settings, selected| set_preset(settings, selected, id),
             apply,
         )
     }
@@ -166,58 +134,14 @@ impl ShinkiEmuManagerController {
     ) -> Result<ManagerViewModel, String> {
         // Restore through the normal validation, renderer and persistence path.
         // Never present an unconfirmed GPU candidate as a successful edit.
-        let restore = if matches!(&edit, FilterChainEdit::Restore) && self.filter_rollback.is_none() {
+        let restore = if matches!(&edit, FilterChainEdit::Restore) && self.filter_rollback.is_none()
+        {
             self.filter_previous.clone()
         } else {
             None
         };
         self.update_filter(
-            |settings, selected| {
-                let checked = |index| {
-                    usize::try_from(index)
-                        .ok()
-                        .filter(|&i| i < settings.stages.len())
-                        .ok_or(INVALID_STAGE)
-                };
-                match edit {
-                    FilterChainEdit::Restore => {
-                        let (previous, index) = restore.ok_or(INVALID_STAGE)?;
-                        *settings = previous;
-                        *selected = index;
-                    }
-                    FilterChainEdit::Select(index) => *selected = checked(index)?,
-                    FilterChainEdit::Add(preset) => {
-                        *selected = settings.stages.len();
-                        settings.stages.push(builtin_stage(preset)?);
-                    }
-                    FilterChainEdit::Remove(index) => {
-                        let index = checked(index)?;
-                        settings.stages.remove(index);
-                        if index < *selected {
-                            *selected -= 1;
-                        } else {
-                            *selected = (*selected).min(settings.stages.len().saturating_sub(1));
-                        }
-                    }
-                    FilterChainEdit::Move { from, to } => {
-                        let (from, to) = (checked(from)?, checked(to)?);
-                        if from != to {
-                            let stage = settings.stages.remove(from);
-                            settings.stages.insert(to, stage);
-                            *selected = if *selected == from {
-                                to
-                            } else if from < *selected && *selected <= to {
-                                *selected - 1
-                            } else if to <= *selected && *selected < from {
-                                *selected + 1
-                            } else {
-                                *selected
-                            };
-                        }
-                    }
-                }
-                Ok(())
-            },
+            |settings, selected| edit_chain(settings, selected, edit, restore),
             apply,
         )
     }
@@ -239,24 +163,6 @@ impl ShinkiEmuManagerController {
                     settings.stages.get_mut(*selected).ok_or(INVALID_STAGE)?,
                 ) {
                     (
-                        "filter.scale",
-                        FilterStage::Scale { scale }
-                        | FilterStage::Lanczos3 { scale }
-                        | FilterStage::SharpBilinear { scale }
-                        | FilterStage::Fsr1 { scale, .. },
-                    ) => {
-                        *scale = value;
-                    }
-                    (
-                        "filter.strength",
-                        FilterStage::Sharpen { strength }
-                        | FilterStage::Fsr1 { strength, .. }
-                        | FilterStage::Deband { strength }
-                        | FilterStage::Format4 { strength, .. },
-                    ) => {
-                        *strength = value;
-                    }
-                    (
                         key,
                         FilterStage::Format4 {
                             parameters, source, ..
@@ -275,7 +181,9 @@ impl ShinkiEmuManagerController {
                         }
                         parameters.insert(name.into(), value);
                     }
-                    _ => return Err(UNKNOWN_FIELD.into()),
+                    (key, stage) => {
+                        shinki_emu_manager_domain::effects::set_parameter(stage, key, value)?
+                    }
                 }
                 Ok(())
             },
@@ -287,25 +195,7 @@ impl ShinkiEmuManagerController {
         &mut self,
         apply: FilterApply<'_>,
     ) -> Result<ManagerViewModel, String> {
-        self.update_filter(
-            |settings, selected| {
-                if let Some(stage) = settings.stages.get_mut(*selected) {
-                    if let FilterStage::Format4 {
-                        strength,
-                        parameters,
-                        ..
-                    } = stage
-                    {
-                        *strength = FILTER_DEFAULT_STRENGTH;
-                        parameters.clear();
-                    } else {
-                        *stage = builtin_stage(stage_id(stage))?;
-                    }
-                }
-                Ok(())
-            },
-            apply,
-        )
+        self.update_filter(|settings, selected| reset(settings, *selected), apply)
     }
 
     pub(super) fn load_filter_source(
@@ -340,47 +230,8 @@ impl ShinkiEmuManagerController {
 }
 
 fn filter_fields(stage: &FilterStage) -> Result<Vec<ConfigFieldViewModel>, String> {
-    let field = |key: &str, label: &str, value: f32, range: (f32, f32, f32)| ConfigFieldViewModel {
-        key: key.into(),
-        label: label.into(),
-        kind: "float".into(),
-        value: value.to_string(),
-        display_value: value.to_string(),
-        min: range.0.into(),
-        max: range.1.into(),
-        step: range.2.into(),
-        ..ConfigFieldViewModel::default()
-    };
-    let strength_field = |strength| {
-        field(
-            "filter.strength",
-            tr!("锐化强度"),
-            strength,
-            (0.0, 1.0, 0.05),
-        )
-    };
+    use shinki_emu_manager_domain::effects::{field, strength_field};
     Ok(match stage {
-        FilterStage::Scale { scale }
-        | FilterStage::Lanczos3 { scale }
-        | FilterStage::SharpBilinear { scale } => {
-            vec![field(
-                "filter.scale",
-                tr!("缩放倍率"),
-                *scale,
-                (1.0, 4.0, 0.25),
-            )]
-        }
-        FilterStage::Sharpen { strength } => vec![strength_field(*strength)],
-        FilterStage::Fsr1 { scale, strength } => vec![
-            field("filter.scale", tr!("缩放倍率"), *scale, (1.0, 4.0, 0.25)),
-            strength_field(*strength),
-        ],
-        FilterStage::Deband { strength } => vec![field(
-            "filter.strength",
-            tr!("去色带强度"),
-            *strength,
-            (0.0, 1.0, 0.05),
-        )],
         FilterStage::Format4 {
             source,
             strength,
@@ -404,7 +255,7 @@ fn filter_fields(stage: &FilterStage) -> Result<Vec<ConfigFieldViewModel>, Strin
             }
             fields
         }
-        _ => Vec::new(),
+        _ => shinki_emu_manager_domain::effects::builtin_fields(stage),
     })
 }
 
@@ -415,252 +266,14 @@ fn unsupported_reason(id: &str) -> &'static str {
         }
         // The compiler path is fixed for this process. A present library is
         // only a prerequisite; shader validation and activation still run.
-        static DXC_PRESENT: std::sync::LazyLock<bool> =
-            std::sync::LazyLock::new(|| shinki_emu_manager::filter_platform::configured_dxc_path().is_file());
+        static DXC_PRESENT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            shinki_emu_manager::filter_platform::configured_dxc_path().is_file()
+        });
         if !*DXC_PRESENT {
             return tr!("找不到 DXC，无法编译 HLSL 滤镜。");
         }
     }
     ""
-}
-
-fn stage_view(id: &str, stage: Option<&FilterStage>) -> FilterStageViewModel {
-    let mut reason = unsupported_reason(id);
-    let label = match (id, stage) {
-        ("scale", _) => tr!("平滑放大"),
-        ("sharpen", _) => tr!("锐化"),
-        ("lanczos3", _) => "Lanczos3",
-        ("scale2x", _) => "Scale2x",
-        ("anime4k_restore_s", _) => tr!("Anime4K 修复 (S)"),
-        ("anime4k_restore_m", _) => tr!("Anime4K 修复 (M)"),
-        ("anime4k_restore_l", _) => tr!("Anime4K 修复 (L)"),
-        ("anime4k_restore_vl", _) => tr!("Anime4K 修复 (VL)"),
-        ("anime4k_upscale_s", _) => tr!("Anime4K 2× 放大 (S)"),
-        ("anime4k_upscale_m", _) => tr!("Anime4K 2× 放大 (M)"),
-        ("anime4k_upscale_l", _) => tr!("Anime4K 2× 放大 (L)"),
-        ("anime4k_upscale_vl", _) => tr!("Anime4K 2× 放大 (VL)"),
-        ("anime4k_denoise_s", _) => tr!("Anime4K 降噪 + 2× 放大 (S)"),
-        ("anime4k_denoise_m", _) => tr!("Anime4K 降噪 + 2× 放大 (M)"),
-        ("anime4k_denoise_l", _) => tr!("Anime4K 降噪 + 2× 放大 (L)"),
-        ("anime4k_denoise_vl", _) => tr!("Anime4K 降噪 + 2× 放大 (VL)"),
-        ("anime4k_mode_a", _) => tr!("Anime4K 模式 A"),
-        ("anime4k_mode_b", _) => tr!("Anime4K 模式 B"),
-        ("anime4k_mode_c", _) => tr!("Anime4K 模式 C"),
-        ("xbrz2x", _) => "xBRZ 2×",
-        ("realesr2x", _) => "Real-ESRGAN AnimeVideo v3 2×",
-        ("xbrz3x", _) => "xBRZ 3×",
-        ("realesr3x", _) => "Real-ESRGAN AnimeVideo v3 3×",
-        ("xbrz4x", _) => "xBRZ 4×",
-        ("realesr4x", _) => "Real-ESRGAN AnimeVideo v3 4×",
-        ("fsr1", _) => "AMD FSR 1.0",
-        ("deband", _) => tr!("去色带"),
-        ("sharp_bilinear", _) => tr!("锐利双线性"),
-        ("anime4k_original_restore", _) => tr!("原版 Anime4K 修复"),
-        ("anime4k_original_x2", _) => tr!("原版 Anime4K 修复 + 2× 放大"),
-        ("anime4k", _) => tr!("Magpie Anime4K 2×（旧版）"),
-        (
-            "external",
-            Some(FilterStage::Format4 {
-                source, disabled, ..
-            }),
-        ) => {
-            if *disabled {
-                reason = tr!("此滤镜已停用。");
-            }
-            // Only the optional display name is needed here; the renderer
-            // validates the format, and field extraction parses the selected stage.
-            source
-                .lines()
-                .map(str::trim)
-                .find_map(|line| line.strip_prefix("//!SORT_NAME "))
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| tr!("外部 HLSL 效果"))
-        }
-        ("invalid_scale", _) => tr!("无效的缩放倍率"),
-        _ => unreachable!("unknown stage id {id}"),
-    };
-    FilterStageViewModel {
-        id: id.into(),
-        label: label.into(),
-        available: reason.is_empty(),
-        unavailable_reason: reason.into(),
-    }
-}
-
-fn builtin_stage(id: &str) -> Result<FilterStage, String> {
-    Ok(match id {
-        "scale" => FilterStage::Scale { scale: 1.0 },
-        "sharpen" => FilterStage::Sharpen {
-            strength: FILTER_DEFAULT_STRENGTH,
-        },
-        "anime4k" => FilterStage::LegacyAnime4k,
-        "lanczos3" => FilterStage::Lanczos3 { scale: 2.0 },
-        "scale2x" => FilterStage::Scale2x,
-        "anime4k_restore_s" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::S,
-        },
-        "anime4k_restore_m" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::M,
-        },
-        "anime4k_restore_l" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::L,
-        },
-        "anime4k_restore_vl" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::Vl,
-        },
-        "anime4k_upscale_s" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::S,
-        },
-        "anime4k_upscale_m" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::M,
-        },
-        "anime4k_upscale_l" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::L,
-        },
-        "anime4k_upscale_vl" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::Vl,
-        },
-        "anime4k_denoise_s" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::S,
-        },
-        "anime4k_denoise_m" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::M,
-        },
-        "anime4k_denoise_l" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::L,
-        },
-        "anime4k_denoise_vl" => FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::Vl,
-        },
-        "anime4k_mode_a" => FilterStage::Anime4kMode {
-            mode: Anime4kMode::A,
-        },
-        "anime4k_mode_b" => FilterStage::Anime4kMode {
-            mode: Anime4kMode::B,
-        },
-        "anime4k_mode_c" => FilterStage::Anime4kMode {
-            mode: Anime4kMode::C,
-        },
-        "xbrz2x" => FilterStage::Xbrz { scale: 2 },
-        "realesr2x" => FilterStage::RealEsrAnimeVideoV3 {
-            scale: 2,
-            model_path: None,
-        },
-        "xbrz3x" => FilterStage::Xbrz { scale: 3 },
-        "realesr3x" => FilterStage::RealEsrAnimeVideoV3 {
-            scale: 3,
-            model_path: None,
-        },
-        "xbrz4x" => FilterStage::Xbrz { scale: 4 },
-        "realesr4x" => FilterStage::RealEsrAnimeVideoV3 {
-            scale: 4,
-            model_path: None,
-        },
-        "fsr1" => FilterStage::Fsr1 {
-            scale: 2.0,
-            strength: FILTER_DEFAULT_STRENGTH,
-        },
-        "deband" => FilterStage::Deband {
-            strength: FILTER_DEFAULT_STRENGTH,
-        },
-        "sharp_bilinear" => FilterStage::SharpBilinear { scale: 2.0 },
-        "anime4k_original_restore" => FilterStage::Anime4kOriginalRestore,
-        "anime4k_original_x2" => FilterStage::Anime4kOriginalX2,
-        _ => return Err("SHINKI_EMU_FILTER_PRESET_UNSUPPORTED".into()),
-    })
-}
-
-fn stage_id(stage: &FilterStage) -> &'static str {
-    match stage {
-        FilterStage::Scale { .. } => "scale",
-        FilterStage::Sharpen { .. } => "sharpen",
-        FilterStage::LegacyAnime4k => "anime4k",
-        FilterStage::Lanczos3 { .. } => "lanczos3",
-        FilterStage::Scale2x => "scale2x",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::S,
-        } => "anime4k_restore_s",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::M,
-        } => "anime4k_restore_m",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::L,
-        } => "anime4k_restore_l",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Restore,
-            size: Anime4kSize::Vl,
-        } => "anime4k_restore_vl",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::S,
-        } => "anime4k_upscale_s",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::M,
-        } => "anime4k_upscale_m",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::L,
-        } => "anime4k_upscale_l",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::Upscale,
-            size: Anime4kSize::Vl,
-        } => "anime4k_upscale_vl",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::S,
-        } => "anime4k_denoise_s",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::M,
-        } => "anime4k_denoise_m",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::L,
-        } => "anime4k_denoise_l",
-        FilterStage::Anime4kCnn {
-            network: Anime4kNetwork::UpscaleDenoise,
-            size: Anime4kSize::Vl,
-        } => "anime4k_denoise_vl",
-        FilterStage::Anime4kMode {
-            mode: Anime4kMode::A,
-        } => "anime4k_mode_a",
-        FilterStage::Anime4kMode {
-            mode: Anime4kMode::B,
-        } => "anime4k_mode_b",
-        FilterStage::Anime4kMode {
-            mode: Anime4kMode::C,
-        } => "anime4k_mode_c",
-        FilterStage::Xbrz { scale: 2 } => "xbrz2x",
-        FilterStage::RealEsrAnimeVideoV3 { scale: 2, .. } => "realesr2x",
-        FilterStage::Xbrz { scale: 3 } => "xbrz3x",
-        FilterStage::RealEsrAnimeVideoV3 { scale: 3, .. } => "realesr3x",
-        FilterStage::Xbrz { scale: 4 } => "xbrz4x",
-        FilterStage::RealEsrAnimeVideoV3 { scale: 4, .. } => "realesr4x",
-        FilterStage::Fsr1 { .. } => "fsr1",
-        FilterStage::Deband { .. } => "deband",
-        FilterStage::SharpBilinear { .. } => "sharp_bilinear",
-        FilterStage::Xbrz { .. } | FilterStage::RealEsrAnimeVideoV3 { .. } => "invalid_scale",
-        FilterStage::Anime4kOriginalRestore => "anime4k_original_restore",
-        FilterStage::Anime4kOriginalX2 => "anime4k_original_x2",
-        FilterStage::Format4 { .. } => "external",
-    }
 }
 
 #[cfg(test)]
@@ -674,11 +287,13 @@ mod tests {
             root.path().join("manager"),
             FrameMailbox::new(),
             Vec::new(),
-        ).unwrap();
+        )
+        .unwrap();
         let mut apply = |_: &FilterSettings| Ok(FilterApplyState::Applied);
         let mut defer = |_: &FilterSettings| Ok(FilterApplyState::Deferred);
         app.set_filter_preset("scale", &mut apply).unwrap();
-        app.edit_filter_chain(FilterChainEdit::Add("sharpen"), &mut apply).unwrap();
+        app.edit_filter_chain(FilterChainEdit::Add("sharpen"), &mut apply)
+            .unwrap();
         let accepted = app.filter_settings.clone();
         assert_eq!(app.filter_selected_stage, 1);
         app.set_filter_preset("none", &mut defer).unwrap();
@@ -689,7 +304,8 @@ mod tests {
         app.set_filter_preset("none", &mut defer).unwrap();
         app.finish_filter_activation(true).unwrap();
         assert!(app.filter_view().unwrap().can_restore);
-        app.edit_filter_chain(FilterChainEdit::Restore, &mut apply).unwrap();
+        app.edit_filter_chain(FilterChainEdit::Restore, &mut apply)
+            .unwrap();
         assert_eq!(app.filter_settings, accepted);
         assert_eq!(app.filter_selected_stage, 1);
     }

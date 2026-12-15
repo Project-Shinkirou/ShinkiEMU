@@ -4,16 +4,16 @@ mod core_recognition;
 mod core_repository;
 mod core_runtime;
 mod cores;
-#[cfg(not(target_arch = "wasm32"))]
 mod cover;
+pub use cover::cover_url;
 mod fields;
 mod index;
 mod json;
 mod license;
 mod matcher;
 mod model;
-#[cfg(not(target_arch = "wasm32"))]
-mod nextmoe;
+pub mod nextmoe;
+pub mod kana;
 mod patches;
 mod presets;
 #[cfg(not(target_arch = "wasm32"))]

@@ -8009,6 +8009,7 @@ dependencies = [
 name = "shinki-emu-manager-domain"
 version = "0.1.0"
 dependencies = [
+ "pollster 1.0.1",
  "semver",
  "serde",
  "serde_json",
@@ -8042,6 +8043,7 @@ dependencies = [
 name = "shinki-emu-manager-web"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "serde_json",
  "shinki-emu-core-distribution",
  "shinki-emu-manager-domain",

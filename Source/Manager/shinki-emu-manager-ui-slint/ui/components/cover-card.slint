@@ -1,5 +1,5 @@
 import { MaterialPalette, MaterialText, MaterialTypography, Icon, IconButton, FilledIconButton, PopupMenu } from "@material";
-import { App, GameCard, Library, GameSettings, Patch } from "../globals.slint";
+import { App, GameCard, Library, GameSettings, Patch, Session } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 
@@ -39,6 +39,7 @@ export component GameMenu {
         root.ready = can-launch;
         root.menu-x = max(8px, min(px, root.bound-width - 208px));
         root.menu-y = max(8px, min(py, root.bound-height - 304px));
+        if App.web { Library.hide-posters(); }
         menu.show();
     }
 
@@ -265,10 +266,42 @@ export component CoverDemand {
     height: 0px;
 }
 
+// Only necessary for opaque network responses. Slint remains the layout owner.
+export component BrowserPoster {
+    in property <string> game-id;
+    in property <string> kind;
+    in property <bool> needed;
+    in property <length> viewport-top;
+    in property <length> viewport-bottom;
+    property <length> left: self.absolute-position.x;
+    property <length> top: self.absolute-position.y;
+    property <int> revision: Library.poster-revision;
+    property <bool> shown: root.needed && Library.cover-loading
+        && (App.page == "library" || App.page == "library-search")
+        && Library.prepare-state != "importing" && !Session.active;
+    function publish() {
+        Library.present-poster(root.game-id, root.kind, root.left / 1px, root.top / 1px,
+            root.shown ? root.width / 1px : 0, root.height / 1px,
+            root.viewport-top / 1px, root.viewport-bottom / 1px, root.revision);
+    }
+    init => { root.publish(); }
+    changed left => { root.publish(); }
+    changed top => { root.publish(); }
+    changed width => { root.publish(); }
+    changed height => { root.publish(); }
+    changed viewport-top => { root.publish(); }
+    changed viewport-bottom => { root.publish(); }
+    changed game-id => { root.publish(); }
+    changed shown => { root.publish(); }
+    changed revision => { if root.shown { root.publish(); } }
+}
+
 export component CoverCard {
     in property <GameCard> game;
     in property <bool> selected;
     in property <bool> cover-needed;
+    in property <length> viewport-top;
+    in property <length> viewport-bottom;
     in property <bool> focus-wanted;
     callback activated();
     callback launch();
@@ -313,6 +346,15 @@ export component CoverCard {
         drop-shadow-color: MaterialPalette.shadow-30;
         animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.motion-short; }
 
+        if App.web : BrowserPoster {
+            width: parent.width;
+            height: parent.height;
+            game-id: root.game.id;
+            kind: "grid";
+            needed: root.cover-needed && !root.has-cover;
+            viewport-top: root.viewport-top;
+            viewport-bottom: root.viewport-bottom;
+        }
         if root.has-cover : Image {
             x: 0px;
             y: 0px;
@@ -435,6 +477,8 @@ export component GameListRow {
     in property <GameCard> game;
     in property <bool> selected;
     in property <bool> cover-needed;
+    in property <length> viewport-top;
+    in property <length> viewport-bottom;
     in property <bool> focus-wanted;
     in property <bool> compact-row;
     // Column widths; 0px hides the column.
@@ -500,6 +544,15 @@ export component GameListRow {
                 clip: true;
                 background: MaterialPalette.surface-container-highest;
 
+                if App.web : BrowserPoster {
+                    width: parent.width;
+                    height: parent.height;
+                    game-id: root.game.id;
+                    kind: "list";
+                    needed: root.cover-needed && !root.has-cover;
+                    viewport-top: root.viewport-top;
+                    viewport-bottom: root.viewport-bottom;
+                }
                 if root.has-cover : Image {
                     width: 100%;
                     height: 100%;

@@ -45,9 +45,7 @@ pub(crate) fn level_is_configurable() -> bool {
     FILTER.get().is_some() && std::env::var_os("RUST_LOG").is_none()
 }
 
-pub(crate) fn valid_level(level: &str) -> bool {
-    matches!(level, "error" | "warn" | "info" | "debug" | "trace")
-}
+pub(crate) use shinki_emu_manager_domain::commands::valid_level;
 
 pub(crate) fn set_level(level: &str) -> Result<(), String> {
     if !valid_level(level) || !level_is_configurable() {

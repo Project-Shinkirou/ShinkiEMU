@@ -10,8 +10,8 @@ use std::{
 };
 
 pub(super) use shinki_emu_manager_ui_slint::{
-    App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Network, Notices,
-    Onboarding, Patch, Performance, Selection, Session, Settings, SlintManagerAdapter,
+    App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Notices,
+    Patch, Performance, Selection, Session, Settings, SlintManagerAdapter,
     describe_error, report_error,
 };
 use slint::ComponentHandle;
@@ -491,14 +491,7 @@ pub fn close_requested<C: ManagerController>(controller: &mut C) -> CloseDecisio
 
 
 
-/// Zero-based indices in the user-visible chain, before backend expansion.
-pub enum FilterChainEdit<'a> {
-    Restore,
-    Select(i32),
-    Add(&'a str),
-    Remove(i32),
-    Move { from: i32, to: i32 },
-}
+pub use shinki_emu_manager_domain::effects::FilterChainEdit;
 pub type FilterApply<'a> = &'a mut dyn FnMut(&FilterSettings) -> Result<FilterApplyState, String>;
 
 fn fire_host_callback(slot: &HostCallbackSlot) {
@@ -544,21 +537,7 @@ pub fn run_manager<C: ManagerController, R: ShinkiUnderlayRenderer>(
     run_manager_with_initial_state(controller, renderer, false)
 }
 
-const FOLLOW_REFRESH_RATE: &str = "refresh-rate";
-
-fn presentation_interval_ns(limit: &str, refresh_period_ns: u64) -> u64 {
-    match limit {
-        FOLLOW_REFRESH_RATE => refresh_period_ns,
-        "30" => 1_000_000_000_u64.div_ceil(30),
-        "60" => 1_000_000_000_u64.div_ceil(60),
-        "120" => 1_000_000_000_u64.div_ceil(120),
-        _ => 0,
-    }
-}
-
-fn valid_presentation_limit(limit: &str) -> bool {
-    matches!(limit, "unlimited" | FOLLOW_REFRESH_RATE | "30" | "60" | "120")
-}
+use shinki_emu_manager_domain::effects::{presentation_interval_ns,valid_presentation_limit,FOLLOW_REFRESH_RATE};
 
 #[test]
 fn refresh_rate_presentation_limit_preserves_the_monitor_period() {
@@ -821,76 +800,28 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
     {
         let controller = controller.clone();
         let weak = adapter.window().as_weak();
-        let scan_controller = controller.clone();
-        let scan_window = weak.clone();
-        settings.on_scan_depth_changed(move |choice| {
-            let Ok(depth) = choice.as_str().parse::<usize>() else { return; };
-            if depth > crate::MAX_CONFIGURED_SCAN_DEPTH { return; }
-            let Some(window) = scan_window.upgrade() else { return; };
-            if let Some(library) = scan_controller.borrow_mut().graphics_library() {
-                match library.set_app_state(crate::SCAN_DEPTH_KEY, &depth) {
-                    Ok(()) => window.global::<Settings>().set_scan_depth(choice),
-                    Err(error) => report_error(&window, &error.to_string()),
-                }
-            }
-        });
-        let scaling_controller = controller.clone();
-        let scaling_window = weak.clone();
-        settings.on_output_scaling_changed(move |choice| {
-            if !matches!(choice.as_str(), "bilinear" | "nearest" | "lanczos3") {
-                return;
-            }
-            let Some(window) = scaling_window.upgrade() else {
-                return;
-            };
-            if let Some(library) = scaling_controller.borrow_mut().graphics_library() {
-                match library.set_app_state(OUTPUT_SCALING_KEY, choice.as_str()) {
-                    Ok(()) => {
-                        window.global::<Settings>().set_output_scaling(choice);
-                        window.window().request_redraw();
-                    }
-                    Err(error) => report_error(&window, &error.to_string()),
-                }
-            }
-        });
-        let log_controller = controller.clone();
-        let log_window = weak.clone();
-        settings.on_log_level_changed(move |level| {
-            if !crate::diagnostics::level_is_configurable() || !crate::diagnostics::valid_level(level.as_str()) {
-                return;
-            }
-            let Some(window) = log_window.upgrade() else {
-                return;
-            };
-            if let Some(library) = log_controller.borrow_mut().graphics_library() {
-                let result = library.set_app_state(LOG_LEVEL_KEY, level.as_str())
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| crate::diagnostics::set_level(level.as_str()));
-                match result {
-                    Ok(()) => window.global::<Settings>().set_log_level(level),
-                    Err(error) => report_error(&window, &error),
-                }
-            }
-        });
-        let limit_controller = controller.clone();
-        let limit_window = weak.clone();
-        settings.on_presentation_limit_changed(move |choice| {
-            if !valid_presentation_limit(choice.as_str()) {
-                return;
-            }
-            let Some(window) = limit_window.upgrade() else {
-                return;
-            };
-            if let Some(library) = limit_controller.borrow_mut().graphics_library() {
-                match library.set_app_state(PRESENTATION_LIMIT_KEY, choice.as_str()) {
-                    Ok(()) => {
-                        window.global::<Settings>().set_presentation_limit(choice);
-                        window.window().request_redraw();
-                    }
-                    Err(error) => report_error(&window, &error.to_string()),
-                }
-            }
-        });
+        {
+            use shinki_emu_manager_domain::commands::{bind_preferences,Preference};
+            let controller=controller.clone();
+            let weak=weak.clone();
+            bind_preferences(adapter.window(),move |event|{
+                let Some(window)=weak.upgrade() else{return};
+                let mut owner=controller.borrow_mut();
+                let Some(library)=owner.graphics_library() else{return};
+                let settings=window.global::<Settings>();
+                let result=match event{
+                  Preference::Depth(depth)=>library.set_app_state(crate::SCAN_DEPTH_KEY,&depth).map_err(|e|e.to_string()).map(|()|settings.set_scan_depth(depth.to_string().into())),
+                  Preference::Output(choice)=>library.set_app_state(OUTPUT_SCALING_KEY,choice.as_str()).map_err(|e|e.to_string()).map(|()|settings.set_output_scaling(choice)),
+                  Preference::Log(level)=>{
+                    if !crate::diagnostics::level_is_configurable(){return}
+                    library.set_app_state(LOG_LEVEL_KEY,level.as_str()).map_err(|e|e.to_string())
+                       .and_then(|()|crate::diagnostics::set_level(level.as_str())).map(|()|settings.set_log_level(level))
+                  }
+                  Preference::Presentation(choice)=>library.set_app_state(PRESENTATION_LIMIT_KEY,choice.as_str()).map_err(|e|e.to_string()).map(|()|settings.set_presentation_limit(choice))
+                };
+                if let Err(error)=result{report_error(&window,&error)}else{window.window().request_redraw()}
+            });
+        }
         settings.on_graphics_backend_changed(move |choice| {
             if launch.overridden || !Platform::CURRENT.choices().contains(&choice.as_str()) {
                 return;

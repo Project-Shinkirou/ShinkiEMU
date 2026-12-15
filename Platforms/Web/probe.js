@@ -44,7 +44,11 @@ self.onmessage = async ({ data }) => {
   try {
     await init({ module_or_path: data.runtime })
     const result = await (data.scan
-      ? scan_library(JSON.stringify(data.known))
+      ? scan_library(
+          JSON.stringify(data.known),
+          data.depth,
+          JSON.stringify(data.excluded),
+        )
       : detect())
     const parsed = JSON.parse(result)
     if (data.scan) parsed.errors += unreadable

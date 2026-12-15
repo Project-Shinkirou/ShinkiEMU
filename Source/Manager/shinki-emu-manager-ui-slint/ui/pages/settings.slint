@@ -173,7 +173,7 @@ component SectionHost {
             if root.show-title : MaterialText { text: @tr("浏览器功能"); style: MaterialTypography.title-large; }
             MaterialText { text: @tr("只读导入的存档保存在浏览器中。清除网站数据前，请在游戏设置中导出存档。"); wrap: word-wrap; }
             MaterialText { text: @tr("商店登录和本地翻译进程需要桌面版。跨域下载需要来源网站允许。"); wrap: word-wrap; }
-            MaterialText { text: @tr("文件补丁、GPU 滤镜和联网资料暂未接入网页版。"); wrap: word-wrap; }
+            MaterialText { text: @tr("联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。"); wrap: word-wrap; }
         }
     }
     if root.category == "appearance" : AppearanceSection {
@@ -250,6 +250,10 @@ export component SettingsPage {
     property <[Category]> categories: App.web ? [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },
         { id: "input", label: @tr("输入与手柄"), icon: Icons.sports-esports },
+        { id: "library-roots", label: @tr("库目录"), icon: Icons.folder-open },
+        { id: "network", label: @tr("联网与资料"), icon: Icons.public },
+        { id: "system", label: @tr("系统"), icon: Icons.settings },
+        { id: "about", label: @tr("关于"), icon: Icons.info },
         { id: "browser", label: @tr("浏览器功能"), icon: Icons.info },
     ] : [
         { id: "appearance", label: @tr("外观"), icon: Icons.palette },

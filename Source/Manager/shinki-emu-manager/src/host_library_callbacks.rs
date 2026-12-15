@@ -10,7 +10,7 @@ pub(super) fn install<C: ManagerController>(wiring: &Wiring<C>) {
     install_game_settings(wiring, &window);
     install_patch(wiring, &window);
     let w = wiring.clone();
-    window.global::<Logs>().on_load(move |core| {
+    shinki_emu_manager_domain::commands::bind_logs(&window,move |core| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -38,19 +38,43 @@ fn install_library<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
+    {
+        use shinki_emu_manager_domain::commands::{LibraryAction, bind_library};
+        let w = wiring.clone();
+        bind_library(window, move |action| match action {
+            LibraryAction::Prepare => w.run(|c| c.refresh_library()),
+            LibraryAction::CancelPrepare => w.run(|c| c.cancel_library_scan()),
+            LibraryAction::AddDirectory => {
+                let w = w.clone();
+                platform::pick_library_folder(
+                    tr!("选择游戏目录"),
+                    Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
+                );
+            }
+            LibraryAction::Search(query) => w.run(|c| c.search(query.as_str())),
+            LibraryAction::SetSort(mode) => w.run(|c| c.set_library_sort(mode.as_str())),
+            LibraryAction::SetCompatFilter(filter) => {
+                w.run(|c| c.set_compatibility_filter(filter.as_str()))
+            }
+            LibraryAction::SetEngineFilter(filter) => {
+                w.run(|c| c.set_engine_filter(filter.as_str()))
+            }
+            LibraryAction::SetPlayabilityFilter(filter) => {
+                w.run(|c| c.set_playability_filter(filter.as_str()))
+            }
+            LibraryAction::SetMetadataFilter(filter) => {
+                w.run(|c| c.set_metadata_filter(filter.as_str()))
+            }
+            LibraryAction::SetPlayStatusFilter(filter) => {
+                w.run(|c| c.set_play_status_filter(filter.as_str()))
+            }
+            LibraryAction::ResetFilters => w.run(|c| c.reset_library_filters()),
+            LibraryAction::Select(game_id) => w.run(|c| c.select_case(game_id.as_str())),
+            LibraryAction::OpenGameSettings(game_id) => w.run(|c| c.select_case(game_id.as_str())),
+            LibraryAction::Remove(game_id) => w.run(|c| c.remove_from_library(game_id.as_str())),
+        });
+    }
     let library = window.global::<Library>();
-    let w = wiring.clone();
-    library.on_prepare(move || w.run(|c| c.refresh_library()));
-    let w = wiring.clone();
-    library.on_cancel_prepare(move || w.run(|c| c.cancel_library_scan()));
-    let w = wiring.clone();
-    library.on_add_directory(move || {
-        let w = w.clone();
-        platform::pick_library_folder(
-            tr!("选择游戏目录"),
-            Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
-        );
-    });
     library.set_optical_available(platform::OPTICAL_VOLUMES_SUPPORTED);
     #[cfg(any(
         windows,
@@ -58,32 +82,6 @@ fn install_library<C: ManagerController>(
         all(target_os = "linux", not(target_env = "ohos"))
     ))]
     optical::install(wiring, &library);
-    let w = wiring.clone();
-    library.on_search(move |query| w.run(|c| c.search(query.as_str())));
-    let w = wiring.clone();
-    library.on_set_sort(move |mode| w.run(|c| c.set_library_sort(mode.as_str())));
-    let w = wiring.clone();
-    library
-        .on_set_compat_filter(move |filter| w.run(|c| c.set_compatibility_filter(filter.as_str())));
-    let w = wiring.clone();
-    library.on_set_engine_filter(move |filter| w.run(|c| c.set_engine_filter(filter.as_str())));
-    let w = wiring.clone();
-    library.on_set_playability_filter(move |filter| {
-        w.run(|c| c.set_playability_filter(filter.as_str()))
-    });
-    let w = wiring.clone();
-    library
-        .on_set_metadata_filter(move |filter| w.run(|c| c.set_metadata_filter(filter.as_str())));
-    let w = wiring.clone();
-    library.on_set_play_status_filter(move |filter| {
-        w.run(|c| c.set_play_status_filter(filter.as_str()))
-    });
-    let w = wiring.clone();
-    library.on_reset_filters(move || w.run(|c| c.reset_library_filters()));
-    let w = wiring.clone();
-    library.on_select(move |game_id| w.run(|c| c.select_case(game_id.as_str())));
-    let w = wiring.clone();
-    library.on_open_game_settings(move |game_id| w.run(|c| c.select_case(game_id.as_str())));
     let w = wiring.clone();
     library.on_open_folder(move |game_id| {
         let Some(window) = w.window.upgrade() else {
@@ -98,8 +96,6 @@ fn install_library<C: ManagerController>(
             report_error(&window, &error);
         }
     });
-    let w = wiring.clone();
-    library.on_remove(move |game_id| w.run(|c| c.remove_from_library(game_id.as_str())));
 }
 
 /// 打开光驱: list mounted data discs off the UI thread, import the only one,
@@ -238,19 +234,30 @@ fn install_selection<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
+    {
+        use shinki_emu_manager_domain::commands::{SelectionAction, bind_selection};
+        let w = wiring.clone();
+        bind_selection(window, move |action| match action {
+            SelectionAction::ChooseEmulator(plugin_id) => {
+                let Some(window) = w.window.upgrade() else {
+                    return;
+                };
+                let game_id = window.global::<Selection>().get_game().id;
+                w.run(|c| c.set_game_emulator(game_id.as_str(), plugin_id.as_str()));
+            }
+            SelectionAction::PinRelease(release_id) => {
+                w.run(|c| c.pin_release(release_id.as_str()))
+            }
+            SelectionAction::FetchReleases => w.run(|c| c.fetch_releases()),
+            SelectionAction::SearchMetadata(query) => w.run(|c| c.search_metadata(query.as_str())),
+            SelectionAction::AcceptMatch(candidate) => {
+                w.run(|c| c.accept_match(candidate.as_str()))
+            }
+            SelectionAction::RefreshMetadata => w.run(|c| c.refresh_metadata()),
+            SelectionAction::UnlinkMetadata => w.run(|c| c.unlink_identity()),
+        });
+    }
     let selection = window.global::<Selection>();
-    let w = wiring.clone();
-    selection.on_choose_emulator(move |plugin_id| {
-        let Some(window) = w.window.upgrade() else {
-            return;
-        };
-        let game_id = window.global::<Selection>().get_game().id;
-        w.run(|c| c.set_game_emulator(game_id.as_str(), plugin_id.as_str()));
-    });
-    let w = wiring.clone();
-    selection.on_pin_release(move |release_id| w.run(|c| c.pin_release(release_id.as_str())));
-    let w = wiring.clone();
-    selection.on_fetch_releases(move || w.run(|c| c.fetch_releases()));
     let w = wiring.clone();
     selection.on_sync_bangumi(move |progress| {
         w.run(|c| {
@@ -261,14 +268,6 @@ fn install_selection<C: ManagerController>(
             )
         })
     });
-    let w = wiring.clone();
-    selection.on_search_metadata(move |query| w.run(|c| c.search_metadata(query.as_str())));
-    let w = wiring.clone();
-    selection.on_accept_match(move |candidate| w.run(|c| c.accept_match(candidate.as_str())));
-    let w = wiring.clone();
-    selection.on_refresh_metadata(move || w.run(|c| c.refresh_metadata()));
-    let w = wiring.clone();
-    selection.on_unlink_metadata(move || w.run(|c| c.unlink_identity()));
 }
 
 fn game_id(
@@ -283,6 +282,56 @@ fn install_game_settings<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
+    {
+        use shinki_emu_manager_domain::commands::{GameSettingsAction, bind_game_settings};
+        let w = wiring.clone();
+        bind_game_settings(window, move |action| match action {
+            GameSettingsAction::SetEmulator(plugin_id) => {
+                if let Some(game) = game_id(&w.window) {
+                    w.run(|c| c.set_game_emulator(game.as_str(), plugin_id.as_str()));
+                }
+            }
+            GameSettingsAction::SetRender(mode, width, height) => {
+                let Some(game) = game_id(&w.window) else {
+                    return;
+                };
+                w.run_field(FieldScope::GameRender, "", |c| {
+                    let preference = render_choice(mode.as_str(), width, height)?;
+                    c.set_render_preference(game.as_str(), preference)
+                });
+            }
+            GameSettingsAction::FieldChanged(key, value) => {
+                if let Some(game) = game_id(&w.window) {
+                    w.run_field(FieldScope::Game, key.as_str(), |c| {
+                        c.set_game_config(game.as_str(), key.as_str(), value.as_str())
+                    });
+                }
+            }
+            GameSettingsAction::ResetField(key) => {
+                if let Some(game) = game_id(&w.window) {
+                    w.run_field(FieldScope::Game, key.as_str(), |c| {
+                        c.reset_game_config(game.as_str(), key.as_str())
+                    });
+                }
+            }
+            GameSettingsAction::PickPath(key) => {
+                let Some(game) = game_id(&w.window) else {
+                    return;
+                };
+                pick_config_path(&w, game.as_str(), key.as_str(), None);
+            }
+            GameSettingsAction::ApplyRecommended => {
+                if let Some(game) = game_id(&w.window) {
+                    w.run(|c| c.apply_recommended_config(game.as_str()));
+                }
+            }
+            GameSettingsAction::SetInputOverride(enabled) => {
+                if let Some(game) = game_id(&w.window) {
+                    w.run_mapping(|c| c.set_game_input_override(game.as_str(), enabled));
+                }
+            }
+        });
+    }
     let settings = window.global::<GameSettings>();
     let w = wiring.clone();
     settings.on_close(move || w.run(|c| c.cancel_key_capture()));
@@ -290,57 +339,6 @@ fn install_game_settings<C: ManagerController>(
     settings.on_prepare_configuration(move || {
         if let Some(game) = game_id(&w.window) {
             w.run(|c| c.prepare_game_configuration(game.as_str()));
-        }
-    });
-    let w = wiring.clone();
-    settings.on_set_emulator(move |plugin_id| {
-        if let Some(game) = game_id(&w.window) {
-            w.run(|c| c.set_game_emulator(game.as_str(), plugin_id.as_str()));
-        }
-    });
-    let w = wiring.clone();
-    settings.on_set_render(move |mode, width, height| {
-        let Some(game) = game_id(&w.window) else {
-            return;
-        };
-        w.run_field(FieldScope::GameRender, "", |c| {
-            let preference = render_choice(mode.as_str(), width, height)?;
-            c.set_render_preference(game.as_str(), preference)
-        });
-    });
-    let w = wiring.clone();
-    settings.on_field_changed(move |key, value| {
-        if let Some(game) = game_id(&w.window) {
-            w.run_field(FieldScope::Game, key.as_str(), |c| {
-                c.set_game_config(game.as_str(), key.as_str(), value.as_str())
-            });
-        }
-    });
-    let w = wiring.clone();
-    settings.on_reset_field(move |key| {
-        if let Some(game) = game_id(&w.window) {
-            w.run_field(FieldScope::Game, key.as_str(), |c| {
-                c.reset_game_config(game.as_str(), key.as_str())
-            });
-        }
-    });
-    let w = wiring.clone();
-    settings.on_pick_path(move |key| {
-        let Some(game) = game_id(&w.window) else {
-            return;
-        };
-        pick_config_path(&w, game.as_str(), key.as_str(), None);
-    });
-    let w = wiring.clone();
-    settings.on_apply_recommended(move || {
-        if let Some(game) = game_id(&w.window) {
-            w.run(|c| c.apply_recommended_config(game.as_str()));
-        }
-    });
-    let w = wiring.clone();
-    settings.on_set_input_override(move |enabled| {
-        if let Some(game) = game_id(&w.window) {
-            w.run_mapping(|c| c.set_game_input_override(game.as_str(), enabled));
         }
     });
 }
@@ -353,8 +351,7 @@ fn install_patch<C: ManagerController>(
     let w = wiring.clone();
     patch.on_search(move |query| w.run(|c| c.search_patch_games(query.as_str())));
     let w = wiring.clone();
-    patch
-        .on_set_link_filter(move |filter| w.run(|c| c.set_patch_link_filter(filter.as_str())));
+    patch.on_set_link_filter(move |filter| w.run(|c| c.set_patch_link_filter(filter.as_str())));
     let w = wiring.clone();
     patch.on_select_game(move |game_id| w.run(|c| c.select_patch_game(game_id.as_str())));
     let w = wiring.clone();

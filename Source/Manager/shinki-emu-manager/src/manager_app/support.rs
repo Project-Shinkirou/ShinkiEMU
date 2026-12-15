@@ -153,7 +153,7 @@ pub(super) fn parse_game_roots() -> Vec<PathBuf> {
     roots
 }
 
-pub(super) use shinki_emu_manager_domain::{human_duration, human_relative};
+pub(super) use shinki_emu_manager_domain::human_relative;
 
 pub(super) fn local_time_label(unix_ms: i64) -> String {
     let Ok(utc) = OffsetDateTime::from_unix_timestamp(unix_ms.div_euclid(1_000)) else {

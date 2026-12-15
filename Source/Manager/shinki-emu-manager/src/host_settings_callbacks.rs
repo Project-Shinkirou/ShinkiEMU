@@ -11,7 +11,7 @@ pub(super) fn install<C: ManagerController>(wiring: &Wiring<C>, restart: &std::r
     }
     install_app(wiring, &window, restart);
     install_settings(wiring, &window);
-    install_cores(wiring, &window, restart);
+    install_cores(wiring, &window);
     install_onboarding(wiring, &window);
 }
 
@@ -47,12 +47,11 @@ fn install_app<C: ManagerController>(
         });
     }
     let w = wiring.clone();
-    app.on_appearance_changed(move |appearance| {
-        let settings = shinki_emu_manager_domain::lifecycle::appearance_settings(&appearance);
+    shinki_emu_manager_domain::commands::bind_appearance(window,move |settings,_| {
         w.run(|c| c.set_appearance(settings));
     });
     let w = wiring.clone();
-    app.on_open_path(move |key| {
+    shinki_emu_manager_domain::commands::bind_location(window,move |key| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -69,11 +68,15 @@ fn install_app<C: ManagerController>(
         }
     });
     let restart_app = restart.clone();
-    app.on_restart(move || restart_app());
+    shinki_emu_manager_domain::commands::bind_restart(window,move ||restart_app());
 
-    let network = window.global::<Network>();
-    let w = wiring.clone();
-    network.on_sync_now(move || w.run(|c| c.sync_metadata()));
+    {
+        use shinki_emu_manager_domain::commands::{NetworkAction, bind_network};
+        let w = wiring.clone();
+        bind_network(window, move |action| match action {
+            NetworkAction::SyncNow => w.run(|c| c.sync_metadata()),
+        });
+    }
 
     let w = wiring.clone();
     let restart_app = restart.clone();
@@ -185,6 +188,37 @@ fn install_settings<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
+    {
+        use shinki_emu_manager_domain::commands::{SettingsAction, bind_settings};
+        let w = wiring.clone();
+        bind_settings(window, move |action| match action {
+            SettingsAction::SetSensitiveCovers(enabled) => {
+                w.run(|c| c.set_sensitive_covers(enabled))
+            }
+            SettingsAction::SetMetadataProvider(provider) => {
+                w.run(|c| c.set_metadata_provider(provider.as_str()))
+            }
+            SettingsAction::SetGamepadEnabled(enabled) => {
+                w.run_mapping(|c| c.set_gamepad_enabled(enabled))
+            }
+            SettingsAction::SetDeadzone(deadzone) => {
+                w.run_mapping(|c| c.set_gamepad_deadzone(deadzone.as_str()))
+            }
+            SettingsAction::ResetBindings => w.run_mapping(|c| c.reset_gamepad_bindings()),
+            SettingsAction::AddRoot => {
+                let w = w.clone();
+                platform::pick_library_folder(
+                    tr!("添加库目录"),
+                    Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
+                );
+            }
+            SettingsAction::RemoveRoot(path) => w.run(|c| c.remove_library_root(path.as_str())),
+            SettingsAction::RestoreGame(game_id) => w.run(|c| c.restore_game(game_id.as_str())),
+            SettingsAction::DeleteExcludedGame(game_id) => {
+                w.run(|c| c.delete_excluded_game(game_id.as_str()));
+            }
+        });
+    }
     let settings = window.global::<Settings>();
     #[cfg(target_os = "android")]
     {
@@ -244,144 +278,106 @@ fn install_settings<C: ManagerController>(
     settings
         .on_set_translation_enabled(move |enabled| w.run(|c| c.set_translation_enabled(enabled)));
     let w = wiring.clone();
-    settings.on_set_sensitive_covers(move |enabled| w.run(|c| c.set_sensitive_covers(enabled)));
-    let w = wiring.clone();
-    settings.on_set_metadata_provider(move |provider| {
-        w.run(|c| c.set_metadata_provider(provider.as_str()))
-    });
-    let w = wiring.clone();
     settings.on_save_bangumi_token(move |token| w.run(|c| c.save_bangumi_token(token.as_str())));
     let w = wiring.clone();
     settings.on_clear_bangumi_token(move || w.run(|c| c.clear_bangumi_token()));
-    let w = wiring.clone();
-    settings
-        .on_set_gamepad_enabled(move |enabled| w.run_mapping(|c| c.set_gamepad_enabled(enabled)));
-    let w = wiring.clone();
-    settings.on_set_deadzone(move |deadzone| {
-        w.run_mapping(|c| c.set_gamepad_deadzone(deadzone.as_str()))
-    });
-    let w = wiring.clone();
-    settings.on_reset_bindings(move || w.run_mapping(|c| c.reset_gamepad_bindings()));
-    let w = wiring.clone();
-    settings.on_add_root(move || {
-        let w = w.clone();
-        platform::pick_library_folder(
-            tr!("添加库目录"),
-            Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
-        );
-    });
-    let w = wiring.clone();
-    settings.on_remove_root(move |path| w.run(|c| c.remove_library_root(path.as_str())));
-    let w = wiring.clone();
-    settings.on_restore_game(move |game_id| w.run(|c| c.restore_game(game_id.as_str())));
-    let w = wiring.clone();
-    settings.on_delete_excluded_game(move |game_id| {
-        w.run(|c| c.delete_excluded_game(game_id.as_str()));
-    });
 }
 
 fn install_cores<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
-    restart: &std::rc::Rc<dyn Fn()>,
 ) {
-    let cores = window.global::<Cores>();
-    let w = wiring.clone();
-    cores.on_install_local(move || {
-        let w = w.clone();
-        platform::pick_file(
-            tr!("从本地安装核心"),
-            &[platform::FileFilter {
-                label: tr!("核心包"),
-                extensions: &["zip"],
-            }],
-            Box::new(move |picked| w.run(|c| c.install_core(&picked?))),
-        );
-    });
-    let w = wiring.clone();
-    cores.on_install_online(move |id, origin| {
-        w.run(|c| c.install_online_core(id.as_str(), origin.as_str()))
-    });
-    let w = wiring.clone();
-    cores.on_add_source(move |url| w.run(|c| c.add_core_source(url.as_str())));
-    let w = wiring.clone();
-    cores
-        .on_toggle_source(move |id, enabled| w.run(|c| c.toggle_core_source(id.as_str(), enabled)));
-    let w = wiring.clone();
-    cores.on_remove_source(move |id| w.run(|c| c.remove_core_source(id.as_str())));
-    let w = wiring.clone();
-    cores.on_refresh_sources(move || w.run(|c| c.refresh_core_sources()));
-    let w = wiring.clone();
-    cores.on_confirm_replacement(move || {
-        let result = w.controller.borrow_mut().confirm_core_replacement();
-        if result.is_err() {
-            let model = w.controller.borrow_mut().model();
-            if model.is_ok() {
-                w.show(model);
+    {
+        use shinki_emu_manager_domain::commands::{CoresAction, bind_cores};
+        let w = wiring.clone();
+        let default_plugin = |w: &Wiring<C>| {
+            w.window
+                .upgrade()
+                .map(|window| window.global::<Cores>().get_default_plugin())
+        };
+        bind_cores(window, move |action| match action {
+            CoresAction::InstallLocal => {
+                let w = w.clone();
+                platform::pick_file(
+                    tr!("从本地安装核心"),
+                    &[platform::FileFilter {
+                        label: tr!("核心包"),
+                        extensions: &["zip"],
+                    }],
+                    Box::new(move |picked| w.run(|c| c.install_core(&picked?))),
+                );
             }
-        }
-        w.show(result);
-    });
-    let w = wiring.clone();
-    cores.on_cancel_replacement(move || w.run(|c| c.cancel_core_replacement()));
-    let w = wiring.clone();
-    cores.on_update_all(move || w.run(|c| c.update_all_cores()));
-    let w = wiring.clone();
-    cores.on_retry_failed(move || w.run(|c| c.retry_failed_cores()));
-    let w = wiring.clone();
-    cores
-        .on_cancel_download(move |plugin_id| w.run(|c| c.cancel_core_download(plugin_id.as_str())));
-    let w = wiring.clone();
-    cores.on_cancel_all(move || w.run(|c| c.cancel_core_batch()));
-    let w = wiring.clone();
-    cores.on_dismiss_batch(move || w.run(|c| c.dismiss_core_batch()));
-    let w = wiring.clone();
-    cores.on_uninstall(move |stem| w.run(|c| c.uninstall_core(stem.as_str())));
-    let w = wiring.clone();
-    cores.on_diagnose(move |plugin_id| w.run(|c| c.diagnose_core(plugin_id.as_str())));
-    let restart_app = restart.clone();
-    cores.on_restart(move || restart_app());
-    let w = wiring.clone();
-    cores.on_select_defaults(move |plugin_id| {
-        w.run(|c| c.select_emulator_defaults(plugin_id.as_str()))
-    });
+            CoresAction::InstallOnline(id, origin) => {
+                w.run(|c| c.install_online_core(id.as_str(), origin.as_str()))
+            }
+            CoresAction::AddSource(url) => w.run(|c| c.add_core_source(url.as_str())),
+            CoresAction::ToggleSource(id, enabled) => {
+                w.run(|c| c.toggle_core_source(id.as_str(), enabled))
+            }
+            CoresAction::RemoveSource(id) => w.run(|c| c.remove_core_source(id.as_str())),
+            CoresAction::RefreshSources => w.run(|c| c.refresh_core_sources()),
+            CoresAction::ConfirmReplacement => {
+                let result = w.controller.borrow_mut().confirm_core_replacement();
+                if result.is_err() {
+                    let model = w.controller.borrow_mut().model();
+                    if model.is_ok() {
+                        w.show(model);
+                    }
+                }
+                w.show(result);
+            }
+            CoresAction::CancelReplacement => w.run(|c| c.cancel_core_replacement()),
+            CoresAction::UpdateAll => w.run(|c| c.update_all_cores()),
+            CoresAction::RetryFailed => w.run(|c| c.retry_failed_cores()),
+            CoresAction::CancelDownload(plugin_id) => {
+                w.run(|c| c.cancel_core_download(plugin_id.as_str()))
+            }
+            CoresAction::CancelAll => w.run(|c| c.cancel_core_batch()),
+            CoresAction::DismissBatch => w.run(|c| c.dismiss_core_batch()),
+            CoresAction::Uninstall(stem) => w.run(|c| c.uninstall_core(stem.as_str())),
+            CoresAction::Diagnose(plugin_id) => w.run(|c| c.diagnose_core(plugin_id.as_str())),
+            CoresAction::SelectDefaults(plugin_id) => {
+                w.run(|c| c.select_emulator_defaults(plugin_id.as_str()))
+            }
+            CoresAction::DefaultFieldChanged(key, value) => {
+                if let Some(plugin) = default_plugin(&w) {
+                    w.run_field(FieldScope::EmulatorDefault, key.as_str(), |c| {
+                        c.set_emulator_default(plugin.as_str(), key.as_str(), value.as_str())
+                    });
+                }
+            }
+            CoresAction::ResetDefaultField(key) => {
+                if let Some(plugin) = default_plugin(&w) {
+                    w.run_field(FieldScope::EmulatorDefault, key.as_str(), |c| {
+                        c.reset_emulator_default(plugin.as_str(), key.as_str())
+                    });
+                }
+            }
+            CoresAction::SetDefaultRender(mode, width, height) => {
+                let Some(plugin) = default_plugin(&w) else {
+                    return;
+                };
+                w.run_field(FieldScope::DefaultRender, "", |c| {
+                    let preference =
+                        library_callbacks::render_choice(mode.as_str(), width, height)?
+                            .unwrap_or(shinki_emu_manager_core::RenderPreference::Default);
+                    c.set_emulator_render_default(plugin.as_str(), preference)
+                });
+            }
+        });
+    }
+    let cores = window.global::<Cores>();
+
     let default_plugin = |w: &Wiring<C>| {
         w.window
             .upgrade()
             .map(|window| window.global::<Cores>().get_default_plugin())
     };
     let w = wiring.clone();
-    cores.on_default_field_changed(move |key, value| {
-        if let Some(plugin) = default_plugin(&w) {
-            w.run_field(FieldScope::EmulatorDefault, key.as_str(), |c| {
-                c.set_emulator_default(plugin.as_str(), key.as_str(), value.as_str())
-            });
-        }
-    });
-    let w = wiring.clone();
-    cores.on_reset_default_field(move |key| {
-        if let Some(plugin) = default_plugin(&w) {
-            w.run_field(FieldScope::EmulatorDefault, key.as_str(), |c| {
-                c.reset_emulator_default(plugin.as_str(), key.as_str())
-            });
-        }
-    });
-    let w = wiring.clone();
     cores.on_pick_default_path(move |key| {
         if let Some(plugin) = default_plugin(&w) {
             library_callbacks::pick_config_path(&w, "", key.as_str(), Some(plugin));
         }
-    });
-    let w = wiring.clone();
-    cores.on_set_default_render(move |mode, width, height| {
-        let Some(plugin) = default_plugin(&w) else {
-            return;
-        };
-        w.run_field(FieldScope::DefaultRender, "", |c| {
-            let preference = library_callbacks::render_choice(mode.as_str(), width, height)?
-                .unwrap_or(shinki_emu_manager_core::RenderPreference::Default);
-            c.set_emulator_render_default(plugin.as_str(), preference)
-        });
     });
 }
 
@@ -389,24 +385,26 @@ fn install_onboarding<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
-    let onboarding = window.global::<Onboarding>();
-    let w = wiring.clone();
-    onboarding.on_add_root(move || {
-        let w = w.clone();
-        platform::pick_library_folder(
-            tr!("添加库目录"),
-            Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
-        );
-    });
-    let w = wiring.clone();
-    onboarding.on_remove_root(move |path| w.run(|c| c.remove_library_root(path.as_str())));
-    let w = wiring.clone();
-    onboarding.on_finish(move || {
-        let result = w.controller.borrow_mut().finish_onboarding();
-        let finished = result.is_ok();
-        w.show(result);
-        if finished && let Some(window) = w.window.upgrade() {
-            window.global::<App>().set_page("library".into());
-        }
-    });
+    {
+        use shinki_emu_manager_domain::commands::{OnboardingAction, bind_onboarding};
+        let w = wiring.clone();
+        bind_onboarding(window, move |action| match action {
+            OnboardingAction::AddRoot => {
+                let w = w.clone();
+                platform::pick_library_folder(
+                    tr!("添加库目录"),
+                    Box::new(move |picked| w.run(|c| c.add_game_directory(&picked?))),
+                );
+            }
+            OnboardingAction::RemoveRoot(path) => w.run(|c| c.remove_library_root(path.as_str())),
+            OnboardingAction::Finish => {
+                let result = w.controller.borrow_mut().finish_onboarding();
+                let finished = result.is_ok();
+                w.show(result);
+                if finished && let Some(window) = w.window.upgrade() {
+                    window.global::<App>().set_page("library".into());
+                }
+            }
+        });
+    }
 }

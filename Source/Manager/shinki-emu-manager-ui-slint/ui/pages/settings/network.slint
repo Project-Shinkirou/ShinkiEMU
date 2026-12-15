@@ -1,5 +1,5 @@
 import { TonalButton, TextButton, FilledButton, TextField, LinearProgressIndicator, HorizontalDivider } from "@material";
-import { Network, Settings } from "../../globals.slint";
+import { App, Network, Settings } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Segments } from "../../components/segments.slint";
 import { PageScroll, SettingGroup, SwitchRow, RowText } from "./common.slint";
@@ -11,6 +11,10 @@ export component NetworkSection inherits PageScroll {
 
     SettingGroup {
         title: @tr("作品资料");
+        if App.web : RowText {
+            label: @tr("联网与资料");
+            description: @tr("联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。");
+        }
 
         VerticalLayout {
             spacing: 8px;
@@ -39,9 +43,9 @@ export component NetworkSection inherits PageScroll {
             toggled(on) => { Settings.set-sensitive-covers(on); }
         }
 
-        HorizontalDivider { }
+        if !App.web : HorizontalDivider { }
 
-        HorizontalLayout {
+        if !App.web : HorizontalLayout {
             spacing: 12px;
             RowText {
                 horizontal-stretch: 1;

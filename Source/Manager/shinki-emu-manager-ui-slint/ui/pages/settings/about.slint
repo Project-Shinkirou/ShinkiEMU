@@ -152,7 +152,7 @@ export component AboutSection inherits PageScroll {
             icon: Icons.history;
             clicked => { App.share-diagnostic-log(); }
         }
-        if !App.android-about : VerticalLayout {
+        if !App.android-about && !App.web : VerticalLayout {
             LinkRow {
                 text: @tr("打开数据目录");
                 supporting-text: @tr("资料库、设置、封面缓存和用户安装的核心");

@@ -47,8 +47,7 @@ pub fn settings(
         cover_badges: saved.cover_badges,
     });
     let weak = window.as_weak();
-    app.on_appearance_changed(move |v| {
-        let settings = lifecycle::appearance_settings(&v);
+    commands::bind_appearance(window, move |settings, v| {
         if let Err(e) = settings.validate() {
             shinki("error", &e);
             return;
@@ -64,18 +63,9 @@ pub fn settings(
             .filter(|m| m.validate().is_ok())
             .unwrap_or_default(),
     );
-    let settings = window.global::<Settings>();
-    settings.on_set_gamepad_enabled(|enabled| {
-        change(|m| {
-            m.gamepad_enabled = enabled;
-            Ok(())
-        })
-    });
-    settings.on_set_deadzone(|v| change(|m| lifecycle::set_deadzone(m, &v)));
-    settings.on_reset_bindings(|| change(lifecycle::reset_bindings));
 }
 
-fn change(update: impl FnOnce(&mut InputMapping) -> Result<(), String>) {
+pub(super) fn change(update: impl FnOnce(&mut InputMapping) -> Result<(), String>) {
     let mut next = MAPPING.with_borrow(Clone::clone);
     if let Err(e) = update(&mut next).and_then(|_| next.validate()) {
         shinki("error", &e);
@@ -147,7 +137,7 @@ fn parse(data: &str) -> Result<Value, JsValue> {
     serde_json::from_str(data).map_err(|e| e.to_string().into())
 }
 #[wasm_bindgen]
-pub fn launch_plan(game: &str, entries: &str) -> Result<String, JsValue> {
+pub fn launch_plan(game: &str, entries: &str, defaults: Option<String>) -> Result<String, JsValue> {
     let game = parse(game)?;
     let installed = parse(entries)?
         .as_array()
@@ -157,7 +147,15 @@ pub fn launch_plan(game: &str, entries: &str) -> Result<String, JsValue> {
         .collect::<Vec<_>>();
     let hits =
         serde_json::from_value::<Vec<EngineDetection>>(game["hits"].clone()).unwrap_or_default();
-    Ok(persistence::prepare_launch(&game, &hits, &installed)?.to_string())
+    let mut plan = persistence::prepare_launch(&game, &hits, &installed)?;
+    let table = defaults
+        .as_deref()
+        .map(parse)
+        .transpose()?
+        .unwrap_or_default();
+    let plugin = plan["plugin"].as_str().unwrap_or_default().to_owned();
+    documents::configure_launch(&game, &mut plan, &table[&plugin])?;
+    Ok(plan.to_string())
 }
 #[wasm_bindgen]
 pub fn check_ready(active: bool, busy: bool) -> Result<(), JsValue> {
@@ -188,25 +186,10 @@ pub fn session_change(
     )
 }
 
-fn change_game(change: Value) {
+pub(super) fn change_game(change: Value) {
     if let Some(id) = NAV.with_borrow(|c| c.selected_case_id.clone()) {
         shinki("game-edit", &json!([id, change]).to_string())
     }
-}
-pub fn wire_game(window: &ManagerWindow) {
-    let g = window.global::<GameSettings>();
-    g.on_set_render(|mode, width, height| {
-        change_game(json!(["render", mode.as_str(), width, height]))
-    });
-    g.on_set_emulator(|plugin| change_game(json!(["plugin", plugin.as_str()])));
-    g.on_set_input_override(|enabled| change_game(json!(["override", enabled])));
-    g.on_field_changed(|key, value| change_game(json!(["field", key.as_str(), value.as_str()])));
-    g.on_reset_field(|key| change_game(json!(["reset", key.as_str()])));
-    g.on_pick_path(|key| {
-        if let Some(id) = NAV.with_borrow(|c| c.selected_case_id.clone()) {
-            shinki(&key, &id)
-        }
-    });
 }
 #[wasm_bindgen]
 pub fn game_edit(game: &str, change: &str, entries: &str) -> Result<String, JsValue> {
@@ -235,73 +218,16 @@ pub fn game_edit(game: &str, change: &str, entries: &str) -> Result<String, JsVa
     }
     Ok(patch.to_string())
 }
-pub fn game_view(
-    record: &GameRecord,
-    game: &Value,
-    choices: &[ChoiceViewModel],
-    plugin: Option<&str>,
-    specs: &Value,
-    installed: &[RuntimeRelease],
-) -> Result<GameSettingsViewModel, JsValue> {
-    let work = persistence::work_settings(game)?;
-    let settings = persistence::settings(game);
-    let package = installed.iter().find(|r| {
-        r.runtime
-            .implementations
-            .iter()
-            .any(|i| Some(i.plugin_id.as_str()) == plugin)
-    });
-    let spec = package.map(|p| &specs[&p.plugin_id]);
-    let fields = spec
-        .and_then(|s| s["settings"].as_array())
-        .into_iter()
-        .flatten()
-        .filter(|f| f["type"] == "bool")
-        .map(|field| {
-            let key = string(field, "id");
-            let value = settings[&key]
-                .as_bool()
-                .or(field["default"].as_bool())
-                .unwrap_or(false)
-                .to_string();
-            ConfigFieldViewModel {
-                label: string(field, "label"),
-                overridden: settings.get(&key).is_some(),
-                kind: "bool".into(),
-                key,
-                value,
-                ..Default::default()
-            }
-        })
-        .collect();
-    Ok(GameSettingsViewModel {
-        fields,
-        configuration_state: if plugin.is_some() {
-            "ready"
-        } else if !choices.is_empty() {
-            "selection-required"
-        } else {
-            "missing-core"
-        }
-        .into(),
-        render: render::render_view(
-            Some(&CANVAS),
-            work.render.as_ref(),
-            work.last_surface.as_ref(),
-            true,
-        ),
-        ..lifecycle::game_settings_view(
-            record,
-            choices.to_vec(),
-            plugin,
-            work.input_mapping.as_ref(),
-        )
-    })
-}
 #[wasm_bindgen]
-pub fn activate_input(game: &str) -> Result<(), JsValue> {
+pub fn activate_input(game: &str, extent: Option<String>) -> Result<(), JsValue> {
     let work = persistence::work_settings(&parse(game)?)?;
-    RENDER.set(work.render.unwrap_or(RenderPreference::Default));
+    let pref = extent
+        .as_deref()
+        .and_then(|data| serde_json::from_str(data).ok())
+        .or(work.render)
+        .unwrap_or(RenderPreference::Default);
+    render::validate_for(Some(&CANVAS), &pref)?;
+    RENDER.set(pref);
     PAD.set(Some(pad::StandardPad::new(
         work.input_mapping
             .unwrap_or_else(|| MAPPING.with_borrow(Clone::clone)),
@@ -310,7 +236,7 @@ pub fn activate_input(game: &str) -> Result<(), JsValue> {
 }
 
 // Presentation surface only. The core owns its logical frame dimensions.
-const CANVAS: RenderSupport = RenderSupport {
+pub(super) const CANVAS: RenderSupport = RenderSupport {
     min: (1, 1),
     max: (4096, 4096),
     default: None,

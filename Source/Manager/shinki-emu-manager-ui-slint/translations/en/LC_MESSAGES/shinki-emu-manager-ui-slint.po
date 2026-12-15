@@ -3685,3 +3685,6 @@ msgstr "Read-only imports keep saves in the browser. Export saves from Game sett
 
 msgid "核心可读写授权的游戏目录。请仅安装可信来源的核心包。"
 msgstr "Cores can read and write the granted game directory. Install only packages you trust."
+
+msgid "联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。"
+msgstr "Online matching sends game titles to the catalog. Games and saves remain local. Some filters and file patches require the desktop app."

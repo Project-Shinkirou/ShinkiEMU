@@ -70,50 +70,52 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     let Some(window) = wiring.window.upgrade() else {
         return;
     };
+    {
+        use shinki_emu_manager_domain::commands::{FiltersAction, bind_filters};
+        let run = wire(wiring, renderer);
+        bind_filters(&window, move |action| match action {
+            FiltersAction::SetPreset(preset) => {
+                run(None, &|c, apply| {
+                    c.set_filter_preset(preset.as_str(), apply)
+                });
+            }
+            FiltersAction::Restore => {
+                run(None, &|c, apply| {
+                    c.edit_filter_chain(FilterChainEdit::Restore, apply)
+                });
+            }
+            FiltersAction::SelectStage(index) => {
+                run(None, &|c, apply| {
+                    c.edit_filter_chain(FilterChainEdit::Select(index), apply)
+                });
+            }
+            FiltersAction::AddStage(id) => {
+                run(None, &|c, apply| {
+                    c.edit_filter_chain(FilterChainEdit::Add(id.as_str()), apply)
+                });
+            }
+            FiltersAction::RemoveStage(index) => {
+                run(None, &|c, apply| {
+                    c.edit_filter_chain(FilterChainEdit::Remove(index), apply)
+                });
+            }
+            FiltersAction::MoveStage(from, to) => {
+                run(None, &|c, apply| {
+                    c.edit_filter_chain(FilterChainEdit::Move { from, to }, apply)
+                });
+            }
+            FiltersAction::FieldChanged(key, value) => {
+                run(Some(key.as_str()), &|c, apply| {
+                    c.set_filter_parameter(key.as_str(), value.as_str(), apply)
+                });
+            }
+            FiltersAction::ResetParameters => {
+                run(None, &|c, apply| c.reset_filter_parameters(apply))
+            }
+        });
+    }
     let filters = window.global::<Filters>();
     let run = wire(wiring, renderer);
-    let set_preset = run.clone();
-    filters.on_set_preset(move |preset| {
-        set_preset(None, &|c, apply| {
-            c.set_filter_preset(preset.as_str(), apply)
-        });
-    });
-    let restore = run.clone();
-    filters.on_restore(move || {
-        restore(None, &|c, apply| c.edit_filter_chain(FilterChainEdit::Restore, apply));
-    });
-    let select = run.clone();
-    filters.on_select_stage(move |index| {
-        select(None, &|c, apply| {
-            c.edit_filter_chain(FilterChainEdit::Select(index), apply)
-        });
-    });
-    let add = run.clone();
-    filters.on_add_stage(move |id| {
-        add(None, &|c, apply| {
-            c.edit_filter_chain(FilterChainEdit::Add(id.as_str()), apply)
-        });
-    });
-    let remove = run.clone();
-    filters.on_remove_stage(move |index| {
-        remove(None, &|c, apply| {
-            c.edit_filter_chain(FilterChainEdit::Remove(index), apply)
-        });
-    });
-    let reorder = run.clone();
-    filters.on_move_stage(move |from, to| {
-        reorder(None, &|c, apply| {
-            c.edit_filter_chain(FilterChainEdit::Move { from, to }, apply)
-        });
-    });
-    let set_parameter = run.clone();
-    filters.on_field_changed(move |key, value| {
-        set_parameter(Some(key.as_str()), &|c, apply| {
-            c.set_filter_parameter(key.as_str(), value.as_str(), apply)
-        });
-    });
-    let reset = run.clone();
-    filters.on_reset_parameters(move || reset(None, &|c, apply| c.reset_filter_parameters(apply)));
     filters.on_load_source(move || {
         let run = run.clone();
         platform::pick_file(

@@ -1,20 +1,26 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{CoverAsset, CoverFetcher, CoverPolicy, MetadataProvider};
 use serde::Deserialize;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::sync::Mutex;
 use url::Url;
 
 use crate::{
-    CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle, MetadataError, MetadataProvider,
-    MetadataProviderId, MetadataRecord, MetadataRelease, MetadataSearchQuery, RemoteCover,
-    is_vndb_vn_id,
+    LocalizedTitle, MetadataError, MetadataProviderId, MetadataRecord, MetadataRelease,
+    MetadataSearchQuery, RemoteCover, is_vndb_vn_id,
 };
 
 pub const DEFAULT_NEXTMOE_BASE_URL: &str = "https://api.nextmoe.dev";
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
 const USER_AGENT: &str = concat!("ShinkiEMU/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone)]
@@ -34,6 +40,7 @@ impl Default for NextmoeProviderConfig {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct NextmoeProvider {
     client: reqwest::Client,
     base_url: Url,
@@ -48,6 +55,7 @@ pub struct NextmoeWorkMatch {
     pub bangumi_subject_id: Option<u32>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl NextmoeProvider {
     pub fn new(config: NextmoeProviderConfig) -> Result<Self, MetadataError> {
         let base_url = Url::parse(config.base_url.trim_end_matches('/'))
@@ -138,6 +146,13 @@ impl NextmoeProvider {
         source: MetadataProviderId,
         id: &str,
     ) -> Result<Option<NextmoeWorkMatch>, MetadataError> {
+        let url=resolution_url(&self.base_url,source,id)?;
+        let data:serde_json::Value=self.get_json(url).await?;
+        parse_resolution(data,source,id)
+    }
+}
+
+pub fn resolution_url(base:&Url,source:MetadataProviderId,id:&str)->Result<Url,MetadataError>{
         let valid = match source {
             MetadataProviderId::Vndb => is_vndb_vn_id(id),
             MetadataProviderId::Nextmoe => is_nextmoe_id(id),
@@ -152,24 +167,27 @@ impl NextmoeProvider {
         } else {
             "/v2/catalog/works".into()
         };
-        let mut url = self
-            .base_url
+        let mut url = base
             .join(&path)
             .map_err(|_| MetadataError::InvalidRequest("nextmoe-work-url"))?;
         url.query_pairs_mut()
             .append_pair("view", "full")
             .append_pair("include", "refs")
             .append_pair("nsfw", "true");
-        let work = if catalog_id {
-            let work: NextmoeWork = self.get_json(url).await?;
+
+        if !catalog_id{url.query_pairs_mut().append_pair("refs",&format!("{}:{id}",source.as_str()));}
+        Ok(url)
+}
+pub fn parse_resolution(data:serde_json::Value,source:MetadataProviderId,id:&str)->Result<Option<NextmoeWorkMatch>,MetadataError>{
+        let work = if source==MetadataProviderId::Nextmoe{
+            let work: NextmoeWork = serde_json::from_value(data).map_err(|_|MetadataError::SchemaMismatch("nextmoe-v2"))?;
             if work.id != id {
                 return Err(MetadataError::SchemaMismatch("nextmoe-work-id"));
             }
             work
         } else {
-            url.query_pairs_mut()
-                .append_pair("refs", &format!("{}:{id}", source.as_str()));
-            let list: NextmoeListResponse<NextmoeWork> = self.get_json(url).await?;
+
+            let list: NextmoeListResponse<NextmoeWork> = serde_json::from_value(data).map_err(|_|MetadataError::SchemaMismatch("nextmoe-v2"))?;
             let mut exact = list.items.into_iter().filter(|work| {
                 work.refs
                     .iter()
@@ -184,7 +202,6 @@ impl NextmoeProvider {
             work
         };
         resolve_work_refs(work, source, id)
-    }
 }
 
 fn bangumi_subject(id: &str) -> Option<u32> {
@@ -236,6 +253,7 @@ fn resolve_work_refs(
     }))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl MetadataProvider for NextmoeProvider {
     fn provider_id(&self) -> MetadataProviderId {
         MetadataProviderId::Nextmoe
@@ -245,17 +263,7 @@ impl MetadataProvider for NextmoeProvider {
         &self,
         query: &MetadataSearchQuery,
     ) -> Result<Vec<MetadataRecord>, MetadataError> {
-        query.validate()?;
-        let mut url = self
-            .base_url
-            .join("/v2/catalog/works")
-            .map_err(|_| MetadataError::InvalidRequest("nextmoe-search-url"))?;
-        {
-            let mut pairs = url.query_pairs_mut();
-            pairs.append_pair("q", query.title.trim());
-            pairs.append_pair("limit", &query.limit.to_string());
-            pairs.append_pair("view", "full");
-        }
+        let url = search_url(&self.base_url, query)?;
         let list: NextmoeListResponse<NextmoeWork> = self.get_json(url).await?;
         Ok(list.items.into_iter().filter_map(work_to_record).collect())
     }
@@ -291,36 +299,87 @@ impl MetadataProvider for NextmoeProvider {
             .map_err(|_| MetadataError::InvalidRequest("nextmoe-releases-url"))?;
         url.query_pairs_mut().append_pair("limit", "50");
         let list: NextmoeListResponse<NextmoeRelease> = self.get_json(url).await?;
-        let mut seen = BTreeSet::new();
-        let mut releases = Vec::new();
-        for item in list.items {
-            let release_id = item
-                .refs
-                .iter()
-                .find(|r| r.source == "vndb" && is_vndb_release_id(&r.external_id))
-                .map(|r| r.external_id.clone())
-                .unwrap_or_else(|| format!("nextmoe:{}", item.id));
-            if !seen.insert(release_id.clone()) {
-                continue;
-            }
-            let mut platforms = item.platforms;
-            if platforms.is_empty()
-                && let Some(platform) = item.platform
-                && !platform.trim().is_empty()
-            {
-                platforms.push(platform);
-            }
-            releases.push(MetadataRelease {
-                release_id,
-                title: item.title.filter(|value| !value.trim().is_empty()),
-                released: item.date.filter(|value| !value.trim().is_empty()),
-                platforms,
-            });
-        }
-        Ok(releases)
+        Ok(release_rows(list))
     }
 }
 
+pub fn search_url(base: &Url, query: &MetadataSearchQuery) -> Result<Url, MetadataError> {
+    query.validate()?;
+    let mut url = base
+        .join("/v2/catalog/works")
+        .map_err(|_| MetadataError::InvalidRequest("nextmoe-search-url"))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("q", query.title.trim());
+        pairs.append_pair("limit", &query.limit.to_string());
+        pairs.append_pair("view", "full");
+    }
+    Ok(url)
+}
+fn release_rows(list: NextmoeListResponse<NextmoeRelease>) -> Vec<MetadataRelease> {
+    let mut seen = BTreeSet::new();
+    let mut releases = Vec::new();
+    for item in list.items {
+        let release_id = item
+            .refs
+            .iter()
+            .find(|r| r.source == "vndb" && is_vndb_release_id(&r.external_id))
+            .map(|r| r.external_id.clone())
+            .unwrap_or_else(|| format!("nextmoe:{}", item.id));
+        if !seen.insert(release_id.clone()) {
+            continue;
+        }
+        let mut platforms = item.platforms;
+        if platforms.is_empty()
+            && let Some(platform) = item.platform
+            && !platform.trim().is_empty()
+        {
+            platforms.push(platform);
+        }
+        releases.push(MetadataRelease {
+            release_id,
+            title: item.title.filter(|value| !value.trim().is_empty()),
+            released: item.date.filter(|value| !value.trim().is_empty()),
+            platforms,
+        });
+    }
+    releases
+}
+pub fn parse_search(bytes: &[u8]) -> Result<Vec<MetadataRecord>, MetadataError> {
+    let list: NextmoeListResponse<NextmoeWork> =
+        serde_json::from_slice(bytes).map_err(|_| MetadataError::SchemaMismatch("nextmoe-v2"))?;
+    Ok(list.items.into_iter().filter_map(work_to_record).collect())
+}
+pub fn parse_work(
+    bytes: &[u8],
+    id: &str,
+) -> Result<(MetadataRecord, Option<String>), MetadataError> {
+    let work: NextmoeWork =
+        serde_json::from_slice(bytes).map_err(|_| MetadataError::SchemaMismatch("nextmoe-v2"))?;
+    if work.id != id {
+        return Err(MetadataError::SchemaMismatch("nextmoe-work-id"));
+    }
+    let vndb = work
+        .refs
+        .iter()
+        .filter(|r| r.source == "vndb" && is_vndb_vn_id(&r.external_id))
+        .map(|r| r.external_id.clone())
+        .collect::<BTreeSet<_>>();
+    let vn = if vndb.len() == 1 {
+        vndb.into_iter().next()
+    } else {
+        None
+    };
+    Ok((
+        work_to_record(work).ok_or(MetadataError::SchemaMismatch("nextmoe-v2"))?,
+        vn,
+    ))
+}
+pub fn parse_releases(bytes: &[u8]) -> Result<Vec<MetadataRelease>, MetadataError> {
+    Ok(release_rows(serde_json::from_slice(bytes).map_err(
+        |_| MetadataError::SchemaMismatch("nextmoe-v2"),
+    )?))
+}
 pub fn is_nextmoe_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 32 && value.bytes().all(|byte| byte.is_ascii_digit())
 }

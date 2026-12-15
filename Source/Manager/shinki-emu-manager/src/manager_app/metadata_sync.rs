@@ -53,16 +53,7 @@ pub(super) struct SyncState {
     pub(super) error: Option<String>,
 }
 
-/// The release a game is matched by: the pinned rID, otherwise the only rID
-/// recorded for its vID. `None` when undecided.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CompatibilityMatch<'a> {
-    NotLinked,
-    ReleaseUndecided,
-    NoEmulator { release_id: String },
-    Found(&'a CompatibilityEntry),
-    NoRecord { release_id: String },
-}
+pub(super) use shinki_emu_manager_domain::works::CompatibilityMatch;
 
 impl ShinkiEmuManagerController {
     pub(super) fn vndb_id(
@@ -81,29 +72,7 @@ impl ShinkiEmuManagerController {
             return Some(pinned.release_id.clone());
         }
         let catalog = self.metadata_catalog.as_ref()?;
-        let mut only: Option<&str> = None;
-        for release_id in catalog
-            .compatibility
-            .entries
-            .iter()
-            .filter(|entry| entry.vn_id == vn_id)
-            .map(|entry| entry.release_id.as_str())
-            .chain(
-                catalog
-                    .presets
-                    .entries
-                    .iter()
-                    .filter(|preset| preset.vn_id == vn_id)
-                    .map(|preset| preset.release_id.as_str()),
-            )
-        {
-            match only {
-                None => only = Some(release_id),
-                Some(prev) if prev == release_id => {}
-                Some(_) => return None,
-            }
-        }
-        only.map(str::to_owned)
+        shinki_emu_manager_domain::works::sole_release(&catalog.compatibility,&catalog.presets,vn_id)
     }
 
     fn game_emulator(&self, game_id: &str) -> Option<&str> {
@@ -208,26 +177,7 @@ impl ShinkiEmuManagerController {
             .map(|candidate| self.emulator_label(&candidate.plugin_id))
             .unwrap_or_default();
         let report_url = self.report_url(game_id, identities);
-        let mut view = CompatViewModel {
-            emulator_label,
-            report_url,
-            ..CompatViewModel::default()
-        };
-        match self.compatibility_match(game_id, identities) {
-            CompatibilityMatch::NotLinked => view.hint = tr!("先关联 VNDB 作品").into(),
-            CompatibilityMatch::ReleaseUndecided => {
-                view.hint = tr!("选择发行版本以查看兼容性").into()
-            }
-            CompatibilityMatch::NoEmulator { release_id }
-            | CompatibilityMatch::NoRecord { release_id } => view.release_id = release_id,
-            CompatibilityMatch::Found(entry) => {
-                view.status = entry.status.as_str().into();
-                view.notes = entry.notes.clone().unwrap_or_default();
-                view.updated = human_relative(entry.updated_at_unix_ms, now_ms);
-                view.release_id.clone_from(&entry.release_id);
-            }
-        }
-        view
+        shinki_emu_manager_domain::works::compat_view(self.compatibility_match(game_id,identities),emulator_label,report_url,now_ms)
     }
 
     /// Preset for the game's release and current emulator.

@@ -1,6 +1,8 @@
 mod adapter;
 mod config_model;
 mod covers;
+#[cfg(target_arch="wasm32")]
+pub use covers::set_cover_reader;
 pub mod fonts;
 pub mod i18n;
 mod list_model;

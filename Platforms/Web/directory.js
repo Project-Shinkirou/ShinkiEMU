@@ -66,6 +66,8 @@ export async function inspect({
   progress,
   runtime,
   known = [],
+  depth = 5,
+  excluded = [],
 }) {
   const directories = new Map([['', handle]])
   const index = handle ? null : await fileIndex(entries, signal)
@@ -97,7 +99,7 @@ export async function inspect({
       worker.onerror = (e) => reject(Error(e.message))
       worker.onmessageerror = () =>
         reject(Error('Unreadable directory response'))
-      worker.postMessage({ scan: !!progress, runtime, known })
+      worker.postMessage({ scan: !!progress, runtime, known, depth, excluded })
     })
   } finally {
     worker.terminate()

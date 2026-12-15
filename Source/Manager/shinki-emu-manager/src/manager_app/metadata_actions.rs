@@ -17,13 +17,7 @@ impl ShinkiEmuManagerController {
         self.queue_metadata(
             &game,
             MetadataProviderId::Vndb,
-            MetadataCommandKind::Search(MetadataSearchQuery {
-                title: query.into(),
-                aliases: Vec::new(),
-                developer: None,
-                release_date: None,
-                limit: 10,
-            }),
+            MetadataCommandKind::Search(shinki_emu_manager_domain::works::query_for_title(query)),
             "search",
         )?;
         self.match_candidates

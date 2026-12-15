@@ -435,9 +435,11 @@ export component LibraryPage {
                                     game: game;
                                     selected: game.id == Library.selected-id;
                                     focus-wanted: root.shown && !Session.active && !root.detail-shown && root.grid-mode && index == root.focus-index;
-                                    cover-needed: root.shown && Library.cover-loading && root.grid-mode
+                                    cover-needed: root.shown && Library.cover-loading && (!App.web || !root.detail-shown || root.panel-mode == "docked") && root.grid-mode
                                         && self.y + self.height >= -grid.content-y - self.height
                                         && self.y <= -grid.content-y + grid.visible-height + self.height;
+                                    viewport-top: grid.absolute-position.y;
+                                    viewport-bottom: grid.absolute-position.y + grid.visible-height;
                                     cover-demand(id, needed) => { Library.cover-demand(index, id, needed, "grid"); }
                                     activated => {
                                         root.focus-index = index;
@@ -533,9 +535,11 @@ export component LibraryPage {
                                 time-width: root.time-col;
                                 last-width: root.last-col;
                                 focus-wanted: root.shown && !Session.active && !root.detail-shown && !root.grid-mode && index == root.focus-index;
-                                cover-needed: root.shown && Library.cover-loading && !root.grid-mode
+                                cover-needed: root.shown && Library.cover-loading && (!App.web || !root.detail-shown || root.panel-mode == "docked") && !root.grid-mode
                                     && self.y + self.height >= -list.content-y - self.height
                                     && self.y <= -list.content-y + list.visible-height + self.height;
+                                viewport-top: list.absolute-position.y;
+                                viewport-bottom: list.absolute-position.y + list.visible-height;
                                 cover-demand(id, needed) => { Library.cover-demand(index, id, needed, "list"); }
                                 activated => {
                                     root.focus-index = index;

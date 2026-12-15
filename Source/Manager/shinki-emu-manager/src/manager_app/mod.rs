@@ -25,8 +25,8 @@ use shinki_emu_manager_ui_slint::{
     AppearanceViewModel, ConfigFieldViewModel, ManagerViewModel,
 };
 use shinki_emu_metadata::{
-    BangumiPlayStatus, BangumiPlayUpdate, CompatibilityEntry, CoverAsset, MetadataProviderId,
-    MetadataRecord, MetadataRelease, MetadataSearchQuery, plain_description, unique_exact_match,
+    BangumiPlayStatus, BangumiPlayUpdate, CoverAsset, MetadataProviderId,
+    MetadataRecord, MetadataRelease, plain_description,
 };
 use shinki_emu_translation::{OpenAiApi, SecretResolver, TranslationProfile, TranslationProvider};
 use shinki_emu_render::{self as stage_renderer, FrameMailbox, HostWake, ManagerStageRenderer};

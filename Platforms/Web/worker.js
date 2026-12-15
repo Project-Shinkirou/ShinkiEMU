@@ -1,6 +1,40 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
-let adapter, module
+import { presentation } from './gpu.js'
+let adapter,
+  module,
+  draw,
+  period = 0,
+  lastDraw = -Infinity,
+  startedAt = 0,
+  frames = 0,
+  presented = 0,
+  output,
+  revision = 0
+async function configure(plan) {
+  const ticket = ++revision
+  function failed(reason) {
+    if (stopped || ticket !== revision) return
+    draw?.destroy()
+    draw = null
+    postMessage({ type: 'effect', active: false, error: String(reason) })
+  }
+  try {
+    const next = await presentation(output, plan, failed)
+    if (ticket !== revision || stopped) {
+      next?.destroy()
+      return
+    }
+    draw?.destroy()
+    next?.activate()
+    draw = next
+    period = plan.period
+    lastDraw = -Infinity
+    postMessage({ type: 'effect', active: !!next })
+  } catch (e) {
+    failed(e)
+  }
+}
 async function load(message) {
   const loadModule = async (bytes) => {
     const url = URL.createObjectURL(
@@ -16,7 +50,8 @@ async function load(message) {
   adapter = await loadModule(message.adapter)
   await start(message)
 }
-let capture = false
+let capture = false,
+  menuRequested = false
 const readSurface = () => {
   const copy = new OffscreenCanvas(canvas.width, canvas.height)
   const ctx = copy.getContext('2d')
@@ -53,6 +88,7 @@ const nextFrame = globalThis.requestAnimationFrame
   : (callback) => setTimeout(() => callback(performance.now()), 16)
 
 function report(error) {
+  if (stopped) return
   stopped = true
   engine?.free()
   engine = null
@@ -94,6 +130,44 @@ function frame(now) {
   if (stopped) return
   try {
     engine.step(now)
+    // WebGL may discard the back buffer at the end of this frame.
+    if (menuRequested) {
+      menuRequested = false
+      try {
+        const data = readSurface()
+        postMessage(
+          { type: 'menu', width: canvas.width, height: canvas.height, data },
+          [data.buffer],
+        )
+      } catch (e) {
+        console.warn(String(e))
+      }
+      engine.pause(1)
+    }
+    frames++
+    if (!draw) presented++
+    else if (now - lastDraw >= period - 0.5) {
+      try {
+        if (draw(canvas)) presented++
+      } catch (e) {
+        draw.destroy()
+        draw = null
+        postMessage({ type: 'effect', active: false, error: String(e) })
+      }
+      lastDraw = now
+    }
+    if (!startedAt) startedAt = now
+    if (now - startedAt >= 1000) {
+      postMessage({
+        type: 'performance',
+        width: canvas.width,
+        height: canvas.height,
+        fps: Math.round((frames * 1000) / (now - startedAt)),
+        displayed: Math.round((presented * 1000) / (now - startedAt)),
+      })
+      startedAt = now
+      frames = presented = 0
+    }
     if (capture) {
       capture = false
       postMessage({ type: 'surface', size: engine.snapshot().byteLength })
@@ -121,7 +195,9 @@ async function start(message) {
   if (typeof exports.shinki_emu_query !== 'function')
     throw Error('Missing CoreKit ABI')
   files.push(...message.files)
+  output = message.output
   canvas = message.canvas
+  await configure(message.display)
   canvas.width = message.width
   canvas.height = message.height
   const write = (path, bytes) =>
@@ -129,6 +205,7 @@ async function start(message) {
   const remove = (path) => postMessage({ type: 'persist', path, bytes: null })
   engine = await adapter.open(module, exports.shinki_emu_query, {
     ...message,
+    canvas,
     readAt,
     write,
     remove,
@@ -144,7 +221,7 @@ async function start(message) {
     }
   }
   drainEvents()
-  if(stopped)return
+  if (stopped) return
   postMessage({ type: 'started' })
   nextFrame(frame)
 }
@@ -165,6 +242,12 @@ function resize(message) {
 onmessage = (event) => {
   const message = event.data
   switch (message.type) {
+    case 'display':
+      void configure(message.plan)
+      break
+    case 'menu':
+      menuRequested = true
+      break
     case 'snapshot':
       capture = true
       break
@@ -186,6 +269,7 @@ onmessage = (event) => {
       resize(message)
       break
     case 'pause':
+      menuRequested = false
       guarded(() => engine.pause(message.mask))
       break
     case 'answer':

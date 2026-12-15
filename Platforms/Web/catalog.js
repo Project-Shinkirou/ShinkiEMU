@@ -15,7 +15,7 @@ function check(ok, what) {
   if (!ok) throw Error('Invalid ' + what)
 }
 
-async function fetchBytes(url, expected, signal) {
+export async function fetchBytes(url, expected, signal) {
   const response = await fetch(url, {
     credentials: 'omit',
     redirect: 'error',

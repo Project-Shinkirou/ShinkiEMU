@@ -1,10 +1,16 @@
+#[cfg(not(target_arch = "wasm32"))]
 use image::GenericImageView;
+#[cfg(not(target_arch = "wasm32"))]
 use reqwest::header::CONTENT_TYPE;
+#[cfg(not(target_arch = "wasm32"))]
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::{CoverAsset, MetadataError, MetadataProviderId, MetadataRecord};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::CoverAsset;
+use crate::{MetadataError, MetadataProviderId, MetadataRecord};
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 pub struct CoverPolicy {
     pub max_bytes: usize,
@@ -12,6 +18,7 @@ pub struct CoverPolicy {
     pub max_height: u32,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Default for CoverPolicy {
     fn default() -> Self {
         Self {
@@ -22,12 +29,14 @@ impl Default for CoverPolicy {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 pub struct CoverFetcher {
     client: reqwest::Client,
     policy: CoverPolicy,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl CoverFetcher {
     pub fn new(policy: CoverPolicy) -> Result<Self, MetadataError> {
         let client = shinki_emu_http::client_builder()
@@ -43,15 +52,7 @@ impl CoverFetcher {
         record: &MetadataRecord,
         allow_sensitive: bool,
     ) -> Result<CoverAsset, MetadataError> {
-        let cover = record
-            .cover
-            .as_ref()
-            .ok_or_else(|| MetadataError::NotFound("cover".into()))?;
-        if record.sensitive && !allow_sensitive {
-            return Err(MetadataError::CoverBlocked("sensitive"));
-        }
-        let url = Url::parse(&cover.url).map_err(|_| MetadataError::CoverBlocked("url"))?;
-        validate_cover_url(record.provider, &url)?;
+        let url = cover_url(record, allow_sensitive)?;
         let mut response = self
             .client
             .get(url)
@@ -118,6 +119,19 @@ impl CoverFetcher {
             height,
         })
     }
+}
+
+pub fn cover_url(record: &MetadataRecord, allow_sensitive: bool) -> Result<Url, MetadataError> {
+    let cover = record
+        .cover
+        .as_ref()
+        .ok_or_else(|| MetadataError::NotFound("cover".into()))?;
+    if record.sensitive && !allow_sensitive {
+        return Err(MetadataError::CoverBlocked("sensitive"));
+    }
+    let url = Url::parse(&cover.url).map_err(|_| MetadataError::CoverBlocked("url"))?;
+    validate_cover_url(record.provider, &url)?;
+    Ok(url)
 }
 
 fn validate_cover_url(provider: MetadataProviderId, url: &Url) -> Result<(), MetadataError> {

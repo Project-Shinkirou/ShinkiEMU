@@ -1,5 +1,7 @@
 """Run in a fresh profile against a local preview or an explicitly supplied player URL."""
 
+import base64
+import re
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -13,13 +15,22 @@ with sync_playwright() as pw:
     errors = []
     page.on("dialog", lambda dialog: dialog.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.route("https://project-shinkirou.github.io/data/**", lambda route: route.abort())
+    page.route(
+        "https://project-shinkirou.github.io/data/**", lambda route: route.abort()
+    )
+    page.route(
+        re.compile(r"^https://api\.(nextmoe\.dev|vndb\.org)/"),
+        lambda route: route.fulfill(
+            json={"items": [], "results": []},
+            headers={"Access-Control-Allow-Origin": "*"},
+        ),
+    )
     page.route(
         "**/shinki_emu_manager_web_bg.wasm",
         lambda route: route.fulfill(status=503),
         times=1,
     )
-    page.goto(sys.argv[2] if len(sys.argv)>2 else "http://127.0.0.1:8092/")
+    page.goto(sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8092/")
     page.wait_for_selector("#retry")
     assert page.locator("#retry").text_content() == "重试"
     with page.expect_navigation(wait_until="domcontentloaded"):
@@ -111,12 +122,14 @@ with sync_playwright() as pw:
     page.wait_for_timeout(3500)
     page.mouse.click(40, 120)
     page.wait_for_timeout(1250)
-    page.mouse.click(225, 235)
+    page.mouse.click(225, 294)
     page.wait_for_timeout(1250)
     with page.expect_response("**/*-web.zip", timeout=90000):
         page.mouse.click(1198, 113)
     for _ in range(120):
-        if page.evaluate("async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"):
+        if page.evaluate(
+            "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
+        ):
             break
         page.wait_for_timeout(1000)
     assert page.evaluate(
@@ -181,8 +194,120 @@ with sync_playwright() as pw:
         if((await state('games')).find(g=>g.id===id).settings.silent!==undefined)throw Error('reset')
     }"""
     )
+    # A fresh document must be able to rescan persisted handles without a picker.
+    page.reload()
+    page.wait_for_selector("#splash", state="detached")
+    page.wait_for_function("typeof shinki === 'function'")
+    page.evaluate(
+        """async()=>{
+            const {state}=await import('./storage.js')
+            const roots=await state('roots')
+            if(roots.length!==1)throw Error('duplicate grants')
+            const before=await state("games")
+            const id=before[0].id
+            await shinki('remove',id)
+            await shinki('rescan','')
+            const removed=await state('games')
+            if(removed.length!==3||!removed.find(g=>g.id===id)?.excluded)throw Error('reimported excluded game')
+            await shinki('restore',id)
+            const restored=(await state("games")).find(g=>g.id===id)
+            if(restored.excluded||restored.work.render.width!==960)throw Error('restore lost overrides')
+            await shinki('preference',JSON.stringify(['depth',6]))
+            await shinki('rescan','')
+            if((await state('games')).length!==4)throw Error('scan depth')
+            await shinki('remove-root',roots[0].label)
+            if((await state('roots')).length!==0)throw Error('forgotten root')
+        }"""
+    )
+
+    # Match by title, load both records and embed a non-CORS remote cover.
+    # Use an isolated origin-private fixture. No game title is sent externally.
+    def work_response(route):
+        url = route.request.url
+        item = {
+            "id": "42",
+            "display_name": "Library sample",
+            "refs": [{"source": "vndb", "external_id": "v8"}],
+            "cover": {
+                "url": "https://t.vndb.org/cv/8/fixture.png",
+                "sexual": "safe",
+                "violence": "safe",
+            },
+        }
+        if "nextmoe.dev" in url:
+            data = (
+                {"items": []}
+                if "q=" in url
+                else {"items": [item]} if "refs=" in url else item
+            )
+        elif url.endswith("/release"):
+            data = {
+                "results": [{"id": "r45", "title": "Sample 1", "platforms": ["win"]}]
+            }
+        else:
+            data = {
+                "results": [
+                    {
+                        "id": "v8",
+                        "title": "Library sample",
+                        "description": "Work details",
+                    }
+                ]
+            }
+        route.fulfill(json=data, headers={"Access-Control-Allow-Origin": "*"})
+
+    page.route(re.compile(r"^https://api\.(nextmoe\.dev|vndb\.org)/"), work_response)
+    png = page.evaluate(
+        """()=>{
+        const c=document.createElement("canvas")
+        c.width=90;c.height=120
+        const ctx=c.getContext("2d")
+        ctx.fillStyle="#6b91cd";ctx.fillRect(0,0,90,120)
+        return c.toDataURL().split(",")[1]
+    }"""
+    )
+    page.route(
+        "https://t.vndb.org/cv/8/fixture.png",
+        lambda route: route.fulfill(
+            body=base64.b64decode(png), content_type="image/png"
+        ),
+    )
+    page.mouse.click(42, 60)
+    page.wait_for_timeout(400)
+    game_id = page.evaluate(
+        """async()=>{
+        const {state}=await import('./storage.js')
+        const game=(await state('games'))[0]
+        await shinki('metadata',JSON.stringify([game.id,'search','v8']))
+        const linked=(await state('games'))[0]
+        if(linked.metadata?.vn!=='v8'||!linked.metadata.secondary)throw Error('association failed')
+        await shinki('metadata',JSON.stringify([game.id,'releases','']))
+        await shinki('metadata',JSON.stringify([game.id,'pin','r45']))
+        if((await state('games'))[0].metadata.pinned!=='r45')throw Error('release pin')
+        return game.id
+    }"""
+    )
+    page.wait_for_function(
+        "id=>Array.from(document.querySelectorAll('#posters img')).some(img=>img.dataset.gameId===id && img.naturalWidth===90)",
+        arg=game_id,
+        timeout=12000,
+    )
+    page.evaluate(
+        """async id=>{
+        const {state}=await import('./storage.js')
+        await shinki('metadata',JSON.stringify([id,'unlink','']))
+        const game=(await state('games')).find(g=>g.id===id)
+        if(!game.metadata.attempted||game.metadata.vn)throw Error('unexpected relink')
+    }""",
+        game_id,
+    )
+    page.wait_for_function(
+        "id=>Array.from(document.querySelectorAll('#posters img')).every(img=>img.dataset.gameId!==id)",
+        arg=game_id,
+        timeout=10000,
+    )
     assert not errors, errors
     print(
-        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen, uninstall, library imports, settings, gamepad, render and history passed"
+        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen, uninstall, library imports, settings, gamepad, rendering, history, persistent directories, metadata, covers and releases passed"
     )
     browser.close()

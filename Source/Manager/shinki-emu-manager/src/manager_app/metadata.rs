@@ -13,15 +13,7 @@ impl ShinkiEmuManagerController {
     /// Resolve the active primary metadata provider. In `"auto"` mode, Chinese
     /// UI users default to NextMoe while non-Chinese users default to VNDB.
     pub(super) fn effective_primary_metadata_provider(&self) -> MetadataProviderId {
-        match self.primary_metadata_provider.as_str() {
-            "nextmoe" => MetadataProviderId::Nextmoe,
-            "vndb" => MetadataProviderId::Vndb,
-            _ => match shinki_emu_manager_ui_slint::i18n::current() {
-                shinki_emu_manager_ui_slint::i18n::Locale::ZhCn => MetadataProviderId::Nextmoe,
-                shinki_emu_manager_ui_slint::i18n::Locale::En
-                | shinki_emu_manager_ui_slint::i18n::Locale::Ja => MetadataProviderId::Vndb,
-            },
-        }
+        shinki_emu_manager_domain::works::primary(&self.primary_metadata_provider)
     }
 
     pub(super) fn bangumi_token(&mut self) -> Result<Option<String>, String> {
@@ -257,18 +249,9 @@ impl ShinkiEmuManagerController {
         }
 
         let previous = self.library.external_identities(game_id).map_err(|error| error.to_string())?;
-        let old_vndb = Self::vndb_id(&previous);
-        let different_work = old_vndb.is_some_and(|id| id != work.vndb.remote_id);
-        if !different_work && previous.iter().any(|old| {
-            let incoming = records.iter().find(|(new, _)| new.provider == old.provider);
-            match incoming {
-                Some((new, _)) => new.remote_id != old.remote_id,
-                None => old_vndb.is_none(),
-            }
-        }) {
-            return Err("SHINKI_EMU_METADATA_ASSOCIATION_CONFLICT".into());
-        }
-        let reset_release = different_work || previous.is_empty();
+        let existing=previous.iter().map(|r|(r.provider.as_str(),r.remote_id.as_str())).collect::<Vec<_>>();
+        let incoming=records.iter().map(|(r,_)|(r.provider.as_str(),r.remote_id.as_str())).collect::<Vec<_>>();
+        let (different_work,reset_release)=shinki_emu_manager_domain::works::association(&existing,&incoming,&work.vndb.remote_id)?;
         self.library.save_work_association(game_id, &records, different_work, reset_release)
             .map_err(|error| error.to_string())?;
         if reset_release {

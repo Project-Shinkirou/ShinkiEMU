@@ -225,18 +225,10 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     };
     let w = wiring.clone();
     let menu = wiring.clone();
-    window.global::<Session>().on_menu_changed(move || {
-        // Slint may notify while applying a model. Read the latest state outside that borrow.
-        let menu = menu.clone();
-        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-            let Some(window) = menu.window.upgrade() else { return };
-            let session = window.global::<Session>();
-            let open = session.get_active() && session.get_menu_open();
-            let result = menu.controller.borrow_mut().set_menu_suspended(open);
-            if let Err(error) = result {
-                report_input_error(&window, &error);
-            }
-        });
+    shinki_emu_manager_domain::commands::bind_menu(&window,move |open|{
+        let Some(window)=menu.window.upgrade() else{return};
+        let result=menu.controller.borrow_mut().set_menu_suspended(open);
+        if let Err(error)=result{report_input_error(&window,&error)}
     });
     let retry_schedule = runtime_schedule.clone();
     window.global::<Dialogs>().on_retry(move || {
@@ -273,7 +265,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     let launch_timer = Rc::new(slint::Timer::default());
     #[cfg(target_os = "android")]
     let viewport_timer = launch_timer.clone();
-    window.global::<Library>().on_launch(move |game_id| {
+    shinki_emu_manager_domain::commands::bind_launch(&window,move |game_id| {
         tracing::info!(event = "shinki.emu.manager.launch.requested");
         let Some(window) = w.window.upgrade() else {
             return;
@@ -291,7 +283,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     });
     let w = wiring.clone();
     let leave_schedule = runtime_schedule.clone();
-    window.global::<Session>().on_leave(move || {
+    shinki_emu_manager_domain::commands::bind_leave(&window,move ||{
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -325,9 +317,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
         }
     });
     let w = wiring.clone();
-    window
-        .global::<Session>()
-        .on_set_fullscreen(move |fullscreen| {
+    shinki_emu_manager_domain::commands::bind_fullscreen(&window, move |fullscreen| {
             if let Some(window) = w.window.upgrade()
                 && let Err(error) = window_commands::set_game_fullscreen(&window, fullscreen)
             {

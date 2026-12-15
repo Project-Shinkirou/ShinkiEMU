@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 ui = { package = "shinki-emu-manager-ui-slint", path = "../../Source/Manager/shinki-emu-manager-ui-slint" }
 slint = { workspace = true, features = ["std","compat-1-2","backend-winit","renderer-femtovg"] }
 wasm-bindgen = "0.2.130"
+js-sys = "0.3.107"
 serde_json.workspace = true
 shinki-emu-manager-domain = { path = "../../Source/Manager/shinki-emu-manager-domain" }
 shinki-emu-metadata = { path = "../../Source/Providers/shinki-emu-metadata" }

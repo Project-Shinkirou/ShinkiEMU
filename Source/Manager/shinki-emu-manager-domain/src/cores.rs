@@ -194,3 +194,174 @@ pub fn identify_archive(
     }
     Err(tr!("请从已启用的软件源选择与目录校验值一致的 Web 核心包。").into())
 }
+
+use shinki_emu_manager_ui_slint::{ChoiceViewModel, CoreBatchViewModel};
+use std::collections::BTreeMap;
+pub fn core_engine_choices() -> Vec<ChoiceViewModel> {
+    let mut engines: Vec<_> = engine_families::entries()
+        .iter()
+        .map(|&(id, label)| ChoiceViewModel {
+            id: id.into(),
+            label: label.into(),
+        })
+        .collect();
+    engines.sort_unstable_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+    engines
+}
+
+/// One 全部更新 run: every member ends succeeded, failed or cancelled.
+#[derive(Debug, Default)]
+pub struct CoreBatch {
+    pub members: BTreeMap<String, BatchMember>,
+    pub succeeded: BTreeSet<String>,
+    pub failed: BTreeSet<String>,
+    pub cancelled: BTreeSet<String>,
+    /// The end-of-run snackbar was shown.
+    pub summarized: bool,
+}
+
+#[derive(Debug)]
+pub struct BatchMember {
+    pub source: String,
+    pub size: u64,
+}
+
+impl CoreBatch {
+    pub fn is_done(&self, plugin_id: &str) -> bool {
+        self.succeeded.contains(plugin_id)
+            || self.failed.contains(plugin_id)
+            || self.cancelled.contains(plugin_id)
+    }
+
+    pub fn finished(&self) -> bool {
+        self.members.keys().all(|id| self.is_done(id))
+    }
+
+    /// A failed or cancelled member retried on its own leaves the run.
+    pub fn forget(&mut self, plugin_id: &str) {
+        if self.failed.remove(plugin_id) || self.cancelled.remove(plugin_id) {
+            self.members.remove(plugin_id);
+        }
+    }
+}
+
+impl CoreBatch {
+    pub fn view(&self, progress: impl Fn(&str, &BatchMember) -> f64) -> CoreBatchViewModel {
+        let batch = self;
+        let count = |set: &BTreeSet<String>| i32::try_from(set.len()).unwrap_or(i32::MAX);
+        let done: f64 = batch
+            .members
+            .iter()
+            .map(|(id, member)| {
+                if batch.is_done(id) {
+                    return 1.0;
+                }
+                progress(id, member)
+            })
+            .sum();
+        CoreBatchViewModel {
+            state: if batch.finished() {
+                "finished"
+            } else {
+                "running"
+            }
+            .into(),
+            total: i32::try_from(batch.members.len()).unwrap_or(i32::MAX),
+            succeeded: count(&batch.succeeded),
+            failed: count(&batch.failed),
+            cancelled: count(&batch.cancelled),
+            progress: if batch.members.is_empty() {
+                0.0
+            } else {
+                (done / batch.members.len() as f64).clamp(0.0, 1.0) as f32
+            },
+        }
+    }
+    pub fn new(targets: Vec<(String, String)>) -> Self {
+        let members = targets
+            .into_iter()
+            .map(|(id, source)| (id, BatchMember { source, size: 0 }))
+            .collect();
+        Self {
+            members,
+            ..Default::default()
+        }
+    }
+    pub fn retry(&self) -> Vec<(String, String)> {
+        self.failed
+            .iter()
+            .map(|id| (id.clone(), self.members[id].source.clone()))
+            .collect()
+    }
+    pub fn record(&mut self, id: &str, status: &str) {
+        if self.is_done(id) || !self.members.contains_key(id) {
+            return;
+        }
+        let target = match status {
+            "success" => &mut self.succeeded,
+            "cancel" => &mut self.cancelled,
+            _ => &mut self.failed,
+        };
+        target.insert(id.to_owned());
+    }
+}
+
+pub fn requires_confirmation(same_source: bool, local: bool, same_content: bool) -> bool {
+    !same_source || (local && !same_content)
+}
+pub fn release_card(
+    entry: &RuntimeRelease,
+    installed: bool,
+    replacement: bool,
+    download: shinki_emu_manager_ui_slint::CoreDownloadViewModel,
+) -> CoreViewModel {
+    let mut card = CoreViewModel {
+        id: entry.plugin_id.clone(),
+        version: super::core_card_version(&entry.version, entry.identity.as_ref()),
+        state: if installed { "installed" } else { "available" }.into(),
+        replace_action: replacement,
+        download,
+        ..Default::default()
+    };
+    apply_runtime(&mut card, &entry.runtime);
+    apply_upstream(&mut card, entry.identity.as_ref());
+    if installed {
+        for implementation in &entry.runtime.implementations {
+            add_implementation(
+                &mut card,
+                &implementation.plugin_id,
+                &implementation.family_id,
+            )
+        }
+    }
+    card
+}
+pub fn add_implementation(card: &mut CoreViewModel, logical: &str, id: &str) {
+    if let Some(family) = engine_families::label(id) {
+        card.implementations.push(ChoiceViewModel {
+            id: logical.into(),
+            label: format!("{family} · {logical}"),
+        })
+    }
+}
+fn core_state_rank(state: &str) -> u8 {
+    match state {
+        "failed" | "unavailable" => 0,
+        "pending-install" | "pending-update" | "pending-removal" => 1,
+        "loading" => 2,
+        "loaded" => 3,
+        "installed" => 4,
+        _ => 5,
+    }
+}
+
+pub fn sort_cards(items: &mut [CoreViewModel]) {
+    items.sort_unstable_by(|a, b| {
+        core_state_rank(&a.state)
+            .cmp(&core_state_rank(&b.state))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.stem.cmp(&b.stem))
+            .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.origin_id.cmp(&b.origin_id))
+    });
+}

@@ -184,3 +184,14 @@ pub fn render_view(
         error: String::new(),
     }
 }
+
+/// Game override, then core preference, then adaptive sizing.
+pub fn effective(
+    game: Option<RenderPreference>,
+    default: impl FnOnce() -> Result<Option<RenderPreference>, String>,
+) -> Result<RenderPreference, String> {
+    match game {
+        Some(pref) => Ok(pref),
+        None => Ok(default()?.unwrap_or(RenderPreference::Adaptive)),
+    }
+}

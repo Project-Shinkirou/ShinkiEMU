@@ -188,22 +188,23 @@ impl ScanSource for BrowserSource {
 }
 
 #[wasm_bindgen]
-pub async fn scan_library(known: &str) -> Result<String, JsValue> {
+pub async fn scan_library(known: &str, depth: usize, excluded: &str) -> Result<String, JsValue> {
     let locations: Vec<(PathBuf, String)> =
         serde_json::from_str(known).map_err(|e| e.to_string())?;
     let mut known = BTreeMap::<PathBuf, Vec<String>>::new();
     for (path, id) in locations {
         known.entry(path).or_default().push(id);
     }
+    let excluded = serde_json::from_str(excluded).map_err(|e| e.to_string())?;
     let mut source = BrowserSource::default();
     let report = scan::scan_directories(
         &mut source,
         Traversal {
             kind: ScanKind::Import,
-            max_depth: scan::DEFAULT_SCAN_DEPTH,
+            max_depth: depth.min(shinki_emu_manager_domain::MAX_CONFIGURED_SCAN_DEPTH),
             roots: [PathBuf::new()].into(),
             known,
-            excluded: &Default::default(),
+            excluded: &excluded,
             selected: None,
         },
         Default::default(),

@@ -14,3 +14,6 @@ serde.workspace = true
 semver.workspace = true
 url.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
+
+[dev-dependencies]
+pollster.workspace = true

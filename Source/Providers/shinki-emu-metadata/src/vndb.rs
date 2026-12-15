@@ -1,33 +1,20 @@
 use std::sync::Arc;
 
-use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     sync::{Mutex, MutexGuard},
     time::Instant,
 };
-use vn::{
-    Vndb,
-    http::Endpoint,
-    model::{
-        Response,
-        visual_novel::{VisualNovelDeveloper, VisualNovelImage, VisualNovelTag},
-    },
-};
+use vn::{Vndb, http::Endpoint, model::Response};
 
 use crate::{
-    CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle, MetadataError, MetadataLicenseManifest,
+    CoverAsset, CoverFetcher, CoverPolicy, MetadataError, MetadataLicenseManifest,
     MetadataProvider, MetadataProviderId, MetadataRecord, MetadataRelease, MetadataSearchQuery,
-    RemoteCover,
 };
 
-const SHINKI_EMU_USER_AGENT: &str =
-    "ShinkiEMU (https://github.com/Project-Shinkirou/ShinkiEMU)";
-const WORK_FIELDS: &str = concat!(
-    "title,description,alttitle,aliases,titles.lang,titles.title,titles.latin,",
-    "titles.official,titles.main,released,platforms,developers.name,developers.original,",
-    "tags.name,image.url,image.thumbnail,image.dims,image.thumbnail_dims,image.sexual,image.violence",
-);
+const SHINKI_EMU_USER_AGENT: &str = "ShinkiEMU (https://github.com/Project-Shinkirou/ShinkiEMU)";
+pub use crate::kana::plain_description;
+use crate::kana::{KanaWork, convert_record, release_filter, work_query};
 
 #[derive(Debug, Clone)]
 pub struct VndbProviderConfig {
@@ -95,10 +82,7 @@ impl VndbProvider {
         filter: Value,
         limit: Option<u8>,
     ) -> Result<Vec<MetadataRecord>, MetadataError> {
-        let mut body = json!({"filters": filter, "fields": WORK_FIELDS});
-        if let Some(limit) = limit {
-            body["results"] = json!(limit);
-        }
+        let body = work_query(filter, limit);
         let mut next_request = self.wait_for_request().await;
         let response = self
             .work_client
@@ -228,202 +212,6 @@ fn convert_release(value: vn::model::release::Release) -> MetadataRelease {
         title: value.title.or(value.alttitle),
         released: value.released,
         platforms: value.platforms.unwrap_or_default(),
-    }
-}
-
-// vn's VisualNovelTitle normalizes zh-Hans and zh-Hant to the same enum.
-// Decode the queried work fields directly to retain the provider's exact tags.
-#[derive(Deserialize)]
-struct KanaWork {
-    id: vn::VisualNovelId,
-    title: Option<String>,
-    description: Option<String>,
-    alttitle: Option<String>,
-    aliases: Option<Vec<String>>,
-    titles: Option<Vec<KanaTitle>>,
-    released: Option<String>,
-    platforms: Option<Vec<String>>,
-    developers: Option<Vec<VisualNovelDeveloper>>,
-    tags: Option<Vec<VisualNovelTag>>,
-    image: Option<VisualNovelImage>,
-}
-
-#[derive(Deserialize)]
-struct KanaTitle {
-    lang: Option<String>,
-    title: Option<String>,
-    latin: Option<String>,
-    main: Option<bool>,
-    official: Option<bool>,
-}
-
-fn convert_record(value: KanaWork) -> MetadataRecord {
-    let mut alternate_titles = value.aliases.unwrap_or_default();
-    if let Some(title) = value.alttitle {
-        alternate_titles.push(title);
-    }
-    let mut localized_titles = Vec::new();
-    if let Some(titles) = value.titles {
-        for title in titles {
-            if let Some(text) = title.title {
-                if let Some(language) = title.lang.filter(|lang| !lang.is_empty())
-                    && !text.trim().is_empty()
-                {
-                    localized_titles.push(LocalizedTitle {
-                        language,
-                        title: text.clone(),
-                        official: title.official.unwrap_or(false),
-                        main: title.main.unwrap_or(false),
-                    });
-                }
-                alternate_titles.push(text);
-            }
-            if let Some(latin) = title.latin {
-                alternate_titles.push(latin);
-            }
-        }
-    }
-    alternate_titles.sort();
-    alternate_titles.dedup();
-    let developers = value
-        .developers
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|developer| developer.producer.name.or(developer.producer.original))
-        .collect();
-    let mut tags = value
-        .tags
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|tag| tag.tag.name)
-        .collect::<Vec<_>>();
-    tags.sort();
-    tags.dedup();
-    let cover = value.image.map(|image| RemoteCover {
-        url: image.thumbnail.or(image.url).unwrap_or_default(),
-        width: image.thumbnail_dims.or(image.dims).map(|dims| dims[0]),
-        height: image.thumbnail_dims.or(image.dims).map(|dims| dims[1]),
-        sexual: image.sexual,
-        violence: image.violence,
-    });
-    let sensitive = cover.as_ref().is_some_and(|cover| {
-        cover.sexual.unwrap_or(2.0) > 0.0 || cover.violence.unwrap_or(2.0) > 0.0
-    });
-    MetadataRecord {
-        provider: MetadataProviderId::Vndb,
-        remote_id: value.id.to_string(),
-        title: value.title.unwrap_or_default(),
-        localized_titles,
-        description: value.description.map(|text| plain_description(&text)),
-        alternate_titles,
-        tags,
-        developers,
-        release_date: value.released,
-        platforms: value.platforms.unwrap_or_default(),
-        engine: None,
-        cover: cover.filter(|cover| !cover.url.is_empty()),
-        sensitive,
-    }
-}
-
-/// Kana `/release` filter selecting every release of one visual novel. The
-/// filter is named `vn`; `vns` is only a response field and is rejected.
-fn release_filter(vn_id: &str) -> serde_json::Value {
-    serde_json::json!(["vn", "=", ["id", "=", vn_id]])
-}
-
-const DESCRIPTION_TAGS: [&str; 7] = ["b", "i", "u", "s", "quote", "raw", "code"];
-
-enum DescriptionTag {
-    Keep,
-    SpoilerOpen,
-    SpoilerClose,
-}
-
-/// Parse one recognised VNDB formatting tag at the start of `text`, returning
-/// its kind and byte length. Unknown bracket text is not a tag.
-fn description_tag(text: &str) -> Option<(DescriptionTag, usize)> {
-    let end = text.find(']')?;
-    let inner = &text[1..end];
-    let (closing, inner) = match inner.strip_prefix('/') {
-        Some(name) => (true, name),
-        None => (false, inner),
-    };
-    let (name, argument) = match inner.split_once('=') {
-        Some((name, argument)) => (name, Some(argument)),
-        None => (inner, None),
-    };
-    let named = |tag: &str| name.eq_ignore_ascii_case(tag);
-    let kind = if named("url") && (!closing || argument.is_none()) {
-        DescriptionTag::Keep
-    } else if argument.is_some() {
-        return None;
-    } else if named("spoiler") {
-        if closing {
-            DescriptionTag::SpoilerClose
-        } else {
-            DescriptionTag::SpoilerOpen
-        }
-    } else if DESCRIPTION_TAGS.iter().any(|tag| named(tag)) {
-        DescriptionTag::Keep
-    } else {
-        return None;
-    };
-    Some((kind, end + 1))
-}
-
-fn strip_description_tags(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    let mut spoiler_depth = 0usize;
-    while let Some(start) = rest.find('[') {
-        if spoiler_depth == 0 {
-            output.push_str(&rest[..start]);
-        }
-        rest = &rest[start..];
-        let Some((kind, length)) = description_tag(rest) else {
-            if spoiler_depth == 0 {
-                output.push('[');
-            }
-            rest = &rest[1..];
-            continue;
-        };
-        rest = &rest[length..];
-        match kind {
-            DescriptionTag::Keep => {}
-            DescriptionTag::SpoilerOpen => spoiler_depth += 1,
-            DescriptionTag::SpoilerClose => {
-                if spoiler_depth == 1 && (output.is_empty() || output.ends_with('\n')) {
-                    rest = rest.strip_prefix('\n').unwrap_or(rest);
-                }
-                spoiler_depth = spoiler_depth.saturating_sub(1);
-            }
-        }
-    }
-    if spoiler_depth == 0 {
-        output.push_str(rest);
-    }
-    output
-}
-
-/// Convert VNDB description formatting to plain text: formatting tags and
-/// `[url=…]` wrappers keep their content, spoilers (including an unclosed
-/// one) are removed, line breaks are kept and blank-line runs collapse to one.
-pub fn plain_description(text: &str) -> String {
-    let mut current = text.replace("\r\n", "\n");
-    loop {
-        let stripped = strip_description_tags(&current);
-        let mut lines = Vec::new();
-        for line in stripped.lines().map(str::trim_end) {
-            if !(line.is_empty() && lines.last().is_some_and(|last: &&str| last.is_empty())) {
-                lines.push(line);
-            }
-        }
-        let next = lines.join("\n").trim().to_owned();
-        if next == current {
-            return next;
-        }
-        current = next;
     }
 }
 

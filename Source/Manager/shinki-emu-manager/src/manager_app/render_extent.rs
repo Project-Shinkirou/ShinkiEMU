@@ -24,12 +24,7 @@ impl ShinkiEmuManagerController {
         plugin_id: &str,
         settings: &GameSettings,
     ) -> Result<RenderPreference, String> {
-        match settings.render {
-            Some(pref) => Ok(pref),
-            None => Ok(self
-                .emulator_render_default(plugin_id)?
-                .unwrap_or(RenderPreference::Adaptive)),
-        }
+        shinki_emu_manager_domain::render::effective(settings.render,||self.emulator_render_default(plugin_id))
     }
 
     pub(super) fn set_render_preference(
