@@ -13,7 +13,22 @@ with sync_playwright() as pw:
     page.on("dialog", lambda dialog: dialog.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("https://project-shinkirou.github.io/**", lambda route: route.abort())
+    page.route(
+        "**/shinki_emu_manager_web_bg.wasm",
+        lambda route: route.fulfill(status=503),
+        times=1,
+    )
     page.goto("http://127.0.0.1:8092/")
+    page.wait_for_selector("#retry")
+    assert page.locator("#retry").text_content() == "重试"
+    page.click("#retry")
+    page.wait_for_selector("#splash", state="detached")
+    assert (
+        page.evaluate(
+            "performance.getEntriesByType('resource').filter(e=>e.name.endsWith('.wasm')).length"
+        )
+        == 1
+    )
     page.wait_for_function("document.querySelector('#status').textContent === ''")
     page.evaluate(
         """async () => {

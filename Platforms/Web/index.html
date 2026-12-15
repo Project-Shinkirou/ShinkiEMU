@@ -2,9 +2,10 @@
 <html lang="zh-CN">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <link rel="icon" href="data:," />
+  <link rel="icon" href="shinkiemu-icon.svg" />
   <title>ShinkiEMU Web</title>
   <link rel="stylesheet" href="style.css" />
+  <style>/* splash */</style>
   <style>
     #canvas {
       display: block;
@@ -55,6 +56,18 @@
       display: none;
     }
   </style>
+  <div id="splash" aria-labelledby="brand-title" role="region">
+    <div class="vista" aria-hidden="true"><!-- mirage --></div>
+    <main>
+      <img class="crest" src="shinkiemu-mark.svg" width="128" height="128" alt="">
+      <h1 id="brand-title">Shinki<span>EMU</span></h1>
+      <div class="meter" role="progressbar" aria-labelledby="phase" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <div class="readout"><span id="phase" role="status">Loading…</span><span id="amount"></span></div>
+      <button id="retry" hidden>Retry</button>
+      <noscript>JavaScript is required to run ShinkiEMU.</noscript>
+    </main>
+    <a class="project" href="https://project-shinkirou.github.io/"><img src="shinkirou-mark.svg" width="30" height="30" alt="">Project-Shinkirou</a>
+  </div>
   <canvas id="canvas" tabindex="0"></canvas>
   <div id="stage" hidden>
     <canvas id="screen" tabindex="0"></canvas>
@@ -62,7 +75,7 @@
       <button id="full">⛶</button> <button id="exit">退出 / Exit</button>
     </div>
   </div>
-  <output id="status">ShinkiEMU · Loading…</output>
+  <output id="status" hidden>Loading…</output>
   <input type="file" webkitdirectory multiple hidden id="folder" />
   <dialog id="options">
     <form method="dialog">
@@ -92,5 +105,5 @@
     · <a href="LICENSE-GPL-3.0" target="_blank" rel="noopener">GPL-3.0</a> ·
     <a id="help" href="#help">?</a>
   </footer>
-  <script type="module" src="manager.js"></script>
+  <script type="module" src="startup.js"></script>
 </html>

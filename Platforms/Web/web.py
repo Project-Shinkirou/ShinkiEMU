@@ -128,15 +128,54 @@ def write_feed(out, entries):
     (feed / "index.json").write_text(json.dumps(index))
 
 
+def stage_shell(out):
+    """Reuse the same browser shell for local builds and cached portal artifacts."""
+    for name in ("shinkiemu-icon.svg", "shinkiemu-mark.svg", "shinkirou-mark.svg"):
+        shutil.copy(ROOT / "Assets/Branding" / name, out)
+    for name in [
+        "index.html",
+        "startup.js",
+        "manager.js",
+        "storage.js",
+        "catalog.js",
+        "probe.js",
+        "worker.js",
+        "player.js",
+        "audio-worklet.js",
+        "style.css",
+    ]:
+        shutil.copy(HERE / name, out)
+    html = out / "index.html"
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    html.write_text(
+        html.read_text("utf8")
+        .replace("<!-- mirage -->", (HERE / "mirage.html").read_text("utf8"))
+        .replace("/* splash */", (HERE / "splash.css").read_text("utf8"))
+        .replace(
+            'src="startup.js"',
+            'src="startup.js" data-bytes="'
+            + str((out / "pkg/shinki_emu_manager_web_bg.wasm").stat().st_size)
+            + '"',
+        )
+        .replace("tree/codex/experimental-wasm/", f"tree/{commit}/"),
+        "utf8",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["build", "serve"])
+    parser.add_argument("command", choices=["build", "serve", "shell"])
     parser.add_argument("--producer", type=Path, action="append", default=[])
     parser.add_argument("--base-url", default="http://127.0.0.1:8092")
     parser.add_argument("--port", type=int, default=8092)
     args = parser.parse_args()
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     out = target / "web"
+    if args.command == "shell":
+        stage_shell(out)
+        return
     if args.command == "serve":
         subprocess.run(
             [
@@ -164,18 +203,6 @@ def main():
                 package_core(repo, descriptor, Path(tmp), out, args.base_url)
             )
     write_feed(out, entries)
-    for name in [
-        "index.html",
-        "manager.js",
-        "storage.js",
-        "catalog.js",
-        "probe.js",
-        "worker.js",
-        "player.js",
-        "audio-worklet.js",
-        "style.css",
-    ]:
-        shutil.copy(HERE / name, out)
     shutil.copy(ROOT / "LICENSE-GPL-3.0", out)
     for name in [
         "NotoSansJP-Variable.ttf",
@@ -185,16 +212,7 @@ def main():
     ]:
         shutil.copy(ROOT / "Assets/Fonts" / name, out)
     build(ROOT, "shinki-emu-manager-web", target / "web-slint", out / "pkg")
-    html = out / "index.html"
-    commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
-    html.write_text(
-        html.read_text("utf8").replace(
-            "tree/codex/experimental-wasm/", f"tree/{commit}/"
-        ),
-        "utf8",
-    )
+    stage_shell(out)
     print(out)
 
 

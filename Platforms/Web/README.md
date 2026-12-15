@@ -30,6 +30,10 @@ The Worker resolves `shinki_emu_query` from the downloaded WASM instance and pas
 
 The hot path presents directly to OffscreenCanvas. CPU snapshots request a real lease through `CoreApi.frame` and release it via `CpuFrame`. Browser audio, dialogs, renderer attachment and File objects still need the producer's browser bindings. The BGI-specific adapter delegates engine behavior to the unmodified ethornell-web library.
 
+## Startup screen
+
+The splash uses the official marks and a snapshot of the portal's MirageScene. The stream reports decoded WASM bytes against the exact size of the built module. After the download, the shell waits for initialization, library restoration and the first paint. To refresh just the HTML, browser scripts and branding over an existing build, run `python Platforms/Web/web.py shell` with the original `CARGO_TARGET_DIR`.
+
 ## Verification
 
 With the preview running and Python Playwright available, run `python Platforms/Web/smoke.py chrome` and `python Platforms/Web/smoke.py msedge`. Each test calls the exported query with ABI versions 3 and 4, verifies the table and unsupported-version response, and uses a fresh context and browser-private scratch storage. For game testing use disposable copies, verify rendered frames, save and reopen, and compare against the native game separately.

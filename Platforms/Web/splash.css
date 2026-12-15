@@ -1,0 +1,290 @@
+/* Project-Shinkirou portal palette and MirageScene. */
+#splash {
+  --top: #070d20;
+  --mid: #132746;
+  --low: #1c3a60;
+  --glow: #41dff677;
+  --water: #153456;
+  --deep: #0b162c;
+  --horizon: #27b5ca;
+  --far: #192540;
+  --land: #070e1e;
+  --window: #ffce60;
+  --reflection: 0.45;
+  --ink: #edf4ff;
+  --muted: #c7d9f2;
+  --azure: #7dd3fc;
+  --track: #94c8ff33;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  background: linear-gradient(var(--top), var(--mid) 64%, var(--low));
+  color: var(--ink);
+  font:
+    15px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  transition: opacity 0.32s;
+}
+#splash[data-light] {
+  --top: #b8d5f5;
+  --mid: #e3edff;
+  --low: #fae4d1;
+  --glow: #ffba7fb3;
+  --water: #b9d3ea;
+  --deep: #e9f2ff;
+  --horizon: #efaf89;
+  --far: #adbfd7;
+  --land: #597299;
+  --window: #ffe0a8;
+  --reflection: 0.32;
+  --ink: #0f244d;
+  --muted: #344e72;
+  --azure: #0369a1;
+  --track: #365c8c30;
+}
+#splash[data-light] .stars {
+  display: none;
+}
+#splash .vista {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mirage-sky,
+.mirage-horizon {
+  position: absolute;
+  width: 100%;
+  left: 0;
+}
+.mirage-sky {
+  height: 100%;
+  top: 0;
+}
+.mirage-horizon {
+  height: min(39vw, 53vh);
+  bottom: 0;
+}
+.star {
+  fill: #e7f3ff;
+  opacity: 0.7;
+}
+#splash .vista::after {
+  content: '';
+  position: absolute;
+  left: 81%;
+  top: 18%;
+  transform: translate(-50%, -50%);
+  width: clamp(28px, 5.1vmin, 46px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff6db;
+  box-shadow:
+    0 0 36px 16px #ffebc02b,
+    0 0 70px 32px #ffebc012;
+}
+#splash[data-light] .vista::after {
+  box-shadow: 0 0 44px 23px #ffe6ab66;
+}
+.haze-stop {
+  stop-color: var(--low);
+}
+.glow-stop {
+  stop-color: var(--glow);
+}
+.water-top {
+  stop-color: var(--water);
+}
+.water-bottom {
+  stop-color: var(--deep);
+}
+.far {
+  fill: var(--far);
+}
+.silhouette {
+  fill: var(--land);
+}
+.windows {
+  fill: var(--window);
+  opacity: 0.9;
+}
+.reflection {
+  opacity: var(--reflection);
+  transform-box: view-box;
+  transform-origin: 960px 360px;
+}
+.horizon-line {
+  fill: var(--horizon);
+  opacity: 0.85;
+}
+.streak {
+  fill: #94e8ff;
+  opacity: 0.6;
+}
+#splash main {
+  position: absolute;
+  left: 50%;
+  top: 39%;
+  transform: translate(-50%, -50%);
+  width: min(340px, 78vw);
+  text-align: center;
+}
+#splash .crest {
+  display: block;
+  margin: 0 auto;
+  width: clamp(92px, 16vh, 146px);
+  height: auto;
+  filter: drop-shadow(0 6px 24px #38bdf82b);
+}
+#splash h1 {
+  color: var(--ink);
+  font:
+    750 clamp(38px, 6vw, 58px)/1.1 'Segoe UI',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.052em;
+  margin: 0;
+}
+#splash h1 span {
+  color: var(--azure);
+}
+#splash .meter {
+  margin: clamp(24px, 5vh, 46px) 0 12px;
+  height: 4px;
+  background: var(--track);
+  border-radius: 8px;
+  overflow: hidden;
+}
+#splash .meter div {
+  height: 100%;
+  width: var(--fill, 0%);
+  border-radius: 8px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8 85%, #f6b756);
+}
+#splash .readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+}
+#amount {
+  color: var(--azure);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#splash .project {
+  position: absolute;
+  bottom: clamp(12px, 4vh, 37px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#splash .project:hover {
+  color: var(--ink);
+}
+#splash #retry {
+  margin-top: 16px;
+  background: var(--ink);
+  color: var(--deep);
+  border: 0;
+  border-radius: 24px;
+  padding: 9px 25px;
+  font: inherit;
+}
+#splash.failed .readout {
+  text-align: center;
+  display: block;
+  margin-top: 20px;
+}
+#splash.failed .meter {
+  display: none;
+}
+#splash.ready {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-aspect-ratio: 6/5) {
+  .mirage-horizon {
+    width: 110vh;
+    height: 40vh;
+    left: calc(50% - 64vh);
+  }
+  .mirage-sky {
+    width: 135vh;
+    left: calc(80% - 110vh);
+  }
+  #splash main {
+    top: 41%;
+  }
+}
+@media (max-height: 500px) {
+  #splash main {
+    top: 35%;
+    width: min(265px, 70vw);
+  }
+  #splash .crest {
+    width: 17vh;
+  }
+  #splash h1 {
+    font-size: min(9vh, 36px);
+  }
+  #splash .meter {
+    margin: 14px 0 6px;
+  }
+  #splash .project {
+    bottom: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .twinkle {
+    animation: twinkle 4s infinite alternate;
+  }
+  .streak {
+    animation: ripple 6s ease-in-out infinite alternate;
+  }
+  #splash .meter:not([aria-valuenow]) div {
+    width: 36%;
+    animation: drift 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes twinkle {
+    to {
+      opacity: 0.14;
+    }
+  }
+  @keyframes ripple {
+    to {
+      transform: translateX(18px);
+      opacity: 0.18;
+    }
+  }
+  @keyframes drift {
+    from {
+      transform: translateX(-30%);
+    }
+    to {
+      transform: translateX(210%);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #splash {
+    transition: none;
+  }
+  #splash .meter:not([aria-valuenow]) div {
+    width: 100%;
+    opacity: 0.55;
+  }
+}
