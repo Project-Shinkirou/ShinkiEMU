@@ -383,8 +383,7 @@ pub async fn scan_directories<P>(
                     continue;
                 };
                 report.skipped_io += directory.skipped_io;
-                saw_file |=
-                    directory.has_files && selected.as_ref().is_some_and(|root| root.path == path);
+                saw_file |= selected.is_some() && directory.has_files;
                 let mut children = directory.children;
                 children.retain(|child| !skip_path(child));
                 if depth >= request.max_depth && !children.is_empty() {

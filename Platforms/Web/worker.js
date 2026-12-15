@@ -81,6 +81,7 @@ function drainEvents() {
       engine?.free()
       engine = null
       postMessage({ type: 'closed' })
+      return
     } else if (kind === 4) {
       postMessage({ type: 'title', text })
     } else {
