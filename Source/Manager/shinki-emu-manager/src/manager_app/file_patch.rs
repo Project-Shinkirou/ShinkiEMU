@@ -1,5 +1,5 @@
 use super::*;
-use shinki_emu_manager_ui_slint::i18n::pick;
+use shinki_emu_manager_domain::patches::{self, Choice};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{PatchStateViewModel, RecipeViewModel};
 use shinki_emu_patch::{
@@ -37,8 +37,7 @@ pub(super) fn require_profile_capabilities(
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::AuthoredGalleryClip) {
         supported |= shinki_emu_patch::PROFILE_AUTHORED_GALLERY_CLIP;
     }
-    if descriptor.plugin_id != profile.plugin_id || profile.required_capabilities & !supported != 0
-    {
+    if !profile.supported_by(&descriptor.plugin_id, supported) {
         return Err(format!(
             "SHINKI_EMU_CORE_UPDATE_REQUIRED: {}",
             tr!("此转换结果需要更新所选核心")
@@ -136,7 +135,8 @@ impl PatchJob {
                                     ) => a == b,
                                     _ => false,
                                 });
-                        let same_phase = previous.is_some_and(|index| events[index].phase == value.phase);
+                        let same_phase =
+                            previous.is_some_and(|index| events[index].phase == value.phase);
                         let done = value.total.is_some_and(|total| value.completed >= total);
                         if let Some(index) = previous {
                             events[index] = value;
@@ -164,16 +164,23 @@ impl PatchJob {
                     };
                     match operation {
                         PatchOperation::Apply(request, releases, downloads, plugin_id) => {
-                            let mut transform = plugin_id.zip(dispatch).map(|(plugin_id, dispatch)| {
-                                let plugin_id: Arc<str> = plugin_id.into();
-                                let native_signal = signal.clone();
-                                move |operation: &str,
-                                      input: &[u8],
-                                      params: std::borrow::Cow<'static, [u8]>,
-                                      _: &AtomicBool| {
-                                    dispatch.transform(&plugin_id, operation, input, params, &native_signal)
-                                }
-                            });
+                            let mut transform =
+                                plugin_id.zip(dispatch).map(|(plugin_id, dispatch)| {
+                                    let plugin_id: Arc<str> = plugin_id.into();
+                                    let native_signal = signal.clone();
+                                    move |operation: &str,
+                                          input: &[u8],
+                                          params: std::borrow::Cow<'static, [u8]>,
+                                          _: &AtomicBool| {
+                                        dispatch.transform(
+                                            &plugin_id,
+                                            operation,
+                                            input,
+                                            params,
+                                            &native_signal,
+                                        )
+                                    }
+                                });
                             shinki_emu_patch::apply_with_transform(
                                 request,
                                 &releases,
@@ -263,8 +270,13 @@ impl ShinkiEmuManagerController {
     pub(super) fn patch_state_view(&self) -> PatchStateViewModel {
         let mut view = self.patch_state.clone();
         view.running = self.patch_job.is_some();
-        let selected_game = self.patch_game_id.as_deref().and_then(|id| self.game(id).ok());
-        let source = selected_game.as_ref().and_then(|game| self.mapped_game_directory(game));
+        let selected_game = self
+            .patch_game_id
+            .as_deref()
+            .and_then(|id| self.game(id).ok());
+        let source = selected_game
+            .as_ref()
+            .and_then(|game| self.mapped_game_directory(game));
         // A restore owns exclusive Windows backup handles; do not inspect its
         // changing namespace while the worker is active.
         view.has_backup = self.patch_job.is_none()
@@ -320,32 +332,12 @@ impl ShinkiEmuManagerController {
         let recommended = self
             .recommended_preset(game_id)?
             .and_then(|preset| preset.patch.as_deref());
-        Ok(catalog
-            .patches
-            .entries
-            .iter()
-            .filter(|patch| {
-                patch.applies_to_work(vn_id)
-                    && patch
-                        .emulators
-                        .iter()
-                        .any(|id| emulators.contains(&id.as_str()))
-            })
-            .map(|patch| RecipeViewModel {
-                id: patch.id.clone(),
-                title: format!(
-                    "{} · {}",
-                    pick(&patch.title),
-                    patch
-                        .releases
-                        .iter()
-                        .map(|release| release.release_id.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" / ")
-                ),
-                recommended: recommended == Some(patch.id.as_str()),
-            })
-            .collect())
+        Ok(shinki_emu_manager_domain::patches::recipes(
+            &catalog.patches,
+            vn_id,
+            &emulators,
+            recommended,
+        ))
     }
 
     fn patch_emulators(&self, game_id: &str) -> Vec<&str> {
@@ -375,45 +367,17 @@ impl ShinkiEmuManagerController {
             ));
         };
         let recipes = self.patch_recipes(game_id, vn_id)?;
-        let mut hint = if recipes.is_empty() {
-            tr!("补丁目录中没有适用于这部作品和当前模拟器的补丁，可以选择本地脚本。").to_owned()
-        } else {
-            String::new()
-        };
-        if let Some(catalog) = &self.metadata_catalog {
-            let emulators = self.patch_emulators(game_id);
-            for patch in catalog.patches.entries.iter().filter(|patch| {
-                patch.applies_to_work(vn_id)
-                    && patch
-                        .emulators
-                        .iter()
-                        .any(|id| emulators.contains(&id.as_str()))
-            }) {
-                use std::fmt::Write;
-                for release in &patch.releases {
-                    let _ = write!(
-                        hint,
-                        "\n{} · {} · {}{}",
-                        release.release_id,
-                        pick(&release.title),
-                        release.edition,
-                        release
-                            .game_version
-                            .as_ref()
-                            .map(|version| format!(" · {version}"))
-                            .unwrap_or_default()
-                    );
-                }
-            }
-        }
+        let hint = shinki_emu_manager_domain::patches::hint(
+            self.metadata_catalog.as_ref().map(|v| &v.patches),
+            vn_id,
+            &self.patch_emulators(game_id),
+            recipes.is_empty(),
+        );
         Ok((recipes, hint))
     }
 
     pub(super) fn search_patch_games(&mut self, query: &str) -> Result<ManagerViewModel, String> {
-        if query.chars().count() > 256 {
-            return Err("SHINKI_EMU_SEARCH_QUERY_BOUNDS".into());
-        }
-        self.patch_query = query.into();
+        self.patch_query = shinki_emu_manager_domain::patches::query(query)?;
         self.model()
     }
 
@@ -421,10 +385,7 @@ impl ShinkiEmuManagerController {
         &mut self,
         filter: &str,
     ) -> Result<ManagerViewModel, String> {
-        if !matches!(filter, "all" | "linked" | "unlinked") {
-            return Err("SHINKI_EMU_PATCH_FILTER_INVALID".into());
-        }
-        self.patch_link_filter = filter.into();
+        self.patch_link_filter = shinki_emu_manager_domain::patches::filter(filter)?;
         self.model()
     }
 
@@ -458,7 +419,10 @@ impl ShinkiEmuManagerController {
     }
 
     fn patch_game(&self) -> Result<GameRecord, String> {
-        let id = self.patch_game_id.as_deref().ok_or("SHINKI_EMU_PATCH_GAME_REQUIRED")?;
+        let id = self
+            .patch_game_id
+            .as_deref()
+            .ok_or("SHINKI_EMU_PATCH_GAME_REQUIRED")?;
         let game = self.game(id)?;
         let path = self.patch_game_path(&game)?;
         let location = path.to_str().ok_or("SHINKI_EMU_GAME_PATH_UTF8")?.to_owned();
@@ -466,14 +430,22 @@ impl ShinkiEmuManagerController {
     }
 
     fn patch_game_path<'a>(&'a self, game: &'a GameRecord) -> Result<&'a Path, String> {
-        #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
+        #[cfg(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         if optical::is_optical(&game.location) {
-            return Err("SHINKI_EMU_PATCH_INVALID_REQUEST: mounted optical media is read-only".into());
+            return Err(
+                "SHINKI_EMU_PATCH_INVALID_REQUEST: mounted optical media is read-only".into(),
+            );
         }
-        self.native_game_directory(game).map_err(|_| format!(
-            "SHINKI_EMU_PATCH_INVALID_REQUEST: {}",
-            tr!("此游戏文件夹无法通过本机路径读写，不能应用文件补丁。")
-        ))
+        self.native_game_directory(game).map_err(|_| {
+            format!(
+                "SHINKI_EMU_PATCH_INVALID_REQUEST: {}",
+                tr!("此游戏文件夹无法通过本机路径读写，不能应用文件补丁。")
+            )
+        })
     }
 
     /// Choose a catalog recipe that applies to the selected game.
@@ -487,10 +459,7 @@ impl ShinkiEmuManagerController {
         if !recipes.iter().any(|recipe| recipe.id == id) {
             return Err("SHINKI_EMU_PATCH_RECIPE_UNKNOWN".into());
         }
-        self.set_patch_selection(id != self.patch_state.script, |state| {
-            state.script = id.into();
-            state.in_place = false;
-        })
+        self.set_patch_selection(Choice::Script(id.into()))
     }
 
     /// Choose a trusted local Luau script.
@@ -499,14 +468,11 @@ impl ShinkiEmuManagerController {
             .to_str()
             .ok_or("SHINKI_EMU_PATCH_PATH: script path must be Unicode")?
             .to_owned();
-        self.set_patch_selection(path != self.patch_state.script, |state| {
-            state.script = path;
-            state.in_place = false;
-        })
+        self.set_patch_selection(Choice::Script(path))
     }
 
     pub(super) fn set_patch_mode(&mut self, in_place: bool) -> Result<ManagerViewModel, String> {
-        self.set_patch_selection(false, |state| state.in_place = in_place)
+        self.set_patch_selection(Choice::InPlace(in_place))
     }
 
     pub(super) fn restore_patch(&mut self) -> Result<ManagerViewModel, String> {
@@ -550,33 +516,22 @@ impl ShinkiEmuManagerController {
             .ok_or("SHINKI_EMU_PATCH_PATH: directory path must be Unicode")?
             .to_owned();
         match kind {
-            "patch" => self
-                .set_patch_selection(path != self.patch_state.patch_directory, |state| {
-                    state.patch_directory = path
-                }),
-            "output" => self.set_patch_selection(false, |state| state.output_directory = path),
+            "patch" => self.set_patch_selection(Choice::Input(path)),
+            "output" => self.set_patch_selection(Choice::Output(path)),
             _ => Err("SHINKI_EMU_PATCH_INVALID_REQUEST: unknown directory kind".into()),
         }
     }
 
-    fn set_patch_selection(
-        &mut self,
-        reset_release_failure: bool,
-        change: impl FnOnce(&mut PatchStateViewModel),
-    ) -> Result<ManagerViewModel, String> {
+    fn set_patch_selection(&mut self, choice: Choice) -> Result<ManagerViewModel, String> {
         if self.patch_busy() {
             return Err(patch_busy_error());
         }
         self.patch_game()?;
-        change(&mut self.patch_state);
-        self.patch_state.step = 0;
-        self.patch_state.phase.clear();
-        if reset_release_failure {
-            self.patch_release_mismatch = false;
-        }
-        if !self.patch_release_mismatch {
-            self.patch_state.error.clear();
-        }
+        patches::choose(
+            &mut self.patch_state,
+            &mut self.patch_release_mismatch,
+            choice,
+        );
         self.model()
     }
 
@@ -641,14 +596,11 @@ impl ShinkiEmuManagerController {
         if !self.cores_ready() {
             return Err("SHINKI_EMU_CORES_NOT_READY".into());
         }
-        if script.as_os_str().is_empty()
-            || (!self.patch_state.in_place && output.as_os_str().is_empty())
-        {
-            return Err(format!(
-                "SHINKI_EMU_PATCH_INVALID_REQUEST: {}",
-                tr!("请选择脚本和新的输出目录")
-            ));
-        }
+        patches::validate_selection(
+            !script.as_os_str().is_empty(),
+            self.patch_state.in_place,
+            !output.as_os_str().is_empty(),
+        )?;
         let game = self.patch_game()?;
         let source = PathBuf::from(&game.location);
         let (releases, downloads) = self
@@ -698,7 +650,9 @@ impl ShinkiEmuManagerController {
             .host_wake
             .clone()
             .ok_or("SHINKI_EMU_HOST_WAKE_REQUIRED")?;
-        let plugin_id = self.candidates.get(&game.game_id)
+        let plugin_id = self
+            .candidates
+            .get(&game.game_id)
             .filter(|candidate| self.plugin_available(&candidate.plugin_id))
             .map(|candidate| candidate.plugin_id.clone());
         let job = PatchJob::start(
@@ -746,68 +700,12 @@ impl ShinkiEmuManagerController {
                 .unwrap_or_else(|poison| poison.into_inner()),
         );
         for progress in events {
-            self.patch_state.phase = if job.cancelled.load(Ordering::Acquire) {
-                tr!("正在取消…").into()
-            } else {
-                progress.phase
-            };
-            self.patch_state.completed = progress.completed;
-            self.patch_state.total = progress.total;
+            patches::progress(
+                &mut self.patch_state,
+                progress,
+                job.cancelled.load(Ordering::Acquire),
+            );
             changed = true;
-            use shinki_emu_manager_ui_slint::{
-                PatchCheckViewModel, PatchDownloadViewModel, PatchVerify,
-            };
-            match progress.activity {
-                shinki_emu_patch::PatchActivity::Phase => {}
-                shinki_emu_patch::PatchActivity::Download {
-                    name,
-                    sha256,
-                    verification,
-                } => {
-                    let row = PatchDownloadViewModel {
-                        name,
-                        sha256,
-                        completed: progress.completed,
-                        total: progress.total,
-                        verify: match verification {
-                            shinki_emu_patch::PatchVerification::Pending => PatchVerify::Pending,
-                            shinki_emu_patch::PatchVerification::Ok => PatchVerify::Ok,
-                            shinki_emu_patch::PatchVerification::Failed => PatchVerify::Failed,
-                        },
-                    };
-                    if let Some(previous) = self
-                        .patch_state
-                        .downloads
-                        .iter_mut()
-                        .find(|previous| previous.name == row.name)
-                    {
-                        *previous = row;
-                    } else if self.patch_state.downloads.len() < 256 {
-                        self.patch_state.downloads.push(row);
-                    }
-                }
-                shinki_emu_patch::PatchActivity::Check {
-                    label,
-                    passed,
-                    detail,
-                } => {
-                    let row = PatchCheckViewModel {
-                        label,
-                        passed,
-                        detail,
-                    };
-                    if let Some(previous) = self
-                        .patch_state
-                        .checks
-                        .iter_mut()
-                        .find(|previous| previous.label == row.label)
-                    {
-                        *previous = row;
-                    } else if self.patch_state.checks.len() < 256 {
-                        self.patch_state.checks.push(row);
-                    }
-                }
-            }
         }
         let result = match job.completion.try_recv() {
             Ok(result) => result,
@@ -847,8 +745,7 @@ impl ShinkiEmuManagerController {
                     profile: result.profile,
                     in_place: job.in_place,
                 });
-                if let Err(error) =
-                    self.begin_scan(probe_worker::ScanKind::Import, vec![scan_root])
+                if let Err(error) = self.begin_scan(probe_worker::ScanKind::Import, vec![scan_root])
                 {
                     self.patch_import.take();
                     self.patch_import_failed(error);
@@ -925,28 +822,61 @@ impl ShinkiEmuManagerController {
         profile: &OutputProfile,
     ) -> Result<(), String> {
         let selected = choices[selected].clone();
-        self.library.defer_patch_configuration(game_id, &selected.family_id, &profile.plugin_id, &profile.configuration)
+        self.library
+            .defer_patch_configuration(
+                game_id,
+                &selected.family_id,
+                &profile.plugin_id,
+                &profile.configuration,
+            )
             .map_err(|error| error.to_string())?;
         self.probe_choices.insert(game_id.to_owned(), choices);
         self.candidates.insert(game_id.to_owned(), selected);
         Ok(())
     }
 
-    pub(super) fn apply_pending_profile(&mut self, game_id: &str, plugin_id: &str) -> Result<(), String> {
-        let Some(configuration) = self.library.app_state::<BTreeMap<String, String>>(&format!("pending-patch-configuration:{game_id}"))
-            .map_err(|error| error.to_string())? else { return Ok(()); };
+    pub(super) fn apply_pending_profile(
+        &mut self,
+        game_id: &str,
+        plugin_id: &str,
+    ) -> Result<(), String> {
+        let Some(configuration) = self
+            .library
+            .app_state::<BTreeMap<String, String>>(&format!(
+                "pending-patch-configuration:{game_id}"
+            ))
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(());
+        };
         let game = self.game(game_id)?;
-        let profile = shinki_emu_patch::read_output_profile(self.native_game_directory(&game)?, &std::sync::atomic::AtomicBool::new(false))
-            .map_err(|error| error.to_string())?.ok_or("SHINKI_EMU_PATCH_INTEGRITY: receipt missing")?;
+        let profile = shinki_emu_patch::read_output_profile(
+            self.native_game_directory(&game)?,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .map_err(|error| error.to_string())?
+        .ok_or("SHINKI_EMU_PATCH_INTEGRITY: receipt missing")?;
         if profile.plugin_id != plugin_id || profile.configuration != configuration {
-            return Err("SHINKI_EMU_PATCH_INTEGRITY: output receipt changed before configuration".into());
+            return Err(
+                "SHINKI_EMU_PATCH_INTEGRITY: output receipt changed before configuration".into(),
+            );
         }
-        let descriptor = self.registry.descriptor(plugin_id).ok_or("SHINKI_EMU_CORE_MISSING")?;
+        let descriptor = self
+            .registry
+            .descriptor(plugin_id)
+            .ok_or("SHINKI_EMU_CORE_MISSING")?;
         require_profile_capabilities(&profile, descriptor)?;
         let family = descriptor.family_id.clone();
         let schema = self.registry.configuration(plugin_id)?;
-        let values = family_config::parse_config_entries(&schema, configuration.iter().map(|(id, value)| (id.as_str(), value.as_str())))?;
-        self.library.apply_patch_profile(game_id, &family, plugin_id, &schema, &values).map_err(|error| error.to_string())
+        let values = family_config::parse_config_entries(
+            &schema,
+            configuration
+                .iter()
+                .map(|(id, value)| (id.as_str(), value.as_str())),
+        )?;
+        self.library
+            .apply_patch_profile(game_id, &family, plugin_id, &schema, &values)
+            .map_err(|error| error.to_string())
     }
 
     /// A patch output is another installed copy of the source's work: it
@@ -998,4 +928,3 @@ fn copy_cover(data_dir: &Path, source_game_id: &str, game_id: &str) -> Result<()
     .map(drop)
     .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
 }
-

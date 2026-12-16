@@ -1,5 +1,9 @@
 import init, {
   boot,
+  game_failure,
+  remember_removed,
+  apply_receipt,
+  open_game,
   render,
   download_entry,
   subscription,
@@ -20,13 +24,16 @@ import init, {
 } from './pkg/shinki_emu_manager_web.js'
 import { official, local, latest, install, sha, unpack } from './catalog.js'
 import { state, list, mount, editRows } from './storage.js'
-import { play, readPad, sessionAction } from './player.js'
+import { patchIO } from './patch-io.js'
+import { readLicense, syncCollection, showFolder } from './services.js'
+import { play, readPad, sessionAction, sessionInput } from './player.js'
 import {
   options,
   roots,
   pending,
   network,
   trace,
+  exportLogs,
   logView,
   rememberRoot,
   restoreCatalog,
@@ -47,6 +54,7 @@ const report = (e) => {
   trace('error', text)
   status(text)
 }
+let retryGame
 const games = (await state('games')) ?? []
 const sources = (await state('sources')) ?? [
   {
@@ -137,9 +145,9 @@ $('readonly').onclick = () => {
 }
 $('folder').oncancel = () => status('')
 const guide = {
-  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录或运行本地翻译进程。跨域下载需来源允许。联网匹配会发送游戏标题。文件补丁仍需桌面版。备份存档后再授权，使用退出按钮完成写入。',
-  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。静的ページではストア認証やローカル翻訳プロセスは使えません。外部配布元は CORS 許可が必要です。作品名をオンライン照合します。パッチはデスクトップ版で利用できます。セーブをバックアップし、終了ボタンで保存を完了してください。',
-  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. Static hosting cannot manage store sessions or launch local translators. Cross-origin downloads require CORS. Online matching sends game titles. File patches require desktop. Back up saves and use Exit to finish writing.',
+  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录、访问物理光驱或启动本地翻译进程。滤镜支持内置 WGSL，暂不支持外部 HLSL。跨域下载需来源允许。联网匹配会发送游戏标题。请只运行可信的 Luau 补丁。原位操作会逐文件写入，断电可能导致中断。备份存档后再授权，使用退出按钮完成写入。',
+  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア認証、光学ドライブ、翻訳プロセスの起動には対応していません。組込 WGSL フィルターを使用できます。外部配布元は CORS 許可が必要です。作品名をオンライン照合します。信頼できる Luau パッチのみ実行してください。停電で書き込みが中断されることがあります。セーブをバックアップし、終了ボタンで保存を完了してください。',
+  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. This player cannot access physical drives, sign into stores or launch local translators. Only built-in WGSL filters are available. Cross-origin downloads require CORS. Online matching sends game titles. Only use trusted Luau patches. Power loss can interrupt in-place writes. Back up saves and use Exit to finish writing.',
 }
 $('help').onclick = (e) => {
   e.preventDefault()
@@ -164,6 +172,7 @@ function draw() {
   render(
     JSON.stringify({
       games,
+      patch: patch.view(),
       options,
       pending,
       ...network,
@@ -299,7 +308,7 @@ async function downloadCore(source, plugin, archive, consent) {
   }
 }
 async function add(handle, files) {
-  if (scan || playing) return
+  if (scan || playing || patch.busy()) return
   status('')
   const controller = new AbortController()
   const { signal } = controller
@@ -413,8 +422,61 @@ $('folder').onchange = (e) => {
   e.target.value = ''
   if (files.length) add(null, files).catch(report)
 }
+async function gameEntries(game) {
+  const link = temp.get(game.id)
+  const entries = game.handle
+    ? await list(game.handle)
+    : link?.entries
+        .filter((e) => e.path.startsWith(link.prefix))
+        .map((e) => ({
+          file: e.file,
+          path: e.path.slice(link.prefix.length),
+        }))
+  if (!entries) throw Error('Select the game folder again')
+  return entries
+}
+function applyProfile(game, profile) {
+  return JSON.parse(
+    apply_receipt(
+      JSON.stringify(game),
+      JSON.stringify(profile),
+      JSON.stringify(inventory()),
+      JSON.stringify(installed.get(profile.plugin_id)?.spec ?? {}),
+    ),
+  )
+}
+const patch = patchIO({
+  validate: applyProfile,
+  games,
+  inventory,
+  draw,
+  entries: gameEntries,
+  coreFor(game) {
+    try {
+      return installed.get(plan(game).package)
+    } catch {
+      return null
+    }
+  },
+  async open(handle, lastProfile, inPlace) {
+    await add(handle)
+    const row = await Promise.all(
+      games.map(async (g) =>
+        g.handle && (await g.handle.isSameEntry(handle)) ? g : null,
+      ),
+    )
+    const game = row.find(Boolean)
+    if (!game) throw Error('SHINKI_EMU_FAMILY_PROBE_REQUIRED')
+    if (lastProfile && !inPlace) {
+      applyProfile(game, lastProfile)
+      await updateGame(game.id, () => ({ patchProfile: lastProfile }))
+    }
+    open_game(game.id)
+    draw()
+  },
+})
 async function launch(game) {
-  check_ready(playing, !!scan || !!download)
+  check_ready(playing, !!scan || !!download, patch.busy())
   if (!game) throw Error('SHINKI_EMU_GAME_NOT_FOUND')
   playing = true
   let unlock
@@ -440,25 +502,28 @@ async function launch(game) {
         .catch(() => acquired(false))
       if (!(await locked)) throw Error('Game open in another tab')
     }
-    const link = temp.get(game.id)
-    const entries = game.handle
-      ? await list(game.handle)
-      : link?.entries
-          .filter((e) => e.path.startsWith(link.prefix))
-          .map((e) => ({
-            file: e.file,
-            path: e.path.slice(link.prefix.length),
-          }))
-    if (!entries) throw Error('Select the game folder again')
+    const patchRef = await state('patch-backup:' + game.id)
+    if (patchRef?.pending)
+      throw Error('Interrupted patch. Restore the backup first.')
+    const entries = await gameEntries(game)
     const hits = await inspect({ entries, runtime })
-    const launch = plan({ ...game, hits })
+    const profile = patchRef?.profile ?? game.patchProfile
+    const source = { ...game, hits }
+    const overrides = profile ? applyProfile(source, profile) : {}
+    const launch = plan({ ...source, ...overrides })
     const core = installed.get(launch.package)
     const storage = await mount(game, entries, core.spec.userFiles ?? [])
     await storage.retry()
     activate_input(JSON.stringify(game), JSON.stringify(launch.render))
     const settings = launch.settings
+    const preferred = overrides.patchFont
+    const patchFont =
+      preferred && entries.find((e) => e.path === preferred)?.file
+    if (preferred && !patchFont) throw Error('Patch font unavailable')
     const font =
       (await state('font:' + game.id)) ??
+      (await patchFont?.arrayBuffer()) ??
+      (await state('default-font:' + launch.plugin)) ??
       (await (
         await fetch(
           language === 'zh'
@@ -503,6 +568,13 @@ async function exportSaves(g) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 async function action(type, id) {
+  if (
+    type === 'game-input' ||
+    type === 'pointer-region' ||
+    type === 'engine-action' ||
+    type === 'modal'
+  )
+    return sessionInput(type, id)
   if (type === 'session') return sessionAction(id)
   if (type === 'posters') return frame(id)
   if (type === 'hide-posters') return hidePosters()
@@ -551,6 +623,56 @@ async function action(type, id) {
       options.effects = effects
       sessionAction('filters')
       break
+    }
+    case 'license':
+      return readLicense(id)
+    case 'export-logs':
+      return exportLogs()
+    case 'folder-view':
+      return showFolder(g?.handle, temp.get(id))
+    case 'collection': {
+      const [gameId, ...progress] = JSON.parse(id)
+      return syncCollection(
+        games.find((row) => row.id === gameId),
+        progress,
+      )
+    }
+    case 'update-settings':
+      localStorage.managerUpdate = id
+      return
+    case 'release-url':
+      window.open(id, '_blank', 'noopener,noreferrer')
+      return
+    case 'prepare-config':
+      plan(g)
+      break
+    case 'default-path': {
+      const [plugin, key] = JSON.parse(id)
+      if (key !== 'host.font') throw Error('SHINKI_EMU_CONFIG_FIELD_UNKNOWN')
+      $('font').value = ''
+      $('font').onchange = async () => {
+        try {
+          const file = $('font').files[0]
+          if (file) {
+            await state('default-font:' + plugin, await file.arrayBuffer())
+            await action(
+              'preference',
+              JSON.stringify([
+                'fonts',
+                { ...options.fonts, [plugin]: file.name },
+              ]),
+            )
+          }
+        } catch (error) {
+          report(error)
+        }
+      }
+      return $('font').click()
+    }
+    case 'patch': {
+      if (playing || scan || download)
+        throw Error('SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE')
+      return patch.action(...JSON.parse(id))
     }
     case 'logs':
       return logView(id)
@@ -637,23 +759,37 @@ async function action(type, id) {
         }
       }
       return $('font').click()
-    case 'play':
-      return launch(g)
+    case 'retry-game': {
+      game_failure('')
+      if (retryGame) return action('play', retryGame)
+      return
+    }
+    case 'play': {
+      try {
+        await launch(g)
+        retryGame = null
+      } catch (error) {
+        if (error?.name === 'AbortError') return
+        retryGame = id
+        trace('error', String(error))
+        game_failure(String(error))
+      }
+      return
+    }
     case 'remove':
     case 'restore':
-      if (g) await updateGame(id, () => ({ excluded: type === 'remove' }))
+      if (g) {
+        await updateGame(id, () => ({ excluded: type === 'remove' }))
+        if (type === 'remove')
+          remember_removed(id, g.metadata?.record?.title ?? g.name)
+        else remember_removed('', '')
+      }
       break
     case 'forget-game':
       if (g?.excluded) {
         const updated = await editRows('games', (rows) => {
           const index = rows.findIndex((row) => row.id === id)
-          const stored = rows[index]?.[1]
-          if (
-            stored?.entry.sha256 !== expected?.entry.sha256 ||
-            stored?.source !== expected?.source
-          )
-            throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
-          if (index >= 0) rows.splice(index, 1)
+          if (index >= 0 && rows[index].excluded) rows.splice(index, 1)
         })
         games.splice(0, games.length, ...updated)
         temp.delete(g.id)
@@ -742,6 +878,13 @@ async function action(type, id) {
     case 'default-field': {
       if (!defaults) return
       const [key, value, height] = JSON.parse(id)
+      if (type === 'default-field' && key === 'host.font' && value === null) {
+        await state('default-font:' + defaults, null)
+        return action(
+          'preference',
+          JSON.stringify(['fonts', { ...options.fonts, [defaults]: null }]),
+        )
+      }
       const change =
         type === 'default-render'
           ? ['render', key, value, height]

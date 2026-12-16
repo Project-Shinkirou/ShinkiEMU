@@ -29,7 +29,7 @@ export component UpdatesSection inherits PageScroll {
 
     SettingGroup {
         title: "ShinkiEMU Manager";
-        description: @tr("启动时检查更新，安装由你确认。");
+        description: App.web ? @tr("检查桌面 Manager 的新版本。网页版随门户部署更新。") : @tr("启动时检查更新，安装由你确认。");
 
         RowText {
             label: @tr("当前版本");

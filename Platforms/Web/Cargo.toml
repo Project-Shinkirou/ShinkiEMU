@@ -10,6 +10,10 @@ ui = { package = "shinki-emu-manager-ui-slint", path = "../../Source/Manager/shi
 slint = { workspace = true, features = ["std","compat-1-2","backend-winit","renderer-femtovg"] }
 wasm-bindgen = "0.2.130"
 js-sys = "0.3.107"
+serde.workspace = true
+sha2.workspace = true
+hex.workspace = true
+shinki-emu-translation = { path = "../../Source/Providers/shinki-emu-translation" }
 serde_json.workspace = true
 shinki-emu-manager-domain = { path = "../../Source/Manager/shinki-emu-manager-domain" }
 shinki-emu-metadata = { path = "../../Source/Providers/shinki-emu-metadata" }

@@ -1,22 +1,22 @@
 //! Manager release detection and verified desktop package download.
+#[cfg(not(target_arch = "wasm32"))]
 mod download;
+#[cfg(not(target_arch = "wasm32"))]
 pub use download::DownloadJob;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeSet,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::collections::BTreeSet;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SETTINGS_KEY: &str = "manager.self_update";
-const RELEASES_API: &str = "https://api.github.com/repos/Project-Shinkirou/ShinkiEMU/releases";
+pub const RELEASES_API: &str = "https://api.github.com/repos/Project-Shinkirou/ShinkiEMU/releases";
 const RELEASES: &str = "https://github.com/Project-Shinkirou/ShinkiEMU/releases/";
-const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
-const PAGE_SIZE: usize = 100;
-const MAX_PAGES: usize = 20;
+pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+pub const PAGE_SIZE: usize = 100;
+pub const MAX_PAGES: usize = 20;
 
 /// Matches the version displayed by the Manager's About page.
-
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -57,6 +57,7 @@ pub struct CheckError {
     pub retry_at: Option<u64>,
 }
 impl CheckError {
+    #[cfg(not(target_arch = "wasm32"))]
     fn invalid(reason: &str) -> Self {
         Self {
             reason: reason.into(),
@@ -80,7 +81,9 @@ struct RemoteRelease {
 struct RemoteAsset {
     name: String,
     browser_download_url: String,
+    #[cfg(not(target_arch = "wasm32"))]
     size: Option<u64>,
+    #[cfg(not(target_arch = "wasm32"))]
     digest: Option<String>,
 }
 
@@ -165,7 +168,7 @@ fn platform_asset(name: &str, platform: &str, architecture: &str) -> bool {
     }
 }
 
-fn select_release(
+pub fn select_release(
     entries: Vec<serde_json::Value>,
     include_prerelease: bool,
     current: &Version,
@@ -211,6 +214,9 @@ fn select_release(
                         == format!("{RELEASES}download/{}/{}", entry.tag_name, asset.name)
             })
             .min_by_key(|asset| platform == "linux" && asset.name.ends_with(".zip"));
+        #[cfg(target_arch = "wasm32")]
+        let package = None;
+        #[cfg(not(target_arch = "wasm32"))]
         let package = asset.as_ref().and_then(|asset| {
             if !matches!(platform, "windows" | "linux" | "macos") {
                 return None;
@@ -240,6 +246,7 @@ fn select_release(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn now_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -247,6 +254,7 @@ fn now_seconds() -> u64 {
         .as_secs()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn response_error(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap) -> CheckError {
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status == reqwest::StatusCode::FORBIDDEN
     {
@@ -276,6 +284,7 @@ fn response_error(status: reqwest::StatusCode, headers: &reqwest::header::Header
 }
 
 /// Uses the Manager's existing reqwest transport and platform TLS verifier.
+#[cfg(not(target_arch = "wasm32"))]
 async fn fetch(
     client: &reqwest::Client,
     endpoint: &str,
@@ -338,10 +347,12 @@ async fn fetch(
 }
 
 /// One cancellable background request; dropping it cancels requests in flight.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Job {
     receiver: crossbeam_channel::Receiver<Result<Option<Release>, CheckError>>,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Job {
     fn drop(&mut self) {
         if let Some(cancel) = self.cancel.take() {
@@ -349,6 +360,7 @@ impl Drop for Job {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl Job {
     pub fn start(
         current: Version,
@@ -391,6 +403,7 @@ impl Job {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn platform() -> &'static str {
     if cfg!(target_env = "ohos") {
         "ohos"

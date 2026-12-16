@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+shinki-emu-patch-model.workspace = true
+shinki-emu-abi.workspace = true
+shinki-emu-translation = { path = "../../Providers/shinki-emu-translation" }
+shinki-emu-self-update = { path = "../shinki-emu-self-update" }
 slint = { workspace = true, features = ["std", "compat-1-2"] }
 shinki-emu-metadata = { path = "../../Providers/shinki-emu-metadata" }
 shinki-emu-probe = { path = "../shinki-emu-probe" }
@@ -12,6 +16,7 @@ shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
 serde_json.workspace = true
 serde.workspace = true
 semver.workspace = true
+tracing.workspace = true
 url.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 

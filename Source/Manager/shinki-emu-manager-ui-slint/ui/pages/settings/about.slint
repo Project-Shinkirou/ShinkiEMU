@@ -132,7 +132,7 @@ export component AboutSection inherits PageScroll {
             text: @tr("第三方许可");
             icon: Icons.info;
             clicked => {
-                if App.android-about { AboutNav.open-licenses(false); }
+                if App.android-about || App.web { AboutNav.open-licenses(false); }
                 else { App.open-path("third-party-notices"); }
             }
         }
@@ -147,7 +147,7 @@ export component AboutSection inherits PageScroll {
             clicked => { Logs.show(""); }
         }
         HorizontalDivider { }
-        if App.android-about : LinkRow {
+        if App.android-about || App.web : LinkRow {
             text: @tr("分享诊断日志");
             icon: Icons.history;
             clicked => { App.share-diagnostic-log(); }

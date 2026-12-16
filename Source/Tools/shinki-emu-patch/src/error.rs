@@ -84,6 +84,7 @@ impl PatchError {
     pub fn rolled_back(&self) -> bool {
         self.rolled_back
     }
+    #[cfg(not(target_os = "emscripten"))]
     pub(crate) fn recovered(mut self) -> Self {
         self.rolled_back = true;
         self

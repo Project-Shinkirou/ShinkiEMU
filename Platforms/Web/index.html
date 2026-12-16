@@ -6,6 +6,7 @@
     content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
   />
   <link rel="icon" href="shinkiemu-icon.svg" />
+  <meta name="manager-version" content="__MANAGER_VERSION__" />
   <title>ShinkiEMU Web</title>
   <link rel="stylesheet" href="style.css" />
   <style>
@@ -84,7 +85,7 @@
       padding: 10px 16px;
       max-width: 80vw;
     }
-    #readonly {
+    #readonly, #vault, #manual {
       border: 0;
       padding: 0 5px;
       color: inherit;
@@ -92,9 +93,30 @@
       background: transparent;
       text-decoration: underline;
     }
-    #status {\n      z-index: 2;
+    #status {
+      z-index: 2;
       white-space: pre-line;
     }
+    #subtitle {
+      position:fixed; left:50%; bottom:6%; transform:translateX(-50%); background:#081427df;
+      color:white; font:500 clamp(16px,2vw,28px)/1.5 system-ui; padding:10px 20px;
+      border-radius:12px; white-space:pre-wrap; max-width:88%; pointer-events:none;
+    }
+    #subtitle:empty {display:none}
+    html[data-dark] .system-dialog { --fg:#e9f1ff; --bg:#14233c; color-scheme:dark; }
+    .system-dialog { --fg:#162d4b; --bg:#f6f9ff; color-scheme:light; width:min(420px,90vw); box-sizing:border-box; color:var(--fg); background:var(--bg); border:1px solid #89a2c740; border-radius:20px; padding:22px; }
+    .system-dialog h2 { margin:0 0 10px; font-size:20px }
+    .system-dialog p { font-size:14px; line-height:1.6 }
+    .system-dialog textarea, .system-dialog input { font:inherit; width:100%; padding:10px; box-sizing:border-box; border:1px solid #8297b4; border-radius:9px; background:transparent; color:inherit }
+    .system-dialog menu { display:flex; justify-content:flex-end; gap:10px; padding:0; margin:16px 0 0 }
+    .system-dialog button { color:inherit; background:transparent; font:inherit; border:0; border-radius:24px; padding:8px 14px }
+    .system-dialog button[type=submit] { background:#0479bd; color:white }
+    .system-dialog::backdrop { background:#07142685 }
+    .system-dialog pre { white-space:pre-wrap; word-break:break-word; max-height:55vh; overflow:auto }
+    #lock-form input + input { margin-top: 10px; }
+    #vault-error {color:#b03228}
+    html[data-dark] #vault-error {color:#ffa49e}
+    body.menu-open #subtitle {display:none}
     #status:empty {
       display: none;
     }
@@ -142,7 +164,7 @@
       padding: 6px 14px;
       line-height: 16px;
     }
-    #status {\n      z-index: 2;
+    #status {
       overflow-wrap: anywhere;
       bottom: calc(env(safe-area-inset-bottom) + 32px);
     }
@@ -153,7 +175,7 @@
       #about a {
         padding: 6px 4px;
       }
-      #status {\n      z-index: 2;
+      #status {
         bottom: calc(env(safe-area-inset-bottom) + 114px);
       }
     }
@@ -215,13 +237,39 @@
     <canvas id="effect" hidden></canvas>
     <span id="perf"></span>
     <div id="tools">
+      <button id="translate" aria-label="Translate">文</button>
       <button id="full" aria-label="Fullscreen">⛶</button>
       <button id="pause" aria-label="游戏菜单 / Game menu">☰</button>
       <button id="exit">退出 / Exit</button>
     </div>
   </div>
+  <dialog id="locker" class="system-dialog">
+    <form id="lock-form">
+      <h2 id="lock-title"></h2>
+      <p id="lock-detail"></p>
+      <input id="password" type="password" required autocomplete="current-password" />
+      <input id="confirm-password" type="password" autocomplete="new-password" />
+      <div role="alert" id="vault-error"></div>
+      <menu><button type="button" id="lock-cancel"></button><button type="submit" id="lock-submit"></button></menu>
+    </form>
+  </dialog>
+  <dialog id="files" class="system-dialog">
+    <h2 id="files-title"></h2><pre id="files-list"></pre>
+    <form method="dialog"><menu><button type="submit">OK</button></menu></form>
+  </dialog>
+  <dialog class="system-dialog" id="translator">
+    <form id="translate-form">
+      <h2 id="translate-title"></h2>
+      <p id="translate-info"></p>
+      <textarea required id="segment" rows="4" maxlength="6000"></textarea>
+      <pre id="translated" role="status"></pre>
+      <menu><button type="button" id="translate-close"></button><button type="submit" id="translate-go"></button></menu>
+    </form>
+  </dialog>
+  <output id="subtitle"></output>
   <output id="status" hidden>Loading…</output>
   <input type="file" webkitdirectory multiple hidden id="folder" />
+  <input type="file" id="script" accept=".luau,.lua" hidden />
   <input type="file" id="package" accept=".zip" hidden />
   <input type="file" id="cover" accept="image/png,image/jpeg,image/webp" hidden />
   <input type="file" id="font" accept=".ttf,.otf,.ttc" hidden />
@@ -234,6 +282,8 @@
     </form>
   </dialog>
   <footer id="about">
+    <button type="button" id="vault"></button> ·
+    <button type="button" id="manual"></button> ·
     <button type="button" id="readonly">Read-only import</button> ·
     <a
       target="_blank"

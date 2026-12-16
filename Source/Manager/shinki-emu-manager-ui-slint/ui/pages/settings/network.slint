@@ -43,9 +43,9 @@ export component NetworkSection inherits PageScroll {
             toggled(on) => { Settings.set-sensitive-covers(on); }
         }
 
-        if !App.web : HorizontalDivider { }
+        HorizontalDivider { }
 
-        if !App.web : HorizontalLayout {
+        HorizontalLayout {
             spacing: 12px;
             RowText {
                 horizontal-stretch: 1;

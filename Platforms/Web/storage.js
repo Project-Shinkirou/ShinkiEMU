@@ -3,6 +3,7 @@ import {
   needs_save_write,
 } from './pkg/shinki_emu_manager_web.js'
 import { sha } from './catalog.js'
+import { isPrivateDirectory } from './directory.js'
 const db = await new Promise((resolve, reject) => {
   const req = indexedDB.open('shinki-web', 1)
   req.onupgradeneeded = () => req.result.createObjectStore('state')
@@ -46,11 +47,20 @@ export function editRows(key, edit) {
 export async function list(dir, prefix = '') {
   const entries = []
   for await (const [name, h] of dir.entries()) {
+    if (h.kind === 'directory' && isPrivateDirectory(name)) continue
     if (h.kind === 'directory')
       entries.push(...(await list(h, prefix + name + '/')))
     else entries.push({ path: prefix + name, file: await h.getFile() })
   }
   return entries
+}
+export function isUserFile(path, userFiles) {
+  const key = path.toLowerCase()
+  return userFiles.some((prefix) =>
+    prefix.endsWith('/')
+      ? key.startsWith(prefix.toLowerCase())
+      : key === prefix.toLowerCase(),
+  )
 }
 export async function mount(game, entries, userFiles = []) {
   const key = 'writes:' + game.id
@@ -60,14 +70,7 @@ export async function mount(game, entries, userFiles = []) {
     bases = new Map()
   // Seed the upstream hosted user tree with its existing aliases and previous writes.
   for (const { path, file } of entries) {
-    if (
-      userFiles.some((prefix) =>
-        prefix.endsWith('/')
-          ? path.toLowerCase().startsWith(prefix.toLowerCase())
-          : path.toLowerCase() === prefix.toLowerCase(),
-      ) ||
-      Object.hasOwn(log, path)
-    ) {
+    if (isUserFile(path, userFiles) || Object.hasOwn(log, path)) {
       if (file.size > 64 * 1024 * 1024)
         throw Error('User file exceeds the core limit: ' + path)
       const bytes = new Uint8Array(await file.arrayBuffer())

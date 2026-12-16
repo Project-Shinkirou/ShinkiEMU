@@ -30,6 +30,8 @@
 //! It accepts protocols 2..=5 and enforces framing, termination, opcode/atom
 //! budgets and MARK nesting (64), without constructing an object graph. Textual
 //! UNICODE is rejected because the borrowed parser exposes its escaped spelling.
+#[cfg(target_pointer_width = "32")]
+use crate::bounded_pickle as repugnant_pickle;
 use crate::{
     PatchError, PatchErrorKind,
     buffer::{self, BoundedWriter},

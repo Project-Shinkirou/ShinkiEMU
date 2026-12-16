@@ -3688,3 +3688,27 @@ msgstr "Cores can read and write the granted game directory. Install only packag
 
 msgid "联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。"
 msgstr "Online matching sends game titles to the catalog. Games and saves remain local. Some filters and file patches require the desktop app."
+
+msgid "启用后会将核心提供的对白发送给所选服务商。未提供对白的核心仍可手动翻译。"
+msgstr "Enabling sends dialogue from the core to this provider. You can translate manually if the core supplies no text."
+
+msgid "检查桌面 Manager 的新版本。网页版随门户部署更新。"
+msgstr "Check for desktop Manager releases. The Web version updates with the portal."
+
+msgid "浏览器逐文件写入。断电或关闭标签页可能中断写入，请重新授权原目录并使用恢复功能。"
+msgstr "The browser writes one file at a time. If a power loss or closed tab interrupts writing, grant access to the same folder and restore the backup."
+
+msgid "原始画面（禁用滤镜）"
+msgstr "Direct output (disable filters)"
+
+msgid "在浏览器中加密保存服务商和密钥。刷新后请从页脚解锁。"
+msgstr "Providers and keys are encrypted in this browser. Unlock them in the footer after reloading."
+
+msgid "解锁已有配置或添加服务商。游戏内自动翻译需要核心提供对白。"
+msgstr "Unlock your settings or add a provider. Automatic translation requires dialogue from the core."
+
+msgid "同时从本地加密存储中移除这个服务商的密钥。"
+msgstr "The provider key will also be removed from encrypted browser storage."
+
+msgid "密钥加密保存在当前浏览器，修改服务地址后需要重新输入。"
+msgstr "The key is encrypted in this browser. Enter it again after changing the endpoint."

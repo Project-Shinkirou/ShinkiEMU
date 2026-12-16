@@ -14,6 +14,7 @@ members = [
     "Source/Examples/shinki-emu-tilefix",
     "Source/Programs/shinki-emu-headless",
     "Source/Tools/shinki-emu-patch",
+    "Source/Tools/shinki-emu-patch-model",
     "Source/Tools/shinki-emu-pack",
     "Source/Manager/shinki-emu-manager-core",
     "Source/Providers/shinki-emu-translation",
@@ -34,6 +35,7 @@ rust-version = "1.99"
 version = "0.1.0"
 
 [workspace.dependencies]
+shinki-emu-patch-model = { path = "Source/Tools/shinki-emu-patch-model" }
 anyhow = "1.0.104"
 object = { version = "0.40.0", default-features = false, features = ["read"] }
 shinki-emu-metadata = { path = "Source/Providers/shinki-emu-metadata" }

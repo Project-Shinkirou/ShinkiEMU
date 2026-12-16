@@ -2,6 +2,7 @@
 use serde_json::Value;
 mod host;
 mod platform;
+mod services;
 mod tree;
 use shinki_emu_manager_domain::*;
 use shinki_emu_metadata::{RuntimeRelease, parse_core_repository, parse_metadata_index};
@@ -38,6 +39,7 @@ pub fn boot(
     app.set_system_dark(dark);
     host::settings(&window, language, theme, appearance, mapping);
     platform::wire(&window);
+    services::wire(&adapter);
     commands::bind_launch(&window, |id| shinki("play", &id));
     let c = window.global::<Cores>();
     c.set_online_downloads(true);
@@ -119,6 +121,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
             NAV.with_borrow_mut(|n| n.select(""));
             w.global::<Library>().set_detail_open(false)
         }
+        services::project(&v, &mut model);
         adapter.apply(&model);
         // Worker replies arrive outside winit's event dispatch. Wake it even if
         // the user never moves the mouse after closing the folder picker.

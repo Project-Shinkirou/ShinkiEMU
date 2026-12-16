@@ -182,14 +182,9 @@ export component ManagerWindow inherits MaterialWindow {
     changed watch-pointer-h => { Session.pointer-state-changed(); }
 
     // Sidebar order: 游戏库 / 补丁 / 核心 / 滤镜 / 设置. Pages outside it (game settings, add game, Store) keep 游戏库 selected.
-    property <[string]> nav-pages: App.web ? ["library", "cores", "filters", "settings"] : ["library", "patch", "cores", "filters", "settings"];
-    property <int> page-index: App.web ? (App.page == "cores" ? 1 : App.page == "filters" ? 2 : App.page == "settings" ? 3 : 0) : App.page == "patch" ? 1 : App.page == "cores" ? 2 : App.page == "filters" ? 3 : App.page == "settings" ? 4 : 0;
-    property <[NavigationItem]> nav-items: App.web ? [
-        { icon: Icons.library-books, text: @tr("游戏库") },
-        { icon: Icons.memory, text: @tr("核心"), badge: Cores.updates-available > 0 ? "\{Cores.updates-available}" : "" },
-        { icon: Icons.filter-vintage, text: @tr("滤镜") },
-        { icon: Icons.settings, text: @tr("设置") },
-    ] : [
+    property <[string]> nav-pages: ["library", "patch", "cores", "filters", "settings"];
+    property <int> page-index: App.page == "patch" ? 1 : App.page == "cores" ? 2 : App.page == "filters" ? 3 : App.page == "settings" ? 4 : 0;
+    property <[NavigationItem]> nav-items: [
         { icon: Icons.library-books, text: @tr("游戏库") },
         { icon: Icons.build, text: @tr("补丁") },
         { icon: Icons.memory, text: @tr("核心"), badge: Cores.online-downloads && Cores.updates-available > 0 ? "\{Cores.updates-available}" : "" },

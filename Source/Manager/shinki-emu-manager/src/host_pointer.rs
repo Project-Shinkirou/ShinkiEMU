@@ -133,16 +133,11 @@ impl HostPointer {
         }));
         let weak_pointer = Rc::downgrade(&pointer);
         let weak_window = adapter.window().as_weak();
-        adapter
-            .window()
-            .global::<Session>()
-            .on_pointer_state_changed(move || {
-                if let (Some(pointer), Some(window)) =
-                    (weak_pointer.upgrade(), weak_window.upgrade())
-                {
-                    Self::synchronize(&pointer, &window);
-                }
-            });
+        shinki_emu_manager_domain::commands::bind_pointer(adapter.window(), move || {
+            if let (Some(pointer), Some(window)) = (weak_pointer.upgrade(), weak_window.upgrade()) {
+                Self::synchronize(&pointer, &window);
+            }
+        });
         pointer
     }
 
@@ -202,14 +197,13 @@ impl HostPointer {
                         return Ok(None);
                     }
                     let scale_factor = native.scale_factor();
-                    let position =
-                        match map_position(x, y, current, rect, stage, scale_factor) {
-                            Ok(position) => position,
-                            Err(reason) => {
-                                warn_ignored("pointer_position", reason);
-                                return Ok(None);
-                            }
-                        };
+                    let position = match map_position(x, y, current, rect, stage, scale_factor) {
+                        Ok(position) => position,
+                        Err(reason) => {
+                            warn_ignored("pointer_position", reason);
+                            return Ok(None);
+                        }
+                    };
                     tracing::debug!(
                         event = "shinki.emu.host.pointer_position",
                         logical_x = ?x,

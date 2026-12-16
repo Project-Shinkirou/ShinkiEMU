@@ -23,37 +23,35 @@ fn install_input(
         flush,
         on_error: on_flush_error,
     });
-    window
-        .global::<Session>()
-        .on_input(move |control, pressed, value| {
-            if let Err(error) = enqueue(control.as_str(), pressed, value) {
-                if let Some(window) = weak.upgrade() {
-                    report_input_error(&window, &error);
-                }
-                return;
+    shinki_emu_manager_domain::commands::bind_input(window, move |control, pressed, value| {
+        if let Err(error) = enqueue(control.as_str(), pressed, value) {
+            if let Some(window) = weak.upgrade() {
+                report_input_error(&window, &error);
             }
-            if dispatch.scheduled.replace(true) {
-                return;
-            }
+            return;
+        }
+        if dispatch.scheduled.replace(true) {
+            return;
+        }
 
-            // A single Slint pointer event sends X, Y, and possibly a button edge.
-            // Drain after that input turn, independently of presentation timers.
-            let pending = dispatch.clone();
-            let window = weak.clone();
-            if let Err(error) = slint::spawn_local(async move {
-                pending.scheduled.set(false);
-                if let Some(window) = window.upgrade()
-                    && let Err(error) = (pending.flush)()
-                {
-                    (pending.on_error)(&window, error);
-                }
-            }) {
-                dispatch.scheduled.set(false);
-                if let Some(window) = weak.upgrade() {
-                    (dispatch.on_error)(&window, format!("SHINKI_EMU_INPUT_WAKE_FAILED: {error}"));
-                }
+        // A single Slint pointer event sends X, Y, and possibly a button edge.
+        // Drain after that input turn, independently of presentation timers.
+        let pending = dispatch.clone();
+        let window = weak.clone();
+        if let Err(error) = slint::spawn_local(async move {
+            pending.scheduled.set(false);
+            if let Some(window) = window.upgrade()
+                && let Err(error) = (pending.flush)()
+            {
+                (pending.on_error)(&window, error);
             }
-        });
+        }) {
+            dispatch.scheduled.set(false);
+            if let Some(window) = weak.upgrade() {
+                (dispatch.on_error)(&window, format!("SHINKI_EMU_INPUT_WAKE_FAILED: {error}"));
+            }
+        }
+    });
 }
 
 fn launch_game<C: ManagerController>(
@@ -225,13 +223,17 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     };
     let w = wiring.clone();
     let menu = wiring.clone();
-    shinki_emu_manager_domain::commands::bind_menu(&window,move |open|{
-        let Some(window)=menu.window.upgrade() else{return};
-        let result=menu.controller.borrow_mut().set_menu_suspended(open);
-        if let Err(error)=result{report_input_error(&window,&error)}
+    shinki_emu_manager_domain::commands::bind_menu(&window, move |open| {
+        let Some(window) = menu.window.upgrade() else {
+            return;
+        };
+        let result = menu.controller.borrow_mut().set_menu_suspended(open);
+        if let Err(error) = result {
+            report_input_error(&window, &error)
+        }
     });
     let retry_schedule = runtime_schedule.clone();
-    window.global::<Dialogs>().on_retry(move || {
+    shinki_emu_manager_domain::commands::bind_retry(&window, move || {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -265,7 +267,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     let launch_timer = Rc::new(slint::Timer::default());
     #[cfg(target_os = "android")]
     let viewport_timer = launch_timer.clone();
-    shinki_emu_manager_domain::commands::bind_launch(&window,move |game_id| {
+    shinki_emu_manager_domain::commands::bind_launch(&window, move |game_id| {
         tracing::info!(event = "shinki.emu.manager.launch.requested");
         let Some(window) = w.window.upgrade() else {
             return;
@@ -283,7 +285,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     });
     let w = wiring.clone();
     let leave_schedule = runtime_schedule.clone();
-    shinki_emu_manager_domain::commands::bind_leave(&window,move ||{
+    shinki_emu_manager_domain::commands::bind_leave(&window, move || {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -303,7 +305,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
         move |window, error| terminate_game(&w.controller, &w.adapter, window, error),
     );
     let w = wiring.clone();
-    window.global::<Session>().on_engine_action(move |control| {
+    shinki_emu_manager_domain::commands::bind_engine_action(&window, move |control| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -318,12 +320,12 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     });
     let w = wiring.clone();
     shinki_emu_manager_domain::commands::bind_fullscreen(&window, move |fullscreen| {
-            if let Some(window) = w.window.upgrade()
-                && let Err(error) = window_commands::set_game_fullscreen(&window, fullscreen)
-            {
-                report_error(&window, &error);
-            }
-        });
+        if let Some(window) = w.window.upgrade()
+            && let Err(error) = window_commands::set_game_fullscreen(&window, fullscreen)
+        {
+            report_error(&window, &error);
+        }
+    });
     filters::install(wiring, renderer);
 }
 
@@ -587,7 +589,10 @@ mod tests {
         assert_eq!(window.global::<Session>().get_frame().size().width, 0);
         assert_eq!(window.global::<App>().get_page().as_str(), "library-search");
         assert_eq!(
-            window.global::<Notices>().get_snackbar_text().as_str(),
+            window
+                .global::<shinki_emu_manager_ui_slint::Notices>()
+                .get_snackbar_text()
+                .as_str(),
             "Game ended"
         );
 

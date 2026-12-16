@@ -22,10 +22,9 @@ pub(super) fn install<C: ManagerController>(
     let selected = state.clone();
     let target = controller.clone();
     let weak = adapter.window().as_weak();
-    adapter
-        .window()
-        .global::<Dialogs>()
-        .on_modal_submit(move |button, value| {
+    shinki_emu_manager_domain::commands::bind_dialog_submit(
+        adapter.window(),
+        move |button, value| {
             let Some(presentation) = selected.borrow().as_ref().cloned() else {
                 return;
             };
@@ -51,27 +50,25 @@ pub(super) fn install<C: ManagerController>(
                 }
                 Err(error) => report_error(&window, &error),
             }
-        });
+        },
+    );
     let selected = state.clone();
     let target = controller.clone();
     let weak = adapter.window().as_weak();
-    adapter
-        .window()
-        .global::<Dialogs>()
-        .on_modal_cancel(move || {
-            let Some(presentation) = selected.borrow_mut().take() else {
-                return;
-            };
-            let result = target
-                .borrow_mut()
-                .respond_modal(presentation.id, ModalResponse::Cancelled);
-            if let Some(window) = weak.upgrade() {
-                dismiss(&window.global::<Dialogs>());
-                if let Err(error) = result {
-                    report_error(&window, &error);
-                }
+    shinki_emu_manager_domain::commands::bind_dialog_cancel(adapter.window(), move || {
+        let Some(presentation) = selected.borrow_mut().take() else {
+            return;
+        };
+        let result = target
+            .borrow_mut()
+            .respond_modal(presentation.id, ModalResponse::Cancelled);
+        if let Some(window) = weak.upgrade() {
+            dismiss(&window.global::<Dialogs>());
+            if let Err(error) = result {
+                report_error(&window, &error);
             }
-        });
+        }
+    });
     state
 }
 

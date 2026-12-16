@@ -10,12 +10,14 @@ fn string(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 pub struct Catalog {
+    pub patches: Option<shinki_emu_metadata::PatchCatalog>,
     compatibility: CompatibilityDatabase,
     presets: PresetDatabase,
 }
 impl Catalog {
     pub fn parse(compat: &[u8], presets: &[u8]) -> Result<Self, String> {
         Ok(Self {
+            patches: None,
             compatibility: parse_compatibility_database(compat).map_err(|e| e.to_string())?,
             presets: parse_preset_database(presets).map_err(|e| e.to_string())?,
         })
@@ -128,6 +130,12 @@ pub fn project(
     let filters = nav.filters();
     let mut rows = Vec::new();
     let mut engines = library::Engines::default();
+    let patch = &mut model.patch;
+    let state = &v["patch"];
+    patch.query = patches::query(state["query"].as_str().unwrap_or_default())?;
+    patch.link_filter = patches::filter(state["filter"].as_str().unwrap_or("all"))?;
+    let patch_terms = parse_search_terms(&patch.query);
+    patch.state = patch_state(state);
     let games = v["games"].as_array().ok_or("invalid library")?;
     let versions = library::versions(games.iter().filter(|g| g["excluded"] != true).filter_map(
         |g| {
@@ -314,23 +322,56 @@ pub fn project(
                 v["now"].as_i64().unwrap_or_default(),
             );
         }
-        if !matches_game_query(
-            &GameSearchContext {
-                game: &record,
-                title: &title,
-                folder_name: &folder,
-
-                detections: &hits,
-                engine_label: &engine,
-                emulator: plugin,
-                emulator_label: emulator.as_deref().unwrap_or_default(),
-                candidate_labels: &[],
-                records: &records,
-                linked: &vn.into_iter().collect::<Vec<_>>(),
-                pinned: pinned_ref,
-            },
-            &terms,
-        ) {
+        let related_ids = vn.into_iter().collect::<Vec<_>>();
+        let ctx = GameSearchContext {
+            game: &record,
+            title: &title,
+            folder_name: &folder,
+            detections: &hits,
+            engine_label: &engine,
+            emulator: plugin,
+            emulator_label: emulator.as_deref().unwrap_or_default(),
+            candidate_labels: &[],
+            records: &records,
+            linked: &related_ids,
+            pinned: pinned_ref,
+        };
+        let is_patch = state["game"] == id;
+        let show = patches::listed(&ctx, &patch_terms, &patch.link_filter, vn.is_some());
+        if show || is_patch {
+            let item = PatchGameViewModel {
+                id: id.clone(),
+                title: title.clone(),
+                subtitle: library::subtitle(&record, &hits, emulator.clone()),
+                cover_uri: local.clone(),
+                linked: vn.is_some(),
+            };
+            if is_patch {
+                patch.game = item.clone();
+                if let Some(vn) = vn {
+                    let available = match plugin {
+                        Some(id) => vec![id],
+                        None => candidates.iter().map(|c| c.plugin_id.as_str()).collect(),
+                    };
+                    let catalog = catalog.and_then(|db| db.patches.as_ref());
+                    if let Some(index) = catalog {
+                        patch.recipes = patches::recipes(
+                            index,
+                            vn,
+                            &available,
+                            preset.and_then(|p| p.patch.as_deref()),
+                        )
+                    }
+                    patch.hint = patches::hint(catalog, vn, &available, patch.recipes.is_empty());
+                } else {
+                    patch.hint = tr!("先在 游戏设置→作品资料 关联 VNDB 作品").into()
+                }
+            }
+            if show {
+                patch.games.push(item)
+            }
+        }
+        if !matches_game_query(&ctx, &terms) {
             continue;
         }
         rows.extend(
@@ -351,6 +392,8 @@ pub fn project(
             ),
         );
     }
+    patch.total_games = library.total_count;
+    patches::sort(&mut patch.games);
     library.games = nav.cards(rows);
     library.engine_choices = engines.choices(nav);
     let cores = &mut model.cores;
@@ -531,21 +574,94 @@ impl Catalog {
             .presets
             .preset(vn, &release, plugin)
             .ok_or("SHINKI_EMU_METADATA_NOT_FOUND")?;
-        let mut values = persistence::settings(game);
-        let fields = fields_for(Some(spec), &values, &Value::Null);
         if preset.patch.is_some() {
             return Err("SHINKI_EMU_PATCH_REQUIRED".into());
         }
-        for (key, value) in &preset.configuration {
-            if !fields.iter().any(|f| f.key == *key && f.kind == "bool") {
-                return Err("SHINKI_EMU_CONFIG_FIELD_UNKNOWN".into());
-            }
-            values[key] = Value::Bool(
-                value
-                    .parse()
-                    .map_err(|_| "SHINKI_EMU_CONFIG_FIELD_UNKNOWN")?,
-            );
+        configuration_patch(game, spec, &preset.configuration)
+    }
+}
+
+pub fn configuration_patch(
+    game: &Value,
+    spec: &Value,
+    configuration: &std::collections::BTreeMap<String, String>,
+) -> Result<Value, String> {
+    let mut values = persistence::settings(game);
+    let fields = fields_for(Some(spec), &values, &Value::Null);
+    let mut patch = serde_json::json!({});
+    for (key, value) in configuration {
+        let rule = &spec["profile"][key];
+        if rule["file"] == "font" {
+            persistence::validate_save_path(value)?;
+            patch["patchFont"] = Value::String(value.clone());
+            continue;
         }
-        Ok(serde_json::json!({"settings":values}))
+        let (target, flag) = if let Some(setting) = rule["setting"].as_str() {
+            (setting, rule["values"][value].as_bool())
+        } else {
+            (key.as_str(), value.parse::<bool>().ok())
+        };
+        if !fields
+            .iter()
+            .any(|field| field.key == target && field.kind == "bool")
+        {
+            return Err("SHINKI_EMU_CONFIG_FIELD_UNKNOWN".into());
+        }
+        values[target] = Value::Bool(flag.ok_or("SHINKI_EMU_CONFIG_FIELD_UNKNOWN")?);
+    }
+    patch["settings"] = values;
+    Ok(patch)
+}
+
+pub fn patch_state(state: &Value) -> PatchStateViewModel {
+    let mut view = PatchStateViewModel {
+        script: string(state, "script"),
+        patch_directory: string(state, "patch"),
+        output_directory: string(state, "output"),
+        in_place: state["inPlace"] == true,
+        has_backup: state["backup"] == true,
+        running: state["running"] == true,
+        phase: string(state, "phase"),
+        error: string(state, "error"),
+        completed: state["completed"].as_u64().unwrap_or_default(),
+        total: state["total"].as_u64(),
+        step: state["step"].as_i64().unwrap_or_default() as i32,
+        output: string(state, "result"),
+        rolled_back: state["rolledBack"] == true,
+        ..Default::default()
+    };
+    view.can_start = !view.running
+        && state["mismatch"] != true
+        && patches::validate_selection(
+            !view.script.is_empty(),
+            view.in_place,
+            !view.output_directory.is_empty(),
+        )
+        .is_ok();
+    view
+}
+
+#[cfg(test)]
+mod configuration_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn receipt_uses_package_declared_inputs_only() {
+        let spec = json!({"settings":[{"id":"option","type":"bool"}],
+            "profile":{"choice":{"setting":"option","values":{"a":true}},"face":{"file":"font"}}});
+        let mut config = std::collections::BTreeMap::from([
+            ("choice".to_string(), "a".into()),
+            ("face".to_string(), "dir/font.ttf".into()),
+        ]);
+        let result = configuration_patch(&Value::Null, &spec, &config).unwrap();
+        assert_eq!(
+            result,
+            json!({"settings":{"option":true},"patchFont":"dir/font.ttf"})
+        );
+        config.insert("face".into(), "../user.ttf".into());
+        assert!(configuration_patch(&Value::Null, &spec, &config).is_err());
+        config.remove("face");
+        config.insert("choice".into(), "unknown".into());
+        assert!(configuration_patch(&Value::Null, &spec, &config).is_err());
     }
 }

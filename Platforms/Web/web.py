@@ -138,18 +138,26 @@ def stage_shell(out):
         "viewport.js",
         "manager.js",
         "platform.js",
+        "services.js",
+        "patch-worker.js",
+        "patch-io.js",
         "gpu.js",
         "storage.js",
         "catalog.js",
         "probe.js",
         "directory.js",
         "worker.js",
+        "core-loader.js",
         "player.js",
         "audio-worklet.js",
         "style.css",
     ]:
         shutil.copy(HERE / name, out)
     shutil.copy(ROOT / "THIRD_PARTY_NOTICES.md", out)
+    shutil.copy(
+        ROOT / "Source/Tools/shinki-emu-patch/vendor/repugnant-pickle/LICENSE",
+        out / "LICENSE-repugnant-pickle.txt",
+    )
     effects = out / "effects"
     effects.mkdir(exist_ok=True)
     for name in (
@@ -168,12 +176,18 @@ def stage_shell(out):
     code = bindings.read_text("utf8")
     if not code.startswith(shim):
         bindings.write_text(shim + code, "utf8")
+    import tomllib
+
+    version = tomllib.loads(
+        (ROOT / "Source/Manager/shinki-emu-manager/Cargo.toml").read_text("utf8")
+    )["package"]["version"]
     html = out / "index.html"
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
     html.write_text(
         html.read_text("utf8")
+        .replace("__MANAGER_VERSION__", version)
         .replace("<!-- mirage -->", (HERE / "mirage.html").read_text("utf8"))
         .replace("/* splash */", (HERE / "splash.css").read_text("utf8"))
         .replace(
@@ -185,6 +199,57 @@ def stage_shell(out):
         .replace("tree/codex/experimental-wasm/", f"tree/{commit}/"),
         "utf8",
     )
+
+
+def build_patch(target, out):
+    # Build the existing patch VM as a worker with MEMFS and read-only WORKERFS.
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target / "web-patch"))
+    compiler = shutil.which("emcc")
+    if not compiler:
+        raise RuntimeError("Activate the Emscripten SDK before the Web build")
+    env.setdefault("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER", compiler)
+    env.setdefault("EM_CACHE", str(target / "web-patch" / "emcache"))
+    flags = [
+        "-sMODULARIZE=1",
+        "-sEXPORT_ES6=1",
+        "-sEXPORT_NAME=ShinkiPatch",
+        "-sENVIRONMENT=worker",
+        "-sALLOW_MEMORY_GROWTH=1",
+        "-sSTACK_SIZE=8388608",
+        "-sEXPORTED_RUNTIME_METHODS=FS,WORKERFS,callMain",
+        "-sINVOKE_RUN=0",
+        "--js-library",
+        str(ROOT / "Source/Tools/shinki-emu-patch/src/browser_imports.js"),
+        "-lworkerfs.js",
+        "-lc++",
+        "-lc++abi",
+        "-lunwind",
+    ]
+    subprocess.run(
+        [
+            "cargo",
+            "+stable",
+            "rustc",
+            "--locked",
+            "--target",
+            "wasm32-unknown-emscripten",
+            "--release",
+            "-p",
+            "shinki-emu-patch",
+            "--features",
+            "browser-worker",
+            "--bin",
+            "shinki-patch-worker",
+            "--",
+            *["-Clink-arg=" + arg for arg in flags],
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+    release = target / "web-patch" / "wasm32-unknown-emscripten" / "release"
+    for name in ("shinki-patch-worker.js", "shinki_patch_worker.wasm"):
+        shutil.copy(release / name, out / name)
 
 
 def main():
@@ -235,6 +300,7 @@ def main():
     ]:
         shutil.copy(ROOT / "Assets/Fonts" / name, out)
     build(ROOT, "shinki-emu-manager-web", target / "web-slint", out / "pkg")
+    build_patch(target, out)
     stage_shell(out)
     print(out)
 

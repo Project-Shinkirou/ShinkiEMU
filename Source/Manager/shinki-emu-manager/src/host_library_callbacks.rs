@@ -10,7 +10,7 @@ pub(super) fn install<C: ManagerController>(wiring: &Wiring<C>) {
     install_game_settings(wiring, &window);
     install_patch(wiring, &window);
     let w = wiring.clone();
-    shinki_emu_manager_domain::commands::bind_logs(&window,move |core| {
+    shinki_emu_manager_domain::commands::bind_logs(&window, move |core| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -83,7 +83,7 @@ fn install_library<C: ManagerController>(
     ))]
     optical::install(wiring, &library);
     let w = wiring.clone();
-    library.on_open_folder(move |game_id| {
+    shinki_emu_manager_domain::commands::bind_folder(window, move |game_id| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -257,9 +257,9 @@ fn install_selection<C: ManagerController>(
             SelectionAction::UnlinkMetadata => w.run(|c| c.unlink_identity()),
         });
     }
-    let selection = window.global::<Selection>();
     let w = wiring.clone();
-    selection.on_sync_bangumi(move |progress| {
+    use shinki_emu_manager_domain::commands::{CollectionAction, bind_collection};
+    bind_collection(window, move |CollectionAction::Sync(progress)| {
         w.run(|c| {
             c.update_bangumi_play_status(
                 progress.status.as_str(),
@@ -332,11 +332,12 @@ fn install_game_settings<C: ManagerController>(
             }
         });
     }
-    let settings = window.global::<GameSettings>();
     let w = wiring.clone();
-    settings.on_close(move || w.run(|c| c.cancel_key_capture()));
+    shinki_emu_manager_domain::commands::bind_close_settings(window, move || {
+        w.run(|c| c.cancel_key_capture())
+    });
     let w = wiring.clone();
-    settings.on_prepare_configuration(move || {
+    shinki_emu_manager_domain::commands::bind_prepare_configuration(window, move || {
         if let Some(game) = game_id(&w.window) {
             w.run(|c| c.prepare_game_configuration(game.as_str()));
         }
@@ -347,61 +348,53 @@ fn install_patch<C: ManagerController>(
     wiring: &Wiring<C>,
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
-    let patch = window.global::<Patch>();
+    use shinki_emu_manager_domain::commands::{PatchAction::*, bind_patch};
     let w = wiring.clone();
-    patch.on_search(move |query| w.run(|c| c.search_patch_games(query.as_str())));
-    let w = wiring.clone();
-    patch.on_set_link_filter(move |filter| w.run(|c| c.set_patch_link_filter(filter.as_str())));
-    let w = wiring.clone();
-    patch.on_select_game(move |game_id| w.run(|c| c.select_patch_game(game_id.as_str())));
-    let w = wiring.clone();
-    patch.on_pick_script(move || {
-        let w = w.clone();
-        platform::pick_file(
-            tr!("选择本地补丁（.luau 或 .zip）"),
-            &[platform::FileFilter {
-                label: tr!("Luau 补丁"),
-                extensions: &["luau", "zip"],
-            }],
-            Box::new(move |picked| w.run(|c| c.set_patch_script(&picked?))),
-        );
-    });
-    let w = wiring.clone();
-    patch.on_select_recipe(move |id| w.run(|c| c.select_patch_recipe(id.as_str())));
-    let w = wiring.clone();
-    patch.on_set_mode(move |in_place| w.run(|c| c.set_patch_mode(in_place)));
-    let w = wiring.clone();
-    patch.on_restore(move || w.run(|c| c.restore_patch()));
-    let w = wiring.clone();
-    patch.on_pick_directory(move |kind| {
-        let w = w.clone();
-        let output = kind == "output";
-        let done: platform::PickDone =
-            Box::new(move |picked| w.run(|c| c.set_patch_directory(kind.as_str(), &picked?)));
-        if output {
-            // The native folder UI selects the parent. The proposed child is
-            // shown in output_directory and created by the patch transaction.
-            platform::pick_new_directory(
-                tr!("选择输出位置（将在其中新建转换目录）"),
-                "localized-output",
-                done,
+    bind_patch(window, move |event| match event {
+        Search(query) => w.run(|c| c.search_patch_games(query.as_str())),
+        Filter(filter) => w.run(|c| c.set_patch_link_filter(filter.as_str())),
+        Game(game_id) => w.run(|c| c.select_patch_game(game_id.as_str())),
+        Recipe(id) => w.run(|c| c.select_patch_recipe(id.as_str())),
+        Script => {
+            let w = w.clone();
+            platform::pick_file(
+                tr!("选择本地补丁（.luau 或 .zip）"),
+                &[platform::FileFilter {
+                    label: tr!("Luau 补丁"),
+                    extensions: &["luau", "zip"],
+                }],
+                Box::new(move |picked| w.run(|c| c.set_patch_script(&picked?))),
             );
-        } else {
-            platform::pick_folder(tr!("选择补丁输入目录"), done);
         }
-    });
-    let w = wiring.clone();
-    patch.on_start(move || w.run(|c| c.start_patch()));
-    let w = wiring.clone();
-    patch.on_cancel(move || w.run(|c| c.cancel_file_patch()));
-    let w = wiring.clone();
-    patch.on_open_output(move || {
-        let result = w.controller.borrow_mut().open_patch_output();
-        let opened = result.is_ok();
-        w.show(result);
-        if let (true, Some(window)) = (opened, w.window.upgrade()) {
-            window.global::<App>().set_page("library".into());
-            window.global::<Library>().set_detail_open(true);
+        Directory(kind) => {
+            let w = w.clone();
+            let output = kind == "output";
+            let done: platform::PickDone =
+                Box::new(move |picked| w.run(|c| c.set_patch_directory(kind.as_str(), &picked?)));
+            if output {
+                // The native folder UI selects the parent. The proposed child is
+                // shown in output_directory and created by the patch transaction.
+                platform::pick_new_directory(
+                    tr!("选择输出位置（将在其中新建转换目录）"),
+                    "localized-output",
+                    done,
+                );
+            } else {
+                platform::pick_folder(tr!("选择补丁输入目录"), done);
+            }
+        }
+        InPlace(in_place) => w.run(|c| c.set_patch_mode(in_place)),
+        Restore => w.run(|c| c.restore_patch()),
+        Start => w.run(|c| c.start_patch()),
+        Cancel => w.run(|c| c.cancel_file_patch()),
+        Open => {
+            let result = w.controller.borrow_mut().open_patch_output();
+            let opened = result.is_ok();
+            w.show(result);
+            if let (true, Some(window)) = (opened, w.window.upgrade()) {
+                window.global::<App>().set_page("library".into());
+                window.global::<Library>().set_detail_open(true);
+            }
         }
     });
 }

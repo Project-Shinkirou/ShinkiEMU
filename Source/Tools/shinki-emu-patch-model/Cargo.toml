@@ -1,0 +1,12 @@
+[package]
+name = "shinki-emu-patch-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true

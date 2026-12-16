@@ -1,6 +1,6 @@
 import { MaterialPalette, MaterialText, MaterialTypography, TextField, TextButton, FilledButton, TonalButton, IconButton, Icon, ScrollView } from "@material";
 import { TextEdit } from "std-widgets.slint";
-import { Network, Settings, TranslationForm, TranslationProvider, ProviderEditor } from "../../globals.slint";
+import { App, Network, Settings, TranslationForm, TranslationProvider, ProviderEditor } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { ChoiceSelect } from "../../components/select.slint";
 import { Scrim, DialogSurface } from "../../components/dialogs.slint";
@@ -227,7 +227,7 @@ export component TranslationSection {
         if root.has-providers : SettingGroup {
             SwitchRow {
                 label: @tr("启用实时翻译");
-                description: @tr("游戏运行时把对白发送到翻译服务，并显示译文。");
+                description: App.web ? @tr("启用后会将核心提供的对白发送给所选服务商。未提供对白的核心仍可手动翻译。") : @tr("游戏运行时把对白发送到翻译服务，并显示译文。");
                 value: Settings.translation-enabled && root.has-providers;
                 enabled: root.has-providers;
                 toggled(on) => { Settings.set-translation-enabled(on); }
@@ -248,7 +248,7 @@ export component TranslationSection {
                     color: MaterialPalette.primary;
                 }
                 MaterialText {
-                    text: @tr("可以保存多个服务商，游戏使用标为“使用中”的那一个。API Key 保存在系统凭据库中。");
+                    text: (App.web ? @tr("在浏览器中加密保存服务商和密钥。刷新后请从页脚解锁。") : @tr("可以保存多个服务商，游戏使用标为“使用中”的那一个。API Key 保存在系统凭据库中。"));
                     style: MaterialTypography.body-medium;
                     color: MaterialPalette.on-surface-variant;
                     wrap: word-wrap;
@@ -257,7 +257,7 @@ export component TranslationSection {
             }
 
             if !root.has-providers : MaterialText {
-                text: @tr("还没有服务商。添加一个并填写 API Key 后即可使用实时翻译。");
+                text: (App.web ? @tr("解锁已有配置或添加服务商。游戏内自动翻译需要核心提供对白。") : @tr("还没有服务商。添加一个并填写 API Key 后即可使用实时翻译。"));
                 style: MaterialTypography.body-medium;
                 color: MaterialPalette.on-surface-variant;
                 wrap: word-wrap;
@@ -695,7 +695,7 @@ component ProviderEditorSheet inherits Rectangle {
                             text: @tr("已保存密钥；留空则继续使用。");
                         }
                         Hint {
-                            text: Presets.is-local(root.preset) ? @tr("本地服务通常不校验密钥，可以填写任意内容。") : @tr("密钥保存在系统凭据库中，不会写入配置文件。");
+                            text: Presets.is-local(root.preset) ? @tr("本地服务通常不校验密钥，可以填写任意内容。") : (App.web ? @tr("密钥加密保存在当前浏览器，修改服务地址后需要重新输入。") : @tr("密钥保存在系统凭据库中，不会写入配置文件。"));
                         }
                     }
 
@@ -963,7 +963,7 @@ component DeleteProviderDialog {
         init => { self.focus(); }
 
         MaterialText {
-            text: @tr("这个服务商的 API Key 也会从系统凭据库中删除。");
+            text: (App.web ? @tr("同时从本地加密存储中移除这个服务商的密钥。") : @tr("这个服务商的 API Key 也会从系统凭据库中删除。"));
             style: MaterialTypography.body-medium;
             color: MaterialPalette.on-surface-variant;
             wrap: word-wrap;

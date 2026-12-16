@@ -23,6 +23,7 @@ fn select_context(profile: &TranslationProfile, request: &TranslationRequest) ->
     selected
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn prompt_segment_count(
     profile: &TranslationProfile,
     request: &TranslationRequest,

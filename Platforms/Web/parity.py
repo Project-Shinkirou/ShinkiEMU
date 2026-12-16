@@ -72,6 +72,14 @@ def wiring():
         if not re.search(rf"global::<{group}>\(\)\s*\.on_{method}\(", adapter):
             raise ValueError(f"Missing adapter binding for {group}.{name}")
         actions[group, name] = "SlintManagerAdapter"
+    # The adapter owns the update signal group. Both hosts must opt into it.
+    for key in actions:
+        if key[0] == "SelfUpdate":
+            if not re.search(
+                r"update\.on_" + key[1].replace("-", "_") + r"\(", adapter
+            ):
+                raise ValueError(f"Missing update callback {key}")
+            check(*key, "set_on_self_update_action")
     independent = set(re.findall(r"\.on_(\w+)\(", browser)) - HOST_ONLY
     if independent:
         raise ValueError(
@@ -96,6 +104,7 @@ def inputs(target, package):
                 and path.is_relative_to(ROOT)
                 and path.is_file()
                 and path.parent.name != "out"
+                and "vendor" not in path.relative_to(ROOT).parts
             ):
                 files.add(path)
         if files:
@@ -111,10 +120,13 @@ def footprint(target):
         for name in (
             "manager-core",
             "manager-domain",
+            "patch-model",
             "manager-ui-slint",
             "metadata",
             "probe",
             "core-distribution",
+            "translation",
+            "self-update",
         )
     ]
     common = set()
@@ -123,7 +135,15 @@ def footprint(target):
         source = inputs(wasm, package)
         browser.update(source)
         common.update(source & inputs(windows, package))
-    scripts = set(WEB.glob("*.js"))
+    worker = target / "web-patch/wasm32-unknown-emscripten/release"
+    source = inputs(worker, "shinki-emu-patch")
+    browser.update(
+        source | {ROOT / "Source/Tools/shinki-emu-patch/src/browser_main.rs"}
+    )
+    common.update(source & inputs(windows, "shinki-emu-patch"))
+    scripts = set(WEB.glob("*.js")) | {
+        ROOT / "Source/Tools/shinki-emu-patch/src/browser_imports.js"
+    }
 
     # This is a physical input size. It includes inline tests, comments and
     # inactive cfg branches. Generated Rust, dependencies and Slint are excluded.

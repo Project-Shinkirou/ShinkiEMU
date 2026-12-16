@@ -1,26 +1,42 @@
 //! Explicit trusted Luau file conversion, separate from runtime text extensions.
+#[cfg(any(target_pointer_width = "32", test))]
+#[path = "../vendor/repugnant-pickle/mod.rs"]
+mod bounded_pickle;
+#[cfg(target_os = "emscripten")]
+mod browser;
 mod buffer;
+#[cfg(not(target_os = "emscripten"))]
 mod catalog;
 mod codecs;
 mod data;
+#[cfg(not(target_os = "emscripten"))]
 mod download;
+mod download_policy;
 mod error;
+#[cfg(not(target_os = "emscripten"))]
 mod inplace;
+#[cfg(not(target_os = "emscripten"))]
 mod package;
 mod paths;
 mod pickle;
-mod progress;
 mod receipt;
 mod release;
 mod storage;
+#[cfg(not(target_os = "emscripten"))]
 mod transaction;
 mod transform;
 mod vm;
+#[cfg(target_os = "emscripten")]
+pub use browser::run;
+#[cfg(target_os = "emscripten")]
+use browser::{download, transaction};
+#[cfg(not(target_os = "emscripten"))]
 pub use catalog::list_recipes;
 pub use error::{PatchError, PatchErrorKind};
-pub use progress::{PatchActivity, PatchProgress, PatchVerification};
+#[cfg(not(target_os = "emscripten"))]
 pub use receipt::read_output_profile;
 pub use release::read_release_bindings;
+pub use shinki_emu_patch_model::*;
 pub use transform::{PatchTransform, invoke_patch_transform};
 
 pub(crate) const STAGING_PREFIX: &str = ".shinki-patch-staging-";
@@ -28,6 +44,7 @@ pub const GAME_STATE_DIR: &str = ".shinki";
 pub const BACKUP_DIR: &str = "backup";
 pub const PATCH_DIR: &str = "patch";
 pub const STAGING_DIR: &str = "staging";
+#[cfg(not(target_os = "emscripten"))]
 pub use inplace::{has_backup, restore_latest};
 
 /// The private transaction namespace is never a discoverable game/output root.
@@ -42,8 +59,7 @@ pub fn is_staging_path(path: &std::path::Path) -> bool {
     })
 }
 
-use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::path::PathBuf;
 
 pub struct PatchRequest {
     pub script: PathBuf,
@@ -58,51 +74,12 @@ pub enum PatchMode {
     InPlace,
 }
 
-// Patch receipt schema flags, independent of CoreKit capability bits.
-pub const PROFILE_NATIVE_SCRIPT_IDENTITY:u64=64;
-pub const PROFILE_CONFIGURED_FONT_PRIORITY:u64=128;
-pub const PROFILE_NATIVE_EMBEDDED_TEXT:u64=256;
-pub const PROFILE_NATIVE_NAME_RESOURCES:u64=512;
-pub const PROFILE_AUTHORED_GALLERY_CLIP:u64=1024;
-pub(crate) const PROFILE_CAPABILITIES: u64 = PROFILE_NATIVE_SCRIPT_IDENTITY
-    | PROFILE_CONFIGURED_FONT_PRIORITY
-    | PROFILE_NATIVE_EMBEDDED_TEXT
-    | PROFILE_NATIVE_NAME_RESOURCES
-    | PROFILE_AUTHORED_GALLERY_CLIP;
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OutputProfile {
-    pub plugin_id: String,
-    pub configuration: BTreeMap<String, String>,
-    /// Semantic capabilities required from the loaded core's native descriptor.
-    #[serde(
-        default,
-        skip_serializing_if = "no_required_capabilities",
-        deserialize_with = "required_capabilities"
-    )]
-    pub required_capabilities: u64,
-}
-
-fn no_required_capabilities(required: &u64) -> bool {
-    *required == 0
-}
-
-fn required_capabilities<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<u64, D::Error> {
-    let required = u64::deserialize(deserializer)?;
-    if required & !PROFILE_CAPABILITIES != 0 {
-        return Err(serde::de::Error::custom("unknown required core capability"));
-    }
-    Ok(required)
-}
-
 pub struct PatchResult {
     pub output: PathBuf,
     pub profile: OutputProfile,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 pub fn apply(
     request: PatchRequest,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -115,6 +92,7 @@ pub fn apply(
 
 /// Optional host constraints share the same executor. Catalog callers provide
 /// concrete releases; local scripts may omit them and validate their own inputs.
+#[cfg(not(target_os = "emscripten"))]
 pub fn apply_bound(
     request: PatchRequest,
     releases: &[shinki_emu_metadata::PatchRelease],
@@ -127,6 +105,7 @@ pub fn apply_bound(
 
 /// Apply the same transaction with a host-selected native transform handler.
 /// The handler runs synchronously on the thread executing the recipe.
+#[cfg(not(target_os = "emscripten"))]
 pub fn apply_with_transform(
     request: PatchRequest,
     releases: &[shinki_emu_metadata::PatchRelease],
@@ -162,6 +141,7 @@ pub fn apply_with_transform(
     )
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn apply_transaction(
     mut request: PatchRequest,
     transaction: transaction::Transaction,

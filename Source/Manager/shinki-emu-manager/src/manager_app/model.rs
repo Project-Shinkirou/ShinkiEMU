@@ -1,8 +1,6 @@
 use super::*;
 use shinki_emu_manager_domain::library::{self, GameView};
-use shinki_emu_manager_domain::{
-    GameSearchContext, cmp_ascii, matches_game_query, parse_search_terms,
-};
+use shinki_emu_manager_domain::{GameSearchContext, matches_game_query, parse_search_terms};
 use shinki_emu_manager_ui_slint::tr;
 use shinki_emu_manager_ui_slint::{
     AppViewModel, BangumiViewModel, CoresViewModel, EngineActionViewModel, ExcludedViewModel,
@@ -94,13 +92,12 @@ impl ShinkiEmuManagerController {
                 candidate_labels: &candidate_labels,
             };
             let vndb_linked = Self::vndb_id(linked).is_some();
-            let patch_link_matches = match self.patch_link_filter.as_str() {
-                "linked" => vndb_linked,
-                "unlinked" => !vndb_linked,
-                _ => true,
-            };
-            let patch_listed =
-                patch_link_matches && matches_game_query(&search_ctx, &patch_query_terms);
+            let patch_listed = shinki_emu_manager_domain::patches::listed(
+                &search_ctx,
+                &patch_query_terms,
+                &self.patch_link_filter,
+                vndb_linked,
+            );
             let library_listed = matches_game_query(&search_ctx, &query_terms);
             let is_selected =
                 self.navigation.selected_case_id.as_deref() == Some(game.game_id.as_str());
@@ -224,9 +221,7 @@ impl ShinkiEmuManagerController {
             Some((game, _, _, emulator)) => self.game_settings_view(game, emulator.as_deref())?,
             None => GameSettingsViewModel::default(),
         };
-        patch_games.sort_by(|left, right| {
-            cmp_ascii(&left.title, &right.title).then_with(|| left.id.cmp(&right.id))
-        });
+        shinki_emu_manager_domain::patches::sort(&mut patch_games);
         patch.games = patch_games;
         let (prepare_state, prepare_label, can_cancel_prepare) = self.prepare_view();
         let roots: Vec<String> = self
@@ -759,28 +754,16 @@ impl ShinkiEmuManagerController {
             .map(|meta| {
                 meta.menu
                     .iter()
-                    .map(|item| EngineActionViewModel {
-                        control: item.control as i32,
-                        label: item.label.clone(),
-                        icon: menu_icon_name(item.icon).into(),
+                    .map(|item| {
+                        shinki_emu_manager_domain::lifecycle::engine_action(
+                            item.control,
+                            &item.label,
+                            item.icon,
+                        )
                     })
                     .collect()
             })
             .unwrap_or_default()
-    }
-}
-
-fn menu_icon_name(icon: u32) -> &'static str {
-    match icon {
-        shinki_emu_abi::MENU_ICON_QUICK_SAVE => "quick-save",
-        shinki_emu_abi::MENU_ICON_QUICK_LOAD => "quick-load",
-        shinki_emu_abi::MENU_ICON_SAVE => "save",
-        shinki_emu_abi::MENU_ICON_LOAD => "load",
-        shinki_emu_abi::MENU_ICON_AUTO => "auto",
-        shinki_emu_abi::MENU_ICON_SKIP => "skip",
-        shinki_emu_abi::MENU_ICON_BACKLOG => "backlog",
-        shinki_emu_abi::MENU_ICON_SETTINGS => "settings",
-        _ => "generic",
     }
 }
 

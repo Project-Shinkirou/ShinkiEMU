@@ -75,6 +75,7 @@ impl Shared {
         self.revision.load(Ordering::Acquire) == request.revision
     }
 
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     fn push(&self, request: Request) {
         let mut queue = self.queue.lock();
         // The UI scheduler counts running and queued work together.

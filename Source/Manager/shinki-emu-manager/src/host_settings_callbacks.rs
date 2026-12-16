@@ -26,7 +26,7 @@ fn install_app<C: ManagerController>(
     #[cfg(target_os = "android")]
     {
         let w = wiring.clone();
-        app.on_share_diagnostic_log(move || {
+        shinki_emu_manager_domain::commands::bind_log_export(window, move || {
             let Some(window) = w.window.upgrade() else {
                 return;
             };
@@ -37,7 +37,7 @@ fn install_app<C: ManagerController>(
             match result {
                 Ok(true) => {}
                 Ok(false) => {
-                    let notices = window.global::<Notices>();
+                    let notices = window.global::<shinki_emu_manager_ui_slint::Notices>();
                     notices.set_snackbar_text(tr!("暂无可分享的诊断日志").into());
                     notices.set_snackbar_action(Default::default());
                     notices.set_snackbar_serial(notices.get_snackbar_serial().wrapping_add(1));
@@ -47,11 +47,11 @@ fn install_app<C: ManagerController>(
         });
     }
     let w = wiring.clone();
-    shinki_emu_manager_domain::commands::bind_appearance(window,move |settings,_| {
+    shinki_emu_manager_domain::commands::bind_appearance(window, move |settings, _| {
         w.run(|c| c.set_appearance(settings));
     });
     let w = wiring.clone();
-    shinki_emu_manager_domain::commands::bind_location(window,move |key| {
+    shinki_emu_manager_domain::commands::bind_location(window, move |key| {
         let Some(window) = w.window.upgrade() else {
             return;
         };
@@ -68,7 +68,7 @@ fn install_app<C: ManagerController>(
         }
     });
     let restart_app = restart.clone();
-    shinki_emu_manager_domain::commands::bind_restart(window,move ||restart_app());
+    shinki_emu_manager_domain::commands::bind_restart(window, move || restart_app());
 
     {
         use shinki_emu_manager_domain::commands::{NetworkAction, bind_network};
@@ -80,68 +80,66 @@ fn install_app<C: ManagerController>(
 
     let w = wiring.clone();
     let restart_app = restart.clone();
-    window
-        .global::<Notices>()
-        .on_snackbar_action_clicked(move || {
-            let result = w.controller.borrow_mut().snackbar_action();
-            match result {
-                Ok(SnackbarOutcome::Model(model)) => w.show(Ok(*model)),
-                Ok(SnackbarOutcome::Restart) => restart_app(),
-                Ok(SnackbarOutcome::LibraryRoots) => {
-                    if let Some(window) = w.window.upgrade() {
-                        let app = window.global::<App>();
-                        app.set_settings_category("library-roots".into());
-                        app.set_page("settings".into());
-                    }
+    shinki_emu_manager_domain::commands::bind_snackbar(window, move || {
+        let result = w.controller.borrow_mut().snackbar_action();
+        match result {
+            Ok(SnackbarOutcome::Model(model)) => w.show(Ok(*model)),
+            Ok(SnackbarOutcome::Restart) => restart_app(),
+            Ok(SnackbarOutcome::LibraryRoots) => {
+                if let Some(window) = w.window.upgrade() {
+                    let app = window.global::<App>();
+                    app.set_settings_category("library-roots".into());
+                    app.set_page("settings".into());
                 }
-                Err(error) => w.show(Err(error)),
             }
-        });
+            Err(error) => w.show(Err(error)),
+        }
+    });
 }
 
 fn install_about_licenses(window: &shinki_emu_manager_ui_slint::ManagerWindow) {
-    let app = window.global::<App>();
+    use shinki_emu_manager_domain::commands::{LicenseAction::*, bind_licenses};
     let files = std::rc::Rc::new(std::cell::RefCell::new(Vec::<std::path::PathBuf>::new()));
     let weak = window.as_weak();
     let selected_files = files.clone();
-    app.on_load_about_licenses(move || {
-        let Some(window) = weak.upgrade() else {
-            return;
-        };
-        let mut paths = files.borrow_mut();
-        paths.clear();
-        let mut labels = Vec::new();
-        if let Some(root) = platform::bundled_resource_dir() {
-            collect_about_licenses(&root, &root.join("licenses"), &mut paths);
-            paths.sort_unstable();
-            let notices = root.join("THIRD_PARTY_NOTICES.md");
-            if notices.is_file() {
-                paths.insert(0, notices);
+    bind_licenses(window, move |event| match event {
+        List => {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let mut paths = files.borrow_mut();
+            paths.clear();
+            let mut labels = Vec::new();
+            if let Some(root) = platform::bundled_resource_dir() {
+                collect_about_licenses(&root, &root.join("licenses"), &mut paths);
+                paths.sort_unstable();
+                let notices = root.join("THIRD_PARTY_NOTICES.md");
+                if notices.is_file() {
+                    paths.insert(0, notices);
+                }
+                labels.extend(paths.iter().filter_map(|path| {
+                    let relative = path.strip_prefix(&root).ok()?;
+                    let label = relative.strip_prefix("licenses").unwrap_or(relative);
+                    Some(slint::SharedString::from(label.to_string_lossy().as_ref()))
+                }));
             }
-            labels.extend(paths.iter().filter_map(|path| {
-                let relative = path.strip_prefix(&root).ok()?;
-                let label = relative.strip_prefix("licenses").unwrap_or(relative);
-                Some(slint::SharedString::from(label.to_string_lossy().as_ref()))
-            }));
+            window
+                .global::<App>()
+                .set_about_license_files(slint::ModelRc::new(slint::VecModel::from(labels)));
         }
-        window
-            .global::<App>()
-            .set_about_license_files(slint::ModelRc::new(slint::VecModel::from(labels)));
-    });
-
-    let weak = window.as_weak();
-    app.on_read_about_license(move |index| {
-        let Some(window) = weak.upgrade() else {
-            return;
-        };
-        let files = selected_files.borrow();
-        let text = usize::try_from(index)
-            .ok()
-            .and_then(|index| files.get(index))
-            .and_then(|path| std::fs::read(path).ok())
-            .map(|bytes| slint::SharedString::from(String::from_utf8_lossy(&bytes).as_ref()))
-            .unwrap_or_default();
-        window.global::<App>().set_about_license_text(text);
+        Read(index) => {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let files = selected_files.borrow();
+            let text = usize::try_from(index)
+                .ok()
+                .and_then(|index| files.get(index))
+                .and_then(|path| std::fs::read(path).ok())
+                .map(|bytes| slint::SharedString::from(String::from_utf8_lossy(&bytes).as_ref()))
+                .unwrap_or_default();
+            window.global::<App>().set_about_license_text(text);
+        }
     });
 }
 
@@ -168,21 +166,7 @@ fn collect_about_licenses(
     }
 }
 
-fn translation_form(
-    form: &shinki_emu_manager_ui_slint::TranslationForm,
-) -> shinki_emu_manager_ui_slint::TranslationFormViewModel {
-    shinki_emu_manager_ui_slint::TranslationFormViewModel {
-        provider: form.provider.to_string(),
-        base_url: form.base_url.to_string(),
-        openai_api: form.openai_api.to_string(),
-        model: form.model.to_string(),
-        language: form.language.to_string(),
-        timeout_s: form.timeout_s,
-        custom_prompt: form.custom_prompt.to_string(),
-        context_segments: form.context_segments,
-        context_chars: form.context_chars,
-    }
-}
+use shinki_emu_manager_domain::translation::translation_form;
 
 fn install_settings<C: ManagerController>(
     wiring: &Wiring<C>,
@@ -219,6 +203,7 @@ fn install_settings<C: ManagerController>(
             }
         });
     }
+    #[cfg(target_os = "android")]
     let settings = window.global::<Settings>();
     #[cfg(target_os = "android")]
     {
@@ -244,43 +229,22 @@ fn install_settings<C: ManagerController>(
             }
         });
     }
+    use shinki_emu_manager_domain::commands::{ProviderAction::*, bind_providers};
     let w = wiring.clone();
-    settings.on_save_translation_provider(move |id, name, preset, form, secret| {
-        w.run(|c| {
-            c.save_translation_provider(
-                id.as_str(),
-                name.as_str(),
-                preset.as_str(),
-                &translation_form(&form),
-                secret.as_str(),
-            )
-        })
+    bind_providers(window, move |event| match event {
+        Save(id, name, preset, form, secret) => w.run(|c| {
+            c.save_translation_provider(&id, &name, &preset, &translation_form(&form), &secret)
+        }),
+        Test(id, form, secret) => {
+            w.run(|c| c.test_translation_connection(&id, &translation_form(&form), &secret))
+        }
+        Activate(id) => w.run(|c| c.activate_translation_provider(&id)),
+        Duplicate(id) => w.run(|c| c.duplicate_translation_provider(&id)),
+        Delete(id) => w.run(|c| c.delete_translation_provider(&id)),
+        Enabled(b) => w.run(|c| c.set_translation_enabled(b)),
+        Token(token) => w.run(|c| c.save_bangumi_token(&token)),
+        ClearToken => w.run(|c| c.clear_bangumi_token()),
     });
-    let w = wiring.clone();
-    settings.on_test_translation(move |id, form, secret| {
-        w.run(|c| {
-            c.test_translation_connection(id.as_str(), &translation_form(&form), secret.as_str())
-        })
-    });
-    let w = wiring.clone();
-    settings.on_activate_translation_provider(move |id| {
-        w.run(|c| c.activate_translation_provider(id.as_str()))
-    });
-    let w = wiring.clone();
-    settings.on_duplicate_translation_provider(move |id| {
-        w.run(|c| c.duplicate_translation_provider(id.as_str()))
-    });
-    let w = wiring.clone();
-    settings.on_delete_translation_provider(move |id| {
-        w.run(|c| c.delete_translation_provider(id.as_str()))
-    });
-    let w = wiring.clone();
-    settings
-        .on_set_translation_enabled(move |enabled| w.run(|c| c.set_translation_enabled(enabled)));
-    let w = wiring.clone();
-    settings.on_save_bangumi_token(move |token| w.run(|c| c.save_bangumi_token(token.as_str())));
-    let w = wiring.clone();
-    settings.on_clear_bangumi_token(move || w.run(|c| c.clear_bangumi_token()));
 }
 
 fn install_cores<C: ManagerController>(
@@ -366,7 +330,6 @@ fn install_cores<C: ManagerController>(
             }
         });
     }
-    let cores = window.global::<Cores>();
 
     let default_plugin = |w: &Wiring<C>| {
         w.window
@@ -374,7 +337,7 @@ fn install_cores<C: ManagerController>(
             .map(|window| window.global::<Cores>().get_default_plugin())
     };
     let w = wiring.clone();
-    cores.on_pick_default_path(move |key| {
+    shinki_emu_manager_domain::commands::bind_default_path(window, move |key| {
         if let Some(plugin) = default_plugin(&w) {
             library_callbacks::pick_config_path(&w, "", key.as_str(), Some(plugin));
         }

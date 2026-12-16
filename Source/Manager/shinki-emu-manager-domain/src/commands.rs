@@ -206,3 +206,75 @@ pub fn bind_fullscreen(window: &ManagerWindow, change: impl Fn(bool) + 'static) 
 pub fn bind_performance(window: &ManagerWindow, change: impl Fn(bool) + 'static) {
     window.global::<Performance>().on_set_visible(change);
 }
+
+use shinki_emu_manager_ui_slint::{BangumiProgress, Dialogs, Notices, Patch, TranslationForm};
+
+signals!(bind_providers,Settings,ProviderAction,{
+    on_save_translation_provider=>Save(id:Text,name:Text,preset:Text,form:TranslationForm,secret:Text),
+    on_test_translation=>Test(id:Text,form:TranslationForm,secret:Text),
+    on_activate_translation_provider=>Activate(id:Text),
+    on_duplicate_translation_provider=>Duplicate(id:Text),
+    on_delete_translation_provider=>Delete(id:Text),
+    on_set_translation_enabled=>Enabled(value:bool),
+    on_save_bangumi_token=>Token(value:Text),
+    on_clear_bangumi_token=>ClearToken,
+});
+signals!(bind_collection,Selection,CollectionAction,{
+    on_sync_bangumi=>Sync(progress:BangumiProgress),
+});
+signals!(bind_licenses,App,LicenseAction,{
+    on_load_about_licenses=>List,
+    on_read_about_license=>Read(index:i32),
+});
+signals!(bind_patch,Patch,PatchAction,{
+    on_search=>Search(query:Text),
+    on_set_link_filter=>Filter(filter:Text),
+    on_select_game=>Game(id:Text),
+    on_select_recipe=>Recipe(id:Text),
+    on_pick_script=>Script,
+    on_pick_directory=>Directory(kind:Text),
+    on_set_mode=>InPlace(value:bool),
+    on_restore=>Restore,
+    on_start=>Start,
+    on_cancel=>Cancel,
+    on_open_output=>Open,
+});
+pub fn bind_log_export(w: &ManagerWindow, share: impl Fn() + 'static) {
+    w.global::<App>().on_share_diagnostic_log(share);
+}
+pub fn bind_snackbar(w: &ManagerWindow, run: impl Fn() + 'static) {
+    w.global::<Notices>().on_snackbar_action_clicked(run);
+}
+pub fn bind_folder(w: &ManagerWindow, open: impl Fn(Text) + 'static) {
+    w.global::<Library>().on_open_folder(open);
+}
+pub fn bind_close_settings(w: &ManagerWindow, close: impl Fn() + 'static) {
+    w.global::<GameSettings>().on_close(close);
+}
+pub fn bind_prepare_configuration(w: &ManagerWindow, prepare: impl Fn() + 'static) {
+    w.global::<GameSettings>().on_prepare_configuration(prepare);
+}
+pub fn bind_default_path(w: &ManagerWindow, pick: impl Fn(Text) + 'static) {
+    w.global::<Cores>().on_pick_default_path(pick);
+}
+pub fn bind_graphics(w: &ManagerWindow, change: impl Fn(Text) + 'static) {
+    w.global::<Settings>().on_graphics_backend_changed(change);
+}
+pub fn bind_dialog_submit(w: &ManagerWindow, respond: impl Fn(i32, Text) + 'static) {
+    w.global::<Dialogs>().on_modal_submit(respond);
+}
+pub fn bind_dialog_cancel(w: &ManagerWindow, cancel: impl Fn() + 'static) {
+    w.global::<Dialogs>().on_modal_cancel(cancel);
+}
+pub fn bind_retry(w: &ManagerWindow, retry: impl Fn() + 'static) {
+    w.global::<Dialogs>().on_retry(retry);
+}
+pub fn bind_input(w: &ManagerWindow, input: impl Fn(Text, bool, f32) + 'static) {
+    w.global::<Session>().on_input(input);
+}
+pub fn bind_pointer(w: &ManagerWindow, changed: impl Fn() + 'static) {
+    w.global::<Session>().on_pointer_state_changed(changed);
+}
+pub fn bind_engine_action(w: &ManagerWindow, send: impl Fn(i32) + 'static) {
+    w.global::<Session>().on_engine_action(send);
+}

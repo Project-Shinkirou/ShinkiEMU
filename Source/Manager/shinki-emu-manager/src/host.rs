@@ -10,9 +10,8 @@ use std::{
 };
 
 pub(super) use shinki_emu_manager_ui_slint::{
-    App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Notices,
-    Patch, Performance, Selection, Session, Settings, SlintManagerAdapter,
-    describe_error, report_error,
+    App, Cores, Dialogs, Filters, GameSettings, Library, Logs, ManagerViewModel, Performance,
+    Selection, Session, Settings, SlintManagerAdapter, describe_error, report_error,
 };
 use slint::ComponentHandle;
 use thiserror::Error;
@@ -39,6 +38,9 @@ mod modals;
 mod pointer;
 #[path = "host_settings_callbacks.rs"]
 mod settings_callbacks;
+#[cfg(target_env = "ohos")]
+#[path = "host_software_frame.rs"]
+mod software_frame;
 #[path = "host_store_callbacks.rs"]
 mod store_callbacks;
 #[path = "host_web_login.rs"]
@@ -47,16 +49,16 @@ mod web_login;
 mod window_commands;
 #[path = "host_events.rs"]
 mod window_events;
-#[cfg(target_env = "ohos")]
-#[path = "host_software_frame.rs"]
-mod software_frame;
 #[path = "host_wiring.rs"]
 mod wiring;
 
 type HostCallback = Box<dyn FnMut()>;
 type HostCallbackSlot = std::rc::Rc<std::cell::RefCell<Option<HostCallback>>>;
 
-use shinki_emu_render::{HostWake, ShinkiUnderlayRenderer, WgpuFrameContext, StageTextureUpdate, FilterApplyState, FilterEvent};
+use shinki_emu_render::{
+    FilterApplyState, FilterEvent, HostWake, ShinkiUnderlayRenderer, StageTextureUpdate,
+    WgpuFrameContext,
+};
 
 pub trait ManagerController: 'static {
     fn graphics_library(&mut self) -> Option<&mut shinki_emu_manager_core::Library> {
@@ -489,8 +491,6 @@ pub fn close_requested<C: ManagerController>(controller: &mut C) -> CloseDecisio
     }
 }
 
-
-
 pub use shinki_emu_manager_domain::effects::FilterChainEdit;
 pub type FilterApply<'a> = &'a mut dyn FnMut(&FilterSettings) -> Result<FilterApplyState, String>;
 
@@ -537,11 +537,16 @@ pub fn run_manager<C: ManagerController, R: ShinkiUnderlayRenderer>(
     run_manager_with_initial_state(controller, renderer, false)
 }
 
-use shinki_emu_manager_domain::effects::{presentation_interval_ns,valid_presentation_limit,FOLLOW_REFRESH_RATE};
+use shinki_emu_manager_domain::effects::{
+    FOLLOW_REFRESH_RATE, presentation_interval_ns, valid_presentation_limit,
+};
 
 #[test]
 fn refresh_rate_presentation_limit_preserves_the_monitor_period() {
-    assert_eq!(presentation_interval_ns(FOLLOW_REFRESH_RATE, 6_944_444), 6_944_444);
+    assert_eq!(
+        presentation_interval_ns(FOLLOW_REFRESH_RATE, 6_944_444),
+        6_944_444
+    );
     assert_eq!(presentation_interval_ns(FOLLOW_REFRESH_RATE, 0), 0);
     assert_eq!(presentation_interval_ns("60", 6_944_444), 16_666_667);
     assert!(valid_presentation_limit(FOLLOW_REFRESH_RATE));
@@ -767,7 +772,8 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         if let Err(error) = result {
                             report_error(&window, &error);
                         }
-                    } else if let Err(error) = controller.borrow_mut().respond_window(&request, result)
+                    } else if let Err(error) =
+                        controller.borrow_mut().respond_window(&request, result)
                     {
                         report_error(&window, &error);
                     }
@@ -801,28 +807,48 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
         let controller = controller.clone();
         let weak = adapter.window().as_weak();
         {
-            use shinki_emu_manager_domain::commands::{bind_preferences,Preference};
-            let controller=controller.clone();
-            let weak=weak.clone();
-            bind_preferences(adapter.window(),move |event|{
-                let Some(window)=weak.upgrade() else{return};
-                let mut owner=controller.borrow_mut();
-                let Some(library)=owner.graphics_library() else{return};
-                let settings=window.global::<Settings>();
-                let result=match event{
-                  Preference::Depth(depth)=>library.set_app_state(crate::SCAN_DEPTH_KEY,&depth).map_err(|e|e.to_string()).map(|()|settings.set_scan_depth(depth.to_string().into())),
-                  Preference::Output(choice)=>library.set_app_state(OUTPUT_SCALING_KEY,choice.as_str()).map_err(|e|e.to_string()).map(|()|settings.set_output_scaling(choice)),
-                  Preference::Log(level)=>{
-                    if !crate::diagnostics::level_is_configurable(){return}
-                    library.set_app_state(LOG_LEVEL_KEY,level.as_str()).map_err(|e|e.to_string())
-                       .and_then(|()|crate::diagnostics::set_level(level.as_str())).map(|()|settings.set_log_level(level))
-                  }
-                  Preference::Presentation(choice)=>library.set_app_state(PRESENTATION_LIMIT_KEY,choice.as_str()).map_err(|e|e.to_string()).map(|()|settings.set_presentation_limit(choice))
+            use shinki_emu_manager_domain::commands::{Preference, bind_preferences};
+            let controller = controller.clone();
+            let weak = weak.clone();
+            bind_preferences(adapter.window(), move |event| {
+                let Some(window) = weak.upgrade() else { return };
+                let mut owner = controller.borrow_mut();
+                let Some(library) = owner.graphics_library() else {
+                    return;
                 };
-                if let Err(error)=result{report_error(&window,&error)}else{window.window().request_redraw()}
+                let settings = window.global::<Settings>();
+                let result = match event {
+                    Preference::Depth(depth) => library
+                        .set_app_state(crate::SCAN_DEPTH_KEY, &depth)
+                        .map_err(|e| e.to_string())
+                        .map(|()| settings.set_scan_depth(depth.to_string().into())),
+                    Preference::Output(choice) => library
+                        .set_app_state(OUTPUT_SCALING_KEY, choice.as_str())
+                        .map_err(|e| e.to_string())
+                        .map(|()| settings.set_output_scaling(choice)),
+                    Preference::Log(level) => {
+                        if !crate::diagnostics::level_is_configurable() {
+                            return;
+                        }
+                        library
+                            .set_app_state(LOG_LEVEL_KEY, level.as_str())
+                            .map_err(|e| e.to_string())
+                            .and_then(|()| crate::diagnostics::set_level(level.as_str()))
+                            .map(|()| settings.set_log_level(level))
+                    }
+                    Preference::Presentation(choice) => library
+                        .set_app_state(PRESENTATION_LIMIT_KEY, choice.as_str())
+                        .map_err(|e| e.to_string())
+                        .map(|()| settings.set_presentation_limit(choice)),
+                };
+                if let Err(error) = result {
+                    report_error(&window, &error)
+                } else {
+                    window.window().request_redraw()
+                }
             });
         }
-        settings.on_graphics_backend_changed(move |choice| {
+        shinki_emu_manager_domain::commands::bind_graphics(adapter.window(), move |choice| {
             if launch.overridden || !Platform::CURRENT.choices().contains(&choice.as_str()) {
                 return;
             }
@@ -831,7 +857,9 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
             };
             if let Some(library) = controller.borrow_mut().graphics_library() {
                 match graphics_backend::save(library, choice.as_str()) {
-                    Ok(()) => window.global::<Settings>().set_graphics_backend_choice(choice),
+                    Ok(()) => window
+                        .global::<Settings>()
+                        .set_graphics_backend_choice(choice),
                     Err(error) => report_error(&window, &error),
                 }
             }
@@ -956,7 +984,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                         adapter.set_pad_state(&pad_pressed.borrow());
                     }
                     let shell = !session.get_active();
-                    if !events.is_empty() && (shell || session.get_menu_open()) && pad_navigation_enabled(&window) {
+                    if !events.is_empty()
+                        && (shell || session.get_menu_open())
+                        && pad_navigation_enabled(&window)
+                    {
                         let keys: Vec<_> = events
                             .iter()
                             .filter_map(|event| {
@@ -983,7 +1014,8 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                             if event.control.is_empty() {
                                 // Never steal an explicit game binding for the host shortcut.
                                 if event.pressed
-                                    && event.button == Some(shinki_emu_manager_core::GamepadInput::RightThumb)
+                                    && event.button
+                                        == Some(shinki_emu_manager_core::GamepadInput::RightThumb)
                                     && session.get_phase().as_str() == "running"
                                     && pad_navigation_enabled(&window)
                                 {
@@ -1335,7 +1367,10 @@ pub fn run_manager_with_initial_state<C: ManagerController, R: ShinkiUnderlayRen
                 let mut pixels = pixels.borrow_mut();
                 let (update, event) = {
                     let mut renderer = stage_renderer.borrow_mut();
-                    (renderer.take_stage_image_update(&mut *pixels)?, renderer.take_filter_event())
+                    (
+                        renderer.take_stage_image_update(&mut *pixels)?,
+                        renderer.take_filter_event(),
+                    )
                 };
                 if let Some(update) = update {
                     let window = window_weak.upgrade().ok_or_else(|| {
@@ -1522,7 +1557,7 @@ fn apply_session_progress(
     }
 }
 
-use shinki_emu_manager_domain::pad::{update_pad_state,menu_key,dispatch_menu_keys};
+use shinki_emu_manager_domain::pad::{dispatch_menu_keys, menu_key, update_pad_state};
 
 fn session_input_open(window: &shinki_emu_manager_ui_slint::ManagerWindow) -> bool {
     let session = window.global::<Session>();
@@ -1608,7 +1643,10 @@ fn pad_navigation_enabled(window: &shinki_emu_manager_ui_slint::ManagerWindow) -
     let settings = window.global::<Settings>();
     settings.get_gamepad_enabled()
         && settings.get_capture_button().is_empty()
-        && window.global::<GameSettings>().get_capture_button().is_empty()
+        && window
+            .global::<GameSettings>()
+            .get_capture_button()
+            .is_empty()
         && window_events::current_window_state(window.window())
             .is_ok_and(|state| state.focused && state.visible && !state.suspended)
 }

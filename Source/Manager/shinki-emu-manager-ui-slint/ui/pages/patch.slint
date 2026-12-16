@@ -372,7 +372,7 @@ component InPlaceNotice {
                 overflow: clip;
             }
             body := MaterialText {
-                text: (root.has-backup ? @tr("这个游戏目录已有一次原位覆盖的备份。") + "\n" : "")
+                text: (App.web ? @tr("浏览器逐文件写入。断电或关闭标签页可能中断写入，请重新授权原目录并使用恢复功能。") + "\n" : "") + (root.has-backup ? @tr("这个游戏目录已有一次原位覆盖的备份。") + "\n" : "")
                     + @tr("写入前会把要改动的原文件备份到游戏目录的 .shinki/backup。之后可以在本页点击“还原最近一次补丁”恢复原文件。");
                 style: MaterialTypography.body-medium;
                 color: MaterialPalette.on-tertiary-container;

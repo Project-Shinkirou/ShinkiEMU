@@ -16,16 +16,20 @@ pub const MAX_CUSTOM_PROMPT_CHARS: usize = 2_000;
 pub const MAX_LISTED_MODELS: usize = 200;
 pub const DEFAULT_CACHE_ENTRIES: usize = 128;
 pub const DEFAULT_CACHE_CHARS: usize = 256_000;
-pub(crate) const MAX_RESPONSE_BYTES: usize = 1_048_576;
+pub const MAX_RESPONSE_BYTES: usize = 1_048_576;
 
+#[cfg(not(target_arch = "wasm32"))]
 mod cache;
 mod model;
 mod prompt;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 mod secret;
+#[cfg(not(target_arch = "wasm32"))]
 mod service;
 mod transport;
+pub use transport::{HttpCall, models_call, parse_models, parse_translation, translation_call};
 
+#[cfg(not(target_arch = "wasm32"))]
 pub use cache::{TranslationSession, TranslationSessionCache};
 pub use model::{
     ConnectionTestResult, OpenAiApi, SecretResolver, TranslationError, TranslationProfile,
@@ -33,9 +37,11 @@ pub use model::{
     normalize_api_key,
 };
 pub use prompt::build_prompt;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub use secret::PlatformSecretStore;
+#[cfg(not(target_arch = "wasm32"))]
 pub use service::{AsyncTranslationService, TranslationPoll, TranslationServiceError};
+#[cfg(not(target_arch = "wasm32"))]
 pub use transport::TranslationClient;
 
 #[cfg(test)]

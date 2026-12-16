@@ -541,3 +541,65 @@ pub fn association(
     }
     Ok((different, different || previous.is_empty()))
 }
+
+pub fn bangumi_update(
+    subject_id: u32,
+    status: &str,
+    rating: i32,
+    note: &str,
+) -> Result<shinki_emu_metadata::BangumiPlayUpdate, String> {
+    use shinki_emu_metadata::{BangumiPlayStatus, BangumiPlayUpdate};
+    let status_value = match status {
+        "wish" => BangumiPlayStatus::Wish,
+        "doing" => BangumiPlayStatus::Doing,
+        "collect" => BangumiPlayStatus::Collect,
+        "on_hold" => BangumiPlayStatus::OnHold,
+        "dropped" => BangumiPlayStatus::Dropped,
+        _ => return Err("SHINKI_EMU_BANGUMI_PLAY_STATUS_INVALID".into()),
+    };
+    let rating = if rating == 0 {
+        None
+    } else {
+        Some(u8::try_from(rating).map_err(|_| "SHINKI_EMU_BANGUMI_RATING_INVALID")?)
+    };
+    let update = BangumiPlayUpdate {
+        subject_id,
+        status: status_value,
+        rating,
+        note: (!note.trim().is_empty()).then(|| note.trim().into()),
+        private: true,
+    };
+    update.validate().map_err(|error| error.to_string())?;
+    Ok(update)
+}
+
+pub fn bangumi_token(token: &str) -> Result<&str, String> {
+    let token = token.trim();
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("SHINKI_EMU_BANGUMI_TOKEN_REQUIRED".into());
+    }
+    Ok(token)
+}
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    #[test]
+    fn private_progress_is_the_same_for_both_transports() {
+        for (status, code) in [
+            ("wish", 1),
+            ("collect", 2),
+            ("doing", 3),
+            ("on_hold", 4),
+            ("dropped", 5),
+        ] {
+            let value = bangumi_update(17, status, 0, " ")
+                .unwrap()
+                .collection_body()
+                .unwrap();
+            assert_eq!(value, serde_json::json!({"type":code,"private":true}));
+        }
+        assert!(bangumi_update(17, "collect", 11, "").is_err());
+        assert!(bangumi_update(0, "collect", 5, "").is_err());
+        assert!(bangumi_token("bad\nheader").is_err());
+    }
+}

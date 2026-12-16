@@ -1,10 +1,10 @@
-use std::{
-    fs::File,
-    io,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
+#[cfg(not(target_os = "emscripten"))]
+use std::{fs::File, io, path::Path};
 
+#[cfg(not(target_os = "emscripten"))]
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsMaybeDirExt};
+#[cfg(not(target_os = "emscripten"))]
 use cap_std::fs::{Dir, DirBuilder, Metadata, OpenOptions, OpenOptionsExt};
 use serde::Serialize;
 
@@ -59,7 +59,7 @@ pub(crate) fn relative(value: &str, allow_empty: bool) -> Result<PathBuf, PatchE
     Ok(PathBuf::from(value))
 }
 
-fn output_relative(value: &str) -> Result<PathBuf, PatchError> {
+pub(crate) fn output_relative(value: &str) -> Result<PathBuf, PatchError> {
     let path = relative(value, false)?;
     if path.components().any(|part| {
         part.as_os_str()
@@ -80,16 +80,34 @@ pub(crate) struct DirectoryEntry {
     pub size: u64,
 }
 
+#[cfg(target_os = "emscripten")]
+pub(crate) use crate::browser::AuthorizedRoot;
 /// The writable constructor accepts only a directory allocated for the current
 /// transaction. Callers must use a trusted parent; staging does not isolate
 /// writers that already have access through the filesystem.
 /// No operation creates links, removes directories, or renames directories.
+#[cfg(not(target_os = "emscripten"))]
 pub(crate) struct AuthorizedRoot {
     dir: Dir,
     writable: bool,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl AuthorizedRoot {
+    pub(crate) fn copy_input(
+        &self,
+        _root: &Self,
+        _source: &str,
+        path: &str,
+        input: &mut crate::storage::TaskFile,
+        cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<String, PatchError> {
+        let mut output = crate::storage::TaskFile::new(self.create(path)?, true, cancelled)?;
+        let sha256 = crate::storage::copy(input, &mut output)?;
+        output.close()?;
+        Ok(sha256)
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, PatchError> {
         let dir = Dir::open_ambient_dir(path, cap_std::ambient_authority())
             .map_err(|error| io_error("opening authorized input directory failed", error))?;
@@ -354,6 +372,7 @@ impl AuthorizedRoot {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn read_options() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.read(true);
@@ -363,6 +382,7 @@ fn read_options() -> OpenOptions {
     options
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn output_options() -> OpenOptions {
     let mut options = read_options();
     options.write(true).follow(FollowSymlinks::No);
@@ -370,6 +390,7 @@ fn output_options() -> OpenOptions {
     options
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn reparse_handle(options: &mut OpenOptions) {
     #[cfg(windows)]
     {
@@ -384,6 +405,7 @@ fn reparse_handle(options: &mut OpenOptions) {
     let _ = options;
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn regular_file(file: &File, output: bool) -> Result<(), PatchError> {
     let metadata = Metadata::from_file(file)
         .map_err(|error| io_error("reading opened file metadata failed", error))?;
@@ -396,6 +418,7 @@ fn regular_file(file: &File, output: bool) -> Result<(), PatchError> {
     Ok(())
 }
 
+#[cfg(not(target_os = "emscripten"))]
 pub(crate) fn is_link(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -413,10 +436,12 @@ fn path_error(message: &'static str) -> PatchError {
     PatchError::new(PatchErrorKind::Path, message)
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn io_error(message: &'static str, error: io::Error) -> PatchError {
     PatchError::with_source(PatchErrorKind::Io, message, error)
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn output_error(message: &'static str, error: io::Error) -> PatchError {
     let kind = if error.kind() == io::ErrorKind::AlreadyExists {
         PatchErrorKind::OutputExists

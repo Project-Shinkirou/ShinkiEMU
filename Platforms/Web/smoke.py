@@ -120,7 +120,7 @@ with sync_playwright() as pw:
         }"""
         )
     page.wait_for_timeout(3500)
-    page.mouse.click(40, 120)
+    page.mouse.click(40, 174)
     page.wait_for_timeout(1250)
     page.mouse.click(225, 294)
     page.wait_for_timeout(1250)

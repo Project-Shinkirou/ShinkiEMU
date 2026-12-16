@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
+import { subtitle } from './services.js'
 import { options, trace } from './platform.js'
 import {
   sample_pad,
+  game_modal,
+  session_actions,
+  pointer_input,
+  pointer_bounds,
   backing_size,
   display_plan,
   session_menu,
@@ -63,6 +68,11 @@ export async function play(core, entries, storage, font, settings, notify) {
     if (dialog.open) dialog.close()
     $('exit').onclick = $('full').onclick = $('pause').onclick = null
     $('perf').textContent = ''
+    modalRequest = null
+    game_modal('', '', '[]')
+    subtitle('')
+    session_actions('[]')
+    region = null
     session_menu(false, '', false)
     document.body.classList.remove('menu-open')
     const effect = $('effect')
@@ -191,7 +201,8 @@ export async function sessionAction(command) {
     return
   }
   if (command === 'menu' || command === 'pause') {
-    if (menuVisible() || !started || dialog.open) return
+    if (menuVisible() || !started || document.querySelector('dialog[open]'))
+      return
     document.body.classList.add('menu-open')
     $('canvas').hidden = false
     $('canvas').focus()
@@ -256,6 +267,15 @@ function onWorkerMessage(event) {
       break
     case 'title':
       document.title = message.text || 'ShinkiEMU'
+      break
+    case 'action-error':
+      status(message.message)
+      break
+    case 'actions':
+      session_actions(JSON.stringify(message.actions))
+      break
+    case 'dialogue':
+      subtitle(message.text)
       break
     case 'confirm':
       confirmPrompt(message)
@@ -348,43 +368,60 @@ function pollGamepad() {
     }
 }
 function attachInput(canvas, size) {
-  const point = (event) => {
-    const rect = canvas.getBoundingClientRect()
-    return [
-      ((event.clientX - rect.left) * size.width) / rect.width,
-      ((event.clientY - rect.top) * size.height) / rect.height,
-    ]
+  const route = (e, control = '', pressed = false, value = 0) => {
+    if (menuVisible() || document.querySelector('dialog[open]')) return
+    const box = canvas.getBoundingClientRect()
+    if (!box.width || !box.height) return
+    if (
+      !region ||
+      region.width !== box.width ||
+      region.height !== box.height ||
+      region.left !== box.left ||
+      region.top !== box.top
+    )
+      pointer_bounds(box.left, box.top, box.width, box.height)
+    const rect = region ?? box
+    pointer_input(
+      control,
+      ((e.clientX - rect.left) * size.width) / rect.width,
+      ((e.clientY - rect.top) * size.height) / rect.height,
+      pressed,
+      value,
+    )
   }
-  const button = (event) =>
-    event.button === 2 ? RIGHT : event.button === 0 ? LEFT : 0
-  canvas.addEventListener('pointermove', (event) => send(MOVE, ...point(event)))
-  canvas.addEventListener('pointerdown', (event) => {
-    const code = button(event)
-    if (!code) return
-    canvas.setPointerCapture(event.pointerId)
-    send(MOVE, ...point(event))
-    send(DOWN, ...point(event), code)
+  const button = (e) =>
+    e.button === 0
+      ? 'pointer.primary'
+      : e.button === 2
+        ? 'pointer.secondary'
+        : null
+  canvas.addEventListener('pointermove', (e) => route(e))
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!button(e)) return
+    canvas.setPointerCapture(e.pointerId)
+    route(e, button(e), true, 1)
   })
-  canvas.addEventListener('pointerup', (event) => {
-    const code = button(event)
-    if (code) send(UP, ...point(event), code)
+  canvas.addEventListener('pointerup', (e) => {
+    if (button(e)) route(e, button(e))
   })
-  canvas.addEventListener('pointercancel', (event) =>
-    send(CANCEL, ...point(event)),
-  )
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+  canvas.addEventListener('pointercancel', (e) => route(e, 'pointer.cancel'))
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
   canvas.addEventListener(
     'wheel',
-    (event) => {
-      event.preventDefault()
-      if (event.deltaY)
-        send(WHEEL, ...point(event), 0, event.deltaY < 0 ? 1 : -1)
+    (e) => {
+      e.preventDefault()
+      if (e.deltaY) route(e, 'wheel', false, e.deltaY < 0 ? 1 : -1)
     },
     { passive: false },
   )
   // Keys use Windows virtual-key codes, which keyCode still reports.
   const key = (kind) => (event) => {
-    if (menuVisible() || $('prompt').open || event.metaKey || !event.keyCode)
+    if (
+      menuVisible() ||
+      document.querySelector('dialog[open]') ||
+      event.metaKey ||
+      !event.keyCode
+    )
       return
     if (event.code === 'F10') {
       event.preventDefault()
@@ -470,20 +507,58 @@ function openPrompt(title, text, fields, buttons) {
 }
 
 // A message (code 0) or a yes/no question (code 1); for Sys80:3C, yes retries.
+let modalRequest = null,
+  pointX = 0,
+  pointY = 0,
+  region = null
 function confirmPrompt({ id, code, text }) {
-  const answer = (result) => () =>
-    worker.postMessage({ type: 'answer', id, result })
-  const buttons =
-    code === 0
-      ? [{ label: 'OK', primary: true, action: answer(1) }]
-      : [
-          { label: 'No', action: answer(0) },
-          { label: 'Yes', primary: true, action: answer(1) },
-        ]
-  dialog.oncancel = (event) => {
-    event.preventDefault()
+  modalRequest = { id, code }
+  document.body.classList.add('menu-open')
+  $('canvas').hidden = false
+  $('canvas').focus()
+  game_modal(
+    document.title,
+    text,
+    JSON.stringify(code === 0 ? ['OK'] : ['No', 'Yes']),
+  )
+}
+
+export function sessionInput(type, data) {
+  if (!worker || finished) return
+  if (type === 'modal' && modalRequest) {
+    const response = JSON.parse(data)
+    const { id, code } = modalRequest
+    if (!response && code === 0) return
+    modalRequest = null
+    game_modal('', '', '[]')
+    sessionAction('resume')
+    worker.postMessage({
+      type: 'answer',
+      id,
+      result: code === 0 ? 1 : (response?.[0] ?? 0),
+    })
+  } else if (type === 'engine-action') {
+    worker.postMessage({ type: 'control', id: Number(data) })
+  } else if (type === 'pointer-region') {
+    const [x, y, w, h] = JSON.parse(data)
+    if (w > 0 && h > 0) region = { left: x, top: y, width: w, height: h }
+  } else if (type === 'game-input' && !menuVisible()) {
+    const [control, pressed, value] = JSON.parse(data)
+    if (control === 'pointer.x') pointX = value
+    if (control === 'pointer.y') {
+      pointY = value
+      send(MOVE, pointX, pointY)
+    }
+    if (control === 'pointer.cancel') send(CANCEL, pointX, pointY)
+    if (control === 'wheel') send(WHEEL, pointX, pointY, 0, value)
+    if (control === 'pointer.primary' || control === 'pointer.secondary')
+      send(
+        pressed ? DOWN : UP,
+        pointX,
+        pointY,
+        control === 'pointer.primary' ? LEFT : RIGHT,
+      )
   }
-  openPrompt(document.title, text, [], buttons)
 }
 
 function textField(label, value, maxBytes, numeric) {

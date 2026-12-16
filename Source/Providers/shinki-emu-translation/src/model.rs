@@ -127,7 +127,7 @@ fn validate_base_url(base_url: &str) -> Result<(), TranslationError> {
     if trimmed.len() > 1_024 {
         return Err(TranslationError::InvalidProfile("base_url is too long"));
     }
-    let parsed = reqwest::Url::parse(trimmed)
+    let parsed = url::Url::parse(trimmed)
         .map_err(|_| TranslationError::InvalidProfile("base_url is not a URL"))?;
     let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     let scheme_allowed = match parsed.scheme() {

@@ -60,7 +60,19 @@ export component SystemSection inherits PageScroll {
         }
     }
 
-    if Settings.graphics-backend-active != "" || Settings.graphics-backend-vulkan || Settings.graphics-backend-software-choice : SettingGroup {
+    if App.web : SettingGroup {
+        title: @tr("图形后端");
+        ChoiceSelect {
+            label: @tr("图形后端");
+            value: Settings.graphics-backend-choice;
+            choices: [
+                { id: "auto", label: @tr("自动") },
+                { id: "direct", label: @tr("原始画面（禁用滤镜）") },
+            ];
+            selected(id) => { Settings.graphics-backend-changed(id); }
+        }
+    }
+    if !App.web && (Settings.graphics-backend-active != "" || Settings.graphics-backend-vulkan || Settings.graphics-backend-software-choice) : SettingGroup {
         title: @tr("图形后端");
 
         FieldBlock {

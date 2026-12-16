@@ -158,9 +158,9 @@ pub fn launch_plan(game: &str, entries: &str, defaults: Option<String>) -> Resul
     Ok(plan.to_string())
 }
 #[wasm_bindgen]
-pub fn check_ready(active: bool, busy: bool) -> Result<(), JsValue> {
+pub fn check_ready(active: bool, busy: bool, patching: bool) -> Result<(), JsValue> {
     lifecycle::ready(
-        false,
+        patching,
         || {
             if active {
                 Err("SHINKI_EMU_FAMILY_SESSION_ALREADY_ACTIVE".into())

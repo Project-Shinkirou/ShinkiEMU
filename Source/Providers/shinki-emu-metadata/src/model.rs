@@ -173,6 +173,28 @@ pub struct BangumiPlayUpdate {
 }
 
 impl BangumiPlayUpdate {
+    /// Portable request for the collection endpoint. Both the desktop SDK and
+    /// the browser transport serialize this same private progress update.
+    pub fn collection_body(&self) -> Result<serde_json::Value, MetadataError> {
+        self.validate()?;
+        use BangumiPlayStatus::*;
+        let code = match self.status {
+            Wish => 1,
+            Collect => 2,
+            Doing => 3,
+            OnHold => 4,
+            Dropped => 5,
+        };
+        let mut body = serde_json::json!({"type":code,"private":self.private});
+        if let Some(r) = self.rating {
+            body["rate"] = r.into()
+        }
+        if let Some(note) = &self.note {
+            body["comment"] = note.clone().into()
+        }
+        Ok(body)
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         if self.subject_id == 0
             || self

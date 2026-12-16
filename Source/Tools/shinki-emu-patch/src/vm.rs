@@ -358,7 +358,7 @@ pub(crate) fn execute(
                 "download",
                 scope.create_function(move |_, (url, sha256, size): (String, String, Value)| {
                     let size = buffer::integer(size)?;
-                    crate::download::validate_request(&url, &sha256, size)
+                    crate::download_policy::validate_request(&url, &sha256, size)
                         .map_err(mlua::Error::external)?;
                     if downloads.is_some_and(|declared| {
                         !declared.iter().any(|item| {
@@ -642,17 +642,16 @@ fn context(lua: &Lua, files: Arc<Files>, scripts: Arc<Scripts>) -> mlua::Result<
             let mut input = state
                 .open_input(&root, &source)
                 .map_err(mlua::Error::external)?;
-            let mut output = TaskFile::new(
-                state
-                    .output
-                    .create(&output)
-                    .map_err(mlua::Error::external)?,
-                true,
-                state.cancelled.clone(),
-            )
-            .map_err(mlua::Error::external)?;
-            let sha256 = storage::copy(&mut input, &mut output).map_err(mlua::Error::external)?;
-            output.close().map_err(mlua::Error::external)?;
+            let sha256 = state
+                .output
+                .copy_input(
+                    state.input_root(&root).map_err(mlua::Error::external)?,
+                    &source,
+                    &output,
+                    &mut input,
+                    state.cancelled.clone(),
+                )
+                .map_err(mlua::Error::external)?;
             state
                 .record(&root, &source, sha256)
                 .map_err(mlua::Error::external)

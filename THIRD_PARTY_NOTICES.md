@@ -230,3 +230,7 @@ FVP 使用完整 RFVP fork 中的原生 `crates/na_wmv_player` 及原 Movie 路�
 - 上游：<https://github.com/2468785842/krkr2>，基线 `dca7264572a63e753c1b07ca7053513d1751ce70`；组织 fork 为 <https://github.com/Project-Shinkirou/krkr2/tree/shinki>，精确适配 revision 见 `build/cores.toml`。
 - 核心 ID 为 `krkr2`，与 `kirikiroid2-web` 并存。使用该上游自己的模块化 C++ VM、渲染、Oboe/OpenAL 混音和存档路径，不链接另一个核心。适配层移植了组织 kirikiroid2-web fork 的 MIT OR Apache-2.0 会话 owner、C ABI 和静态符号隔离代码，来源与修改范围见 fork 的 `MODIFICATIONS.md`。
 - 保留上游 `LICENSE` 中的 KiriKiri BSD 风格条款及全部所含组件条款；`LicenseRef-KiriKiri2` 不将整个依赖闭包重新许可为 BSD。运行资源、Cocos Java 代码和 vcpkg 依赖 copyright 文件由实际构建清单随包保留。公开 fork 的锁定提交包含适配修改，见 `licenses/pinned-sources.txt`。
+
+## repugnant-pickle 0.0.1 / 32-bit hosts
+
+The browser patch worker uses the Apache-2.0 opcode definitions and parser from [repugnant-pickle 0.0.1](https://crates.io/crates/repugnant-pickle/0.0.1), source revision `5df5dc587093d472ffac847f352dcd1c42493d0c`. The ShinkiEMU adaptation uses a relative module path and rejects lengths outside the 32-bit range before invoking nom. The sources and Apache License are in `Source/Tools/shinki-emu-patch/vendor/repugnant-pickle`.

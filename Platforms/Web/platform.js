@@ -2,6 +2,7 @@
 // applies matching policy and validates the response before a store commit.
 import {
   work_plan,
+  patch_resources,
   work_response,
   catalog,
   load_catalog,
@@ -32,6 +33,16 @@ export function trace(level, text, core = '') {
   })
   if (logs.length > 250) logs.shift()
 }
+export function exportLogs() {
+  const blob = new Blob([logs.map((r) => r.line).join('\n')], {
+    type: 'text/plain;charset=utf-8',
+  })
+  const a = document.createElement('a')
+  a.download = 'ShinkiEMU-Web.log'
+  a.href = URL.createObjectURL(blob)
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
 export function logView(key) {
   const rows = logs.filter((r) => !key || r.core === key)
   log_view(rows.map((r) => r.line).join('\n'), rows.length)
@@ -55,11 +66,11 @@ export async function syncCatalog(draw) {
   draw()
   try {
     const signal = AbortSignal.timeout(30000)
-    const index = JSON.parse(
-      catalog(
-        new Uint8Array(await fetchBytes(official + 'index.json', null, signal)),
-      ),
+    const bytes = new Uint8Array(
+      await fetchBytes(official + 'index.json', null, signal),
     )
+    const index = JSON.parse(catalog(bytes))
+    const resources = JSON.parse(patch_resources(bytes))
     const data = await Promise.all(
       index.map(
         async (f) =>
@@ -67,6 +78,7 @@ export async function syncCatalog(draw) {
       ),
     )
     load_catalog(...data)
+    await state('patch-resources', resources)
     await state('catalog', data)
     network.syncStatus = new Date().toLocaleString()
     trace('info', 'Metadata · ' + network.syncStatus)
@@ -298,7 +310,7 @@ globalThis.shinkiPoster = (
     visible.set(key, img)
     layer.append(img)
   }
-  img.dataset.gameId=id
+  img.dataset.gameId = id
   img.revision = serial
   if (img.locations !== url) {
     img.locations = url

@@ -190,3 +190,28 @@ pub fn game_settings_view(
         ..Default::default()
     }
 }
+
+pub fn engine_action(
+    control: u32,
+    label: &str,
+    icon: u32,
+) -> shinki_emu_manager_ui_slint::EngineActionViewModel {
+    shinki_emu_manager_ui_slint::EngineActionViewModel {
+        control: control as i32,
+        label: label.into(),
+        icon: menu_icon_name(icon).into(),
+    }
+}
+fn menu_icon_name(icon: u32) -> &'static str {
+    match icon {
+        shinki_emu_abi::MENU_ICON_QUICK_SAVE => "quick-save",
+        shinki_emu_abi::MENU_ICON_QUICK_LOAD => "quick-load",
+        shinki_emu_abi::MENU_ICON_SAVE => "save",
+        shinki_emu_abi::MENU_ICON_LOAD => "load",
+        shinki_emu_abi::MENU_ICON_AUTO => "auto",
+        shinki_emu_abi::MENU_ICON_SKIP => "skip",
+        shinki_emu_abi::MENU_ICON_BACKLOG => "backlog",
+        shinki_emu_abi::MENU_ICON_SETTINGS => "settings",
+        _ => "generic",
+    }
+}

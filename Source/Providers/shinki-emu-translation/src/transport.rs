@@ -1,37 +1,45 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{
+    ConnectionTestResult, MAX_RESPONSE_BYTES, SecretResolver, TranslationResult,
+    prompt::prompt_segment_count,
+};
+#[cfg(not(target_arch = "wasm32"))]
 use futures_util::StreamExt;
-use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
+use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use serde_json::Value;
 
 use crate::{
-    MAX_CONTEXT_CHARS, MAX_LISTED_MODELS, MAX_RESPONSE_BYTES,
+    MAX_CONTEXT_CHARS, MAX_LISTED_MODELS, TranslationRequest,
     model::{
-        ConnectionTestResult, OpenAiApi, SecretResolver, TranslationError, TranslationProfile,
-        TranslationProvider, TranslationRequest, TranslationResult, normalize_api_key,
+        OpenAiApi, TranslationError, TranslationProfile, TranslationProvider, normalize_api_key,
     },
-    prompt::{build_prompt, prompt_segment_count},
+    prompt::build_prompt,
 };
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const ANTHROPIC_MAX_TOKENS: u32 = 1_024;
 
 /// One provider request, built without I/O so its shape is testable.
-struct HttpCall {
-    url: reqwest::Url,
-    headers: Vec<(HeaderName, HeaderValue)>,
-    body: Option<Value>,
+pub struct HttpCall {
+    pub url: url::Url,
+    pub headers: Vec<(HeaderName, HeaderValue)>,
+    pub body: Option<Value>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct TranslationClient<R: ?Sized> {
     client: reqwest::Client,
     profile: TranslationProfile,
     secrets: Arc<R>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<R: SecretResolver + ?Sized> TranslationClient<R> {
     pub fn new(profile: TranslationProfile, secrets: Arc<R>) -> Result<Self, TranslationError> {
         profile.validate()?;
@@ -62,23 +70,11 @@ impl<R: SecretResolver + ?Sized> TranslationClient<R> {
         &self,
         request: &TranslationRequest,
     ) -> Result<TranslationResult, TranslationError> {
-        request.validate()?;
-        let prompt = build_prompt(&self.profile, request)?;
         let secret = self.secrets.resolve(&self.profile.secret_reference)?;
         let started = Instant::now();
-        let call = translation_call(&self.profile, &secret, &prompt)?;
+        let call = translation_call(&self.profile, &secret, request)?;
         let value = self.send(call).await?;
-        let translated = parse_translation(&self.profile, &value)?.trim().to_owned();
-        if translated.is_empty() {
-            return Err(TranslationError::Protocol(
-                "provider returned empty translation",
-            ));
-        }
-        if translated.chars().count() > MAX_CONTEXT_CHARS {
-            return Err(TranslationError::Protocol(
-                "translation exceeds bounded output",
-            ));
-        }
+        let translated = parse_translation(&self.profile, &value)?;
         let result = TranslationResult {
             translated,
             provider_identity: self.provider_identity(),
@@ -129,8 +125,8 @@ impl<R: SecretResolver + ?Sized> TranslationClient<R> {
     }
 }
 
-fn endpoint(base_url: &str, segments: &[&str]) -> Result<reqwest::Url, TranslationError> {
-    let mut url = reqwest::Url::parse(base_url.trim_end_matches('/'))
+fn endpoint(base_url: &str, segments: &[&str]) -> Result<url::Url, TranslationError> {
+    let mut url = url::Url::parse(base_url.trim_end_matches('/'))
         .map_err(|_| TranslationError::InvalidProfile("base_url is not a URL"))?;
     url.path_segments_mut()
         .map_err(|_| TranslationError::InvalidProfile("base_url is not a URL"))?
@@ -171,11 +167,13 @@ fn auth_headers(
     })
 }
 
-fn translation_call(
+pub fn translation_call(
     profile: &TranslationProfile,
     secret: &str,
-    prompt: &str,
+    request: &TranslationRequest,
 ) -> Result<HttpCall, TranslationError> {
+    request.validate()?;
+    let prompt = build_prompt(profile, request)?;
     let base = profile.base_url.as_str();
     let (url, body) = match (profile.provider, profile.openai_api) {
         (TranslationProvider::OpenAi, OpenAiApi::Responses) => (
@@ -222,7 +220,10 @@ fn translation_call(
     })
 }
 
-fn models_call(profile: &TranslationProfile, secret: &str) -> Result<HttpCall, TranslationError> {
+pub fn models_call(
+    profile: &TranslationProfile,
+    secret: &str,
+) -> Result<HttpCall, TranslationError> {
     let mut url = endpoint(&profile.base_url, &["models"])?;
     match profile.provider {
         TranslationProvider::OpenAi => {}
@@ -240,16 +241,28 @@ fn models_call(profile: &TranslationProfile, secret: &str) -> Result<HttpCall, T
     })
 }
 
-fn parse_translation(
+pub fn parse_translation(
     profile: &TranslationProfile,
     value: &Value,
 ) -> Result<String, TranslationError> {
-    match (profile.provider, profile.openai_api) {
+    let raw = match (profile.provider, profile.openai_api) {
         (TranslationProvider::OpenAi, OpenAiApi::Responses) => parse_responses_output(value),
         (TranslationProvider::OpenAi, OpenAiApi::ChatCompletions) => parse_chat_output(value),
         (TranslationProvider::Anthropic, _) => parse_anthropic_output(value),
         (TranslationProvider::Google, _) => parse_google_output(value),
+    }?;
+    let translated = raw.trim();
+    if translated.is_empty() {
+        return Err(TranslationError::Protocol(
+            "provider returned empty translation",
+        ));
     }
+    if translated.chars().count() > MAX_CONTEXT_CHARS {
+        return Err(TranslationError::Protocol(
+            "translation exceeds bounded output",
+        ));
+    }
+    Ok(translated.to_owned())
 }
 
 fn parse_anthropic_output(value: &Value) -> Result<String, TranslationError> {
@@ -331,7 +344,7 @@ fn parse_google_output(value: &Value) -> Result<String, TranslationError> {
     }
 }
 
-fn parse_models(
+pub fn parse_models(
     provider: TranslationProvider,
     value: &Value,
 ) -> Result<Vec<String>, TranslationError> {
@@ -381,6 +394,7 @@ fn parse_models(
     Ok(models)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn read_bounded_body(response: reqwest::Response) -> Result<Vec<u8>, TranslationError> {
     let mut stream = response.bytes_stream();
     let mut body = Vec::new();
@@ -398,6 +412,7 @@ async fn read_bounded_body(response: reqwest::Response) -> Result<Vec<u8>, Trans
     Ok(body)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn map_reqwest(error: reqwest::Error) -> TranslationError {
     if error.is_timeout() {
         TranslationError::Timeout
@@ -406,6 +421,7 @@ fn map_reqwest(error: reqwest::Error) -> TranslationError {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn elapsed_ms(duration: Duration) -> u64 {
     duration.as_millis().try_into().unwrap_or(u64::MAX)
 }

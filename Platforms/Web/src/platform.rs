@@ -38,6 +38,23 @@ fn option(key: &str, value: Value) {
 pub fn wire(w: &ManagerWindow) {
     let edit = |cmd: Value| shinki("effect", &cmd.to_string());
     use commands::*;
+    bind_patch(w, |action| {
+        use PatchAction::*;
+        let (op, value) = match action {
+            Search(q) => ("query", q),
+            Filter(id) => ("filter", id),
+            Game(id) => ("game", id),
+            Recipe(id) => ("recipe", id),
+            Script => ("script", Default::default()),
+            Directory(kind) => ("directory", kind),
+            InPlace(on) => ("mode", on.to_string().into()),
+            Restore => ("restore", Default::default()),
+            Start => ("start", Default::default()),
+            Cancel => ("cancel", Default::default()),
+            Open => ("open", Default::default()),
+        };
+        shinki("patch", &json!([op, value.as_str()]).to_string());
+    });
     bind_menu(w, |open| {
         shinki("session", if open { "pause" } else { "resume" })
     });
@@ -243,7 +260,11 @@ pub fn apply(
     if w.global::<Session>().get_active() {
         model.session.phase = "running".into()
     }
-    let supported = if v["gpu"] == true { WGSL } else { &[] };
+    let supported = if v["gpu"] == true && opts["backend"] != "direct" {
+        WGSL
+    } else {
+        &[]
+    };
     let note = if supported.is_empty() {
         "WebGPU unavailable"
     } else {
@@ -259,7 +280,8 @@ pub fn apply(
             .into(),
     );
     s.set_log_level(opts["level"].as_str().unwrap_or("info").into());
-    s.set_output_scaling_gpu(v["gpu"] == true);
+    s.set_graphics_backend_choice(opts["backend"].as_str().unwrap_or("auto").into());
+    s.set_output_scaling_gpu(v["gpu"] == true && opts["backend"] != "direct");
     s.set_output_scaling(opts["scaling"].as_str().unwrap_or("bilinear").into());
     s.set_presentation_limit(opts["fps"].as_str().unwrap_or("refresh-rate").into());
     let l = w.global::<Library>();
@@ -274,15 +296,61 @@ pub fn catalog(index: &[u8]) -> Result<String, JsValue> {
         index
             .file("compatibility-v5.json")
             .ok_or("missing compatibility")?,
-        index.file("presets.json").ok_or("missing presets")?
+        index.file("presets.json").ok_or("missing presets")?,
+        index.file("patches-v2.json").ok_or("missing patches")?
     ])
     .to_string())
 }
 #[wasm_bindgen]
-pub fn load_catalog(compat: &[u8], presets: &[u8]) -> Result<(), JsValue> {
-    CATALOG.set(Some(documents::Catalog::parse(compat, presets)?));
+pub fn load_catalog(
+    compat: &[u8],
+    presets: &[u8],
+    patches: Option<Vec<u8>>,
+) -> Result<(), JsValue> {
+    let mut catalog = documents::Catalog::parse(compat, presets)?;
+    if let Some(bytes) = patches {
+        catalog.patches =
+            Some(shinki_emu_metadata::parse_patch_catalog(&bytes).map_err(|e| e.to_string())?);
+    }
+    CATALOG.set(Some(catalog));
     Ok(())
 }
+#[wasm_bindgen]
+pub fn patch_resources(index: &[u8]) -> Result<String, JsValue> {
+    let index = parse_metadata_index(index).map_err(|e| e.to_string())?;
+    Ok(json!(
+        index
+            .files
+            .iter()
+            .filter(|f| f.path.starts_with("patches/") && f.path.ends_with(".luau"))
+            .collect::<Vec<_>>()
+    )
+    .to_string())
+}
+#[wasm_bindgen]
+pub fn patch_recipe(id: &str, game: &str, inventory: &str) -> Result<String, JsValue> {
+    let game: Value = serde_json::from_str(game).map_err(|e| e.to_string())?;
+    let info = works::Work::read(&game);
+    let hits: Vec<EngineDetection> =
+        serde_json::from_value(game["hits"].clone()).map_err(|e| e.to_string())?;
+    let entries: Vec<Value> = serde_json::from_str(inventory).map_err(|e| e.to_string())?;
+    let installed = entries.iter().filter_map(release).collect::<Vec<_>>();
+    let plan = persistence::prepare_launch(&game, &hits, &installed)?;
+    CATALOG.with_borrow(|db| {
+        let item = db
+            .as_ref()
+            .and_then(|db| db.patches.as_ref())
+            .and_then(|cat| cat.entries.iter().find(|e| e.id == id))
+            .ok_or("SHINKI_EMU_PATCH_RECIPE_UNKNOWN")?;
+        if !info.vn.as_deref().is_some_and(|v| item.applies_to_work(v))
+            || !item.emulators.iter().any(|e| *e == plan["plugin"])
+        {
+            return Err("SHINKI_EMU_PATCH_INVALID_REQUEST".into());
+        }
+        Ok(json!(item).to_string())
+    })
+}
+
 #[wasm_bindgen]
 pub fn work_plan(data: &str, op: &str, value: &str, preferred: &str) -> Result<String, JsValue> {
     let game: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
@@ -339,6 +407,9 @@ pub fn effect_edit(current: &str, command: &str, gpu: bool) -> Result<String, Js
 #[wasm_bindgen]
 pub fn display_plan(options: &str) -> Result<String, JsValue> {
     let opts: Value = serde_json::from_str(options).map_err(|e| e.to_string())?;
+    if opts["backend"] == "direct" {
+        return Ok(json!({"passes":[],"scaling":"bilinear","period":0}).to_string());
+    }
     let passes = effects::Chain::read(&opts["effects"]).passes()?;
     let period = effects::presentation_interval_ns(opts["fps"].as_str().unwrap_or_default(), 0)
         as f64
@@ -441,4 +512,73 @@ pub fn presentation_stats(width: u32, height: u32, fps: u32, displayed: u32, ful
             });
         }
     })
+}
+
+#[wasm_bindgen]
+pub fn apply_receipt(
+    data: &str,
+    receipt: &str,
+    inventory: &str,
+    spec: &str,
+) -> Result<String, JsValue> {
+    let game: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+    let profile: patches::OutputProfile =
+        serde_json::from_str(receipt).map_err(|_| "Invalid output profile")?;
+    if !profile.supported_by(&profile.plugin_id, 0) {
+        return Err("SHINKI_EMU_PATCH_CAPABILITIES_REQUIRED".into());
+    }
+    let selection = host::game_edit(
+        data,
+        &json!(["plugin", profile.plugin_id]).to_string(),
+        inventory,
+    )?;
+    let mut patch: Value = serde_json::from_str(&selection).map_err(|e| e.to_string())?;
+    let spec: Value = serde_json::from_str(spec).map_err(|e| e.to_string())?;
+    let fields = documents::configuration_patch(&game, &spec, &profile.configuration)?;
+    patch["settings"] = fields["settings"].clone();
+    patch["patchFont"] = fields["patchFont"].clone();
+    Ok(patch.to_string())
+}
+#[wasm_bindgen]
+pub fn open_game(id: &str) {
+    NAV.with_borrow_mut(|nav| nav.select(id));
+    WINDOW.with(|cell| {
+        if let Some(adapter) = cell.get() {
+            let w = adapter.window();
+            w.global::<App>().set_page("library".into());
+            w.global::<Library>().set_detail_open(true);
+        }
+    })
+}
+
+#[wasm_bindgen]
+pub fn patch_choice(data: &str, key: &str, value: &str) -> Result<String, JsValue> {
+    use patches::Choice;
+    let src: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+    let mut state = documents::patch_state(&src);
+    let mut mismatch = src["mismatch"] == true;
+    let choice = match key {
+        "script" | "recipe" => Choice::Script(value.into()),
+        "patch" => Choice::Input(value.into()),
+        "output" => Choice::Output(value.into()),
+        "mode" => Choice::InPlace(value.parse::<bool>().map_err(|_| "Invalid mode")?),
+        _ => return Err("SHINKI_EMU_PATCH_INVALID_REQUEST".into()),
+    };
+    patches::choose(&mut state, &mut mismatch, choice);
+    Ok(json!({"game":src["game"],"backup":state.has_backup,"script":state.script,"patch":state.patch_directory,
+        "output":state.output_directory,"inPlace":state.in_place,"error":state.error,"mismatch":mismatch}).to_string())
+}
+#[wasm_bindgen]
+pub fn check_patch_selection(data: &str) -> Result<(), JsValue> {
+    let src: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+    if src["mismatch"] == true {
+        return Err("SHINKI_EMU_PATCH_RELEASE_MISMATCH".into());
+    }
+    let state = documents::patch_state(&src);
+    patches::validate_selection(
+        !state.script.is_empty(),
+        state.in_place,
+        !state.output_directory.is_empty(),
+    )
+    .map_err(Into::into)
 }

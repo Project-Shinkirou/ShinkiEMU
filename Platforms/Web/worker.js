@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
 import { presentation } from './gpu.js'
+import { instantiate } from './core-loader.js'
 let adapter,
+  query,
   module,
   draw,
   period = 0,
@@ -36,18 +38,7 @@ async function configure(plan) {
   }
 }
 async function load(message) {
-  const loadModule = async (bytes) => {
-    const url = URL.createObjectURL(
-      new Blob([bytes], { type: 'text/javascript' }),
-    )
-    try {
-      return await import(url)
-    } finally {
-      URL.revokeObjectURL(url)
-    }
-  }
-  module = await loadModule(message.glue)
-  adapter = await loadModule(message.adapter)
+  ;({ module, adapter, query } = await instantiate(message))
   await start(message)
 }
 let capture = false,
@@ -191,9 +182,6 @@ function guarded(action) {
 }
 
 async function start(message) {
-  const exports = await module.default({ module_or_path: message.wasm })
-  if (typeof exports.shinki_emu_query !== 'function')
-    throw Error('Missing CoreKit ABI')
   files.push(...message.files)
   output = message.output
   canvas = message.canvas
@@ -203,13 +191,17 @@ async function start(message) {
   const write = (path, bytes) =>
     postMessage({ type: 'persist', path, bytes: bytes.slice() })
   const remove = (path) => postMessage({ type: 'persist', path, bytes: null })
-  engine = await adapter.open(module, exports.shinki_emu_query, {
+  engine = await adapter.open(module, query, {
     ...message,
     canvas,
     readAt,
     write,
     remove,
     readSurface,
+    onDialogue: (text) => {
+      if (typeof text === 'string' && text.length <= 6000)
+        postMessage({ type: 'dialogue', text })
+    },
   })
   if (pendingSize) resize(pendingSize)
   if (message.audioPort) {
@@ -222,6 +214,13 @@ async function start(message) {
   }
   drainEvents()
   if (stopped) return
+  if (
+    typeof engine.control === 'function' &&
+    typeof engine.menuActions === 'function'
+  ) {
+    const actions = engine.menuActions()
+    if (Array.isArray(actions)) postMessage({ type: 'actions', actions })
+  }
   postMessage({ type: 'started' })
   nextFrame(frame)
 }
@@ -271,6 +270,17 @@ onmessage = (event) => {
     case 'pause':
       menuRequested = false
       guarded(() => engine.pause(message.mask))
+      break
+    case 'control':
+      if (!engine || stopped) return
+      try {
+        engine.control(message.id)
+      } catch {
+        postMessage({
+          type: 'action-error',
+          message: 'SHINKI_EMU_ENGINE_ACTION_UNAVAILABLE',
+        })
+      }
       break
     case 'answer':
       guarded(() => engine.completeRequest(message.id, message.result))

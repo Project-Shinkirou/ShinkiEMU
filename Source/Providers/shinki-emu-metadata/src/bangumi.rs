@@ -1,7 +1,7 @@
 use bangumi_api::{
     common::model::BangumiClient,
     module::{
-        collection::model::{CollectionSubjectUpdate, CollectionType},
+        collection::model::CollectionSubjectUpdate,
         subject::model::{
             Subject, SubjectSearch, SubjectSearchFilter, SubjectSearchSort, SubjectType,
         },
@@ -9,9 +9,9 @@ use bangumi_api::{
 };
 
 use crate::{
-    BangumiPlayStatus, BangumiPlayUpdate, CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle,
-    MetadataError, MetadataProvider, MetadataProviderId, MetadataRecord, MetadataRelease,
-    MetadataSearchQuery, RemoteCover,
+    BangumiPlayUpdate, CoverAsset, CoverFetcher, CoverPolicy, LocalizedTitle, MetadataError,
+    MetadataProvider, MetadataProviderId, MetadataRecord, MetadataRelease, MetadataSearchQuery,
+    RemoteCover,
 };
 
 const BANGUMI_BASE_URL: &str = "https://api.bgm.tv";
@@ -53,30 +53,14 @@ impl BangumiProvider {
     }
 
     pub async fn sync_play_status(&self, update: &BangumiPlayUpdate) -> Result<(), MetadataError> {
-        update.validate()?;
+        let body = update.collection_body()?;
         if self.client.access_token.is_none() {
             return Err(MetadataError::Unauthorized);
         }
-        let status = match update.status {
-            BangumiPlayStatus::Wish => CollectionType::Wish,
-            BangumiPlayStatus::Doing => CollectionType::Doing,
-            BangumiPlayStatus::Collect => CollectionType::Done,
-            BangumiPlayStatus::OnHold => CollectionType::OnHold,
-            BangumiPlayStatus::Dropped => CollectionType::Dropped,
-        };
+        let payload: CollectionSubjectUpdate = serde_json::from_value(body)
+            .map_err(|_| MetadataError::InvalidRequest("bangumi_play_update"))?;
         self.client
-            .post_collection_subject(
-                update.subject_id,
-                Some(CollectionSubjectUpdate {
-                    r#type: Some(status),
-                    rate: update.rating.map(u32::from),
-                    ep_status: None,
-                    vol_status: None,
-                    comment: update.note.clone(),
-                    private: Some(update.private),
-                    tags: None,
-                }),
-            )
+            .post_collection_subject(update.subject_id, Some(payload))
             .await
             .map_err(map_bangumi_error)
     }
@@ -246,6 +230,32 @@ fn map_bangumi_error(error: impl std::fmt::Display) -> MetadataError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::BangumiPlayStatus;
+
+    #[test]
+    fn progress_request_round_trips_through_the_sdk() {
+        for status in [
+            BangumiPlayStatus::Wish,
+            BangumiPlayStatus::Doing,
+            BangumiPlayStatus::Collect,
+            BangumiPlayStatus::OnHold,
+            BangumiPlayStatus::Dropped,
+        ] {
+            let update = BangumiPlayUpdate {
+                subject_id: 7,
+                status,
+                rating: Some(9),
+                note: Some("test".into()),
+                private: true,
+            };
+            let body = update.collection_body().unwrap();
+            let payload: CollectionSubjectUpdate = serde_json::from_value(body.clone()).unwrap();
+            let serialized = serde_json::to_value(payload).unwrap();
+            for (key, value) in body.as_object().unwrap() {
+                assert_eq!(&serialized[key], value)
+            }
+        }
+    }
 
     #[test]
     fn subject_name_cn_is_chinese_and_original_stays_untagged() {

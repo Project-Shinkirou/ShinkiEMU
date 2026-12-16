@@ -1,5 +1,9 @@
 // Browser file I/O for the Rust scanner. Only the selected game's
 // directory is retained and passed to a running core.
+export const isPrivateDirectory = (name) =>
+  name.toLowerCase() === '.shinki' ||
+  name.toLowerCase().startsWith('.shinki-patch-staging-')
+
 export async function directoryHandle(root, path) {
   for (const name of path.split('/').filter(Boolean)) {
     if (name === '.' || name === '..' || name.includes('\\'))
@@ -19,6 +23,7 @@ export async function fileIndex(entries, signal) {
     const { path, file } = entries[i]
     const names = path.split('/')
     const leaf = names.pop()
+    if (names.some(isPrivateDirectory)) continue
     let parent = ''
     for (const name of names) {
       const key = parent ? parent + '/' + name : name
@@ -43,6 +48,7 @@ async function rows(directories, index, path, signal) {
   for await (const [name, child] of directory.entries()) {
     signal?.throwIfAborted()
     if (child.kind === 'directory') {
+      if (isPrivateDirectory(name)) continue
       directories.set(key ? key + '/' + name : name, child)
       result.push([name, null])
     } else {

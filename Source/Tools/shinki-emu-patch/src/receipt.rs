@@ -5,11 +5,16 @@ use crate::{
     storage::TaskFile,
     vm::{Execution, InputRecord, ScriptRecord},
 };
+#[cfg(not(target_os = "emscripten"))]
 use cap_fs_ext::DirExt;
-use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "emscripten"))]
+use serde::Deserialize;
+use serde::Serialize;
+#[cfg(not(target_os = "emscripten"))]
+use std::io::{BufReader, Read};
 use std::{
     fs::File,
-    io::{self, BufReader, Read, Write},
+    io::{self, Write},
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -151,11 +156,13 @@ pub(crate) fn write(
     check_cancelled(&cancelled)
 }
 
+#[cfg(not(target_os = "emscripten"))]
 struct CancelledReader<'a> {
     file: File,
     cancelled: &'a AtomicBool,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl Read for CancelledReader<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         if self.cancelled.load(std::sync::atomic::Ordering::Acquire) {
@@ -168,6 +175,7 @@ impl Read for CancelledReader<'_> {
 
 /// Read import metadata only; unknown receipt data is streamed past without
 /// retaining resource manifests or loading any of the referenced scripts.
+#[cfg(not(target_os = "emscripten"))]
 pub fn read_output_profile(
     output: &std::path::Path,
     cancelled: &AtomicBool,
