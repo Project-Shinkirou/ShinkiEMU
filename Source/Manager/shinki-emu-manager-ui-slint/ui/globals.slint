@@ -147,7 +147,21 @@ export global Library {
     callback remove(string);
     callback cover-demand(int, string, bool, string);
     // Cross-origin images may be displayed by the browser but not sampled by WebGL.
-    in-out property <int> poster-revision;
+    // The window observes this even when the last card on a page is destroyed.
+    out property <string> poster-view: !App.web || !cover-loading || prepare-state == "importing"
+        || Session.active || Logs.open || Dialogs.modal-active || Dialogs.fatal-active
+        || Cores.pending-replacement.package-id != "" ? ""
+        : App.page == "patch" ? (Patch.current-step == 1 ? "patch-list" : "patch-detail")
+        : App.page == "library" || App.page == "library-search" ? (App.appearance.view-mode == "list" ? "list" : "grid")
+        : "";
+    out property <int> poster-revision;
+    callback poster-frame(int, bool);
+    public function refresh-posters(reset: bool) {
+        if App.web {
+            poster-revision += 1;
+            poster-frame(poster-revision, reset);
+        }
+    }
     callback present-poster(string, string, float, float, float, float, float, float, int);
     callback hide-posters();
     // Desktop hosts that can list mounted optical data discs; mobile leaves it false.
@@ -339,6 +353,10 @@ export global Patch {
     // Page navigation 1–4; `state` reports running/failed and completion (5).
     in-out property <int> step: 1;
     in-out property <PatchState> state;
+    out property <int> current-step: state.running ? 4
+        : game.id == "" ? 1
+        : step == 4 && state.step == 5 ? 5
+        : step;
     callback search(string);
     callback set-link-filter(string);
     callback select-game(string);

@@ -18,13 +18,13 @@ UI = MANAGER / "shinki-emu-manager-ui-slint"
 NATIVE = MANAGER / "shinki-emu-manager/src"
 # Additional surface geometry signals and two Slint-internal log forwards
 # are outside the original host actions.
-EXCLUDED = {"present-poster", "hide-posters", "view-logs"}
+EXCLUDED = {"present-poster", "hide-posters", "poster-frame", "view-logs"}
 INTERNAL = {
     ("Library", "cover-demand"),
     ("Patch", "cover-demand"),
     ("Notices", "dismiss"),
 }
-HOST_ONLY = {"present_poster", "hide_posters"}
+HOST_ONLY = {"present_poster", "hide_posters", "poster_frame"}
 
 
 def rust_files(root, glob):

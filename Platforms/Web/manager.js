@@ -41,7 +41,6 @@ import {
   workQueue,
   coverFile,
   localCover,
-  frame,
   hidePosters,
 } from './platform.js'
 import { runtime } from './startup.js'
@@ -576,7 +575,6 @@ async function action(type, id) {
   )
     return sessionInput(type, id)
   if (type === 'session') return sessionAction(id)
-  if (type === 'posters') return frame(id)
   if (type === 'hide-posters') return hidePosters()
   if (type !== 'draw') status('')
   const g = games.find((g) => g.id === id),

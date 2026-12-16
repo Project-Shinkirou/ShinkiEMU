@@ -247,30 +247,48 @@ layer.id = 'posters'
 document.getElementById('canvas').after(layer)
 const visible = new Map()
 function drop(key) {
-  visible.get(key)?.remove()
+  const img = visible.get(key)
+  if (!img) return
   visible.delete(key)
+  img.onload = img.onerror = null
+  img.remove()
+  img.removeAttribute('src')
 }
 let revision = 0,
-  cleanup
-export function frame(id) {
-  revision = Number(id)
+  cleanup,
+  menu
+globalThis.shinkiPosterFrame = (serial, reset) => {
+  revision = serial
   cancelAnimationFrame(cleanup)
-  cleanup = requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
+  if (reset) {
+    // Navigation can destroy Slint delegates before they report that they
+    // left the viewport. Retire the whole old view, including pending loads.
+    for (const key of visible.keys()) drop(key)
+    menu?.abort()
+    layer.hidden = false
+    return
+  }
+  // During a model refresh keep surviving nodes until Slint republishes
+  // their geometry, so scrolling and background updates don't flicker.
+  cleanup = requestAnimationFrame(() => {
+    cleanup = requestAnimationFrame(() => {
       for (const [key, img] of visible) if (img.revision !== revision) drop(key)
-    }),
-  )
+    })
+  })
 }
 export function hidePosters() {
+  menu?.abort()
+  menu = new AbortController()
+  const { signal } = menu
   layer.hidden = true
   const show = () => {
     layer.hidden = false
-    window.removeEventListener('pointerup', show, true)
-    window.removeEventListener('keydown', show, true)
+    menu.abort()
   }
   setTimeout(() => {
-    window.addEventListener('pointerup', show, true)
-    window.addEventListener('keydown', show, true)
+    if (signal.aborted) return
+    window.addEventListener('pointerup', show, { capture: true, signal })
+    window.addEventListener('keydown', show, { capture: true, signal })
   }, 100)
 }
 globalThis.shinkiPoster = (
@@ -285,14 +303,18 @@ globalThis.shinkiPoster = (
   bottom,
   serial,
 ) => {
-  const key = kind === 'detail' ? 'detail' : kind + ':' + id
+  if (serial !== revision) return
+  const key =
+    kind === 'detail' || kind === 'patch-detail' ? kind : kind + ':' + id
   if (!url || width <= 0 || height <= 0 || y + height <= top || y >= bottom) {
     drop(key)
     return
   }
   let img = visible.get(key)
-  if (!img) {
+  if (img?.locations !== url) {
+    drop(key)
     img = new Image()
+    img.dataset.kind = kind
     img.alt = ''
     img.referrerPolicy = 'no-referrer'
     img.decoding = 'async'
@@ -306,18 +328,17 @@ globalThis.shinkiPoster = (
     }
     img.style.position = 'absolute'
     img.style.objectFit = 'cover'
-    img.style.borderRadius = kind === 'list' ? '4px' : '12px'
+    img.style.borderRadius =
+      kind === 'grid' || kind === 'detail' ? '12px' : '4px'
     visible.set(key, img)
     layer.append(img)
-  }
-  img.dataset.gameId = id
-  img.revision = serial
-  if (img.locations !== url) {
     img.locations = url
     img.alternatives = JSON.parse(url)
     img.style.visibility = 'hidden'
     img.src = img.alternatives.shift()
   }
+  img.dataset.gameId = id
+  img.revision = serial
   Object.assign(img.style, {
     left: x + 'px',
     top: y + 'px',

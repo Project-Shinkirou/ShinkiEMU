@@ -276,9 +276,8 @@ export component BrowserPoster {
     property <length> left: self.absolute-position.x;
     property <length> top: self.absolute-position.y;
     property <int> revision: Library.poster-revision;
-    property <bool> shown: root.needed && Library.cover-loading
-        && (App.page == "library" || App.page == "library-search")
-        && Library.prepare-state != "importing" && !Session.active;
+    property <bool> shown: root.needed && root.game-id != "" && (root.kind == Library.poster-view
+        || (root.kind == "detail" && (Library.poster-view == "grid" || Library.poster-view == "list")));
     function publish() {
         Library.present-poster(root.game-id, root.kind, root.left / 1px, root.top / 1px,
             root.shown ? root.width / 1px : 0, root.height / 1px,

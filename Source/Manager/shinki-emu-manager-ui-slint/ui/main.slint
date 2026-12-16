@@ -230,6 +230,9 @@ export component ManagerWindow inherits MaterialWindow {
         GameSettings.cancel-capture();
         root.covers-changed();
     }
+    // Cover delegates can disappear without a final visibility callback.
+    property <string> watch-poster-view: Library.poster-view;
+    changed watch-poster-view => { Library.refresh-posters(true); }
     property <string> watch-view: App.appearance.view-mode;
     changed watch-view => { Library.cover-demand(-1, "", false, ""); }
     property <bool> watch-cover-loading: Library.cover-loading;

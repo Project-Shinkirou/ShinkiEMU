@@ -287,11 +287,43 @@ with sync_playwright() as pw:
         return game.id
     }"""
     )
-    page.wait_for_function(
-        "id=>Array.from(document.querySelectorAll('#posters img')).some(img=>img.dataset.gameId===id && img.naturalWidth===90)",
-        arg=game_id,
-        timeout=12000,
+
+    # Slint can remove all game cards on a page change without touching
+    # the Manager model. Only the new view may keep DOM-backed covers.
+    def expect_poster(kind):
+        page.wait_for_function(
+            """([id,kind])=>{
+              const images = document.querySelectorAll('#posters img')
+              return images.length === 1 && images[0].dataset.gameId === id &&
+                images[0].dataset.kind === kind && images[0].naturalWidth === 90 &&
+                getComputedStyle(images[0]).visibility === 'visible'
+            }""",
+            arg=[game_id, kind],
+            timeout=12000,
+        )
+        return page.locator("#posters img").bounding_box()
+
+    large = expect_poster("grid")
+    old_frame = page.evaluate("document.querySelector('#posters img').revision")
+    page.mouse.click(40, 118)
+    small = expect_poster("patch-list")
+    assert small["width"] == 36 and small["height"] == 48
+    assert small["width"] < large["width"]
+    page.evaluate(
+        """([id,revision])=>{
+          const img=document.querySelector('#posters img')
+          shinkiPoster(id,'grid',img.locations,30,40,168,224,0,600,revision)
+        }""",
+        [game_id, old_frame],
     )
+    assert page.locator("#posters img").count() == 1
+    page.mouse.click(small["x"] + 18, small["y"] + 24)
+    selected = expect_poster("patch-detail")
+    assert selected["width"] == 36 and selected["height"] == 48
+    page.mouse.click(40, 174)
+    page.wait_for_selector("#posters img", state="detached", timeout=8000)
+    page.mouse.click(40, 60)
+    expect_poster("grid")
     page.evaluate(
         """async id=>{
         const {state}=await import('./storage.js')
@@ -308,6 +340,6 @@ with sync_playwright() as pw:
     )
     assert not errors, errors
     print(
-        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen, uninstall, library imports, settings, gamepad, rendering, history, persistent directories, metadata, covers and releases passed"
+        "Web UI, core download, bad digest, save, reopen, backup, traversal, delete, conflict, cached reopen, uninstall, library imports, settings, gamepad, rendering, history, persistent directories, metadata, cover navigation and releases passed"
     )
     browser.close()

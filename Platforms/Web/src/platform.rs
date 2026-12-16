@@ -13,6 +13,8 @@ extern "C" {
     async fn read_image(key: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch,js_name=shinkiFetchWork)]
     async fn request_work(request: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name=shinkiPosterFrame)]
+    fn poster_frame(revision: i32, reset: bool);
     #[wasm_bindgen(js_name=shinkiPoster)]
     fn poster(
         id: &str,
@@ -204,6 +206,7 @@ pub fn wire(w: &ManagerWindow) {
         let bytes = js_sys::Uint8Array::new(&result);
         (bytes.length() <= 8 * 1024 * 1024).then(|| bytes.to_vec())
     });
+    l.on_poster_frame(poster_frame);
     l.on_present_poster(|id, kind, x, y, width, height, top, bottom, revision| {
         POSTERS.with_borrow(|urls| {
             let links = urls
@@ -284,9 +287,7 @@ pub fn apply(
     s.set_output_scaling_gpu(v["gpu"] == true && opts["backend"] != "direct");
     s.set_output_scaling(opts["scaling"].as_str().unwrap_or("bilinear").into());
     s.set_presentation_limit(opts["fps"].as_str().unwrap_or("refresh-rate").into());
-    let l = w.global::<Library>();
-    l.set_poster_revision(l.get_poster_revision().wrapping_add(1));
-    shinki("posters", &l.get_poster_revision().to_string());
+    w.global::<Library>().invoke_refresh_posters(false);
     Ok(())
 }
 #[wasm_bindgen]
