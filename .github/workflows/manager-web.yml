@@ -1,0 +1,55 @@
+name: Web Manager package
+on:
+  workflow_call:
+  push:
+    branches: [ci/manager-web-release]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'Project-Shinkirou/ShinkiEMU' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Build Manager and both workers without producers
+        run: bash .github/scripts/build-web.sh
+      - name: Archive standalone Manager
+        run: |
+          commit=$(git rev-parse HEAD)
+          tag="preview-$commit"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          python3 .github/scripts/web_release.py .work/player/web bundle "$commit" "$tag"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manager-web
+          path: bundle/
+          if-no-files-found: error
+  preview:
+    needs: package
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/Project-Shinkirou.github.io
+          ref: 658c8c108bac6b1c8ea548f66cb8209b9edeb95b
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: manager-web
+          path: bundle
+      - name: Stage with the portal consumer and read back over HTTP
+        run: |
+          jq -e --arg sha "$GITHUB_SHA" '.commit == $sha and .tag == ("preview-" + $sha)' bundle/manager-web.json
+          python3 scripts/stage-manager.py bundle/manager-web.json bundle/*.zip
+          python3 -m http.server 8092 --bind 127.0.0.1 --directory dist &
+          trap 'kill $!' EXIT
+          base="http://127.0.0.1:8092/shinkiemu/manager/$GITHUB_SHA"
+          curl -fsS --retry 4 --retry-connrefused "$base/index.html" -o page
+          cmp page "dist/shinkiemu/manager/$GITHUB_SHA/index.html"
+          curl -fsS "$base/pkg/shinki_emu_manager_web_bg.wasm" -o manager.wasm
+          cmp manager.wasm "dist/shinkiemu/manager/$GITHUB_SHA/pkg/shinki_emu_manager_web_bg.wasm"
+          test ! -e dist/shinkiemu/play

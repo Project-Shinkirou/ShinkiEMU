@@ -116,4 +116,6 @@ if __name__ == '__main__':
     if plan['release_tag'] != expected_tag or plan['release_scope'] not in {'all', 'no-ios'} or plan['component'] != 'manager':
         raise ValueError('release plan does not match the event tag')
     paths = package_paths(Path(root), Path(dmg), plan)
+    from web_release import verify
+    paths.extend(verify(Path("bundle"), plan["source_commit"], expected_tag))
     publish(repo, plan, paths)

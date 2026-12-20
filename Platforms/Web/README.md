@@ -88,3 +88,20 @@ The experimental release does not update the official metadata repository. The p
 Open **Luau** to import a local script or package, select an embedded package or install from an HTTPS catalog. The extension ID is required for catalog downloads and defaults to the filename stem for local files. Explicitly enable trusted entries. An extension can invoke the functions exposed by the active core. Enable and update take effect on the next game launch. Disable terminates its browser VM.
 
 The game and Luau use separate Worker instances. The browser binds the producer's callback names in the isolated Luau VM and transfers JSON arguments and replies. This covers on_open and the versioned subtitle translation provider. The provider returns a map keyed by opaque string IDs. It uses a dedicated Emscripten build of Manager core. The offline patch VM is separate. See the [package and callback guide](../../docs/zh-cn/corekit-v4.md).
+
+## Standalone Web release
+
+The reviewed Manager tag runs the Web package job alongside native jobs.
+The publisher checks the source, version, file hashes and archive receipt
+before including ShinkiEMU-Manager-<tag>-web.zip and manager-web.json in
+the same draft and remote digest check. The receipt doubles as the portal
+pin. Revert that pin to select the previous archive. Preview pins use
+preview-<commit> and cannot be deployed via the release downloader.
+
+The ZIP excludes v2/. For a playable deployment, independently build the
+feed with this commit's web.py and reviewed producers built against the
+same CoreKit revision. Use the final base URL for package URLs. Require
+a nonempty v2/cores.json, verify v2/index.json and package sizes and hashes,
+and check each descriptor and actual query against layout 53484b4900040001.
+Test discovery, open and rendering in the browser before promoting the
+pair. Roll the feed and Manager back together. Do not reuse legacy BGI.
