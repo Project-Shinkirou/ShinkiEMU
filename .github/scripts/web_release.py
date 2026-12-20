@@ -22,7 +22,7 @@ def digest(data):
 
 def identity(commit, tag):
     version = tomllib.loads(Path("Source/Manager/shinki-emu-manager/Cargo.toml").read_text("utf8"))["package"]["version"]
-    if tag != version and tag != "preview-" + commit:
+    if tag not in (version, "preview-" + commit, "web-" + commit):
         raise ValueError("Web version mismatch")
     return dict(schema="shinki.manager.web.v1", repository="Project-Shinkirou/ShinkiEMU",
                 commit=commit, tag=tag, version=version, abi_layout="53484b4900040001")

@@ -94,8 +94,9 @@ The game and Luau use separate Worker instances. The browser binds the producer'
 The reviewed Manager tag runs the Web package job alongside native jobs.
 The publisher checks the source, version, file hashes and archive receipt
 before including ShinkiEMU-Manager-<tag>-web.zip and manager-web.json in
-the same draft and remote digest check. The receipt doubles as the portal
-pin. Revert that pin to select the previous archive. Preview pins use
+the same draft and remote digest check. Use the Web-only cut below for
+independent portal promotion. Revert the reviewed portal inputs to roll back.
+Preview pins use
 preview-<commit> and cannot be deployed via the release downloader.
 
 The ZIP excludes v2/. For a playable deployment, independently build the
@@ -105,3 +106,14 @@ a nonempty v2/cores.json, verify v2/index.json and package sizes and hashes,
 and check each descriptor and actual query against layout 53484b4900040001.
 Test discovery, open and rendering in the browser before promoting the
 pair. Roll the feed and Manager back together. Do not reuse legacy BGI.
+
+### Web-only cut
+
+Once the workflow is reviewed and on main, dispatch Web Manager package on
+main with source_commit equal to its full current SHA. A mismatch fails before
+checkout. A successful run records the verified archive SHA in the preview job
+name. The web-<commit> string is a receipt identifier only. No tag, GitHub
+Release, desktop update or Pages deployment is created. Native publication
+retains its full existing gates. Keep the manager-web artifact and the run ID
+for a separate portal review with the complete production feed and evidence.
+A branch preview cannot be promoted.

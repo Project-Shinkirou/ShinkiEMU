@@ -1,6 +1,12 @@
 name: Web Manager package
 on:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Reviewed main HEAD for a Web-only artifact (no GitHub Release)
+        required: true
+        type: string
   push:
     branches: [ci/manager-web-release]
 permissions:
@@ -8,8 +14,17 @@ permissions:
 jobs:
   package:
     if: github.repository == 'Project-Shinkirou/ShinkiEMU' && !github.event.deleted
+    outputs:
+      archive_sha: ${{ steps.archive.outputs.digest }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Require an exact main commit for Web-only packaging
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED: ${{ inputs.source_commit }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$EXPECTED" = "$GITHUB_SHA"
       - uses: actions/checkout@v7
         with:
           lfs: true
@@ -17,17 +32,22 @@ jobs:
       - name: Build Manager and both workers without producers
         run: bash .github/scripts/build-web.sh
       - name: Archive standalone Manager
+        id: archive
         run: |
           commit=$(git rev-parse HEAD)
+          test "$commit" = "$GITHUB_SHA" || test "$GITHUB_REF_TYPE" = tag
           tag="preview-$commit"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="web-$commit"; fi
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
           python3 .github/scripts/web_release.py .work/player/web bundle "$commit" "$tag"
+          jq -r '"digest=" + .sha256' bundle/manager-web.json >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: manager-web
           path: bundle/
           if-no-files-found: error
   preview:
+    name: Verify Web ZIP ${{ needs.package.outputs.archive_sha }}
     needs: package
     if: github.ref_type == 'branch'
     runs-on: ubuntu-24.04
@@ -43,7 +63,9 @@ jobs:
           path: bundle
       - name: Stage with the portal consumer and read back over HTTP
         run: |
-          jq -e --arg sha "$GITHUB_SHA" '.commit == $sha and .tag == ("preview-" + $sha)' bundle/manager-web.json
+          channel=preview
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then channel=web; fi
+          jq -e --arg sha "$GITHUB_SHA" --arg channel "$channel" '.commit == $sha and .tag == ($channel + "-" + $sha)' bundle/manager-web.json
           python3 scripts/stage-manager.py bundle/manager-web.json bundle/*.zip
           python3 -m http.server 8092 --bind 127.0.0.1 --directory dist &
           trap 'kill $!' EXIT
