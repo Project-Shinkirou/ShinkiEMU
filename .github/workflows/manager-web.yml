@@ -55,12 +55,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Project-Shinkirou/Project-Shinkirou.github.io
-          ref: 658c8c108bac6b1c8ea548f66cb8209b9edeb95b
+          ref: 51395a6525cadc16c75b7ea5d61a3399ecf1d6b5
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: manager-web
           path: bundle
+      - name: Exercise portal rejection and rollback rules offline
+        run: python3 scripts/test-stage-manager.py
+      - name: Ensure the actual PR preview cannot enter promotion
+        if: github.event_name == 'push'
+        run: |
+          if python3 scripts/stage-manager.py bundle/manager-web.json 2>rejection.log; then
+            echo "Unexpectedly accepted a branch preview"
+            exit 1
+          fi
+          grep -F 'ValueError: expected Web cut and nonempty feed' rejection.log
+          test ! -e dist/shinkiemu/manager
       - name: Stage with the portal consumer and read back over HTTP
         run: |
           channel=preview
