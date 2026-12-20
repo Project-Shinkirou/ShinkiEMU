@@ -2901,6 +2901,15 @@ msgstr "すべてのファイルへのアクセスを許可"
 msgid "更新核心"
 msgstr "コアを更新"
 
+msgid "导入 PSP ISO"
+msgstr "PSP ISO をインポート"
+
+msgid "正在解包 PSP ISO…"
+msgstr "PSP ISO を展開中…"
+
+msgid "选择解包位置（将新建游戏文件夹）"
+msgstr "展開先を選択（ゲームフォルダーを新規作成）"
+
 msgid "打开光驱"
 msgstr "ゲームディスクを開く"
 

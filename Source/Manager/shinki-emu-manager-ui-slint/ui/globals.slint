@@ -172,6 +172,8 @@ export global Library {
     // name or empty); set only when more than one is mounted.
     in property <[Choice]> optical-choices;
     callback open-optical();
+    callback import-psp-iso();
+    in property <bool> importing-psp;
     // Index into `optical-choices`, which the host clears with the dialog.
     callback import-optical(int);
     callback close-optical();

@@ -7,6 +7,11 @@ pub(super) enum Rejected {
     NoMatch,
     Abort(DetectionError),
 }
+/// Primary ISO 9660 volume descriptor at sector 16.
+pub fn is_psp_umd(volume: &[u8]) -> bool {
+    volume.starts_with(b"\x01CD001\x01") && volume.get(8..16) == Some(b"PSP GAME")
+}
+
 impl From<DetectionError> for Rejected {
     fn from(error: DetectionError) -> Self {
         Self::Abort(error)
@@ -117,7 +122,7 @@ impl<T: DetectionTree> Scan<'_, T> {
             // UMD volume descriptor, sector 16. Ordinary ISO 9660 discs must not match.
             let mut volume = [0; 40];
             self.read_at(source, 0x8000, &mut volume)?;
-            if volume.starts_with(b"\x01CD001\x01") && volume[8..40].starts_with(b"PSP GAME") {
+            if is_psp_umd(&volume) {
                 self.matched("psp", "psp-umd")?;
                 return Ok(());
             }

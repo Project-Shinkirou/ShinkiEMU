@@ -21,6 +21,7 @@ mod crysirror;
 mod declared;
 pub use declared::{DeclaredMatch, DeclaredRules};
 mod formats;
+pub use formats::is_psp_umd;
 mod krkr;
 mod leaf;
 mod musica;

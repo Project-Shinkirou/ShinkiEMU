@@ -2905,6 +2905,15 @@ msgstr "Allow access to all files"
 msgid "更新核心"
 msgstr "Update core"
 
+msgid "导入 PSP ISO"
+msgstr "Import PSP ISO"
+
+msgid "正在解包 PSP ISO…"
+msgstr "Extracting PSP ISO…"
+
+msgid "选择解包位置（将新建游戏文件夹）"
+msgstr "Choose where to create the game folder"
+
 msgid "打开光驱"
 msgstr "Open game disc"
 

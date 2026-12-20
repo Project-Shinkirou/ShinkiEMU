@@ -1,3 +1,11 @@
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
+#[path = "psp_iso.rs"]
+mod psp_iso;
+
 use super::*;
 use shinki_emu_manager_ui_slint::tr;
 
@@ -123,6 +131,35 @@ mod optical {
     }
 
     pub(super) fn install<C: ManagerController>(wiring: &Wiring<C>, library: &Library<'_>) {
+        let w = wiring.clone();
+        library.on_import_psp_iso(move || {
+            let Some(window) = w.window.upgrade() else {
+                return;
+            };
+            let Some(source) = rfd::FileDialog::new()
+                .set_title(tr!("导入 PSP ISO"))
+                .add_filter("PSP ISO", &["iso", "ISO"])
+                .pick_file()
+            else {
+                return;
+            };
+            let Some(parent) = rfd::FileDialog::new()
+                .set_title(tr!("选择解包位置（将新建游戏文件夹）"))
+                .pick_folder()
+            else {
+                return;
+            };
+            let w = w.clone();
+            let job = std::thread::Builder::new()
+                .name("psp-iso".into())
+                .spawn(move || psp_iso::extract(&source, &parent));
+            let Ok(job) = job else {
+                report_error(&window, &format!("PSP ISO: {}", job.unwrap_err()));
+                return;
+            };
+            window.global::<Library>().set_importing_psp(true);
+            wait_for_import(w, job);
+        });
         let snapshot = Snapshot::default();
         let w = wiring.clone();
         let listed = snapshot.clone();
@@ -186,6 +223,27 @@ mod optical {
         library.on_close_optical(move || {
             if let Some(window) = w.window.upgrade() {
                 show_choices(&window.global::<Library>(), &snapshot, Vec::new());
+            }
+        });
+    }
+
+    fn wait_for_import<C: ManagerController>(
+        w: Wiring<C>,
+        job: std::thread::JoinHandle<std::io::Result<std::path::PathBuf>>,
+    ) {
+        slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
+            if !job.is_finished() {
+                return wait_for_import(w, job);
+            }
+            if let Some(window) = w.window.upgrade() {
+                window.global::<Library>().set_importing_psp(false);
+                w.run(|c| {
+                    let root = job
+                        .join()
+                        .map_err(|_| "PSP ISO")?
+                        .map_err(|e| format!("PSP ISO: {e}"))?;
+                    c.add_game_directory(&root)
+                });
             }
         });
     }

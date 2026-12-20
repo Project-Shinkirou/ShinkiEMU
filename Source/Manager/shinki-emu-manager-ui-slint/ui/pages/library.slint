@@ -326,6 +326,14 @@ export component LibraryPage {
                     if !root.searching && Library.optical-available : IconButton {
                         width: 48px;
                         height: 48px;
+                        icon: Icons.upload-file;
+                        tooltip: Library.importing-psp ? @tr("正在解包 PSP ISO…") : @tr("导入 PSP ISO");
+                        enabled: !Library.importing-psp;
+                        clicked => { Library.import-psp-iso(); }
+                    }
+                    if !root.searching && Library.optical-available : IconButton {
+                        width: 48px;
+                        height: 48px;
                         icon: Icons.album;
                         tooltip: @tr("打开光驱");
                         enabled: !Library.optical-listing;
