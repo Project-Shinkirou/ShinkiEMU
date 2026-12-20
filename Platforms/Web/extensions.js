@@ -122,9 +122,34 @@ export async function launchExtensions(game,names,signal) {
   textSession=session
   signal.addEventListener('abort',()=>{ if(textSession===session)textSession=null },{once:true})
   const entries=await session.entries
+  session.names=names
+  session.game=game
   for(const entry of entries.filter(e=>e.enabled)) {
     if(signal.aborted) return
-    if(session.disabled.has(entry.id)) continue
+    if(!session.disabled.has(entry.id)) await runHook(session,entry,entries)
+  }
+}
+
+export async function actionNames() {
+  const session=textSession
+  if(!session)return []
+  const entries=await session.entries
+  return entries.filter(e=>e.enabled&&!session.disabled.has(e.id))
+    .flatMap(e=>Object.keys(e.provides??{})).filter(k=>/^action\.[\w.-]{1,64}@1$/.test(k))
+}
+
+export async function invokeAction(name) {
+  const session=textSession
+  if(!session||!/^action\.[\w.-]{1,64}@1$/.test(name))return
+  const entries=(await session.entries).filter(e=>e.enabled&&!session.disabled.has(e.id))
+  const providers=entries.filter(e=>e.provides?.[name])
+  if(providers.length!==1 || session.signal.aborted) return
+  await runHook(session,providers[0],entries,name)
+}
+
+async function runHook(session,entry,entries,action) {
+    const {names,game,signal}=session
+    if(active.has(entry.id)||signal.aborted||session.disabled.has(entry.id))return
     const instance=vm()
     let pending
     const cancel=()=>{
@@ -134,7 +159,7 @@ export async function launchExtensions(game,names,signal) {
     active.set(entry.id,cancel)
     signal.addEventListener('abort',cancel,{once:true})
     try {
-      let call=await instance.run({op:'start',extension:entry,names})
+      let call=await instance.run({op:'start',extension:entry,names,service:action,entries,input:{}})
       while(call && !call.done && !signal.aborted && active.get(entry.id)===cancel) {
         const channel=new MessageChannel()
         const packet=await new Promise((resolve,reject)=>{
@@ -152,7 +177,6 @@ export async function launchExtensions(game,names,signal) {
       if(active.get(entry.id)===cancel) active.delete(entry.id)
       instance.terminate()
     }
-  }
 }
 
 // Native controls live in the desktop CLI. The browser uses the same package

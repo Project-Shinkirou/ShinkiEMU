@@ -127,11 +127,26 @@ export component ManagerWindow inherits MaterialWindow {
     property <color> watch-seed: Theme.seed;
     changed watch-seed => { root.apply-theme(); }
 
+    property <bool> controls-live: Session.active && Session.phase == "running" && !Session.menu-open
+        && !Dialogs.modal-active && !Dialogs.fatal-active && !Session.editing-controls;
+    function sync-controls() {
+        if !App.web {
+            Session.edit-key(-1, "orientation", root.game-viewport-width / 1px, root.game-viewport-height / 1px);
+            Session.sync-controls(root.controls-live,root.usable-x / 1px,root.usable-y / 1px,
+                                  root.game-viewport-width / 1px,root.game-viewport-height / 1px);
+        }
+    }
+    changed controls-live => { root.sync-controls(); }
+    changed game-viewport-width => { root.sync-controls(); }
+    changed game-viewport-height => { root.sync-controls(); }
+    changed usable-x => { root.sync-controls(); }
+    changed usable-y => { root.sync-controls(); }
     property <bool> watch-session-active: Session.active;
     changed watch-session-active => {
         MaterialWindowAdapter.clear-tooltip();
         Session.pointer-state-changed();
         if !Session.active {
+            Session.editing-controls = false;
             Session.menu-open = false;
             Session.menu-page = "main";
             keys.focus();

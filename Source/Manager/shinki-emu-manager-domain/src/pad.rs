@@ -89,6 +89,9 @@ pub struct StandardPad {
     buttons: [bool; 16],
 }
 impl StandardPad {
+    pub fn mapping(&self) -> &InputMapping {
+        &self.mapping
+    }
     pub fn direct_pad(&self) -> bool {
         self.mapping.direct_pad()
     }
@@ -336,7 +339,7 @@ pub fn dispatch_menu_keys(
 pub fn bind_overlay(
     w: &shinki_emu_manager_ui_slint::ManagerWindow,
     mapping: InputMapping,
-    save: impl Fn(Vec<shinki_emu_manager_core::OverlayBinding>) + 'static,
+    save: impl Fn(bool, Vec<shinki_emu_manager_core::OverlayBinding>) + 'static,
 ) {
     use shinki_emu_manager_core::OverlayBinding;
     use shinki_emu_manager_ui_slint::{Session, VirtualKey};
@@ -360,51 +363,111 @@ pub fn bind_overlay(
         ("stick.left", "◎"),
     ];
 
+    let actions = std::cell::RefCell::new(Vec::<String>::new());
     let keys = Rc::new(VecModel::<VirtualKey>::default());
-    for key in mapping.overlay {
-        let label = if key.command == "gesture.menu" {
-            "↑ ☰"
-        } else {
-            BINDINGS
-                .iter()
-                .find(|(id, _)| *id == key.command)
-                .map_or(key.command.as_str(), |(_, label)| *label)
-        };
-        keys.push(VirtualKey {
-            command: key.command.as_str().into(),
-            label: label.into(),
-            x: key.x,
-            y: key.y,
-            size: key.size,
-            opacity: key.opacity,
-        });
-    }
+    let load = |layout: &[OverlayBinding]| {
+        layout
+            .iter()
+            .map(|key| {
+                let label = if key.command == "gesture.menu" {
+                    "↑ ☰"
+                } else {
+                    BINDINGS
+                        .iter()
+                        .find(|(id, _)| *id == key.command)
+                        .map_or_else(
+                            || InputMapping::action_label(&key.command).unwrap_or(&key.command),
+                            |(_, label)| *label,
+                        )
+                };
+                VirtualKey {
+                    command: key.command.as_str().into(),
+                    label: label.into(),
+                    x: key.x,
+                    y: key.y,
+                    size: key.size,
+                    opacity: key.opacity,
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    keys.set_vec(load(&mapping.overlay));
+    let layouts = std::cell::RefCell::new((mapping.overlay, mapping.portrait_overlay));
+    let portrait = std::cell::Cell::new(false);
+    let custom = std::cell::Cell::new(false);
+    let dirty = Rc::new(std::cell::Cell::new(false));
     let timer = slint::Timer::default();
     let save = Rc::new(save);
     let session = w.global::<Session>();
     session.set_virtual_keys(keys.clone().into());
     session.on_edit_key(move |index, op, x, y| {
+        if let Some(names) = op.strip_prefix("actions:") {
+            let mut available = actions.borrow_mut();
+            *available = names
+                .split(',')
+                .filter(|s| InputMapping::action_label(s).is_some())
+                .take(128)
+                .map(str::to_owned)
+                .collect();
+            available.sort();
+            available.dedup();
+            return;
+        }
         let current = keys.clone();
         let write = save.clone();
+        let vertical = portrait.get();
+        let pending = dirty.clone();
+        let snapshot = move || {
+            current
+                .iter()
+                .map(|k| OverlayBinding {
+                    command: k.command.to_string(),
+                    x: k.x,
+                    y: k.y,
+                    size: k.size,
+                    opacity: k.opacity,
+                })
+                .collect::<Vec<_>>()
+        };
+        if op == "orientation" {
+            if x <= 0. || y <= 0. || vertical == (y > x) {
+                return;
+            }
+            timer.stop();
+            let mut pair = layouts.borrow_mut();
+            let old = snapshot();
+            if dirty.replace(false) {
+                write(vertical, old.clone());
+            }
+            if vertical {
+                if pair.1.is_some() || custom.get() {
+                    pair.1 = Some(old);
+                }
+            } else {
+                pair.0 = old;
+            }
+            portrait.set(!vertical);
+            keys.set_vec(load(if vertical {
+                &pair.0
+            } else {
+                pair.1.as_ref().unwrap_or(&pair.0)
+            }));
+            return;
+        }
         let persist = move || {
-            write(
-                current
-                    .iter()
-                    .map(|k| OverlayBinding {
-                        command: k.command.to_string(),
-                        x: k.x,
-                        y: k.y,
-                        size: k.size,
-                        opacity: k.opacity,
-                    })
-                    .collect(),
-            );
+            if pending.replace(false) {
+                write(vertical, snapshot())
+            }
         };
         if op == "save" {
             timer.stop();
             persist();
             return;
         }
+        if vertical {
+            custom.set(true);
+        }
+        dirty.set(true);
         timer.start(
             slint::TimerMode::SingleShot,
             std::time::Duration::from_millis(180),
@@ -463,12 +526,21 @@ pub fn bind_overlay(
                 }
             }
             "next" => {
-                let i = BINDINGS
-                    .iter()
-                    .position(|(id, _)| *id == key.command.as_str())
-                    .map_or(0, |i| (i + 1) % BINDINGS.len());
-                key.command = BINDINGS[i].0.into();
-                key.label = BINDINGS[i].1.into()
+                let available = actions.borrow();
+                let targets = BINDINGS.iter().copied().chain(available.iter().map(|name| {
+                    (
+                        name.as_str(),
+                        InputMapping::action_label(name).unwrap_or(name),
+                    )
+                }));
+                let next = targets
+                    .clone()
+                    .enumerate()
+                    .find(|(_, (id, _))| *id == key.command.as_str())
+                    .map_or(0, |(i, _)| i + 1);
+                let (id, label) = targets.cycle().nth(next).unwrap_or(BINDINGS[0]);
+                key.command = id.into();
+                key.label = label.into();
             }
             _ => return,
         }
@@ -521,4 +593,105 @@ fn releasing_one_source_keeps_the_other_held() {
     assert_eq!(h.transition("physical", 1, false), None);
     assert_eq!(h.transition("virtual", 2, false), Some(1));
     assert!(h.targets().is_empty());
+}
+
+/// A contact remains bound to its starting control until release or cancellation.
+#[derive(Default)]
+pub struct ContactRouter {
+    contacts: std::collections::HashMap<(usize, i32), (String, f32)>,
+}
+#[derive(Debug, PartialEq)]
+pub enum TouchOutput {
+    Key(String, bool),
+    Stick(f32, f32),
+    Menu,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Phase {
+    Down,
+    Move,
+    Up,
+    Cancel,
+}
+
+impl ContactRouter {
+    pub fn reset(&mut self) -> Vec<TouchOutput> {
+        let ids: Vec<_> = self.contacts.keys().copied().collect();
+        ids.into_iter()
+            .filter_map(|id| self.route(id, Phase::Cancel, "", 0., 0., 1.))
+            .collect()
+    }
+    /// x/y are local logical pixels. One finger owns each analog stick.
+    pub fn route(
+        &mut self,
+        id: (usize, i32),
+        phase: Phase,
+        command: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+    ) -> Option<TouchOutput> {
+        if phase == Phase::Down {
+            if command.is_empty() || self.contacts.contains_key(&id) {
+                return None;
+            }
+            if command == "stick.left" && self.contacts.values().any(|(c, _)| c == command) {
+                return None;
+            }
+            self.contacts.insert(id, (command.into(), y));
+        }
+        let (target, start) = self.contacts.get(&id)?.clone();
+        let end = matches!(phase, Phase::Up | Phase::Cancel);
+        if end {
+            self.contacts.remove(&id);
+        }
+        match target.as_str() {
+            "gesture.menu" => (phase == Phase::Up && start - y > 36.).then_some(TouchOutput::Menu),
+            "stick.left" if end => Some(TouchOutput::Stick(0., 0.)),
+            "stick.left" if size > 0. && x.is_finite() && y.is_finite() => {
+                let (x, y) = ((x / size - 0.5) * 2.5, (y / size - 0.5) * 2.5);
+                let scale = x.hypot(y).max(1.);
+                Some(TouchOutput::Stick(x / scale, y / scale))
+            }
+            "stick.left" => None,
+            _ if phase == Phase::Move => None,
+            _ => Some(TouchOutput::Key(
+                format!("touch.{}.{}:{}", id.0, id.1, target),
+                !end,
+            )),
+        }
+    }
+}
+#[test]
+fn simultaneous_axis_buttons_and_cancellation() {
+    use Phase::*;
+    use TouchOutput::*;
+    let mut c = ContactRouter::default();
+    assert!(
+        matches!(c.route((1,8),Down,"stick.left",70.,50.,100.),Some(Stick(x,0.)) if (x-0.5).abs()<0.0001)
+    );
+    assert_eq!(
+        c.route((2, 3), Down, "x", 0., 0., 60.),
+        Some(Key("touch.2.3:x".into(), true))
+    );
+    assert_eq!(
+        c.route((3, 7), Down, "y", 0., 0., 60.),
+        Some(Key("touch.3.7:y".into(), true))
+    );
+    assert_eq!(
+        c.route((2, 3), Up, "gesture.menu", 0., -60., 60.),
+        Some(Key("touch.2.3:x".into(), false))
+    );
+    assert_eq!(
+        c.route((1, 8), Move, "x", 150., 50., 100.),
+        Some(Stick(1., 0.))
+    );
+    let releases = c.reset();
+    assert!(releases.contains(&Stick(0., 0.)));
+    assert!(releases.contains(&Key("touch.3.7:y".into(), false)));
+    assert!(c.reset().is_empty());
+    c.route((0, 4), Down, "gesture.menu", 10., 50., 60.);
+    assert_eq!(c.route((0, 4), Cancel, "", 10., 0., 60.), None);
+    c.route((0, 4), Down, "gesture.menu", 10., 50., 60.);
+    assert_eq!(c.route((0, 4), Up, "", 10., 0., 60.), Some(Menu));
 }

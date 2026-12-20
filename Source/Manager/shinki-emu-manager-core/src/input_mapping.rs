@@ -231,26 +231,78 @@ pub struct OverlayBinding {
 pub struct InputMapping {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlay: Vec<OverlayBinding>,
+    /// Absent portrait layout inherits landscape until first edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait_overlay: Option<Vec<OverlayBinding>>,
+    /// Keyboard and pointer bindings are sparse. Absence preserves native behavior.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub remap: BTreeMap<String, String>,
     pub gamepad_enabled: bool,
     pub deadzone: GamepadDeadzone,
     pub gamepad: BTreeMap<GamepadInput, String>,
 }
 
 impl InputMapping {
+    pub fn action_label(service: &str) -> Option<&str> {
+        let id = service.strip_prefix("action.")?.strip_suffix("@1")?;
+        (!id.is_empty()
+            && id.len() <= 64
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)))
+        .then_some(id)
+    }
+
+    pub fn sources() -> impl Iterator<Item = String> {
+        ["pointer.primary", "pointer.secondary", "pointer.middle"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(('a'..='z').map(|k| format!("key.{k}")))
+            .chain(
+                [
+                    "space",
+                    "enter",
+                    "escape",
+                    "tab",
+                    "arrow_up",
+                    "arrow_down",
+                    "arrow_left",
+                    "arrow_right",
+                ]
+                .into_iter()
+                .map(|k| format!("key.{k}")),
+            )
+    }
+    pub fn remapped(&self, source: &str) -> Option<crate::KeyCode> {
+        self.remap.get(source).and_then(|k| input_key_code(k))
+    }
     /// Existing user-defined keyboard bindings take precedence over passthrough.
     pub fn direct_pad(&self) -> bool {
         self.gamepad_enabled && self.gamepad == default_vn_preset().gamepad
     }
     pub fn validate(&self) -> Result<(), String> {
+        if self
+            .remap
+            .iter()
+            .any(|(k, v)| !Self::sources().any(|name| name == *k) || input_key_code(v).is_none())
+        {
+            return Err("SHINKI_EMU_INPUT_RULE_INVALID".into());
+        }
         if self.overlay.len() > 32
-            || self.overlay.iter().any(|key| {
-                !(0.0..=1.0).contains(&key.x)
-                    || !(0.0..=1.0).contains(&key.y)
-                    || !(0.1..=1.0).contains(&key.opacity)
-                    || !(40.0..=128.0).contains(&key.size)
-                    || (!matches!(key.command.as_str(), "gesture.menu" | "stick.left")
-                        && input_key_code(&key.command).is_none())
-            })
+            || self.portrait_overlay.as_ref().is_some_and(|v| v.len() > 32)
+            || self
+                .overlay
+                .iter()
+                .chain(self.portrait_overlay.iter().flatten())
+                .any(|key| {
+                    !(0.0..=1.0).contains(&key.x)
+                        || !(0.0..=1.0).contains(&key.y)
+                        || !(0.1..=1.0).contains(&key.opacity)
+                        || !(40.0..=128.0).contains(&key.size)
+                        || (!matches!(key.command.as_str(), "gesture.menu" | "stick.left")
+                            && Self::action_label(&key.command).is_none()
+                            && input_key_code(&key.command).is_none())
+                })
         {
             return Err("SHINKI_EMU_OVERLAY_INVALID".into());
         }
@@ -295,6 +347,8 @@ pub fn default_vn_preset() -> InputMapping {
     gamepad.insert(GamepadInput::LeftStickRight, "arrow_right".to_owned());
     InputMapping {
         overlay: Vec::new(),
+        portrait_overlay: None,
+        remap: BTreeMap::new(),
         gamepad_enabled: true,
         deadzone: GamepadDeadzone::Medium,
         gamepad,

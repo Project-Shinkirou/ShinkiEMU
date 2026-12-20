@@ -296,6 +296,8 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
         fire_host_callback(&leave_schedule);
     });
     let store=wiring.controller.borrow().extension_store();
+    let action_names=store.list().unwrap_or_default().into_iter().filter(|e|e.enabled)
+        .flat_map(|e|e.provides.into_keys()).filter(|s|shinki_emu_manager_core::InputMapping::action_label(s).is_some()).collect::<Vec<_>>().join(",");
     let weak=window.as_weak();
     window.global::<shinki_emu_manager_ui_slint::Settings>().on_extension_setting(move|name,raw,reset|{
         let Some(window)=weak.upgrade() else{return};
@@ -314,12 +316,15 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     let storage = wiring.controller.clone();
     let initial = storage.borrow().input_mapping();
     let target=window.as_weak();
-    shinki_emu_manager_domain::pad::bind_overlay(&window,initial,move |keys| {
-        if let Err(cause)=storage.borrow_mut().save_overlay(keys)
+    shinki_emu_manager_domain::pad::bind_overlay(&window,initial,move |portrait,keys| {
+        if let Err(cause)=storage.borrow_mut().save_overlay(portrait,keys)
             && let Some(window)=target.upgrade(){
             report_input_error(&window,&cause);
         }
     });
+    window.global::<Session>().invoke_edit_key(-1,format!("actions:{action_names}").into(),0.,0.);
+    #[cfg(target_os="android")]
+    crate::platform::android::bind_controls(&window);
     let input = wiring.controller.clone();
     let flush = wiring.controller.clone();
     let w = wiring.clone();

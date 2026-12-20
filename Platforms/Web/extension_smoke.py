@@ -31,13 +31,13 @@ with zipfile.ZipFile(z, "w") as f:
                 id="example",
                 api=2,
                 entry="main.luau",
-                provides={"shinki.emu.async_text@1": "translate"},
+                provides={"shinki.emu.async_text@1": "translate","action.panel@1":"show"},
             )
         ),
     )
     f.writestr(
         "main.luau",
-        "return {translate=function(batch) local i=batch.items[1] return {[i.id]='local '..i.text} end}",
+        "return {show=function() core.open({page='menu'}) end,translate=function(batch) local i=batch.items[1] return {[i.id]='local '..i.text} end}",
     )
 with sync_playwright() as p:
     b = p.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL", "chrome"))
@@ -57,9 +57,19 @@ with sync_playwright() as p:
  const same=await go()
  c.abort()
  const next=new AbortController()
- await api.launchExtensions(null,[],next.signal)
+ let calls=0
+ const game={postMessage:({call},[port])=>{
+   if(call.name==='open'&&call.args.page==='menu')calls++
+   port.postMessage({value:true})
+ }}
+ await api.launchExtensions(game,['open'],next.signal)
+ if(!(await api.actionNames()).includes('action.panel@1'))throw Error('missing action')
+ await api.invokeAction('action.panel@1')
+ if(calls!==1)throw Error('wrong number of calls')
  const other=await go()
  await api.enableExtension('example',false)
+ await api.invokeAction('action.panel@1')
+ if(calls!==1)throw Error('disabled action ran')
  const off=await go()
  next.abort()
  return [first,same,other,off??null]

@@ -61,6 +61,7 @@ struct State {
 }
 type ViewLine = (bool, shinki_emu_manager_core::captions::Line);
 enum Job {
+    Action(Arc<State>, Key, String),
     Open(Arc<State>),
     Text(Arc<State>, Key, Vec<Item>),
     Caption(
@@ -112,6 +113,24 @@ fn worker() -> FamilyResult<Arc<Worker>> {
             while let Ok(job) = receiver.recv() {
                 let (state, key, items, caption) = match job {
                     Job::Stop => break,
+                    Job::Action(s, key, service) => {
+                        let mut matches = s
+                            .extensions
+                            .iter()
+                            .filter(|e| e.provides.contains_key(&service));
+                        if let Some(entry) = matches.next()
+                            && matches.next().is_none()
+                            && entry.active()
+                            && !cancelled(&s, key)
+                            && run_hook(&s, key, entry, Some(&service)).is_err()
+                        {
+                            tracing::warn!(extension=%entry.id,"Action failed");
+                        }
+                        let _guard = s.pending.lock();
+                        s.active.fetch_sub(1, Ordering::AcqRel);
+                        s.changed.notify_all();
+                        continue;
+                    }
                     Job::Text(s, k, i) => (s, k, i, None),
                     Job::Caption(s, k, mailbox, source, view) => (
                         s,
@@ -242,6 +261,38 @@ impl TextReplacementBridge {
             }),
             _worker: worker,
         })
+    }
+    pub(crate) fn action(&self, session: u64, name: &str) -> Result<(), String> {
+        let state = &self.state;
+        if state.epoch != session
+            || state.closed.load(Ordering::Acquire)
+            || shinki_emu_manager_core::InputMapping::action_label(name).is_none()
+            || state
+                .extensions
+                .iter()
+                .filter(|e| e.active() && e.provides.contains_key(name))
+                .count()
+                != 1
+        {
+            return Err("SHINKI_EMU_ENGINE_ACTION_UNAVAILABLE".into());
+        }
+        let key = Key {
+            session,
+            context: state.context.load(Ordering::Acquire).max(1),
+            request: 0,
+            caption: false,
+        };
+        state.active.fetch_add(1, Ordering::AcqRel);
+        if state
+            .queue
+            .try_send(Job::Action(state.clone(), key, name.into()))
+            .is_err()
+        {
+            state.active.fetch_sub(1, Ordering::AcqRel);
+            state.changed.notify_all();
+            return Err("SHINKI_EMU_EXTENSION_QUEUE".into());
+        }
+        Ok(())
     }
     pub(crate) fn bind_callbacks(&self, queue: Option<shinki_emu_core_host::callbacks::CallQueue>) {
         *self.state.callbacks.lock() = queue;
@@ -390,7 +441,12 @@ fn invoke_core(
         }
     }
 }
-fn on_open(state: &State, key: Key, entry: &LocalExtension) -> mlua::Result<()> {
+fn run_hook(
+    state: &State,
+    key: Key,
+    entry: &LocalExtension,
+    service: Option<&str>,
+) -> mlua::Result<()> {
     let queue = state.callbacks.lock().clone();
     let names = queue
         .as_ref()
@@ -402,10 +458,16 @@ fn on_open(state: &State, key: Key, entry: &LocalExtension) -> mlua::Result<()> 
                 .collect()
         })
         .unwrap_or_default();
-    let mut invocation = shinki_emu_manager_core::luau::Invocation::open(entry, names)?;
+    let mut invocation = shinki_emu_manager_core::luau::Dispatch::new(
+        entry,
+        &state.extensions,
+        names,
+        service,
+        json!({}),
+    )?;
     let mut reply = Ok(serde_json::Value::Null);
     while entry.active() && !cancelled(state, key) {
-        let Some(call) = invocation.resume(reply)? else {
+        let Some(call) = invocation.resume(&state.extensions, reply)? else {
             break;
         };
         let q = queue
@@ -436,7 +498,7 @@ fn execute(
         for extension in &state.extensions {
             if extension.id != "builtin-translation"
                 && extension.active()
-                && on_open(state, key, extension).is_err()
+                && run_hook(state, key, extension, None).is_err()
             {
                 tracing::warn!(extension=%extension.id,"Extension activation failed");
             }
@@ -1038,6 +1100,40 @@ mod callback_tests {
                 abi::CANCELLED
             );
         }
+        bridge.close().unwrap();
+    }
+    #[test]
+    fn bound_action_is_scoped_to_its_session() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let bridge = TextReplacementBridge::new(
+            81,
+            None,
+            Arc::new(NoSecrets),
+            vec![LocalExtension {
+                id: "tools".into(),
+                enabled: true,
+                provides: [("action.panel@1".into(), "show".into())].into(),
+                source: "return { show=function() core.show({page='panel'}) end }".into(),
+                configuration: json!({}),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        bridge.bind_callbacks(Some(CallQueue {
+            methods: vec![Method {
+                name: "show".into(),
+                version: 1,
+                pure: false,
+            }],
+            tx,
+        }));
+        assert!(bridge.action(80, "action.panel@1").is_err());
+        assert!(bridge.action(81, "action.missing@1").is_err());
+        bridge.action(81, "action.panel@1").unwrap();
+        let call = rx.recv_timeout(Duration::from_secs(4)).unwrap();
+        assert_eq!(call.method, "show");
+        assert_eq!(call.parent, 0);
+        call.reply.send(Ok(b"true".to_vec())).unwrap();
         bridge.close().unwrap();
     }
     #[test]

@@ -923,3 +923,144 @@ mod paths {
         }
     }
 }
+
+// The JVM owns only contact acquisition. Resolve targets on the Slint owner
+// thread and reject deliveries from an earlier layout (including rotation).
+type ControlHandler = dyn Fn(i64, i32, i32, i32, f32, f32);
+thread_local! {
+    static CONTROL_HANDLER: RefCell<Option<Rc<ControlHandler>>> = const {RefCell::new(None)};
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_shinkirou_shinkiemu_MainActivity_nativeControlTouch(
+    _: EnvUnowned<'_>,
+    _: JObject<'_>,
+    generation: i64,
+    index: i32,
+    finger: i32,
+    phase: i32,
+    x: f32,
+    y: f32,
+) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(handler) = CONTROL_HANDLER.with(|cell| cell.borrow().clone()) {
+            handler(generation, index, finger, phase, x, y);
+        }
+    });
+}
+
+pub(crate) fn bind_controls(window: &shinki_emu_manager_ui_slint::ManagerWindow) {
+    use shinki_emu_manager_domain::pad::{ContactRouter, Phase, TouchOutput};
+    use shinki_emu_manager_ui_slint::Session;
+    use slint::{ComponentHandle, Model};
+    fn deliver(session: &Session<'_>, output: TouchOutput) {
+        match output {
+            TouchOutput::Key(name, down) => {
+                session.invoke_input(name.into(), down, if down { 1. } else { 0. })
+            }
+            TouchOutput::Stick(x, y) => {
+                session.invoke_input("stick.x".into(), x != 0., x);
+                session.invoke_input("stick.y".into(), y != 0., y);
+            }
+            TouchOutput::Menu => {
+                session.set_menu_page("main".into());
+                session.set_menu_open(true);
+            }
+        }
+    }
+    let router = Rc::new(RefCell::new(ContactRouter::default()));
+    let generation = Rc::new(Cell::new(0i64));
+    let weak = window.as_weak();
+    let contacts = router.clone();
+    let token = generation.clone();
+    CONTROL_HANDLER.with(|slot| {
+        slot.replace(Some(Rc::new(move |epoch, index, finger, phase, x, y| {
+            let Some(window) = weak.upgrade() else { return };
+            let session = window.global::<Session>();
+            if token.get() != epoch || !session.get_active() {
+                return;
+            }
+            if index < 0 {
+                let releases = contacts.borrow_mut().reset();
+                for r in releases {
+                    deliver(&session, r)
+                }
+                return;
+            }
+            if session.get_menu_open() || session.get_editing_controls() {
+                return;
+            }
+            let Some(key) = session.get_virtual_keys().row_data(index as usize) else {
+                return;
+            };
+            let scale = window.window().scale_factor();
+            let phase = match phase {
+                0 => Phase::Down,
+                1 => Phase::Move,
+                2 => Phase::Up,
+                _ => Phase::Cancel,
+            };
+            let output = contacts.borrow_mut().route(
+                (index as usize, finger),
+                phase,
+                key.command.as_str(),
+                x / scale,
+                y / scale,
+                key.size,
+            );
+            if let Some(output) = output {
+                deliver(&session, output)
+            }
+        })))
+    });
+    let weak = window.as_weak();
+    window
+        .global::<Session>()
+        .on_sync_controls(move |live, x, y, w, h| {
+            let Some(window) = weak.upgrade() else { return };
+            let session = window.global::<Session>();
+            let releases = router.borrow_mut().reset();
+            if session.get_active() {
+                for r in releases {
+                    deliver(&session, r)
+                }
+            }
+            let scale = window.window().scale_factor();
+            let mut bounds = Vec::new();
+            if live && w > 0. && h > 0. {
+                for key in session.get_virtual_keys().iter() {
+                    let size = key.size.min(w).min(h);
+                    let left = key.x * (w - size);
+                    let top = key.y * (h - size);
+                    // Never occlude the edit/exit controls.
+                    let visible = left + size <= w - 120. || top >= 74.;
+                    bounds.push([
+                        ((x + left) * scale).round() as i32,
+                        ((y + top) * scale).round() as i32,
+                        if visible {
+                            (size * scale).round() as i32
+                        } else {
+                            0
+                        },
+                    ]);
+                }
+            }
+            let epoch = generation.get() + 1;
+            generation.set(epoch);
+            let Ok(json) = serde_json::to_string(&bounds) else {
+                return;
+            };
+            if let Err(error) = call_activity("updateControlWindows", |env, activity| {
+                let payload = env.new_string(&json)?;
+                env.call_method(
+                    activity,
+                    jni_str!("updateControlWindows"),
+                    jni_sig!("(JLjava/lang/String;)V"),
+                    &[JValue::Long(epoch), JValue::Object(&payload)],
+                )
+                .map(drop)
+            }) {
+                tracing::warn!(%error,"Cannot attach virtual control windows")
+            }
+        });
+}

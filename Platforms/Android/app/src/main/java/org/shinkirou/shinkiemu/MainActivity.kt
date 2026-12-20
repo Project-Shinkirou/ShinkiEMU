@@ -35,6 +35,16 @@ class MainActivity : NativeActivity() {
         private const val FIRST_REQUEST_CODE = 0xA500
     }
 
+    private val controlWindows by lazy { ControlWindows(this, ::nativeControlTouch) }
+    private external fun nativeControlTouch(generation: Long, index: Int, finger: Int, phase: Int, x: Float, y: Float)
+
+    // Called by the Manager event loop. All actual WindowManager work is on the UI thread.
+    fun updateControlWindows(generation: Long, bounds: String) {
+        runOnUiThread {
+            if (!isDestroyed && !isFinishing) controlWindows.update(generation, bounds)
+        }
+    }
+
     private val gameWindow by lazy { gameWindowPolicy(this) }
     private val activityAdapters = AndroidActivityAdapters.create()
 
@@ -48,6 +58,7 @@ class MainActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SPLIT_TOUCH)
         // Prefer the system's geometry-preserving rotation path for a native surface.
         window.attributes = window.attributes.apply {
             rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
@@ -64,14 +75,17 @@ class MainActivity : NativeActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) gameWindow.resume()
+        controlWindows.focus(hasFocus)
     }
 
     override fun onPause() {
+        controlWindows.focus(false)
         for (adapter in activityAdapters) adapter.paused()
         super.onPause()
     }
 
     override fun onDestroy() {
+        controlWindows.focus(false)
         for (adapter in activityAdapters) adapter.detaching(this)
         // NativeActivity joins the native owner before adapters release services.
         super.onDestroy()

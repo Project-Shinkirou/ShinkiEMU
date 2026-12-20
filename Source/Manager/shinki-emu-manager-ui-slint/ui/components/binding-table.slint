@@ -31,7 +31,7 @@ export component BindingTable {
                 }
 
                 touch := TouchArea {
-                    enabled: root.enabled && !capturing;
+                    enabled: (root.enabled || binding.id.starts-with("key.") || binding.id.starts-with("pointer.")) && !capturing;
                     clicked => { root.begin-capture(binding.id); }
                 }
 

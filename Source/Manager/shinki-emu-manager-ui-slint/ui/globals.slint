@@ -912,6 +912,8 @@ export struct VirtualKey {
 export global Session {
     in-out property <[VirtualKey]> virtual-keys;
     callback edit-key(int, string, float, float);
+    in-out property <bool> editing-controls;
+    callback sync-controls(bool, float, float, float, float);
 
     in-out property <string> caption;
     in-out property <bool> active;

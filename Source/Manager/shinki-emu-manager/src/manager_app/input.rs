@@ -80,7 +80,7 @@ impl ShinkiEmuManagerController {
         Ok(())
     }
 
-    pub(super) fn handle_physical_event(&mut self, event: FamilyEvent) -> Result<(), String> {
+    pub(super) fn handle_physical_event(&mut self, mut event: FamilyEvent) -> Result<(), String> {
         if self
             .active
             .as_ref()
@@ -103,15 +103,29 @@ impl ShinkiEmuManagerController {
             code,
             state,
             modifiers,
-            ..
-        } = &event
+            logical,
+        } = &mut event
         {
+            let original = *code;
+            if let Some(name) = shinki_emu_manager_core::input_key_name(original)
+                && let Some(target) = self
+                    .session_mapping
+                    .as_ref()
+                    .and_then(|map| map.remapped(&format!("key.{name}")))
+            {
+                *code = target;
+                *logical = None;
+            }
             self.key_modifiers = *modifiers;
             if *code != KeyCode::Unknown
                 && *state != KeyState::Repeated
                 && self
                     .physical_keys
-                    .transition(Source::Physical(*code), *code, *state == KeyState::Pressed)
+                    .transition(
+                        Source::Physical(original),
+                        *code,
+                        *state == KeyState::Pressed,
+                    )
                     .is_none()
             {
                 return Ok(());
@@ -159,7 +173,31 @@ impl ShinkiEmuManagerController {
         {
             return Err("SHINKI_EMU_FAMILY_SESSION_NOT_ACTIVE".into());
         }
+        let name = control.rsplit_once(':').map_or(control, |(_, name)| name);
+        if shinki_emu_manager_core::InputMapping::action_label(name).is_some() {
+            if pressed && let Some(active) = &self.active {
+                self.registry.extension_action(active.epoch, name)?;
+            }
+            return Ok(());
+        }
+        if let Some(target) = self
+            .session_mapping
+            .as_ref()
+            .and_then(|map| map.remap.get(control))
+        {
+            let destination = format!("mouse.{control}:{target}");
+            return self.game_input(&destination, pressed, value);
+        }
         if control == "pointer.cancel" {
+            for id in ["pointer.primary", "pointer.secondary", "pointer.middle"] {
+                if self
+                    .session_mapping
+                    .as_ref()
+                    .is_some_and(|map| map.remap.contains_key(id))
+                {
+                    self.game_input(id, false, 0.)?;
+                }
+            }
             let controls = ["pointer.primary", "pointer.secondary", "pointer.middle"];
             let count = controls
                 .iter()
@@ -493,7 +531,9 @@ impl ShinkiEmuManagerController {
         game_id: Option<&str>,
     ) -> Result<ManagerViewModel, String> {
         self.ensure_no_session()?;
-        GamepadInput::parse(button).ok_or("SHINKI_EMU_GAMEPAD_BUTTON_INVALID")?;
+        if !shinki_emu_manager_core::InputMapping::sources().any(|s| s == button) {
+            GamepadInput::parse(button).ok_or("SHINKI_EMU_GAMEPAD_BUTTON_INVALID")?;
+        }
         if let Some(game_id) = game_id {
             self.game(game_id)?;
         }

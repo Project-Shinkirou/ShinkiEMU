@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Browser platform bindings adapted from xmoezzz/ethornell-rs (b1d5f3a), platform/wasm.
-import { launchExtensions } from './extensions.js'
+import { launchExtensions, actionNames, invokeAction } from './extensions.js'
 let directPad=false, stickContact=null
 const axes=[0,0,0,0]
 let extensionSession
@@ -9,6 +9,9 @@ import { options, trace } from './platform.js'
 import {
   sample_pad,
   overlay_edit,
+  input_rule,
+  overlay_contact,
+  clear_contacts,
   virtual_edge,
   reset_virtual_keys,
   game_modal,
@@ -407,15 +410,27 @@ function releaseKeys() {
 }
 function attachOverlay(signal) {
   const layer=$('touch-layer')
-  let selected=-1, editing=false, layout=JSON.parse(overlay_edit(-1,'',0,0))
+  let selected=-1, editing=false, layout=JSON.parse(overlay_edit(-1,'orientation',layer.clientWidth,layer.clientHeight))
   const contacts=new Map()
-  function moveStick(e,el){
-    const box=el.getBoundingClientRect()
-    const dx=(e.clientX-box.left-box.width/2)/(box.width*0.4)
-    const dy=(e.clientY-box.top-box.height/2)/(box.height*0.4)
-    const scale=Math.max(1,Math.hypot(dx,dy))
-    send(8,dx/scale,0,16)
-    send(8,dy/scale,0,17)
+  function routeContact(e, index, phase) {
+    const box=e.target.getBoundingClientRect()
+    const result=overlay_contact(index,e.pointerId,phase,e.clientX-box.left,e.clientY-box.top)
+    if (!result) return
+    const [op,a,b]=JSON.parse(result)
+    if (op==='menu') sessionAction('menu')
+    if(op==='key' && a.startsWith('action.')) {
+      if(b) invokeAction(a).catch(error=>trace('error',String(error)))
+      return
+    }
+    if (op==='key') mappedKey('touch:'+e.pointerId,vk(a),b)
+    if (op==='axis' && directPad) {
+      if(phase>=2)stopStick()
+      else {
+        stickContact=e.pointerId
+        send(8,a,0,16)
+        send(8,b,0,17)
+      }
+    }
   }
   function stopStick(){
     if(stickContact===null)return
@@ -424,6 +439,7 @@ function attachOverlay(signal) {
     if(worker&&!finished){send(8,0,0,16);send(8,0,0,17)}
   }
   function release(){
+    clear_contacts()
     stopStick()
     for(const id of contacts.keys()) mappedKey('touch:'+id,0,false)
     contacts.clear()
@@ -464,7 +480,12 @@ function attachOverlay(signal) {
     }
     layer.append(tools)
   }
-  $('layout').addEventListener('click',()=>{
+  $('layout').addEventListener('click',async ()=>{
+    if(!editing) {
+      const actions=await actionNames()
+      if(signal.aborted)return
+      overlay_edit(-1,'actions:'+actions.join(','),0,0)
+    }
     if (editing) overlay_edit(-1,'save',0,0)
     editing=!editing
     draw()
@@ -475,19 +496,17 @@ function attachOverlay(signal) {
     e.preventDefault()
     const index=Number(el.dataset.index)
     el.setPointerCapture(e.pointerId)
-    contacts.set(e.pointerId,{index,y:e.clientY})
+    contacts.set(e.pointerId,{index})
     if(editing){
       selected=index
       layer.querySelector('.selected')?.classList.remove('selected')
       el.classList.add('selected')
-    }else if(layout[index].command==='stick.left'){
-      if(directPad&&stickContact===null){stickContact=e.pointerId;moveStick(e,el)}
-    }else mappedKey('touch:'+e.pointerId,vk(layout[index].command),true)
+    }else routeContact(e,index,0)
   },{signal})
   layer.addEventListener('pointermove',e=>{
     const contact=contacts.get(e.pointerId)
-    if(contact && stickContact===e.pointerId){moveStick(e,e.target);return}
-    if(!editing||!contact)return
+    if(!contact)return
+    if(!editing){routeContact(e,contact.index,1);return}
     const {index}=contact,box=layer.getBoundingClientRect(),size=layout[index].size
     layout=JSON.parse(overlay_edit(index,'move',
       (e.clientX-box.left-size/2)/Math.max(1,box.width-size),
@@ -498,19 +517,35 @@ function attachOverlay(signal) {
     layer.addEventListener(type,e=>{
       const contact=contacts.get(e.pointerId)
       if(!contact)return
-      if(stickContact===e.pointerId) stopStick()
       contacts.delete(e.pointerId)
-      mappedKey('touch:'+e.pointerId,0,false)
-      if(!editing&&type==='pointerup'&&layout[contact.index].command==='gesture.menu'&&contact.y-e.clientY>36)sessionAction('menu')
+      if (!editing) routeContact(e,contact.index,type==='pointerup'?2:3)
     },{signal})
   }
-  for(const type of ['blur','resize'])window.addEventListener(type,()=>{release();releaseKeys()},{signal})
+  window.addEventListener('blur',()=>{release();releaseKeys()},{signal})
+  const resize = new ResizeObserver(()=>{
+    if(!layer.clientWidth||!layer.clientHeight)return
+    releaseKeys()
+    layout=JSON.parse(overlay_edit(-1,'orientation',layer.clientWidth,layer.clientHeight))
+    selected=-1
+    draw()
+  })
+  resize.observe(layer)
+  signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
   signal.addEventListener('abort',()=>{if(editing)overlay_edit(-1,'save',0,0); release();reset_virtual_keys();layer.replaceChildren();layer.classList.remove('editing')})
   draw()
 }
 function attachInput(canvas, size) {
   const route = (e, control = '', pressed = false, value = 0) => {
     if (menuVisible() || document.querySelector('dialog[open]')) return
+    const target = control && input_rule(control)
+    if (target) {
+      mappedKey('mouse:'+control,vk(target),pressed)
+      return
+    }
+    if (control==='pointer.cancel') {
+      for (const source of ['pointer.primary','pointer.secondary','pointer.middle'])
+        mappedKey('mouse:'+source,0,false)
+    }
     const box = canvas.getBoundingClientRect()
     if (!box.width || !box.height) return
     if (
@@ -535,7 +570,7 @@ function attachInput(canvas, size) {
       ? 'pointer.primary'
       : e.button === 2
         ? 'pointer.secondary'
-        : null
+        : e.button===1 && input_rule('pointer.middle') ? 'pointer.middle' : null
   canvas.addEventListener('pointermove', (e) => route(e))
   canvas.addEventListener('pointerdown', (e) => {
     if (!button(e)) return
@@ -571,7 +606,9 @@ function attachInput(canvas, size) {
     }
     if ([9, 13, 27, 32, 33, 34, 37, 38, 39, 40].includes(event.keyCode))
       event.preventDefault()
-    mappedKey('keyboard:'+event.code,event.keyCode,kind===KEY_DOWN)
+    const source=event.code.replace(/^Key([A-Z])$/,'$1').replace(/^Arrow/,'arrow_').toLowerCase()
+    const remap=input_rule('key.'+source)
+    mappedKey('keyboard:'+event.code,remap?vk(remap):event.keyCode,kind===KEY_DOWN)
   }
   const controller = new AbortController()
   const { signal } = controller

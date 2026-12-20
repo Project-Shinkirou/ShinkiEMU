@@ -174,7 +174,7 @@ component KeyTool inherits Rectangle {
 
 component VirtualControls inherits Rectangle {
     in property <bool> show-editor;
-    property <bool> editing;
+    property <bool> editing <=> Session.editing-controls;
     property <int> selected: -1;
     if editing : TouchArea { }
     for key[i] in Session.virtual-keys : Rectangle {
@@ -235,7 +235,7 @@ component VirtualControls inherits Rectangle {
         x: max(0px,root.width - 116px);
         y: 16px;
         label: root.editing ? "✓" : "XY";
-        activate => { root.editing = !root.editing; }
+        activate => { if root.editing { Session.edit-key(-1,"save",0,0); } root.editing = !root.editing; }
     }
     if root.editing : HorizontalLayout {
         x: (parent.width - self.width) / 2;

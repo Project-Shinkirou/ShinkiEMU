@@ -66,9 +66,9 @@ pub fn settings(
     window.global::<Settings>().on_extension_setting(|name,raw,reset|{
         shinki("extension-setting",&json!([name.as_str(),raw.as_str(),reset]).to_string());
     });
-    pad::bind_overlay(window,MAPPING.with_borrow(Clone::clone),|keys|{
+    pad::bind_overlay(window,MAPPING.with_borrow(Clone::clone),|portrait,keys|{
         let mut next=MAPPING.with_borrow(Clone::clone);
-        next.overlay=keys;
+        if portrait {next.portrait_overlay=Some(keys)}else{next.overlay=keys;}
         if next.validate().is_ok(){
             shinki("mapping",&json!(next).to_string());
             MAPPING.set(next);
@@ -390,4 +390,31 @@ pub fn plugin_fields(data:&str,key:&str,value:&str,reset:bool)->Result<String,Js
     };
     WINDOW.with(|cell|if let Some(adapter)=cell.get(){plugin_settings::present(adapter.window(),&entries)});
     Ok(result)
+}
+
+thread_local! { static CONTACTS: RefCell<pad::ContactRouter> = RefCell::default(); }
+
+#[wasm_bindgen]
+pub fn overlay_contact(index:usize, finger:i32, phase:u8, x:f32, y:f32)->Option<String>{
+    use slint::Model;
+    let phase=match phase{0=>pad::Phase::Down,1=>pad::Phase::Move,2=>pad::Phase::Up,_=>pad::Phase::Cancel};
+    WINDOW.with(|cell|{
+        let key=cell.get()?.window().global::<Session>().get_virtual_keys().row_data(index)?;
+        let event=CONTACTS.with_borrow_mut(|router|router.route((index,finger),phase,key.command.as_str(),x,y,key.size))?;
+        Some(match event{
+            pad::TouchOutput::Stick(x,y)=>json!(["axis",x,y]),
+            pad::TouchOutput::Menu=>json!(["menu"]),
+            pad::TouchOutput::Key(_,pressed)=>json!(["key",key.command.as_str(),pressed]),
+        }.to_string())
+    })
+}
+
+#[wasm_bindgen]
+pub fn clear_contacts(){
+    CONTACTS.with_borrow_mut(|router|{router.reset();});
+}
+
+#[wasm_bindgen]
+pub fn input_rule(source:&str)->Option<String>{
+    PAD.with_borrow(|pad|pad.as_ref()?.mapping().remap.get(source).cloned())
 }

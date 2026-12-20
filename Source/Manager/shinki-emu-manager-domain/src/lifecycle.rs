@@ -68,6 +68,19 @@ pub fn binding_views(
             label: button.label().into(),
             key: mapping.gamepad.get(button).cloned().unwrap_or_default(),
         })
+        .chain(InputMapping::sources().map(|id| {
+            let label = match id.as_str() {
+                "pointer.primary" => tr!("鼠标左键").to_string(),
+                "pointer.secondary" => tr!("鼠标右键").to_string(),
+                "pointer.middle" => tr!("鼠标中键").to_string(),
+                _ => format!("⌨  {}", id.trim_start_matches("key.").to_ascii_uppercase()),
+            };
+            GamepadBindingViewModel {
+                key: mapping.remap.get(&id).cloned().unwrap_or_default(),
+                label,
+                id,
+            }
+        }))
         .collect()
 }
 
@@ -76,6 +89,16 @@ pub fn bind(
     button: &str,
     key: &str,
 ) -> Result<(), String> {
+    if InputMapping::sources().any(|s| s == button) {
+        if key.is_empty() || button.strip_prefix("key.") == Some(key) {
+            mapping.remap.remove(button);
+        } else if input_key_code(key).is_some() {
+            mapping.remap.insert(button.into(), key.into());
+        } else {
+            return Err("SHINKI_EMU_INPUT_KEY_INVALID".into());
+        }
+        return Ok(());
+    }
     let button = GamepadInput::parse(button)
         .ok_or_else(|| "SHINKI_EMU_GAMEPAD_BUTTON_INVALID".to_owned())?;
     if key.is_empty() {
@@ -94,6 +117,7 @@ pub fn set_deadzone(mapping: &mut InputMapping, deadzone: &str) -> Result<(), St
     Ok(())
 }
 pub fn reset_bindings(mapping: &mut InputMapping) -> Result<(), String> {
+    mapping.remap.clear();
     mapping.gamepad = default_vn_preset().gamepad;
     Ok(())
 }
@@ -214,4 +238,21 @@ fn menu_icon_name(icon: u32) -> &'static str {
         shinki_emu_abi::MENU_ICON_SETTINGS => "settings",
         _ => "generic",
     }
+}
+
+#[test]
+fn key_and_pointer_rules_preserve_old_profiles_and_ignore_invalid_edits() {
+    let mut mapping = InputMapping::default();
+    bind(&mut mapping, "key.x", "enter").unwrap();
+    bind(&mut mapping, "pointer.secondary", "x").unwrap();
+    assert_eq!(mapping.remapped("pointer.secondary"), input_key_code("x"));
+    assert!(bind(&mut mapping, "pointer.secondary", "bogus").is_err());
+    assert!(bind(&mut mapping, "key.bogus", "x").is_err());
+    assert_eq!(mapping.remapped("key.x"), input_key_code("enter"));
+    bind(&mut mapping, "key.x", "x").unwrap();
+    assert!(mapping.remapped("key.x").is_none());
+    let encoded = serde_json::to_string(&mapping).unwrap();
+    let mut restored: InputMapping = serde_json::from_str(&encoded).unwrap();
+    reset_bindings(&mut restored).unwrap();
+    assert_eq!(restored, InputMapping::default());
 }

@@ -575,6 +575,10 @@ impl FamilyOwner {
         Ok(())
     }
 
+    pub(super) fn extension_action(&self,epoch:u64,name:&str)->Result<(),String>{
+        let bridge=self.text.lock().clone().ok_or("SHINKI_EMU_ENGINE_ACTION_UNAVAILABLE")?;
+        bridge.action(epoch,name)
+    }
     pub(super) fn action(&self, epoch: u64, control: u32) -> Result<(), String> {
         self.send(Command::Action { epoch, control })
     }

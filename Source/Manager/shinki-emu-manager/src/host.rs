@@ -433,7 +433,7 @@ pub trait ManagerController: 'static {
     /// Push it to `GameInputPump::set_mapping` after every mapping change.
     fn extension_store(&self)->shinki_emu_manager_core::extensions::ExtensionStore;
     fn input_mapping(&self) -> InputMapping;
-    fn save_overlay(&mut self, keys:Vec<shinki_emu_manager_core::OverlayBinding>) -> Result<(),String>;
+    fn save_overlay(&mut self, portrait:bool, keys:Vec<shinki_emu_manager_core::OverlayBinding>) -> Result<(),String>;
     fn set_gamepad_enabled(&mut self, enabled: bool) -> Result<ManagerViewModel, String>;
     fn set_gamepad_deadzone(&mut self, deadzone: &str) -> Result<ManagerViewModel, String>;
     /// Bind a global gamepad input to a key name; an empty key removes the binding.

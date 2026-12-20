@@ -3733,3 +3733,12 @@ msgstr "The provider key will also be removed from encrypted browser storage."
 
 msgid "密钥加密保存在当前浏览器，修改服务地址后需要重新输入。"
 msgstr "The key is encrypted in this browser. Enter it again after changing the endpoint."
+
+msgid "鼠标左键"
+msgstr "Left mouse button"
+
+msgid "鼠标右键"
+msgstr "Right mouse button"
+
+msgid "鼠标中键"
+msgstr "Middle mouse button"

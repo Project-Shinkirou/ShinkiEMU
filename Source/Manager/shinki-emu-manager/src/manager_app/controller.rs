@@ -175,9 +175,9 @@ impl ManagerController for ShinkiEmuManagerController {
         shinki_emu_manager_core::extensions::ExtensionStore::new(&self.data_dir)
     }
 
-    fn save_overlay(&mut self, keys:Vec<shinki_emu_manager_core::OverlayBinding>) -> Result<(),String> {
+    fn save_overlay(&mut self, portrait:bool, keys:Vec<shinki_emu_manager_core::OverlayBinding>) -> Result<(),String> {
         let mut mapping=self.input_mapping.clone();
-        mapping.overlay=keys;
+        if portrait {mapping.portrait_overlay=Some(keys)}else{mapping.overlay=keys;}
         mapping.validate()?;
         self.library.save_input_mapping(&mapping).map_err(|e|e.to_string())?;
         self.input_mapping=mapping;
