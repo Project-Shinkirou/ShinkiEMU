@@ -172,8 +172,8 @@ Manager 持有 WGPU 设备和队列。核心只拿到当前会话内有效的目
 
 `GpuSceneServiceV3` 在原样保留的 v2 表尾部追加 `register_filtered_asset` 回调（由 `base.base.size` 声明支持，服务版本仍为 `1`），接收 `GpuAssetScaleRequestV3`，用于在资源加载期按资产执行 GPU 缩放与过滤：
 
-- **过滤模式标志**：`GPU_ASSET_FILTER_OPAQUE = 1` 用于不透明 CG 或背景，允许运行完整的 GPU 滤镜链（包括 Anime4K、Real-ESRGAN、FSR 等；`flags = 0` 默认按不透明处理）；`GPU_ASSET_FILTER_ALPHA_SAFE = 2` 用于带透明通道的立绘或 UI 资产，仅应用 Alpha-Safe 滤镜以保持边缘干净、避免黑边与光晕。
-- **Alpha-Safe 滤镜列表**：当前允许用于 `GPU_ASSET_FILTER_ALPHA_SAFE` 的滤镜阶段为 `Xbrz`、`Easu`、`Rcas`、`Deband` 和 `SharpBilinear`。当当前启用的滤镜链包含非 Alpha-Safe 阶段时，宿主跳过该滤镜链并按需使用 Lanczos3 缩放至目标尺寸。
+- **过滤模式标志**：`GPU_ASSET_FILTER_OPAQUE = 1` 用于不透明 CG 或背景，允许运行完整的 GPU 滤镜链（包括 Anime4K、Real-ESRGAN、FSR 等；`flags = 0` 默认按不透明处理）；`GPU_ASSET_FILTER_ALPHA_SAFE = 2` 用于透明立绘和 UI。
+- 含 Anime4K 或 Real-ESRGAN 的链先向全透明区域扩张最多 4 像素的边缘颜色，再过滤不透明 RGB。宿主将原始 Alpha 双线性缩放到最终尺寸后合并。其他链仅在所有阶段都支持透明度时直接处理 RGBA，否则按需使用 Lanczos3。
 - **显存缓存与回退**：宿主为每项已过滤资产维护显存 LRU 缓存，默认上限为移动端 **192 MiB**、桌面端 **512 MiB**；同时保留宿主侧源像素，以便缓存淘汰、切换滤镜或设备重建时自动回退到原始纹理或重新过滤。若场景帧引用了已驻留的过滤资产，宿主在整帧呈现时跳过重复过滤；若当前无激活滤镜或无需放大，`register_filtered_asset` 返回 `UNSUPPORTED`，核心改走常规路径上传原图。
 - **Android 与 OpenHarmony 延迟同线程 `GpuStage`**：Android 和 OpenHarmony 宿主已启用延迟同线程 `GpuStage` 模式，核心提交的场景命令与 `register_filtered_asset` 资产先入队，再由 Slint 渲染线程在同一 GPU 线程内完成零回读过滤与合成。
 

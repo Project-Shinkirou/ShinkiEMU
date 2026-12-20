@@ -172,8 +172,8 @@ Manager が WGPU デバイスとキューを所有します。コアには現行
 
 `GpuSceneServiceV3` は変更のない v2 テーブル末尾に `register_filtered_asset` コールバックを追加し（`base.base.size` で対応を宣言、サービスバージョンは `1` のまま）、`GpuAssetScaleRequestV3` を受け取ってリソース読み込み時にアセット単位の GPU スケーリングおよびフィルタリングを実行します。
 
-- **フィルターモードフラグ**：`GPU_ASSET_FILTER_OPAQUE = 1` は不透明な CG・背景向けで、完全な GPU フィルターチェーン（Anime4K、Real-ESRGAN、FSR 等を含む）の実行を許可します（`flags = 0` は既定で不透明扱い）。`GPU_ASSET_FILTER_ALPHA_SAFE = 2` は透過チャンネルを持つ立ち絵や UI アセット向けで、Alpha-Safe フィルターのみを適用して輪郭を滑らかに保ち、黒縁やハローを防ぎます。
-- **Alpha-Safe フィルター一覧**：現在 `GPU_ASSET_FILTER_ALPHA_SAFE` で許可されているフィルター段は `Xbrz`、`Easu`、`Rcas`、`Deband`、`SharpBilinear` です。有効なフィルターチェーンに非 Alpha-Safe 段が含まれる場合、ホストはそのフィルターチェーンをスキップし、必要に応じて Lanczos3 で目標サイズへ拡大縮小します。
+- **フィルターモードフラグ**：`GPU_ASSET_FILTER_OPAQUE = 1` は不透明な CG・背景向けで、完全な GPU フィルターチェーン（Anime4K、Real-ESRGAN、FSR 等を含む）の実行を許可します（`flags = 0` は既定で不透明扱い）。`GPU_ASSET_FILTER_ALPHA_SAFE = 2` は透過素材用です。
+- Anime4K または Real-ESRGAN を含む場合、完全に透明な領域へ境界色を最大 4 ピクセル拡張し、不透明な RGB を処理します。元のアルファを最終サイズにバイリニア補間して合成します。その他のチェーンでは全段がアルファ対応の場合のみ RGBA を直接処理し、それ以外は必要に応じて Lanczos3 を使用します。
 - **VRAM キャッシュとフォールバック**：ホストはフィルター済みアセットごとに VRAM LRU キャッシュを管理し、既定上限はモバイル **192 MiB**、デスクトップ **512 MiB** です。キャッシュ破棄、フィルター切替、デバイス再作成時に元テクスチャへ自動フォールバックまたは再フィルターできるよう、ホスト側でソースピクセルも保持します。シーンフレームが常駐済みのフィルター済みアセットを参照している場合、ホストはフレーム全体の提示時に重複フィルタリングをスキップします。現在アクティブなフィルターがない場合や拡大が不要な場合、`register_filtered_asset` は `UNSUPPORTED` を返し、コアは通常経路で元画像をアップロードします。
 - **Android と OpenHarmony の遅延同スレッド `GpuStage`**：Android および OpenHarmony ホストでは遅延同スレッド `GpuStage` モードが有効になっており、コアが提出したシーンコマンドと `register_filtered_asset` アセットをいったんキューへ格納し、Slint 描画スレッドが同一 GPU スレッド内でゼロリードバックのままフィルタリングと合成を完了します。
 

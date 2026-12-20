@@ -761,7 +761,7 @@ unsafe extern "C" fn capture(
     })
 }
 
-#[cfg(target_env = "ohos")]
+#[cfg(any(test, target_env = "ohos"))]
 pub(super) fn capture_rgba8(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

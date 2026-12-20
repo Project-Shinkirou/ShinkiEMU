@@ -199,7 +199,7 @@ flowchart LR
 - **`GpuSceneServiceV2`**：V1 テーブル末尾に `present_raster` を追加します。CPU 上で描画済みの特殊ピクセルエフェクトを、基本の CPU フレームリースへフォールバックすることなく、V1 シーンコマンドと同一のターゲット ID およびホスト出力世代で直接アップロード・表示できます。
 - **`GpuSceneServiceV3` とアセット単位プレフィルターキャッシュ**（[`stage_gpu_assets.rs`](../../Source/Manager/shinki-emu-render/src/stage_gpu_assets.rs)）：V2 テーブル末尾に `register_filtered_asset` を追加し、コアが合成前のデコード済み背景や立ち絵をホストへ渡して事前フィルター適用し、LRU キャッシュへ常駐させられるようにします。
   - キャッシュ VRAM 予算：**モバイル（Android/iOS/OHOS）`192 MiB`**、**デスクトップ `512 MiB`**。キャッシュから追い出された場合は自動的に元の未拡大テクスチャへフォールバックします。
-  - **Alpha-safe 制約**（`PreparedStage::is_alpha_safe`）：アルファ境界の黒縁やリンギングを防ぐため、フィルターチェーン内の全ステージが **`xBRZ`、`FSR 1.0 EASU`、`FSR 1.0 RCAS`、`Deband`、`SharpBilinear`** のみで構成されている場合に限り、アルファチャンネルを持つ素材へのアセット単位プレフィルターを有効化します。CNN 系フィルターは最終合成フレームに対してのみ実行します。
+  - Anime4K または Real-ESRGAN を含む場合、完全に透明な領域へ境界色を最大 4 ピクセル拡張し、不透明な RGB を処理します。元のアルファを最終サイズにバイリニア補間して合成します。その他のチェーンでは全段がアルファ対応の場合のみ RGBA を直接処理し、それ以外は必要に応じて Lanczos3 を使用します。
 
 #### フィルターパイプライン・Real-ESRGAN・Magpie Format 4
 

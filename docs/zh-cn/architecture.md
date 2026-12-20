@@ -199,7 +199,7 @@ flowchart LR
 - **`GpuSceneServiceV2`**：在 V1 表尾追加 `present_raster`，允许已在 CPU 绘制好的特殊像素特效与 V1 场景命令共用同一目标 ID 与宿主帧代次直接上传呈递，而不降级回基础 CPU 帧租约。
 - **`GpuSceneServiceV3` 与资产级预滤镜缓存**（[`stage_gpu_assets.rs`](../../Source/Manager/shinki-emu-render/src/stage_gpu_assets.rs)）：在 V2 表尾追加 `register_filtered_asset`，允许核心在合成前将独立解码的背景/立绘交给宿主提前过一遍滤镜并驻留在 LRU 缓存中：
   - 缓存显存预算：**移动端（Android/iOS/OHOS）`192 MiB`**，**桌面端 `512 MiB`**；淘汰时自动回退绑定原始未放大纹理。
-  - **Alpha-safe 限制**（`PreparedStage::is_alpha_safe`）：为避免透明通道边缘产生黑边或振铃，仅当整条滤镜链的每个阶段全部属于 **`xBRZ`、`FSR 1.0 EASU`、`FSR 1.0 RCAS`、`Deband`、`SharpBilinear`** 时，才对含透明通道素材启用资产级预滤镜；CNN 类滤镜仅在最终合成帧上运行。
+  - 含 Anime4K 或 Real-ESRGAN 的链先向全透明区域扩张最多 4 像素的边缘颜色，再过滤不透明 RGB。宿主将原始 Alpha 双线性缩放到最终尺寸后合并。其他链仅在所有阶段都支持透明度时直接处理 RGBA，否则按需使用 Lanczos3。
 
 #### 滤镜管线、Real-ESRGAN 与 Magpie Format 4
 

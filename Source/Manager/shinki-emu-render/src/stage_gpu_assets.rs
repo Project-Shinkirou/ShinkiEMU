@@ -1,3 +1,6 @@
+#[path = "asset_alpha.rs"]
+mod alpha;
+
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -35,7 +38,13 @@ pub(super) struct AssetFilter {
 }
 
 impl AssetFilter {
-    pub(super) fn configure(&mut self, settings: &FilterSettings, dxc_path: &Path, active: bool, options: FilterOptions) {
+    pub(super) fn configure(
+        &mut self,
+        settings: &FilterSettings,
+        dxc_path: &Path,
+        active: bool,
+        options: FilterOptions,
+    ) {
         self.options = options;
         if self.settings != *settings || self.dxc_path != dxc_path || self.active != active {
             self.settings = settings.clone();
@@ -382,8 +391,20 @@ fn filter_asset(
     };
     let output = (output.0.min(limit), output.1.min(limit));
     let alpha_safe = asset.flags == abi::GPU_ASSET_FILTER_ALPHA_SAFE;
+    use shinki_emu_manager_core::FilterStage;
+    let cnn = filter.settings.stages.iter().any(|stage| {
+        matches!(
+            stage,
+            FilterStage::Anime4kCnn { .. }
+                | FilterStage::Anime4kMode { .. }
+                | FilterStage::Anime4kOriginalRestore
+                | FilterStage::Anime4kOriginalX2
+                | FilterStage::LegacyAnime4k
+                | FilterStage::RealEsrAnimeVideoV3 { .. }
+        )
+    });
     let chain = prepared.filter(|chain| {
-        (!alpha_safe || chain.is_alpha_safe()) && natural.0 <= limit && natural.1 <= limit
+        (!alpha_safe || cnn || chain.is_alpha_safe()) && natural.0 <= limit && natural.1 <= limit
     });
     if u64::from(output.0) * u64::from(output.1) * 4 > BUDGET {
         return Ok(None);
@@ -391,11 +412,18 @@ fn filter_asset(
     gpu_checked(device, || {
         let input = upload(device, queue, asset, Format::Rgba8Unorm);
         let mut encoder = device.create_command_encoder(&Default::default());
+        let expanded = (alpha_safe && cnn && chain.is_some())
+            .then(|| alpha::encode(device, &mut encoder, &input, None));
         let mut active = chain
             .map(|chain| FilterEngine::build(device, &filter.dxc_path, chain, source.0, source.1))
             .transpose()?;
         let filtered = if let Some((engine, targets)) = &mut active {
-            engine.encode(device, &mut encoder, &input, targets)?
+            engine.encode(
+                device,
+                &mut encoder,
+                expanded.as_ref().unwrap_or(&input),
+                targets,
+            )?
         } else {
             &input
         };
@@ -412,9 +440,18 @@ fn filter_asset(
         } else {
             filtered
         };
+        let merged = expanded
+            .as_ref()
+            .map(|_| alpha::encode(device, &mut encoder, &input, Some(filtered)));
+        let filtered = merged.as_ref().unwrap_or(filtered);
         // The scene samples in its native blend space. Mark the encoded
         // filter output as sRGB without converting the stored bytes.
-        let sampled = texture(device, output, Format::Rgba8UnormSrgb, Usage::COPY_DST);
+        let sampled = texture(
+            device,
+            output,
+            Format::Rgba8UnormSrgb,
+            Usage::COPY_DST | Usage::COPY_SRC,
+        );
         encoder.copy_texture_to_texture(
             filtered.as_image_copy(),
             sampled.as_image_copy(),
@@ -467,9 +504,7 @@ mod tests {
         assert_eq!(assets.resident.bytes, 8);
     }
 
-    #[test]
-    #[ignore = "requires a native wgpu compute adapter"]
-    fn deferred_asset_texture_is_sampled_without_whole_frame_filter() {
+    fn test_device() -> (wgpu::Device, wgpu::Queue) {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter =
@@ -477,6 +512,65 @@ mod tests {
                 .unwrap();
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        (device, queue)
+    }
+
+    #[test]
+    #[ignore = "requires a native wgpu compute adapter"]
+    fn transparent_cnn_asset() {
+        use super::super::gpu::capture_rgba8;
+        use shinki_emu_manager_core::FilterStage;
+        let (device, queue) = test_device();
+        let asset = DecodedAssetScale {
+            resource: "sprite".into(),
+            source: abi::Extent {
+                width: 8,
+                height: 8,
+            },
+            target: abi::Extent {
+                width: 12,
+                height: 12,
+            },
+            flags: abi::GPU_ASSET_FILTER_ALPHA_SAFE,
+            pixels: [255, 0, 255, 0, 25, 180, 70, 128].repeat(32).into(),
+        };
+        let input = upload(&device, &queue, &asset, wgpu::TextureFormat::Rgba8Unorm);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let expanded = alpha::encode(&device, &mut encoder, &input, None);
+        queue.submit([encoder.finish()]);
+        let mut rgb = [0; 8 * 8 * 4];
+        capture_rgba8(&device, &queue, &expanded, &mut rgb).unwrap();
+        assert!(rgb.chunks_exact(4).all(|p| p == [25, 180, 70, 255]));
+
+        let mut stages = vec![FilterStage::Anime4kOriginalX2];
+        if let Some(path) = std::env::var_os("SHINKI_TEST_SRVGG_X4") {
+            stages.push(FilterStage::RealEsrAnimeVideoV3 {
+                scale: 4,
+                model_path: Some(path.into()),
+            });
+        }
+        for stage in stages {
+            let mut filter = AssetFilter {
+                active: true,
+                ..Default::default()
+            };
+            filter.settings.stages = vec![stage];
+            let output = filter_asset(&device, &queue, &filter, &asset)
+                .unwrap()
+                .unwrap();
+            let mut rgba = [0; 12 * 12 * 4];
+            capture_rgba8(&device, &queue, &output, &mut rgba).unwrap();
+            for row in rgba.chunks_exact(48) {
+                assert_eq!([row[3], row[7], row[47]], [0, 64, 128]);
+                assert!(row[5] > row[4]);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a native wgpu compute adapter"]
+    fn deferred_asset_texture_is_sampled_without_whole_frame_filter() {
+        let (device, queue) = test_device();
         super::super::gpu::verify_deferred_asset_render(&device, &queue, sprite("filtered"));
     }
 }

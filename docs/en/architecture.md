@@ -199,7 +199,7 @@ flowchart LR
 - **`GpuSceneServiceV2`**: Appends `present_raster` to the v1 table so special CPU-composed effects upload directly under the same target ID and host frame generation instead of falling back to base CPU leases.
 - **`GpuSceneServiceV3` & Asset-Level Pre-Filter Cache** ([`stage_gpu_assets.rs`](../../Source/Manager/shinki-emu-render/src/stage_gpu_assets.rs)): Appends `register_filtered_asset` to v2, allowing a core to pass individually decoded backgrounds or sprites through the filter chain before compositing and store the results in an LRU cache:
   - VRAM budget: **`192 MiB` on mobile (Android/iOS/OHOS)** and **`512 MiB` on desktop**; evicted entries seamlessly fall back to the original unfiltered texture.
-  - **Alpha-safe restriction** (`PreparedStage::is_alpha_safe`): To prevent dark halos or ringing around alpha edges, asset-level pre-filtering runs on alpha-bearing assets only when every stage in the chain is one of **`xBRZ`**, **`FSR 1.0 EASU`**, **`FSR 1.0 RCAS`**, **`Deband`**, or **`SharpBilinear`**. CNN filters always run only on the final composited frame.
+  - For Anime4K or Real-ESRGAN chains the host extends edge colors up to four pixels into fully transparent regions and filters opaque RGB. It restores original alpha by bilinear sampling at the final size. Other chains process RGBA directly only if every stage is alpha-safe. Otherwise the host uses Lanczos3 as needed.
 
 #### Filter Pipeline, Real-ESRGAN & Magpie Format 4
 
