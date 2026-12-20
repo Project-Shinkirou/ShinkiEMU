@@ -645,6 +645,10 @@ impl ShinkiEmuManagerController {
             actions: self.session_actions(),
             action_message: self.action_message.clone(),
             action_serial: self.action_serial,
+            native_touch: self.input_profile().touch(),
+            prefer_touch: self.input_profile().prefer_touch(),
+            handles_back: self.input_profile().back(),
+            back_serial: self.back_serial,
         })
     }
 
@@ -731,6 +735,14 @@ impl ShinkiEmuManagerController {
             }
             background::StartupState::Ready => tr!("未识别到可用的模拟器").into(),
         }
+    }
+
+    pub(super) fn input_profile(&self) -> shinki_emu_input::Profile {
+        self.active
+            .as_ref()
+            .filter(|a| a.opened && a.closing.is_none())
+            .map(|a| a.input)
+            .unwrap_or_default()
     }
 
     fn session_actions(&self) -> Vec<EngineActionViewModel> {

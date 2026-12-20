@@ -190,6 +190,8 @@ struct ShinkiEmuManagerController {
     key_modifiers: KeyModifiers,
     pointer_position: (f32, f32),
     action_message: String,
+    contacts: shinki_emu_input::GameContacts,
+    back_serial: u32,
     action_serial: u32,
     patch_job: Option<file_patch::PatchJob>,
     patch_import: Option<file_patch::PendingImport>,

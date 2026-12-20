@@ -50,6 +50,7 @@ pub enum PointerButton {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FamilyEvent {
+    Routed(shinki_emu_abi::RoutedInput),
     Gamepad { control:u32, value:f32 },
     Control {
         command: u32,

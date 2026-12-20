@@ -36,6 +36,7 @@ shinki-emu-http.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core", features = ["luau"] }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
 shinki-emu-abi.workspace = true
+shinki-emu-input.workspace = true
 shinki-emu-sdk = { workspace = true, features = ["gpu-render"] }
 shinki-emu-patch = { path = "../../Tools/shinki-emu-patch" }
 mlua.workspace = true

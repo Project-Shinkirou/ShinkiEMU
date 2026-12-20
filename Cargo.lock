@@ -7985,12 +7985,12 @@ dependencies = [
 [[package]]
 name = "shinki-emu-abi"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=86b061971e5cd4e6a249e9d159ab939128d3d086#86b061971e5cd4e6a249e9d159ab939128d3d086"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=ac6b118786cb4e3297dacb3db71784f66e880436#ac6b118786cb4e3297dacb3db71784f66e880436"
 
 [[package]]
 name = "shinki-emu-build"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=86b061971e5cd4e6a249e9d159ab939128d3d086#86b061971e5cd4e6a249e9d159ab939128d3d086"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=ac6b118786cb4e3297dacb3db71784f66e880436#ac6b118786cb4e3297dacb3db71784f66e880436"
 dependencies = [
  "anyhow",
  "cc",
@@ -8044,6 +8044,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
  "shinki-emu-abi",
+ "shinki-emu-input",
  "shinki-emu-manager-core",
  "shinki-emu-probe",
  "shinki-emu-sdk",
@@ -8137,6 +8138,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-input"
+version = "0.1.0"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=ac6b118786cb4e3297dacb3db71784f66e880436#ac6b118786cb4e3297dacb3db71784f66e880436"
+dependencies = [
+ "shinki-emu-abi",
+]
+
+[[package]]
 name = "shinki-emu-manager"
 version = "0.6.1"
 dependencies = [
@@ -8190,6 +8199,7 @@ dependencies = [
  "shinki-emu-filter",
  "shinki-emu-headless",
  "shinki-emu-http",
+ "shinki-emu-input",
  "shinki-emu-manager-core",
  "shinki-emu-manager-domain",
  "shinki-emu-manager-ui-slint",
@@ -8251,6 +8261,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shinki-emu-abi",
+ "shinki-emu-input",
  "shinki-emu-manager-core",
  "shinki-emu-manager-ui-slint",
  "shinki-emu-metadata",
@@ -8434,7 +8445,7 @@ dependencies = [
 [[package]]
 name = "shinki-emu-sdk"
 version = "0.1.0"
-source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=86b061971e5cd4e6a249e9d159ab939128d3d086#86b061971e5cd4e6a249e9d159ab939128d3d086"
+source = "git+https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit?rev=ac6b118786cb4e3297dacb3db71784f66e880436#ac6b118786cb4e3297dacb3db71784f66e880436"
 dependencies = [
  "cc",
  "cpal",
@@ -8447,6 +8458,7 @@ dependencies = [
  "rubato",
  "serde",
  "shinki-emu-abi",
+ "shinki-emu-input",
  "thiserror 2.0.21",
  "tracing",
  "wgpu",

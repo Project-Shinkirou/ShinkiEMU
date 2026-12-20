@@ -98,6 +98,7 @@ impl PatchDispatch {
 pub(super) struct CoreMetadata {
     pub(super) descriptor: FamilyPluginDescriptor,
     pub(super) configuration: Vec<ConfigField>,
+    pub(super) input: shinki_emu_input::Profile,
     pub(super) menu: Vec<SessionMenuEntry>,
     pub(super) config_paths: BTreeMap<String, shinki_emu_core_host::ConfigPathOptions>,
     pub(super) extensions: Vec<shinki_emu_probe::family::FamilyExtension>,
@@ -207,6 +208,7 @@ pub(super) struct ActiveSessionView {
     pub(super) epoch: u64,
     pub(super) game_id: String,
     pub(super) frame_pacing: bool,
+    pub(super) input: shinki_emu_input::Profile,
     pub(super) direct_pad: bool,
     pub(super) adaptive_extent: bool,
     pub(super) last_viewport: Option<(u32, u32)>,
@@ -225,6 +227,7 @@ impl ActiveSessionView {
             epoch,
             game_id,
             frame_pacing: false,
+            input: Default::default(),
             direct_pad: false,
             adaptive_extent: false,
             last_viewport: None,
@@ -250,6 +253,7 @@ pub(super) struct Update {
     pub(super) finished: bool,
     pub(super) error: Option<String>,
     pub(super) failure: Option<super::session::NativeFailure>,
+    pub(super) back_fallback: bool,
     pub(super) action_error: Option<String>,
 }
 
@@ -651,6 +655,7 @@ impl FamilyOwner {
             finished: shared.finished,
             error: shared.error.take(),
             failure: shared.failure.clone(),
+            back_fallback: std::mem::take(&mut shared.back_fallback),
             action_error: shared.action_error.take(),
         })
     }
@@ -782,6 +787,7 @@ pub(super) fn collect_metadata(
         configuration: registry
             .configuration(plugin_id)
             .map_err(|error| error.to_string())?,
+        input: registry.input_profile(plugin_id),
         menu: registry.session_menu(plugin_id).to_vec(),
         config_paths: registry.config_path_options(plugin_id),
         extensions: registry.extensions(plugin_id).to_vec(),

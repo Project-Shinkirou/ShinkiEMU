@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core" }
 shinki-emu-abi.workspace = true
+shinki-emu-input.workspace = true
 libloading.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true

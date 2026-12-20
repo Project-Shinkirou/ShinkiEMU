@@ -81,6 +81,7 @@ impl ManagerController for ShinkiEmuManagerController {
         fn test_translation_connection(&mut self, provider_id: &str, form: &TranslationFormViewModel, secret: &str) -> ModelResult;
         fn set_menu_suspended(&mut self, open: bool) -> Result<(), String>;
         fn set_window_state(&mut self, state: WindowState) -> Result<(), String> => update_window_state;
+        fn game_contact(&mut self,event:shinki_emu_abi::RoutedInput,position:[f32;2])->Result<(),String>;
         fn physical_event(&mut self, event: FamilyEvent) -> Result<(), String> => handle_physical_event;
         fn model(&mut self) -> ModelResult;
         fn select_case(&mut self, case_id: &str) -> ModelResult;

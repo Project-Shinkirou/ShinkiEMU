@@ -486,6 +486,8 @@ impl ShinkiEmuManagerController {
             },
             pointer_position: (0.0, 0.0),
             action_message: String::new(),
+            contacts: Default::default(),
+            back_serial: 0,
             action_serial: 0,
             patch_job: None,
             patch_import: None,

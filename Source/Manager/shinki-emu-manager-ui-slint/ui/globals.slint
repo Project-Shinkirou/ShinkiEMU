@@ -945,6 +945,14 @@ export global Session {
     in-out property <string> action-message;
     in-out property <int> action-serial;
     in-out property <bool> fullscreen;
+    in-out property <bool> native-touch;
+    in-out property <bool> handles-back;
+    in-out property <int> back-serial;
+    in-out property <bool> prefer-touch;
+    in-out property <bool> toggle-pad;
+    out property <bool> pad-visible: Session.editing-controls || Session.prefer-touch == Session.toggle-pad;
+    callback contact(int, int, float, float, int);
+    callback pad-contact(int, int, int, float, float, float);
     callback input(string, bool, float);
     callback leave();
     callback engine-action(int);

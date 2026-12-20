@@ -196,6 +196,12 @@ impl ShinkiEmuManagerController {
         self.mailbox
             .activate(epoch)
             .map_err(|error| error.to_string())?;
+        let input = self
+            .registry
+            .core_metadata()
+            .find(|m| m.descriptor.plugin_id == candidate.plugin_id)
+            .map(|m| m.input)
+            .unwrap_or_default();
         let extensions = self.registry.extensions(&candidate.plugin_id);
         let direct_pad = session_mapping.direct_pad() && extensions.contains(&shinki_emu_probe::family::FamilyExtension::Gamepad);
         let frame_pacing =
@@ -227,7 +233,8 @@ impl ShinkiEmuManagerController {
         self.pending_events.clear();
         let mut active = owner::ActiveSessionView::opening(epoch, case_id.into());
         active.frame_pacing = frame_pacing;
-        active.direct_pad=direct_pad;
+        active.input = input;
+        active.direct_pad = direct_pad;
         active.adaptive_extent = adaptive_extent;
         self.active = Some(active);
         if !retired_path_reported {

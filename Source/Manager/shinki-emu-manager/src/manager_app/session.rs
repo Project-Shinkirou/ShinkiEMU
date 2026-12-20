@@ -170,6 +170,11 @@ impl ActiveFamilySession {
         }
     }
 
+    pub(super) fn take_back_fallback(&mut self) -> bool {
+        self.session
+            .as_mut()
+            .is_some_and(NativeSession::take_back_fallback)
+    }
     pub(super) fn input(&mut self, events: &[FamilyEvent]) -> Result<(), String> {
         for event in events {
             match event {

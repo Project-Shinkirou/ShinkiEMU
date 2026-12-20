@@ -950,28 +950,10 @@ pub extern "system" fn Java_org_shinkirou_shinkiemu_MainActivity_nativeControlTo
 }
 
 pub(crate) fn bind_controls(window: &shinki_emu_manager_ui_slint::ManagerWindow) {
-    use shinki_emu_manager_domain::pad::{ContactRouter, Phase, TouchOutput};
     use shinki_emu_manager_ui_slint::Session;
     use slint::{ComponentHandle, Model};
-    fn deliver(session: &Session<'_>, output: TouchOutput) {
-        match output {
-            TouchOutput::Key(name, down) => {
-                session.invoke_input(name.into(), down, if down { 1. } else { 0. })
-            }
-            TouchOutput::Stick(x, y) => {
-                session.invoke_input("stick.x".into(), x != 0., x);
-                session.invoke_input("stick.y".into(), y != 0., y);
-            }
-            TouchOutput::Menu => {
-                session.set_menu_page("main".into());
-                session.set_menu_open(true);
-            }
-        }
-    }
-    let router = Rc::new(RefCell::new(ContactRouter::default()));
     let generation = Rc::new(Cell::new(0i64));
     let weak = window.as_weak();
-    let contacts = router.clone();
     let token = generation.clone();
     CONTROL_HANDLER.with(|slot| {
         slot.replace(Some(Rc::new(move |epoch, index, finger, phase, x, y| {
@@ -980,36 +962,29 @@ pub(crate) fn bind_controls(window: &shinki_emu_manager_ui_slint::ManagerWindow)
             if token.get() != epoch || !session.get_active() {
                 return;
             }
-            if index < 0 {
-                let releases = contacts.borrow_mut().reset();
-                for r in releases {
-                    deliver(&session, r)
-                }
+            if index == -1 {
+                session.invoke_pad_contact(-1, 0, 3, 0., 0., 0.);
+                session.invoke_contact(0, 3, 0., 0., 0);
                 return;
             }
             if session.get_menu_open() || session.get_editing_controls() {
                 return;
             }
-            let Some(key) = session.get_virtual_keys().row_data(index as usize) else {
-                return;
-            };
             let scale = window.window().scale_factor();
-            let phase = match phase {
-                0 => Phase::Down,
-                1 => Phase::Move,
-                2 => Phase::Up,
-                _ => Phase::Cancel,
-            };
-            let output = contacts.borrow_mut().route(
-                (index as usize, finger),
-                phase,
-                key.command.as_str(),
-                x / scale,
-                y / scale,
-                key.size,
-            );
-            if let Some(output) = output {
-                deliver(&session, output)
+            if index < -1 {
+                session.invoke_contact(
+                    finger,
+                    phase,
+                    x / scale,
+                    y / scale,
+                    match index {
+                        -3 => shinki_emu_abi::SOURCE_PEN as i32,
+                        -4 => shinki_emu_abi::SOURCE_MOUSE as i32,
+                        _ => shinki_emu_abi::SOURCE_TOUCH as i32,
+                    },
+                );
+            } else if let Some(key) = session.get_virtual_keys().row_data(index as usize) {
+                session.invoke_pad_contact(index, finger, phase, x / scale, y / scale, key.size);
             }
         })))
     });
@@ -1019,21 +994,41 @@ pub(crate) fn bind_controls(window: &shinki_emu_manager_ui_slint::ManagerWindow)
         .on_sync_controls(move |live, x, y, w, h| {
             let Some(window) = weak.upgrade() else { return };
             let session = window.global::<Session>();
-            let releases = router.borrow_mut().reset();
-            if session.get_active() {
-                for r in releases {
-                    deliver(&session, r)
-                }
+            if session.get_active() && session.get_native_touch() {
+                session.invoke_contact(0, 3, 0., 0., 0);
             }
             let scale = window.window().scale_factor();
             let mut bounds = Vec::new();
             if live && w > 0. && h > 0. {
-                for key in session.get_virtual_keys().iter() {
+                // Game panels sit below the keys and leave the host toolbar accessible.
+                if session.get_native_touch() {
+                    let game = |top: f32, width: f32, height: f32| {
+                        [
+                            (x * scale).round() as i32,
+                            ((y + top) * scale).round() as i32,
+                            (width.max(0.) * scale).round() as i32,
+                            (height.max(0.) * scale).round() as i32,
+                            -2,
+                        ]
+                    };
+                    bounds.push(game(0., w - 168., h.min(74.)));
+                    bounds.push(game(74., w, h - 74.));
+                }
+                for (index, key) in session.get_virtual_keys().iter().enumerate() {
+                    if !session.get_pad_visible() {
+                        break;
+                    }
                     let size = key.size.min(w).min(h);
                     let left = key.x * (w - size);
                     let top = key.y * (h - size);
                     // Never occlude the edit/exit controls.
-                    let visible = left + size <= w - 120. || top >= 74.;
+                    let visible = left + size
+                        <= w - (if session.get_native_touch() {
+                            168.
+                        } else {
+                            120.
+                        })
+                        || top >= 74.;
                     bounds.push([
                         ((x + left) * scale).round() as i32,
                         ((y + top) * scale).round() as i32,
@@ -1042,6 +1037,8 @@ pub(crate) fn bind_controls(window: &shinki_emu_manager_ui_slint::ManagerWindow)
                         } else {
                             0
                         },
+                        (size * scale).round() as i32,
+                        index as i32,
                     ]);
                 }
             }

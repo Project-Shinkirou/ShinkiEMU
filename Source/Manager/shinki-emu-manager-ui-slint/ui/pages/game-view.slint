@@ -187,42 +187,23 @@ component VirtualControls inherits Rectangle {
         border-color: root.editing && root.selected == i ? MaterialPalette.primary : MaterialPalette.outline;
         background: pad.pressed ? MaterialPalette.primary-container : MaterialPalette.surface-container-high;
         opacity: key.opacity;
-        property <length> start-y;
+        visible: Session.pad-visible;
+        property <int> finger;
         Text { text: key.label; color: MaterialPalette.on-surface; horizontal-alignment: center; vertical-alignment: center; }
         pad := TouchArea {
-            function push-axis() {
-                let dx = (self.mouse-x / max(1px,self.width) - 0.5) * 2.5;
-                let dy = (self.mouse-y / max(1px,self.height) - 0.5) * 2.5;
-                let length = max(1, sqrt(dx * dx + dy * dy));
-                Session.input("stick.x", true, dx / length);
-                Session.input("stick.y", true, dy / length);
+            function sample(phase:int) {
+                Session.pad-contact(i,parent.finger,phase,self.mouse-x / 1px,self.mouse-y / 1px,self.width / 1px);
             }
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down {
-                    parent.start-y = self.mouse-y;
-                    if root.editing {
-                        root.selected = i;
-                    } else if key.command == "stick.left" { self.push-axis();
-                    } else if key.command != "gesture.menu" {
-                        Session.input(key.command, true, 1);
-                    }
-                }
-                if !root.editing && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-                    if key.command == "stick.left" {
-                        Session.input("stick.x",false,0);
-                        Session.input("stick.y",false,0);
-                    } else if key.command == "gesture.menu" {
-                        if e.kind == PointerEventKind.up && parent.start-y - self.mouse-y > 36px {
-                            Session.menu-page = "main";
-                            Session.menu-open = true;
-                        }
-                    } else {
-                        Session.input(key.command, false, 0);
-                    }
-                }
+                    parent.finger = e.touch-finger-id;
+                    if root.editing { root.selected = i; }
+                    else { self.sample(0); }
+                } else if !root.editing && e.kind == PointerEventKind.up { self.sample(2); }
+                else if !root.editing && e.kind == PointerEventKind.cancel { self.sample(3); }
             }
             moved => {
-                if !root.editing && self.pressed && key.command == "stick.left" { self.push-axis(); }
+                if !root.editing && self.pressed { self.sample(1); }
                 if root.editing && self.pressed {
                     Session.edit-key(i, "move",
                         (parent.x + self.mouse-x - parent.width / 2) / max(1px,root.width - parent.width),
@@ -230,6 +211,12 @@ component VirtualControls inherits Rectangle {
                 }
             }
         }
+    }
+    if root.show-editor && !root.editing && Session.native-touch : KeyTool {
+        x: max(0px,root.width - 162px);
+        y: 16px;
+        label: Session.pad-visible ? "−" : "+";
+        activate => { Session.toggle-pad = !Session.toggle-pad; }
     }
     if root.show-editor || root.editing : KeyTool {
         x: max(0px,root.width - 116px);
@@ -422,6 +409,10 @@ export component GameView inherits Rectangle {
                 if root.input-blocked {
                     return;
                 }
+                if Session.native-touch && root.game-touch != 0 {
+                    Session.contact(root.game-touch,1,(root.absolute-position.x+self.mouse-x) / 1px,(root.absolute-position.y+self.mouse-y) / 1px,1);
+                    return;
+                }
                 if root.inside-content(self.mouse-x, self.mouse-y) {
                     root.forward-position(self.mouse-x, self.mouse-y);
                 }
@@ -430,6 +421,17 @@ export component GameView inherits Rectangle {
                 if event.kind == PointerEventKind.move || event.kind == PointerEventKind.down
                     || (event.kind == PointerEventKind.up && event.touch-finger-id != 0) {
                     root.ping-pointer();
+                }
+                if Session.native-touch && (event.touch-finger-id != 0 || (event.kind == PointerEventKind.cancel && root.game-touch != 0)) {
+                    if event.kind == PointerEventKind.down && !root.input-blocked && root.inside-content(self.mouse-x,self.mouse-y) {
+                        root.game-touch = event.touch-finger-id;
+                        Session.contact(event.touch-finger-id,0,(root.absolute-position.x+self.mouse-x) / 1px,(root.absolute-position.y+self.mouse-y) / 1px,1);
+                    } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        Session.contact(event.touch-finger-id == 0 ? root.game-touch : event.touch-finger-id,
+                            event.kind == PointerEventKind.up ? 2 : 3,(root.absolute-position.x+self.mouse-x) / 1px,(root.absolute-position.y+self.mouse-y) / 1px,1);
+                        root.game-touch = 0;
+                    }
+                    return;
                 }
                 // Tracked before the blocked check: a contact that outlives
                 // the menu or a dialog still has to release the trigger.

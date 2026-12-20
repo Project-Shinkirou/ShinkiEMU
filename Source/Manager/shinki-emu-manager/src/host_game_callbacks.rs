@@ -325,6 +325,62 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     window.global::<Session>().invoke_edit_key(-1,format!("actions:{action_names}").into(),0.,0.);
     #[cfg(target_os="android")]
     crate::platform::android::bind_controls(&window);
+    let contacts = wiring.controller.clone();
+    let weak = window.as_weak();
+    window
+        .global::<Session>()
+        .on_contact(move |id, phase, x, y, source| {
+            let Some(window) = weak.upgrade() else { return };
+            let session = window.global::<Session>();
+            if !session.get_native_touch() || (source != 0 && !session_input_open(&window)) {
+                return;
+            }
+            let (w, h) = (session.get_pointer_width(), session.get_pointer_height());
+            if w <= 0. || h <= 0. || source == 0 {
+                if let Err(error) = contacts.borrow_mut().game_contact(
+                    shinki_emu_abi::RoutedInput {
+                        code: shinki_emu_abi::CONTACT_CANCEL,
+                        ..Default::default()
+                    },
+                    [0., 0.],
+                ) {
+                    report_input_error(&window, &error);
+                }
+                return;
+            }
+            let (px, py) = (
+                (x - session.get_pointer_x()) / w,
+                (y - session.get_pointer_y()) / h,
+            );
+            if phase == 0 && (!(0.0..1.0).contains(&px) || !(0.0..1.0).contains(&py)) {
+                return;
+            }
+            // A hardware mouse landing on an Android touch panel keeps its
+            // ordinary pointer path, even when the game binds touch gestures.
+            if source as u32 == shinki_emu_abi::SOURCE_MOUSE {
+                if phase == 3 {
+                    session.invoke_input("pointer.cancel".into(), false, 0.);
+                } else {
+                    session.invoke_input("pointer.x".into(), true, px * session.get_native_width());
+                    session.invoke_input("pointer.y".into(), true, py * session.get_native_height());
+                    if phase != 1 {
+                        session.invoke_input("pointer.primary".into(), phase == 0, 1.);
+                    }
+                }
+                return;
+            }
+            let event = shinki_emu_abi::RoutedInput {
+                id: id as u32 as u64,
+                code: phase as u32 + 1,
+                source: source as u32,
+                x: (px * session.get_native_width()).into(),
+                y: (py * session.get_native_height()).into(),
+                ..Default::default()
+            };
+            if let Err(error) = contacts.borrow_mut().game_contact(event, [x, y]) {
+                report_input_error(&window, &error);
+            }
+        });
     let input = wiring.controller.clone();
     let flush = wiring.controller.clone();
     let w = wiring.clone();

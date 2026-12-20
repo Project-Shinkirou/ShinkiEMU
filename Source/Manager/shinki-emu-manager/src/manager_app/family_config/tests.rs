@@ -80,6 +80,7 @@ fn multi_core_controller() -> (tempfile::TempDir, ShinkiEmuManagerController) {
             );
         }
         app.registry.set_test_metadata(owner::CoreMetadata {
+            input: Default::default(),
             descriptor: FamilyPluginDescriptor {
                 family_id: family.into(),
                 plugin_id: plugin.into(),

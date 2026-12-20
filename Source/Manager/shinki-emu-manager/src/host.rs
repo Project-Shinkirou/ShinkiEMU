@@ -135,6 +135,11 @@ pub trait ManagerController: 'static {
         _viewport: Option<(u32, u32)>,
     ) {
     }
+    fn game_contact(
+        &mut self,
+        event: shinki_emu_abi::RoutedInput,
+        position: [f32; 2],
+    ) -> Result<(), String>;
     fn physical_event(
         &mut self,
         event: shinki_emu_manager_core::model::FamilyEvent,

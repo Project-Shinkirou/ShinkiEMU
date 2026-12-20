@@ -366,3 +366,98 @@ fn mixed_audio_is_passed_only_to_negotiated_cores() {
         session.close().unwrap();
     }
 }
+
+#[test]
+fn routed_input_is_optional_ordered_and_back_is_consumed_once() {
+    use crate::model::FamilyEvent;
+    use shinki_emu_abi as abi;
+    for supported in [true, false] {
+        let mut fixture = Fixture::new("input-profile", "fixture", "fixture");
+        fixture.routed_input = supported;
+        let calls = fixture.calls.clone();
+        let mut plugin = test_native::install(0, fixture);
+        assert_eq!(plugin.input_profile().prefer_touch(), supported);
+        assert_eq!(plugin.input_profile().back(), supported);
+        let mut session = plugin.open(request()).unwrap();
+        let event = |kind, id, code| {
+            FamilyEvent::Routed(abi::RoutedInput {
+                kind,
+                id,
+                code,
+                displayed: abi::FrameIdentity {
+                    generation: 7,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        };
+        session
+            .input(
+                &[
+                    event(abi::INPUT_CONTACT, 5, abi::CONTACT_DOWN),
+                    FamilyEvent::PointerMove {
+                        x: 1.,
+                        y: 2.,
+                        displayed: None,
+                    },
+                    event(abi::INPUT_BACK, 1, 0),
+                ],
+                None,
+            )
+            .unwrap();
+        assert!(!session.take_back_fallback());
+        session
+            .input(&[event(abi::INPUT_BACK, 0, 0)], None)
+            .unwrap();
+        assert_eq!(session.take_back_fallback(), supported);
+        assert!(!session.take_back_fallback());
+        let calls = calls.lock();
+        let events: Vec<_> = calls
+            .iter()
+            .filter(|c| matches!(c.name, "routed" | "input"))
+            .map(|c| c.key.as_str())
+            .collect();
+        if supported {
+            assert_eq!(events, ["1:5:1:7", "pointer-move", "4:1:0:7", "4:0:0:7"])
+        } else {
+            assert_eq!(events, ["pointer-move"])
+        }
+    }
+}
+
+#[test]
+fn escape_uses_only_the_negotiated_path_and_preserves_legacy_fallback() {
+    use crate::model::{FamilyEvent, KeyCode, KeyModifiers, KeyState};
+    for (support, consumed) in [(false, false), (true, false), (true, true)] {
+        let mut fixture = Fixture::new("navigation", "fixture", "fixture");
+        fixture.routed_input = support;
+        fixture.consume_escape = consumed;
+        let calls = fixture.calls.clone();
+        let mut plugin = test_native::install(0, fixture);
+        let mut session = plugin.open(request()).unwrap();
+        let keys = [KeyState::Pressed, KeyState::Repeated, KeyState::Released].map(|state| {
+            FamilyEvent::Key {
+                code: KeyCode::Escape,
+                state,
+                modifiers: KeyModifiers {
+                    shift: false,
+                    control: false,
+                    alt: false,
+                    super_key: false,
+                },
+                logical: None,
+            }
+        });
+        session.input(&keys, None).unwrap();
+        let calls = calls.lock();
+        assert_eq!(
+            calls.iter().filter(|c| c.name == "routed").count(),
+            support as usize
+        );
+        assert_eq!(
+            calls.iter().filter(|c| c.name == "input").count(),
+            if consumed { 0 } else { 3 }
+        );
+        assert!(!session.take_back_fallback());
+    }
+}

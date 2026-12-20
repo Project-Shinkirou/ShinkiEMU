@@ -330,6 +330,18 @@ pub(super) fn run(
         // Polling observes native production; it never drives VM scheduling.
         if let Some(session) = active.as_mut() {
             let result = service_due(session, &mut pending, Instant::now());
+            if session.take_back_fallback()
+                && result.is_ok()
+                && session.status != FamilyStatus::Finished
+            {
+                let mut update = shared.lock();
+                if update.epoch == session.epoch() {
+                    update.back_fallback = true;
+                    update.dirty = true;
+                }
+                drop(update);
+                notify(&wake);
+            }
             let finished = session.status == FamilyStatus::Finished;
             match result {
                 Err(error) => {

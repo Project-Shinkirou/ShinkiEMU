@@ -17,6 +17,7 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn close_active(&mut self, reason: PlaySessionEndReason) -> Result<(), String> {
+        self.cancel_contacts();
         if let Some(active) = self.active.as_mut()
             && active.closing.is_none()
         {
@@ -29,6 +30,7 @@ impl ShinkiEmuManagerController {
     }
 
     fn clear_input_state(&mut self) {
+        self.contacts = Default::default();
         self.physical_keys.clear();
         self.held_controls.clear();
         self.key_modifiers = KeyModifiers {
@@ -61,6 +63,9 @@ impl ShinkiEmuManagerController {
         let Some(update) = self.registry.take_update(epoch) else {
             return Ok(false);
         };
+        if update.back_fallback && !update.closed && !self.menu_suspended {
+            self.back_serial = self.back_serial.wrapping_add(1);
+        }
         if let Some(error) = update.action_error {
             self.action_message = shinki_emu_manager_ui_slint::describe_error(&error).title;
             self.action_serial = self.action_serial.saturating_add(1);

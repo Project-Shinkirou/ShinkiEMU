@@ -296,7 +296,35 @@ fn query_optional_table<T: Copy>(
     unsafe { api.table(name, expected) }.map_err(|_| FamilyLoadError::AbiLayout)
 }
 
+fn query_input(api: &abi::CoreApi) -> Result<Option<abi::InputV1>, FamilyLoadError> {
+    let mut raw = std::ptr::null();
+    let status = unsafe {
+        api.extension.unwrap()(
+            abi::Bytes::new(abi::INPUT_EXTENSION),
+            abi::INPUT_VERSION,
+            &mut raw,
+        )
+    };
+    if status == abi::UNSUPPORTED && raw.is_null() {
+        return Ok(None);
+    }
+    let table = raw.cast::<abi::InputV1>();
+    if status != abi::OK
+        || table.is_null()
+        || !table.is_aligned()
+        || !unsafe { (*table.cast::<abi::Header>()).accepts::<abi::InputV1>() }
+    {
+        return Err(FamilyLoadError::AbiLayout);
+    }
+    let profile = unsafe { *table };
+    profile
+        .valid()
+        .then_some(Some(profile))
+        .ok_or(FamilyLoadError::AbiLayout)
+}
+
 struct NativeModule {
+    input: Option<abi::InputV1>,
     probe: Option<abi::ProbeV1>,
     control: Option<abi::SessionControlV1>,
     frame: Option<abi::CpuFrameV1>,
@@ -510,6 +538,7 @@ impl LoadedFamilyPlugin {
             unsafe { super::native_config::descriptor(descriptor.assume_init()) }
                 .map_err(FamilyLoadError::DescriptorError)?;
         let (path_rules, has_config_paths) = native_config::path_rules(&api, &configuration)?;
+        let input = query_input(&api)?;
         let pointer_cancel = supports_pointer_cancel(&api)?;
         let resources = crate::native_module_owner::ModuleResources::discover(&api)
             .map_err(FamilyLoadError::ProviderError)?;
@@ -638,6 +667,7 @@ impl LoadedFamilyPlugin {
                 control,
                 frame,
                 api,
+                input,
                 pointer_cancel,
                 gamepad,
                 pause,
@@ -663,6 +693,13 @@ impl LoadedFamilyPlugin {
     }
     pub fn configuration(&self) -> &[ConfigField] {
         &self.configuration
+    }
+    pub fn input_profile(&self) -> shinki_emu_input::Profile {
+        self.inner
+            .input
+            .as_ref()
+            .map(Into::into)
+            .unwrap_or_default()
     }
     pub fn extensions(&self) -> &[FamilyExtension] {
         &self.extensions
@@ -877,6 +914,8 @@ impl LoadedFamilyPlugin {
             return checked("open", status, error).and_then(|_| unreachable!());
         }
         let session = NativeSession {
+            escape_consumed: false,
+            back_fallback: false,
             callbacks,
             audio,
             surface: shinki_emu_manager_core::SurfaceRecord {
@@ -965,6 +1004,8 @@ fn native_button(button: PointerButton) -> u32 {
 }
 
 pub struct NativeSession {
+    escape_consumed: bool,
+    back_fallback: bool,
     callbacks: Option<Box<crate::callbacks::Port>>,
     audio: Option<Box<crate::audio::Output>>,
     inner: Option<Rc<NativeModule>>,
@@ -1030,6 +1071,33 @@ impl NativeSession {
         Ok(())
     }
 
+    pub fn take_back_fallback(&mut self) -> bool {
+        std::mem::take(&mut self.back_fallback)
+    }
+    // Only an explicit decline from a negotiated handler requests host fallback.
+    fn route_input(
+        &mut self,
+        mut event: abi::RoutedInput,
+        displayed: abi::FrameIdentity,
+    ) -> FamilyResult<Option<bool>> {
+        let Some(profile) = self.inner.as_ref().and_then(|m| m.input) else {
+            return Ok(None);
+        };
+        let back = event.kind == abi::INPUT_BACK;
+        if (back && profile.flags & abi::HANDLE_BACK == 0)
+            || (!back && (event.kind != profile.mode || profile.mode == abi::INPUT_LEGACY))
+        {
+            return Ok(None);
+        }
+        if event.displayed == abi::FrameIdentity::default() {
+            event.displayed = displayed;
+        }
+        let mut handled = 0;
+        self.call("routed_input", |_, session, error| unsafe {
+            profile.dispatch.unwrap()(session, &event, &mut handled, error)
+        })?;
+        Ok(Some(handled == 1))
+    }
     pub fn input(
         &mut self,
         events: &[FamilyEvent],
@@ -1050,6 +1118,14 @@ impl NativeSession {
                 window: native_window(self.window),
             };
             match event {
+                FamilyEvent::Routed(event) => {
+                    if self.route_input(*event, raw.displayed)? == Some(false)
+                        && event.kind == abi::INPUT_BACK
+                    {
+                        self.back_fallback = true;
+                    }
+                    continue;
+                }
                 FamilyEvent::Gamepad{control,value}=>{
                     if !self.inner.as_ref().is_some_and(|m|m.gamepad){continue;}
                     raw.kind=0x10001;
@@ -1067,6 +1143,24 @@ impl NativeSession {
                     logical,
                     ..
                 } => {
+                    // Preserve the legacy Escape pair when the core declines navigation.
+                    if *code == KeyCode::Escape {
+                        if *state == KeyState::Pressed {
+                            self.escape_consumed = self.route_input(
+                                abi::RoutedInput {
+                                    kind: abi::INPUT_BACK,
+                                    ..Default::default()
+                                },
+                                raw.displayed,
+                            )? == Some(true);
+                        }
+                        if self.escape_consumed {
+                            if *state == KeyState::Released {
+                                self.escape_consumed = false;
+                            }
+                            continue;
+                        }
+                    }
                     raw.kind = abi::INPUT_KEY;
                     raw.physical_key = abi::Bytes::new(code.physical_name().as_bytes());
                     raw.logical_key = abi::Bytes::new(

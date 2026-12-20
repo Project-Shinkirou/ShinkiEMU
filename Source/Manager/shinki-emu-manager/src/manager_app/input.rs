@@ -1,6 +1,14 @@
 use super::*;
 use shinki_emu_manager_ui_slint::tr;
 
+fn input_time() -> u64 {
+    static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    ORIGIN
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
 // An OS resume cannot override an open menu, and closing a menu cannot
 // revive a minimized window. Only send transitions to the core.
 fn suspension_change(old_os: bool, old_menu: bool, os: bool, menu: bool) -> Option<bool> {
@@ -77,6 +85,64 @@ impl ShinkiEmuManagerController {
             }
         }
         self.window_state = Some(state);
+        Ok(())
+    }
+
+    fn frame_point(
+        x: f32,
+        y: f32,
+        info: shinki_emu_manager_core::model::FrameInfo,
+    ) -> Result<(f32, f32), String> {
+        let viewport = stage_renderer::content_viewport_for_output(
+            info.logical_width,
+            info.logical_height,
+            info.width,
+            info.height,
+            info.width,
+            info.height,
+        )?;
+        Ok((
+            viewport.x as f32 + x * viewport.width as f32 / info.logical_width as f32,
+            viewport.y as f32 + y * viewport.height as f32 / info.logical_height as f32,
+        ))
+    }
+
+    pub(super) fn cancel_contacts(&mut self) {
+        let profile = self.input_profile();
+        self.pending_events.extend(
+            self.contacts
+                .cancel(profile, input_time())
+                .map(FamilyEvent::Routed),
+        );
+    }
+
+    pub(super) fn game_contact(
+        &mut self,
+        mut event: shinki_emu_abi::RoutedInput,
+        position: [f32; 2],
+    ) -> Result<(), String> {
+        let profile = self.input_profile();
+        if event.source == 0 && event.code == shinki_emu_abi::CONTACT_CANCEL {
+            self.cancel_contacts();
+            return self.flush_owner_events();
+        }
+        if self.pending_events.len() >= shinki_emu_manager_core::model::MAX_INPUT_EVENTS {
+            self.flush_owner_events()?;
+        }
+        if let Some((identity, info)) = self.mailbox.displayed()? {
+            let (x, y) = Self::frame_point(event.x as f32, event.y as f32, info)?;
+            event.x = x.into();
+            event.y = y.into();
+            event.displayed = identity.into();
+        } else {
+            self.cancel_contacts();
+            return self.flush_owner_events();
+        }
+        event.timestamp_us = input_time();
+        if let Some(event) = self.contacts.route(profile, event, position) {
+            self.pending_events.push(FamilyEvent::Routed(event));
+            self.flush_owner_events()?;
+        }
         Ok(())
     }
 
@@ -172,6 +238,13 @@ impl ShinkiEmuManagerController {
             .is_none_or(|active| active.closing.is_some())
         {
             return Err("SHINKI_EMU_FAMILY_SESSION_NOT_ACTIVE".into());
+        }
+        if control == "navigation.back" && self.input_profile().back() {
+            return self.handle_physical_event(FamilyEvent::Routed(shinki_emu_abi::RoutedInput {
+                kind: shinki_emu_abi::INPUT_BACK,
+                timestamp_us: input_time(),
+                ..Default::default()
+            }));
         }
         let name = control.rsplit_once(':').map_or(control, |(_, name)| name);
         if shinki_emu_manager_core::InputMapping::action_label(name).is_some() {
@@ -333,17 +406,7 @@ impl ShinkiEmuManagerController {
             };
             match &mut event {
                 FamilyEvent::PointerMove { x, y, displayed } => {
-                    let viewport = stage_renderer::content_viewport_for_output(
-                        info.logical_width,
-                        info.logical_height,
-                        info.width,
-                        info.height,
-                        info.width,
-                        info.height,
-                    )?;
-                    *x = viewport.x as f32 + *x * viewport.width as f32 / info.logical_width as f32;
-                    *y = viewport.y as f32
-                        + *y * viewport.height as f32 / info.logical_height as f32;
+                    (*x, *y) = Self::frame_point(*x, *y, info)?;
                     *displayed = Some(identity);
                 }
                 FamilyEvent::PointerButton { displayed, .. } => *displayed = Some(identity),
@@ -355,6 +418,10 @@ impl ShinkiEmuManagerController {
     }
 
     pub(super) fn release_inputs(&mut self) -> Result<(), String> {
+        if self.contacts.active() {
+            self.cancel_contacts();
+            self.flush_owner_events()?;
+        }
         if self.held_controls.is_empty() && self.physical_keys.targets().is_empty() {
             return Ok(());
         }
@@ -606,4 +673,19 @@ fn menu_and_platform_suspend_independently() {
     assert_eq!(suspension_change(true, true, false, true), None);
     assert_eq!(suspension_change(false, true, false, false), Some(false));
     assert_eq!(suspension_change(true, false, false, false), Some(false));
+}
+
+#[test]
+fn pointer_and_touch_use_the_same_displayed_frame_pixels() {
+    use shinki_emu_manager_core::model::{FrameAlpha, FrameFormat, FrameInfo, FrameRowOrder};
+    let frame = FrameInfo {
+        width: 1920, height: 1080, logical_width: 640, logical_height: 360,
+        stride: 1920 * 4,
+        format: FrameFormat::Rgba8Srgb { alpha: FrameAlpha::Opaque },
+        rows: FrameRowOrder::TopToBottom,
+    };
+    assert_eq!(
+        ShinkiEmuManagerController::frame_point(160., 180., frame).unwrap(),
+        (480., 540.)
+    );
 }

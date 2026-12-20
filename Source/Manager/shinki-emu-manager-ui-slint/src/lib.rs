@@ -734,6 +734,10 @@ pub struct SessionViewModel {
     pub launch_game_id: String,
     pub actions: Vec<EngineActionViewModel>,
     pub action_message: String,
+    pub native_touch: bool,
+    pub prefer_touch: bool,
+    pub handles_back: bool,
+    pub back_serial: u32,
     pub action_serial: u32,
 }
 
@@ -745,6 +749,10 @@ impl Default for SessionViewModel {
             launch_game_id: String::new(),
             actions: Vec::new(),
             action_message: String::new(),
+            native_touch: false,
+            prefer_touch: false,
+            handles_back: false,
+            back_serial: 0,
             action_serial: 0,
         }
     }

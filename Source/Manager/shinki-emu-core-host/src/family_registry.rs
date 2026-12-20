@@ -351,6 +351,13 @@ impl FamilyProviderRegistry {
         Ok(provider.patch_transform()?.map(run))
     }
 
+    pub fn input_profile(&self, plugin_id: &str) -> shinki_emu_input::Profile {
+        self.providers
+            .get(plugin_id)
+            .map(LoadedFamilyPlugin::input_profile)
+            .unwrap_or_default()
+    }
+
     pub fn session_menu(&self, plugin_id: &str) -> &[SessionMenuEntry] {
         self.providers
             .get(plugin_id)

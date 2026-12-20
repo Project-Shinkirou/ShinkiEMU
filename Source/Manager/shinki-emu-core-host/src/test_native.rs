@@ -29,6 +29,8 @@ pub struct Fixture {
     pub config: bool,
     pub path_field: bool,
     pub config_paths: Option<&'static abi::ConfigPathsV1>,
+    pub consume_escape: bool,
+    pub routed_input: bool,
     pub pointer_cancel: bool,
     pub patch_transform: bool,
     pub audio_output: bool,
@@ -69,6 +71,8 @@ impl Fixture {
             config: false,
             path_field: false,
             config_paths: None,
+            consume_escape: false,
+            routed_input: false,
             pointer_cancel: false,
             patch_transform: false,
             audio_output: false,
@@ -796,6 +800,46 @@ unsafe extern "C" fn extension<const N: usize>(
             };
             return abi::OK;
         }
+    }
+    if name == abi::INPUT_EXTENSION
+        && version == abi::INPUT_VERSION
+        && fixture::<N, _>(|v| v.routed_input)
+    {
+        unsafe extern "C" fn dispatch<const CONSUME: bool>(
+            handle: abi::Session,
+            event: *const abi::RoutedInput,
+            handled: *mut u32,
+            _: *mut abi::Error,
+        ) -> abi::Status {
+            let session = unsafe { &*handle.cast::<Session>() };
+            let e = unsafe { *event };
+            record(
+                &session.calls,
+                "routed",
+                format!("{}:{}:{}:{}", e.kind, e.id, e.code, e.displayed.generation),
+            );
+            unsafe { handled.write((CONSUME || e.id == 1) as u32) };
+            abi::OK
+        }
+        static CONSUMED: abi::InputV1 = abi::InputV1 {
+            dispatch: Some(dispatch::<true>),
+            ..INPUT
+        };
+        static INPUT: abi::InputV1 = abi::InputV1 {
+            header: abi::Header::of::<abi::InputV1>(),
+            mode: abi::INPUT_CONTACT,
+            flags: abi::HANDLE_BACK | abi::PREFER_TOUCH,
+            tap: 0,
+            swipe_up: 0,
+            dispatch: Some(dispatch::<false>),
+        };
+        let table = if fixture::<N, _>(|v| v.consume_escape) {
+            &CONSUMED
+        } else {
+            &INPUT
+        };
+        unsafe { *out = std::ptr::from_ref(table).cast() };
+        return abi::OK;
     }
     if name == abi::INPUT_POINTER_CANCEL_EXTENSION
         && version == abi::INPUT_POINTER_CANCEL_VERSION

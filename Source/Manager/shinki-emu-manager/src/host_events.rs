@@ -218,6 +218,9 @@ pub(super) fn install<C: ManagerController>(
         super_key: false,
     };
     let mut occluded = false;
+    // Capture before Slint folds multiple fingers into a single mouse stream.
+    let mut fingers = std::collections::HashMap::new();
+    let mut next_finger = 0i32;
     adapter
         .window()
         .window()
@@ -268,6 +271,63 @@ pub(super) fn install<C: ManagerController>(
                 return EventResult::PreventDefault;
             }
             let input_active = super::session_input_open(&window);
+            if matches!(event, WindowEvent::Focused(false)) {
+                fingers.clear();
+                window.global::<shinki_emu_manager_ui_slint::Session>()
+                    .invoke_pad_contact(-1,0,3,0.,0.,0.);
+            }
+            if let WindowEvent::Touch(touch) = event {
+                use slint::Model;
+                use winit::event::TouchPhase::*;
+                let session = window.global::<shinki_emu_manager_ui_slint::Session>();
+                let point = touch
+                    .location
+                    .to_logical::<f32>(f64::from(native_window.scale_factor()));
+                let (x, y) = (point.x, point.y);
+                let key = (touch.device_id, touch.id);
+                if touch.phase == Started
+                    && input_active
+                    && session.get_native_touch()
+                    && !session.get_editing_controls()
+                {
+                    let (w, h) = (
+                        window.get_game_viewport_width(),
+                        window.get_game_viewport_height(),
+                    );
+                    let toolbar = y < 74. && x > w - 168.;
+                    if !toolbar {
+                        let keys = session.get_virtual_keys();
+                        let pad = if session.get_pad_visible() {
+                            (0..keys.row_count()).rev().find_map(|i| {
+                                let k = keys.row_data(i)?;
+                                let size = k.size.min(w).min(h);
+                                let (left, top) = (k.x * (w - size), k.y * (h - size));
+                                ((left..left+size).contains(&x) && (top..top+size).contains(&y))
+                                    .then_some((i as i32,left,top,size))
+                            })
+                        } else { None };
+                        next_finger = next_finger.wrapping_sub(1);
+                        fingers.insert(key, (next_finger, pad));
+                    }
+                }
+                if let Some(&(id, pad)) = fingers.get(&key) {
+                    let phase = match touch.phase {
+                        Started => 0,
+                        Moved => 1,
+                        Ended => 2,
+                        Cancelled => 3,
+                    };
+                    if phase >= 2 {
+                        fingers.remove(&key);
+                    }
+                    if let Some((index,left,top,size))=pad {
+                        session.invoke_pad_contact(index,id,phase,x-left,y-top,size);
+                    } else {
+                        session.invoke_contact(id, phase, x, y, 1);
+                    }
+                    return EventResult::PreventDefault;
+                }
+            }
             super::pointer::HostPointer::observe(&pointer, &window, event);
             let mut consumed = false;
             let keyboard = matches!(event, WindowEvent::KeyboardInput { .. });

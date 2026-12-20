@@ -636,6 +636,21 @@ impl SlintManagerAdapter {
         }
         self.actions.update(&view.actions);
         session.set_action_message(view.action_message.as_str().into());
+        session.set_native_touch(view.native_touch);
+        session.set_handles_back(view.handles_back);
+        session.set_prefer_touch(view.prefer_touch);
+        if session.get_back_serial() != view.back_serial as i32 {
+            session.set_back_serial(view.back_serial as i32);
+            let dialogs = self.window.global::<crate::Dialogs>();
+            if session.get_active()
+                && !session.get_menu_open()
+                && !dialogs.get_modal_active()
+                && !dialogs.get_fatal_active()
+            {
+                session.set_menu_page("main".into());
+                session.set_menu_open(true);
+            }
+        }
         session.set_action_serial(view.action_serial as i32);
     }
 

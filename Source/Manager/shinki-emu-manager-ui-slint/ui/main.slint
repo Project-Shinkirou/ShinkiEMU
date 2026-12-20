@@ -129,8 +129,13 @@ export component ManagerWindow inherits MaterialWindow {
 
     property <bool> controls-live: Session.active && Session.phase == "running" && !Session.menu-open
         && !Dialogs.modal-active && !Dialogs.fatal-active && !Session.editing-controls;
+    property <bool> watch-pad: Session.pad-visible;
+    property <bool> watch-native: Session.native-touch;
+    changed watch-pad => { root.sync-controls(); }
+    changed watch-native => { root.sync-controls(); }
     function sync-controls() {
         if !App.web {
+            Session.pad-contact(-1,0,3,0,0,0);
             Session.edit-key(-1, "orientation", root.game-viewport-width / 1px, root.game-viewport-height / 1px);
             Session.sync-controls(root.controls-live,root.usable-x / 1px,root.usable-y / 1px,
                                   root.game-viewport-width / 1px,root.game-viewport-height / 1px);
@@ -146,6 +151,7 @@ export component ManagerWindow inherits MaterialWindow {
         MaterialWindowAdapter.clear-tooltip();
         Session.pointer-state-changed();
         if !Session.active {
+            Session.toggle-pad = false;
             Session.editing-controls = false;
             Session.menu-open = false;
             Session.menu-page = "main";
@@ -348,6 +354,15 @@ export component ManagerWindow inherits MaterialWindow {
                 return reject;
             }
             if Session.active {
+                if Session.editing-controls {
+                    Session.edit-key(-1,"save",0,0);
+                    Session.editing-controls = false;
+                    return accept;
+                }
+                if Session.handles-back && !Session.menu-open && Session.phase == "running" {
+                    Session.input("navigation.back", true, 0);
+                    return accept;
+                }
                 if !Session.menu-open { Session.menu-page = "main"; }
                 Session.menu-open = !Session.menu-open;
                 return accept;

@@ -144,6 +144,28 @@ fn core_selection_and_session_exit_require_explicit_actions() {
     window
         .global::<shinki_emu_manager_ui_slint::MaterialWindowAdapter>()
         .set_touch(true);
+    let back = Rc::new(Cell::new(0));
+    let observed = back.clone();
+    session.set_native_touch(true);
+    session.set_prefer_touch(true);
+    assert!(!session.get_pad_visible());
+    session.set_toggle_pad(true);
+    assert!(session.get_pad_visible());
+    session.set_handles_back(true);
+    session.on_input(move |control, down, _| {
+        if down && control == "navigation.back" {
+            observed.set(observed.get() + 1);
+        }
+    });
+    mobile();
+    common::press_key(&surface, Key::Back);
+    mobile();
+    assert_eq!(back.get(), 1);
+    assert!(!session.get_menu_open());
+    session.set_handles_back(false);
+    session.set_native_touch(false);
+    session.set_prefer_touch(false);
+    session.set_toggle_pad(false);
     let inputs = Rc::new(Cell::new(0));
     let presses = inputs.clone();
     session.on_input(move |_, down, _| {

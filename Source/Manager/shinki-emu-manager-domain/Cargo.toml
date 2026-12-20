@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 shinki-emu-patch-model.workspace = true
 shinki-emu-abi.workspace = true
+shinki-emu-input.workspace = true
 shinki-emu-translation = { path = "../../Providers/shinki-emu-translation" }
 shinki-emu-self-update = { path = "../shinki-emu-self-update" }
 slint = { workspace = true, features = ["std", "compat-1-2"] }

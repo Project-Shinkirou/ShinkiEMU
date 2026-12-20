@@ -46,9 +46,11 @@ internal class ControlWindows(
         for (index in 0 until layout.length()) {
             val rect = layout.getJSONArray(index)
             val size = rect.getInt(2)
-            if (size <= 0) continue
+            val height = rect.getInt(3)
+            val target = rect.getInt(4)
+            if (size <= 0 || height <= 0) continue
             val params = WindowManager.LayoutParams(
-                size, size, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                size, height, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
@@ -64,7 +66,16 @@ internal class ControlWindows(
             val region = View(activity)
             region.setOnTouchListener { _, e ->
                 fun sample(i: Int, phase: Int) {
-                    send(epoch, index, e.getPointerId(i), phase, e.getX(i), e.getY(i))
+                    if (target >= 0) {
+                        send(epoch, target, e.getPointerId(i), phase, e.getX(i), e.getY(i))
+                    } else {
+                        val source = when (e.getToolType(i)) {
+                            MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER -> -3
+                            MotionEvent.TOOL_TYPE_MOUSE -> -4
+                            else -> -2
+                        }
+                        send(epoch, source, e.getPointerId(i), phase, e.getX(i) + params.x, e.getY(i) + params.y)
+                    }
                 }
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> sample(e.actionIndex, 0)
