@@ -229,7 +229,7 @@ export async function sessionAction(command) {
     $('canvas').hidden = true
     $('screen').focus()
     worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
-    if (audio && !document.hidden) audio.context.resume()
+    if (command !== 'leave' && audio && !document.hidden) audio.context.resume()
   }
   if (command === 'leave') worker.postMessage({ type: 'close' })
 }
