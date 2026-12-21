@@ -7,6 +7,14 @@ description: Use to port an existing engine into ShinkiEMU, audit upstream capab
 
 Find the [runtime producer](https://github.com/Project-Shinkirou/shinki-metadata/tree/main/engines/producers) and work in its repository. A standalone v2 implementation of a known family needs no Manager inventory entry or rebuild. Verify the package through an unchanged Manager. Prefer a standalone adapter over the upstream public library API. When a fork is needed, isolate host glue and document unavoidable divergence.
 
+## Execution and completion
+
+For implementation requests, keep working through the entire agreed scope in the current turn, even without Goal. Use `commentary` for the baseline and batch updates. Immediately [continue with the next actionable item](../shinkiemu-new-core/references/coverage-audit.md#iterate) after each update. Never use `final` to hand off unfinished work to a future turn or automatic restart.
+
+For full reconstruction, resolve every applicable instruction, branch and subsystem across the selected variants. If the user defers tests until implementation is complete, finish implementation first, then run the deferred checks automatically unless prohibited. Fix discrepancies and repeat affected checks.
+
+Before `final`, reconcile the requested outcome with the coverage records. Finish only when the requested scope is complete, the user stops or pauses work, or every remaining item requires unavailable evidence, access or a user decision. Identify blockers and outstanding verification explicitly. Respect narrower requests such as audit only.
+
 ## Before implementation
 
 1. Follow the [shared audit](../shinkiemu-new-core/references/coverage-audit.md). On a first port analyze samples independently before grouping. Confirm selection across different engines or incompatible VMs. Trace all relevant paths for new capabilities and affected paths and callers for fixes.
@@ -16,4 +24,4 @@ Find the [runtime producer](https://github.com/Project-Shinkirou/shinki-metadata
 
 Preserve upstream formats, profiles and save semantics. Identify engine characteristics at `probe` and `open`. Obtain release data from original files or release-bound metadata and recipes. Use [shinkiemu-upstream](../shinkiemu-upstream/SKILL.md) for portable fixes and contributor attribution.
 
-Proceed in batches, updating coverage and repeating [behavior validation](../shinkiemu-new-core/references/behavior-validation.md) on every affected sample. Exercise the packaged adapter through Manager. For registration or publication use the [build guide](../../../docs/en/build-and-release.md) and [release checklist](../shinkiemu-maintenance/references/release-acceptance.md), including redistribution terms and corresponding source.
+Proceed in batches, updating coverage and following the requested test schedule for [behavior validation](../shinkiemu-new-core/references/behavior-validation.md) on every affected sample. Exercise the packaged adapter through Manager. For registration or publication use the [build guide](../../../docs/en/build-and-release.md) and [release checklist](../shinkiemu-maintenance/references/release-acceptance.md), including redistribution terms and corresponding source.

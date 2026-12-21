@@ -2,6 +2,8 @@
 
 Use the [regression table](coverage-tables.md) for each build. Apply the full procedure to a first port or a complete reconstruction claim. For a capability or fix repeat the affected checks and their dependencies on every applicable sample. Preserve previously established gaps.
 
+Follow the user's test schedule. During a requested implementation-only phase, record expected results and pending comparisons without running deferred tests. Carry them into the validation phase automatically. Keep unverified implementations marked Implemented and return failures to the implementation loop.
+
 ## Compare equivalent scenarios
 
 Use the requested primary platform, otherwise a local target that permits comparison with the original. Identify the edition, patch state, input sequence, settings, save state, expected transition and observable result. Keep original and candidate runs in separate disposable environments. If the original is unavailable, mark the comparison pending and keep source or fixture evidence separate.

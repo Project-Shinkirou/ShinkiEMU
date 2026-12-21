@@ -7,6 +7,14 @@ description: Use to audit, implement or extend a first-party ShinkiEMU engine co
 
 Check the [runtime producers](https://github.com/Project-Shinkirou/shinki-metadata/tree/main/engines/producers) and upstream implementations first. For existing engine families, publish a self-describing v2 package and register its producer and runtime release in shinki-metadata without editing Manager. Use [shinkiemu-integrate-existing-core](../shinkiemu-integrate-existing-core/SKILL.md) for an existing upstream engine. Work in the owning core repository.
 
+## Execution and completion
+
+For implementation requests, keep working through the entire agreed scope in the current turn, even without Goal. Use `commentary` for the baseline and batch updates. Immediately [continue with the next actionable item](references/coverage-audit.md#iterate) after each update. Never use `final` to hand off unfinished work to a future turn or automatic restart.
+
+For full reconstruction, resolve every applicable instruction, branch and subsystem across the selected variants. If the user defers tests until implementation is complete, finish implementation first, then run the deferred checks automatically unless prohibited. Fix discrepancies and repeat affected checks.
+
+Before `final`, reconcile the requested outcome with the coverage records. Finish only when the requested scope is complete, the user stops or pauses work, or every remaining item requires unavailable evidence, access or a user decision. Identify blockers and outstanding verification explicitly. Respect narrower requests such as audit only.
+
 ## Before implementation
 
 Follow the [shared audit](references/coverage-audit.md). On a first port analyze each sample independently, group by engine and VM, and confirm the selection if multiple groups emerge. For a new capability trace all relevant paths. For a fix follow affected paths and their callers.
@@ -17,4 +25,4 @@ Establish the per-instruction and per-branch baseline with the [coverage tables]
 
 - Start from the [example core](../../../Source/Examples/shinki-emu-tilefix) and the [ABI contract](../../../docs/en/core-abi.md). Keep discovery read-only, `query` free of I/O, and the native clock and workers owned by the core. Check cancellation, frame leases and shutdown when changing the session.
 - Use consistent engine traits at `probe` and `open`. Derive game identity, menu data, resource names and save semantics from original data. Use release-bound presets or [recipes](../shinkiemu-patch/SKILL.md) for edition-specific inputs. Avoid title allowlists and hard-coded routes.
-- After each batch run focused tests with synthetic or redistributable fixtures and regress affected samples. Update the tables and follow [behavior validation](references/behavior-validation.md) through Manager. Distinguish sample completeness from [release acceptance](../shinkiemu-maintenance/SKILL.md).
+- Unless the user defers testing, after each batch run focused tests with synthetic or redistributable fixtures and regress affected samples. Update the tables and follow [behavior validation](references/behavior-validation.md) through Manager. Distinguish sample completeness from [release acceptance](../shinkiemu-maintenance/SKILL.md).
