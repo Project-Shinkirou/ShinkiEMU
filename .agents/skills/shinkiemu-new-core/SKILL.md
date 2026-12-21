@@ -15,6 +15,8 @@ For full reconstruction, resolve every applicable instruction, branch and subsys
 
 Before `final`, reconcile the requested outcome with the coverage records. Finish only when the requested scope is complete, the user stops or pauses work, or every remaining item requires unavailable evidence, access or a user decision. Identify blockers and outstanding verification explicitly. Respect narrower requests such as audit only.
 
+Keep the [current checkpoint](references/coverage-audit.md#resume-after-compaction) in the producer's coverage records. After compaction, reconcile it with the working tree and resume the next action. Read only relevant source ranges and evidence unless the scope requires a wider review.
+
 ## Before implementation
 
 Follow the [shared audit](references/coverage-audit.md). On a first port analyze each sample independently, group by engine and VM, and confirm the selection if multiple groups emerge. For a new capability trace all relevant paths. For a fix follow affected paths and their callers.

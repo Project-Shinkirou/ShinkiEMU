@@ -25,6 +25,13 @@ Map original entry points to handlers and observable outcomes, including indirec
 
 Compare each branch against the current core, SDK and host. Identify the owning layer, missing behavior, dependencies and reproduction checkpoints. Report the initial counts, blind spots and ordered work before implementing. A missing runtime sample limits verification. Continue independently analyzable work.
 
+## Resume after compaction
+
+- Keep one short current checkpoint per active port in the producer's existing coverage index or work log. Update it alongside batch records and before switching subsystems. Replace stale next steps while preserving dated coverage history. Respect read-only requests.
+- Record the agreed scope and exclusions, test schedule, active sample and branch IDs, relevant revision and uncommitted changes, last verified result, unresolved assumptions, deferred checks, blockers and the next concrete action. Link to evidence by path, symbol or address. Keep raw traces and game data out of the checkpoint.
+- On resume, read the checkpoint and relevant coverage rows first. Reconcile them with current user instructions, repository changes and the owning code. Recheck stale evidence and dependent rows. If the checkpoint is missing, reconstruct it from the coverage records and diff. Continue the next action in the same turn.
+- Query large sources by symbol, caller or address range. Filter logs locally and page through diagnostics as needed. Reuse unchanged evidence by reference. Expand to adjacent paths when dependencies or contradictions require it. Preserve the full audit scope even when reading in small pieces.
+
 ## Iterate
 
 1. Choose the next dependency or shared blocker, then variant-specific gaps. Investigate Unknown rows and inventory blind spots, implement Analyzed and Partial rows, and correct Failed cases. Revise counts when new evidence changes the inventory and preserve the previous totals.
