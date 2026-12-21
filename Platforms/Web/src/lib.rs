@@ -5,7 +5,7 @@ mod platform;
 mod services;
 mod tree;
 use shinki_emu_manager_domain::*;
-use shinki_emu_metadata::{RuntimeRelease, parse_core_repository, parse_metadata_index};
+use shinki_emu_metadata::{RuntimeRelease, parse_catalog_for, parse_metadata_index};
 use shinki_emu_probe::detection::EngineDetection;
 use slint::ComponentHandle;
 const TARGET: &str = "wasm32-unknown-unknown";
@@ -56,7 +56,7 @@ pub fn repository_index(bytes: &[u8]) -> Result<String, JsValue> {
 }
 #[wasm_bindgen]
 pub fn repository_entry(bytes: &[u8]) -> Result<String, JsValue> {
-    let catalog = parse_core_repository(bytes).map_err(|e| e.to_string())?;
+    let catalog = parse_catalog_for(bytes, TARGET).map_err(|e| e.to_string())?;
     let entries = latest_releases(&catalog.entries, TARGET);
     serde_json::to_string(&entries.into_values().collect::<Vec<_>>())
         .map_err(|e| e.to_string().into())

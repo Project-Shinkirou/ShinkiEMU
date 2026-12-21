@@ -12,7 +12,9 @@ use shinki_emu_metadata::{
 use shinki_emu_probe::{detection::EngineDetection, engine_families};
 use std::{cmp::Ordering, collections::BTreeMap};
 pub fn matches_target(entry: &RuntimeRelease, target: &str) -> bool {
-    entry.runtime.target == target
+    (entry.runtime.target == target
+        || (target == "wasm32-unknown-unknown"
+            && entry.runtime.target == "wasm32-unknown-emscripten"))
         && target_platform(&entry.runtime.target) == Some(entry.platform.as_str())
         && entry.abi == shinki_emu_probe::INDEPENDENT_FAMILY_ABI_FINGERPRINT
         && entry

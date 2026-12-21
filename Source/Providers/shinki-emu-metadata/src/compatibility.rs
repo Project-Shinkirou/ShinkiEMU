@@ -59,11 +59,11 @@ pub struct CompatibilityEntry {
     pub emulator_version: Option<String>,
     #[schemars(length(min = 1, max = 64))]
     pub manager_version: Option<String>,
-    #[schemars(regex(pattern = r"^(windows|linux|macos|android|ios|ohos)$"))]
+    #[schemars(regex(pattern = r"^(windows|linux|macos|android|ios|ohos|web)$"))]
     pub platform: String,
-    #[schemars(regex(pattern = r"^(x86_64|aarch64)$"))]
+    #[schemars(regex(pattern = r"^(x86_64|aarch64|wasm32)$"))]
     pub architecture: String,
-    #[schemars(regex(pattern = r"^(desktop|device|simulator)$"))]
+    #[schemars(regex(pattern = r"^(desktop|device|simulator|browser)$"))]
     pub variant: String,
     #[schemars(range(min = 1))]
     pub issue: Option<u64>,
@@ -85,10 +85,36 @@ impl CompatibilityEntry {
         if !is_platform(&self.platform) {
             return Err(CompatibilityError::SchemaMismatch("platform"));
         }
-        if !matches!(self.architecture.as_str(), "x86_64" | "aarch64") {
+        if self.platform == "web" {
+            let invalid = || CompatibilityError::SchemaMismatch("web evidence");
+            let proof =
+                crate::parse_unique_json(self.notes.as_deref().ok_or_else(invalid)?.as_bytes())
+                    .map_err(|_| invalid())?;
+            if self.architecture != "wasm32"
+                || self.variant != "browser"
+                || self.updated_at_unix_ms <= 0
+                || self.emulator_version.is_none()
+                || self.manager_version.is_none()
+                || self.issue.is_none()
+                || proof["kind"] != "authorized-work"
+                || proof.as_object().is_none_or(|m| m.len() != 5)
+                || !matches!(
+                    proof["target"].as_str(),
+                    Some("wasm32-unknown-unknown" | "wasm32-unknown-emscripten")
+                )
+                || ["browser", "isolation", "evidence"].iter().any(|key| {
+                    proof[*key]
+                        .as_str()
+                        .is_none_or(|v| v.trim().is_empty() || v.len() > 256)
+                })
+            {
+                return Err(invalid());
+            }
+        } else if !matches!(self.architecture.as_str(), "x86_64" | "aarch64") {
             return Err(CompatibilityError::SchemaMismatch("architecture"));
         }
         let valid_variant = match self.platform.as_str() {
+            "web" => self.variant == "browser",
             "windows" | "linux" | "macos" => self.variant == "desktop",
             _ => matches!(self.variant.as_str(), "device" | "simulator"),
         };
@@ -152,6 +178,9 @@ impl CompatibilityDatabase {
         let mut keys = BTreeSet::new();
         for entry in &self.entries {
             entry.validate()?;
+            if self.schema == LEGACY_COMPATIBILITY_SCHEMA_VERSION && entry.platform == "web" {
+                return Err(CompatibilityError::SchemaMismatch("platform"));
+            }
             if self.schema == LEGACY_COMPATIBILITY_SCHEMA_VERSION
                 && entry
                     .emulator_version

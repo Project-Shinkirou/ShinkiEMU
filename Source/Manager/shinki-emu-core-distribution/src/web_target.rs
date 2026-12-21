@@ -9,8 +9,10 @@ pub(super) fn check_v2(
     mut reader: impl Read + Seek,
 ) -> Result<(), String> {
     let mut magic = [0; 8];
-    if target != "wasm32-unknown-unknown"
-        || !is_packaged_library(name)
+    if !matches!(
+        target,
+        "wasm32-unknown-unknown" | "wasm32-unknown-emscripten"
+    ) || !is_packaged_library(name)
         || reader.read_exact(&mut magic).is_err()
         || &magic != b"\0asm\x01\0\0\0"
     {

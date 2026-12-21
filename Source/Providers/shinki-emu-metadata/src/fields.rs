@@ -42,7 +42,7 @@ pub fn is_core_id(value: &str) -> bool {
 pub(crate) fn is_platform(value: &str) -> bool {
     matches!(
         value,
-        "windows" | "linux" | "macos" | "android" | "ios" | "ohos"
+        "windows" | "linux" | "macos" | "android" | "ios" | "ohos" | "web"
     )
 }
 

@@ -68,7 +68,9 @@ impl CoreManifestV2 {
         if self.abi != INDEPENDENT_FAMILY_ABI_FINGERPRINT {
             return Err("SHINKI_EMU_CORE_PACKAGE_ABI".into());
         }
-        if self.runtime.target != env!("SHINKI_EMU_BUILD_TARGET") {
+        if self.runtime.target != env!("SHINKI_EMU_BUILD_TARGET")
+            && !(cfg!(target_arch = "wasm32") && self.runtime.target == "wasm32-unknown-emscripten")
+        {
             return Err(format!(
                 "SHINKI_EMU_CORE_PACKAGE_TARGET: {}",
                 self.runtime.target

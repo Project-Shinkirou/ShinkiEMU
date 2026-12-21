@@ -3,8 +3,11 @@ import {
   repository_entry,
   repository_index,
 } from './pkg/shinki_emu_manager_web.js'
-export const official = 'https://project-shinkirou.github.io/data/shinkiemu/v2/'
-export const local = new URL('./v2/', location.href).href
+export const official = 'https://project-shinkirou.github.io/data/shinkiemu/v3/'
+export const local = new URL(
+  location.pathname.startsWith('/shinkiemu/manager/') ? '/data/shinkiemu/v3/' : './v2/',
+  location.href,
+).href
 export const sha = async (bytes) =>
   Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
@@ -48,11 +51,11 @@ export async function latest(source) {
       new Uint8Array(await fetchBytes(source.url + 'index.json')),
     ),
   )
-  return JSON.parse(
-    repository_entry(
-      new Uint8Array(await fetchBytes(source.url + 'cores.json', meta)),
-    ),
-  )
+  const data = new Uint8Array(await fetchBytes(source.url + 'cores.json', meta))
+  if (source.url === official || (source.url === local && local.endsWith('/v3/'))) {
+    check(JSON.parse(new TextDecoder().decode(data)).schema === 'shinki.emu.core_repository.v3', 'v3 repository')
+  }
+  return JSON.parse(repository_entry(data))
 }
 export async function install(source, entry, signal) {
   const url = new URL(entry.url)
@@ -66,7 +69,10 @@ export async function install(source, entry, signal) {
         : url.origin === new URL(source.url).origin),
     'asset origin',
   )
-  const bytes = await fetchBytes(url, entry, signal)
+  const asset = source.official && source.url === official
+    ? new URL('assets/' + entry.sha256 + '.zip', official)
+    : url
+  const bytes = await fetchBytes(asset, entry, signal)
   return unpack(source.id, entry, bytes)
 }
 export function unpack(origin, entry, bytes) {
@@ -87,7 +93,8 @@ export function unpack(origin, entry, bytes) {
   }
   check(
     glue && spec.abi_layout === '53484b4900040001' &&
-      spec.plugin_id === entry.plugin_id && WebAssembly.validate(wasm),
+      spec.plugin_id === entry.plugin_id && spec.version === entry.version &&
+      (spec.target ?? "wasm32-unknown-unknown") === entry.runtime.target && WebAssembly.validate(wasm),
     'module',
   )
   return { wasm, glue, adapter, spec, entry, source: origin, bundled }

@@ -397,7 +397,10 @@ fn collect_snapshot(
             path == compat_path(&e),
             "compatibility path/content mismatch: {path}"
         );
-        compatibility.entries.push(e);
+        // The v3 snapshot owns Web reports. Historical clients reject new platforms.
+        if e.platform != "web" {
+            compatibility.entries.push(e);
+        }
     }
     compatibility.validate()?;
     let legacy_compatibility = CompatibilityDatabase {

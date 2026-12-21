@@ -58,7 +58,7 @@ const report = (e) => {
 let retryGame
 const games = (await state('games')) ?? []
 // A legacy player on the same origin can still own the unversioned source list.
-const sourcesKey = 'sources-v4-layout1'
+const sourcesKey = local.endsWith('/v3/') ? 'sources-v4-layout1-v3' : 'sources-v4-layout1'
 const sources = (await state(sourcesKey)) ?? [
   {
     id: 'official',
@@ -67,7 +67,7 @@ const sources = (await state(sourcesKey)) ?? [
     url: official,
     enabled: true,
   },
-  { id: local, name: 'Web • Experimental', url: local, enabled: true },
+  ...(local === official ? [] : [{ id: local, name: 'Web • Experimental', url: local, enabled: true }]),
 ]
 async function updateGame(id, patch) {
   const updated = await editRows('games', (rows) => {
