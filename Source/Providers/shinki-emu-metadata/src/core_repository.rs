@@ -260,7 +260,7 @@ pub fn parse_catalog_for(bytes: &[u8], target: &str) -> Result<CoreRepository, M
             serde_json::from_value(r["release"].clone()).map_err(|_| bad())?;
         if release.runtime.target != triple
             || release.platform != key
-            || (os == "web" && r["abi_layout"] != "53484b4900040001")
+            || (os == "web" && r["abi_layout"] != "53484b4900040002")
             || (os != "web" && !r["abi_layout"].is_null())
             || r.as_object().ok_or_else(bad)?.len() != 6
         {
@@ -336,7 +336,7 @@ mod tests {
         let row = |platform: &str, arch: &str, target: &str, variant: &str| {
             json!({
                 "platform":platform,"architecture":arch,"target":target,"variant":variant,
-                "abi_layout":(platform=="web").then_some("53484b4900040001"),
+                "abi_layout":(platform=="web").then_some("53484b4900040002"),
                 "release":{"plugin_id":"example","version":"1.0.0","abi":"shinki.emu.native.c.v4",
                     "platform":format!("{platform}-{arch}"),"license":"MIT","release_tag":"1.0.0",
                     "repo":"https://github.com/Project-Shinkirou/example",

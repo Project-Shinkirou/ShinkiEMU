@@ -111,10 +111,10 @@ let lastScan = '',
   scan,
   download,
   playing = false
-const installed = new Map((await state('cores-v4-layout1')) ?? [])
+const installed = new Map((await state('cores-v4-layout2')) ?? [])
 const inventory = () => Array.from(installed.values(), (c) => c.entry)
 async function saveInventory(plugin, core, expected = installed.get(plugin)) {
-  const next = await editRows('cores-v4-layout1', (rows) => {
+  const next = await editRows('cores-v4-layout2', (rows) => {
     const index = rows.findIndex(([id]) => id === plugin)
     const stored = rows[index]?.[1]
     if (

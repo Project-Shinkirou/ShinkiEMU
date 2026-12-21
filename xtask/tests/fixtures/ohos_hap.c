@@ -55,7 +55,7 @@ static ShinkiEmuStatus describe(ShinkiEmuDescriptor *out, ShinkiEmuError *error)
         .header = {sizeof(ShinkiEmuDescriptor), ShinkiEmuABI_VERSION},
         .family_id = BYTES("fixture"), .plugin_id = BYTES(FIXTURE_ID),
         .version = BYTES(FIXTURE_VERSION),
-        .capabilities = ShinkiEmuCAP_CPU_SURFACE,
+        .behavior = shinki_cpu_behavior,
         .formats = formats, .format_count = sizeof(formats) / sizeof(formats[0]),
         .display_name = BYTES("Fixture core"), .family_name = BYTES("Fixture"),
     };

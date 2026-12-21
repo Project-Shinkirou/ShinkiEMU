@@ -66,7 +66,7 @@ def package_core(repo, descriptor, pkg, out, base):
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
     ).strip()
-    if spec.get("abi_layout") != "53484b4900040001":
+    if spec.get("abi_layout") != "53484b4900040002":
         raise ValueError("Producer does not declare the current CoreKit layout")
     if spec.get("target", TARGET) not in (TARGET, "wasm32-unknown-emscripten"):
         raise ValueError("Unsupported Web toolchain")

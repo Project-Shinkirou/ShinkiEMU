@@ -25,7 +25,7 @@ def identity(commit, tag):
     if tag not in (version, "preview-" + commit, "web-" + commit):
         raise ValueError("Web version mismatch")
     return dict(schema="shinki.manager.web.v1", repository="Project-Shinkirou/ShinkiEMU",
-                commit=commit, tag=tag, version=version, abi_layout="53484b4900040001")
+                commit=commit, tag=tag, version=version, abi_layout="53484b4900040002")
 
 
 def verify(folder, commit, tag):

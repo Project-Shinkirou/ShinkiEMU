@@ -28,6 +28,8 @@ pub enum FamilyLoadError {
     Library,
     #[error("SHINKI_EMU_FAMILY_LOAD_ABI")]
     AbiLayout,
+    #[error("SHINKI_EMU_ENDPOINT_VERSION")]
+    EndpointVersion,
     #[error("SHINKI_EMU_FAMILY_LOAD_DESCRIPTOR")]
     Descriptor,
     #[error("{0}")]
@@ -55,6 +57,7 @@ impl FamilyLoadError {
             Self::Layout => "SHINKI_EMU_CORE_LAYOUT",
             Self::InvalidPath => "SHINKI_EMU_FAMILY_LOAD_PATH",
             Self::Library => "SHINKI_EMU_FAMILY_LOAD_LIBRARY",
+            Self::EndpointVersion => "SHINKI_EMU_ENDPOINT_VERSION",
             Self::AbiLayout => "SHINKI_EMU_FAMILY_LOAD_ABI",
             Self::Descriptor => "SHINKI_EMU_FAMILY_LOAD_DESCRIPTOR",
             Self::DuplicatePlugin => "SHINKI_EMU_FAMILY_LOAD_DUPLICATE_PLUGIN",
@@ -136,6 +139,9 @@ unsafe fn initialize_android_context(
             &mut extension,
         )
     };
+    if status == abi::INCOMPATIBLE && extension.is_null() {
+        return Err(FamilyLoadError::EndpointVersion);
+    }
     if status == abi::UNSUPPORTED && extension.is_null() {
         if required {
             return Err(FamilyLoadError::ProviderError(FamilyError::new(
@@ -219,6 +225,9 @@ fn supports_pointer_cancel(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> 
             &mut header,
         )
     };
+    if status == abi::INCOMPATIBLE && header.is_null() {
+        return Err(FamilyLoadError::EndpointVersion);
+    }
     if status == abi::UNSUPPORTED && header.is_null() {
         return Ok(false);
     }
@@ -244,6 +253,9 @@ fn query_patch_transform(
             &mut extension,
         )
     };
+    if status == abi::INCOMPATIBLE && extension.is_null() {
+        return Err(FamilyLoadError::EndpointVersion);
+    }
     if status == abi::UNSUPPORTED && extension.is_null() {
         return Ok(None);
     }
@@ -273,6 +285,9 @@ fn supports_android_context(api: &abi::CoreApi) -> Result<bool, FamilyLoadError>
             &mut extension,
         )
     };
+    if status == abi::INCOMPATIBLE && extension.is_null() {
+        return Err(FamilyLoadError::EndpointVersion);
+    }
     if status == abi::UNSUPPORTED && extension.is_null() {
         return Ok(false);
     }
@@ -293,7 +308,10 @@ fn query_optional_table<T: Copy>(
     expected: abi::Header,
 ) -> Result<Option<T>, FamilyLoadError> {
     // All callers pair a fixed CoreKit extension ID with its declared table.
-    unsafe { api.table(name, expected) }.map_err(|_| FamilyLoadError::AbiLayout)
+    unsafe { api.table(name, expected) }.map_err(|status| match status {
+        abi::INCOMPATIBLE => FamilyLoadError::EndpointVersion,
+        _ => FamilyLoadError::AbiLayout,
+    })
 }
 
 fn query_input(api: &abi::CoreApi) -> Result<Option<abi::InputV1>, FamilyLoadError> {
@@ -305,6 +323,9 @@ fn query_input(api: &abi::CoreApi) -> Result<Option<abi::InputV1>, FamilyLoadErr
             &mut raw,
         )
     };
+    if status == abi::INCOMPATIBLE && raw.is_null() {
+        return Err(FamilyLoadError::EndpointVersion);
+    }
     if status == abi::UNSUPPORTED && raw.is_null() {
         return Ok(None);
     }
@@ -537,6 +558,9 @@ impl LoadedFamilyPlugin {
         let (descriptor, configuration) =
             unsafe { super::native_config::descriptor(descriptor.assume_init()) }
                 .map_err(FamilyLoadError::DescriptorError)?;
+        if descriptor.has_capability(crate::FamilyCapability::CpuFrame) && frame.is_none() {
+            return Err(FamilyLoadError::AbiLayout);
+        }
         let (path_rules, has_config_paths) = native_config::path_rules(&api, &configuration)?;
         let input = query_input(&api)?;
         let pointer_cancel = supports_pointer_cancel(&api)?;
@@ -552,6 +576,9 @@ impl LoadedFamilyPlugin {
                 &mut extension,
             )
         };
+        if status == abi::INCOMPATIBLE && extension.is_null() {
+            return Err(FamilyLoadError::EndpointVersion);
+        }
         let (menu, has_session_menu) = if status == abi::UNSUPPORTED && extension.is_null() {
             (Vec::new(), false)
         } else {
@@ -1372,6 +1399,21 @@ impl Drop for NativeSession {
 #[cfg(test)]
 mod android_context_tests {
     use super::*;
+
+    #[test]
+    fn reject_experimental_layout_before_calling_describe() {
+        use crate::test_native::{Fixture, prepare_query};
+        let fixture = Fixture::new("layout", "layout", "fixture");
+        let calls = fixture.calls.clone();
+        let query = prepare_query(0, fixture);
+        let mut raw = std::ptr::null();
+        assert_eq!(unsafe { query(abi::ABI_VERSION, &mut raw) }, abi::OK);
+        let current = unsafe { *raw };
+        assert_eq!(current.validate(), Ok(()));
+        let legacy = abi::CoreApi { layout: 0x53484b4900040001, ..current };
+        assert_eq!(legacy.validate(), Err(abi::UNSUPPORTED));
+        assert!(calls.lock().is_empty());
+    }
 
     #[test]
     fn core_without_android_context_uses_its_declared_policy() {

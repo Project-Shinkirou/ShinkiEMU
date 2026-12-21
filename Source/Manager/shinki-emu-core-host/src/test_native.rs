@@ -23,7 +23,7 @@ pub struct Fixture {
     pub family: &'static str,
     pub format: &'static str,
     pub confidence: u32,
-    pub capabilities: u64,
+    pub behavior: Option<abi::BehaviorQuery>,
     pub render: abi::RenderExtentSupport,
     pub marker: Option<&'static str>,
     pub config: bool,
@@ -65,7 +65,7 @@ impl Fixture {
             family,
             format,
             confidence: 9000,
-            capabilities: abi::CAP_CPU_SURFACE,
+            behavior: Some(abi::behaviors!(abi::CAP_CPU_SURFACE => 1)),
             render: abi::RenderExtentSupport::default(),
             marker: None,
             config: false,
@@ -227,7 +227,7 @@ unsafe extern "C" fn describe<const N: usize>(
                 family_id: abi::Bytes::new(v.family.as_bytes()),
                 plugin_id: abi::Bytes::new(v.plugin.as_bytes()),
                 version: abi::Bytes::new(b"1.0.0"),
-                capabilities: v.capabilities,
+                behavior: v.behavior,
                 formats: v.formats.as_ptr(),
                 format_count: v.formats.len(),
                 configuration: v.fields.as_ptr(),
@@ -394,7 +394,7 @@ unsafe extern "C" fn open<const N: usize>(
             return abi::INVALID_ARGUMENT;
         }
         if v.render
-            .validate_request(v.capabilities, raw.render_extent)
+            .validate_request(v.render != Default::default(), raw.render_extent)
             .is_err()
         {
             unsafe {
@@ -758,6 +758,14 @@ unsafe extern "C" fn request_render_extent<const N: usize>(
 }
 
 unsafe extern "C" fn extension<const N: usize>(
+    name: abi::Bytes,
+    version: u32,
+    output: *mut *const std::ffi::c_void,
+) -> abi::Status {
+    unsafe { abi::extensions_v1(resolve_v1::<N>, name, version, output) }
+}
+
+unsafe extern "C" fn resolve_v1<const N: usize>(
     id: abi::Bytes,
     version: u32,
     out: *mut *const std::ffi::c_void,

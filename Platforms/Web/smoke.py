@@ -69,7 +69,7 @@ with sync_playwright() as pw:
         const memory=new DataView(api.memory.buffer)
         if(api.shinki_emu_query(4,slot)!==0)throw Error('v4 query')
         const table=memory.getUint32(slot,true)
-        if(!table||memory.getUint32(table+4,true)!==4)throw Error('v4 table')
+        if(!table||memory.getUint32(table+4,true)!==4||memory.getBigUint64(table+8,true)!==0x53484b4900040002n)throw Error('v4 table')
         if(api.shinki_emu_query(3,slot)!==1||memory.getUint32(slot,true)!==0)throw Error('unsupported version must return null')
         api.__wbindgen_free(slot,4,4)
         let rejected=false
@@ -144,24 +144,24 @@ with sync_playwright() as pw:
         page.mouse.click(1198, 113)
     for _ in range(120):
         if page.evaluate(
-            "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
+            "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout2'))?.length"
         ):
             break
         page.wait_for_timeout(1000)
     assert page.evaluate(
-        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout2'))?.length"
     )
     page.route("**/v2/**", lambda route: route.abort())
     page.reload()
     page.wait_for_selector("#splash", state="detached")
     page.wait_for_function("document.querySelector('#status').textContent === ''")
     assert page.evaluate(
-        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout2'))?.length"
     )
     page.evaluate("shinki('uninstall','ethornell-rs')")
     page.wait_for_timeout(500)
     assert page.evaluate(
-        "async()=>!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
+        "async()=>!(await (await import('./storage.js')).state('cores-v4-layout2'))?.length"
     )
     # Exercise a real directory handle without touching any user game.
     page.evaluate(

@@ -76,7 +76,7 @@ Bangumi progress is sent only on explicit sync. Use the translation button for m
 
 ## Producer migration
 
-Build against the same CoreKit v4 revision as Manager. Declare the current layout in web.json as `"abi_layout":"53484b4900040001"`. Older experimental cores need rebuilding. Implement `shinki_emu_query(4, ...)`, reject other versions with a null output and negotiate optional functionality through the versioned extension table. Replace the old nested request structures with the bounded named service list. Use `SessionPauseV1` for explicit pause. Legacy patch receipts retain their on-disk flags while producers advertise named capabilities. The desktop loader translates these extension declarations at the boundary.
+Build against the same CoreKit v4 revision as Manager. Declare the current layout in web.json as `"abi_layout":"53484b4900040002"`. Older experimental cores need rebuilding. Implement `shinki_emu_query(4, ...)`, reject other versions with a null output and negotiate optional functionality through the versioned extension table. Resolve exact named behavior, extension and host-service versions at discovery or open. Cache validated tables, never request storage. Use `SessionPauseV1` for explicit pause. Legacy patch receipts retain their on-disk flags while producers advertise named capabilities. The desktop loader translates these extension declarations at the boundary.
 
 A browser producer supplies a standalone wasm-bindgen module or a prebuilt Emscripten module, an adapter.js module exporting `open(module, query, host)`, and a web.json descriptor alongside it. The host provides local file reads, save callbacks, a transferable canvas, clock, input and audio. Return a session with step, input, pause, resize, pollEvent, requestClose, snapshot and free. Optional dialog callbacks handle requests raised by the engine. CPU-only examples and canvas-backed engines use the same Worker. The browser-specific bridge owns all pointers inside the module memory. The prebuilt producers share the CoreKit shinki-emu-browser host. Each producer supplies its own media layout and audio source.
 
@@ -103,7 +103,7 @@ The ZIP excludes v2/. For a playable deployment, independently build the
 feed with this commit's web.py and reviewed producers built against the
 same CoreKit revision. Use the final base URL for package URLs. Require
 a nonempty v2/cores.json, verify v2/index.json and package sizes and hashes,
-and check each descriptor and actual query against layout 53484b4900040001.
+and check each descriptor and actual query against layout 53484b4900040002.
 Test discovery, open and rendering in the browser before promoting the
 pair. Roll the feed and Manager back together. Do not reuse legacy BGI.
 

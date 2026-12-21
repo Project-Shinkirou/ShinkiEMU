@@ -145,9 +145,13 @@ pub(super) unsafe fn descriptor(
     raw: abi::Descriptor,
 ) -> FamilyResult<(FamilyPluginDescriptor, Vec<ConfigField>)> {
     let invalid = || FamilyError::invalid("SHINKI_EMU_CORE_DESCRIPTOR", "invalid core descriptor");
-    if unsafe { raw.validate() }.is_err() {
-        return Err(invalid());
-    }
+    let endpoint_error = |status| match status {
+        abi::INCOMPATIBLE => FamilyError::invalid(
+            "SHINKI_EMU_ENDPOINT_VERSION", "incompatible behavior version",
+        ),
+        _ => invalid(),
+    };
+    unsafe { raw.validate() }.map_err(endpoint_error)?;
     let formats = unsafe { abi::borrowed_array(raw.formats, raw.format_count, 128) }
         .map_err(|_| invalid())?;
     let fields = unsafe {
@@ -210,31 +214,33 @@ pub(super) unsafe fn descriptor(
         });
     }
     let mut capabilities = Vec::new();
-    if raw.capabilities & abi::CAP_CPU_SURFACE != 0 {
+    let supports = |name| unsafe { raw.supports(name, 1) }.map_err(endpoint_error);
+    let has_render = supports(abi::CAP_RENDER_EXTENT)?;
+    if supports(abi::CAP_CPU_SURFACE)? {
         capabilities.push(FamilyCapability::CpuFrame);
     }
-    if raw.capabilities & abi::CAP_RENDER_EXTENT != 0 {
+    if has_render {
         capabilities.push(FamilyCapability::RenderExtent);
     }
-    if raw.capabilities & abi::CAP_TEXT_HOOK != 0 {
+    if supports(abi::CAP_TEXT_HOOK)? {
         capabilities.push(FamilyCapability::TextReplacement);
     }
-    if raw.capabilities & abi::CAP_ASYNC_TEXT != 0 {
+    if supports(abi::CAP_ASYNC_TEXT)? {
         capabilities.push(FamilyCapability::AsyncTextReplacement);
     }
-    if raw.capabilities & abi::CAP_NATIVE_SCRIPT_IDENTITY != 0 {
+    if supports(abi::CAP_NATIVE_SCRIPT_IDENTITY)? {
         capabilities.push(FamilyCapability::NativeScriptIdentity);
     }
-    if raw.capabilities & abi::CAP_CONFIGURED_FONT_PRIORITY != 0 {
+    if supports(abi::CAP_CONFIGURED_FONT_PRIORITY)? {
         capabilities.push(FamilyCapability::ConfiguredFontPriority);
     }
-    if raw.capabilities & abi::CAP_NATIVE_EMBEDDED_TEXT != 0 {
+    if supports(abi::CAP_NATIVE_EMBEDDED_TEXT)? {
         capabilities.push(FamilyCapability::NativeEmbeddedText);
     }
-    if raw.capabilities & abi::CAP_NATIVE_NAME_RESOURCES != 0 {
+    if supports(abi::CAP_NATIVE_NAME_RESOURCES)? {
         capabilities.push(FamilyCapability::NativeNameResources);
     }
-    if raw.capabilities & abi::CAP_AUTHORED_GALLERY_CLIP != 0 {
+    if supports(abi::CAP_AUTHORED_GALLERY_CLIP)? {
         capabilities.push(FamilyCapability::AuthoredGalleryClip);
     }
     let descriptor = FamilyPluginDescriptor {
@@ -249,7 +255,7 @@ pub(super) unsafe fn descriptor(
             .collect::<FamilyResult<_>>()?,
         display_name: unsafe { text(raw.display_name, abi::MAX_DISPLAY_NAME_BYTES) }?,
         family_name: unsafe { text(raw.family_name, abi::MAX_DISPLAY_NAME_BYTES) }?,
-        render: (raw.capabilities & abi::CAP_RENDER_EXTENT != 0).then(|| {
+        render: has_render.then(|| {
             let extent = |value: abi::Extent| (value.width, value.height);
             RenderSupport {
                 min: extent(raw.render.min),

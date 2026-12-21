@@ -92,7 +92,7 @@ export function unpack(origin, entry, bytes) {
     archive.free()
   }
   check(
-    glue && spec.abi_layout === '53484b4900040001' &&
+    glue && spec.abi_layout === '53484b4900040002' &&
       spec.plugin_id === entry.plugin_id && spec.version === entry.version &&
       (spec.target ?? "wasm32-unknown-unknown") === entry.runtime.target && WebAssembly.validate(wasm),
     'module',

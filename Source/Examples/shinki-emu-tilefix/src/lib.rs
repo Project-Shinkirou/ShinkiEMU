@@ -117,7 +117,7 @@ unsafe extern "C" fn describe(output: *mut abi::Descriptor, error: *mut abi::Err
                 family_id: abi::Bytes::from_static(b"tilefix"),
                 plugin_id: PLUGIN_ID,
                 version: abi::Bytes::from_static(env!("CARGO_PKG_VERSION").as_bytes()),
-                capabilities: abi::CAP_CPU_SURFACE,
+                behavior: Some(abi::behaviors!(abi::CAP_CPU_SURFACE => 1)),
                 formats: &FORMAT,
                 format_count: 1,
                 configuration: ptr::null(),
@@ -328,6 +328,14 @@ unsafe extern "C" fn close(handle: abi::Session, error: *mut abi::Error) -> abi:
 unsafe extern "C" fn extension(
     name: abi::Bytes,
     version: u32,
+    output: *mut *const std::ffi::c_void,
+) -> abi::Status {
+    unsafe { abi::extensions_v1(resolve_v1, name, version, output) }
+}
+
+unsafe extern "C" fn resolve_v1(
+    name: abi::Bytes,
+    version: u32,
     output: *mut *const c_void,
 ) -> abi::Status {
     if output.is_null() {
@@ -363,7 +371,7 @@ fn pause_extension_is_versioned_and_rejects_invalid_flags() {
             pause.set_paused.unwrap()(ptr::null_mut(), 2, &mut error),
             abi::INVALID_ARGUMENT
         );
-        assert_eq!(extension(name, 2, &mut table), abi::UNSUPPORTED);
+        assert_eq!(extension(name, 2, &mut table), abi::INCOMPATIBLE);
         assert!(table.is_null());
     }
 }
