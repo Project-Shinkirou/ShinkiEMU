@@ -73,7 +73,7 @@ export async function play(core, entries, storage, font, settings, notify) {
     worker?.terminate()
     cleanup?.()
     cancelAnimationFrame(padFrame)
-    if (audio) await audio.context.close().catch(() => {})
+    await audio?.close()
     if (document.fullscreenElement === document.documentElement)
       await document.exitFullscreen().catch(() => {})
     if (dialog.open) dialog.close()
@@ -178,7 +178,38 @@ async function startAudio(settings) {
   node.connect(context.destination)
   const channel = new MessageChannel()
   node.port.postMessage({ port: channel.port1 }, [channel.port1])
-  return { context, port: channel.port2 }
+  // Bind pending operations to this context even after the next game opens.
+  let closing = false
+  const session = {
+    context,
+    port: channel.port2,
+    async setPaused(paused) {
+      if (closing || finished || audio !== session) return
+      try {
+        if (paused) await context.suspend()
+        else await context.resume()
+      } catch (reason) {
+        // Closing this context can reject an outstanding resume.
+        if (
+          closing &&
+          context.state === 'closed' &&
+          reason instanceof DOMException &&
+          reason.name === 'InvalidStateError'
+        ) return
+        reportError(reason)
+      }
+    },
+    async close() {
+      if (closing) return
+      closing = true
+      try {
+        await context.close()
+      } catch (reason) {
+        reportError(reason)
+      }
+    },
+  }
+  return session
 }
 
 function backingSize(canvas) {
@@ -219,7 +250,7 @@ export async function sessionAction(command) {
     $('canvas').hidden = false
     $('canvas').focus()
     worker.postMessage({ type: 'menu' })
-    if (audio) audio.context.suspend()
+    audio?.setPaused(true)
     session_menu(true, document.title, !!document.fullscreenElement)
     return
   }
@@ -229,7 +260,7 @@ export async function sessionAction(command) {
     $('canvas').hidden = true
     $('screen').focus()
     worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
-    if (command !== 'leave' && audio && !document.hidden) audio.context.resume()
+    if (command !== 'leave' && !document.hidden) audio?.setPaused(false)
   }
   if (command === 'leave') worker.postMessage({ type: 'close' })
 }
@@ -535,6 +566,7 @@ function attachOverlay(signal) {
   draw()
 }
 function attachInput(canvas, size) {
+  const sessionAudio = audio
   const route = (e, control = '', pressed = false, value = 0) => {
     if (menuVisible() || document.querySelector('dialog[open]')) return
     const target = control && input_rule(control)
@@ -645,10 +677,9 @@ function attachInput(canvas, size) {
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (menuVisible()) return
+      if (finished || audio !== sessionAudio || menuVisible()) return
       worker.postMessage({ type: 'pause', mask: document.hidden ? 1 : 0 })
-      if (audio)
-        document.hidden ? audio.context.suspend() : audio.context.resume()
+      sessionAudio?.setPaused(document.hidden)
     },
     { signal },
   )
