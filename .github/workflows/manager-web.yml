@@ -1,0 +1,88 @@
+name: Web Manager package
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Reviewed main HEAD for a Web-only artifact (no GitHub Release)
+        required: true
+        type: string
+  push:
+    branches: [ci/manager-web-release]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'Project-Shinkirou/ShinkiEMU' && !github.event.deleted
+    outputs:
+      archive_sha: ${{ steps.archive.outputs.digest }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require an exact main commit for Web-only packaging
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED: ${{ inputs.source_commit }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$EXPECTED" = "$GITHUB_SHA"
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Build Manager and both workers without producers
+        run: bash .github/scripts/build-web.sh
+      - name: Archive standalone Manager
+        id: archive
+        run: |
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$GITHUB_SHA" || test "$GITHUB_REF_TYPE" = tag
+          tag="preview-$commit"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="web-$commit"; fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          python3 .github/scripts/web_release.py .work/player/web bundle "$commit" "$tag"
+          jq -r '"digest=" + .sha256' bundle/manager-web.json >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manager-web
+          path: bundle/
+          if-no-files-found: error
+  preview:
+    name: Verify Web ZIP ${{ needs.package.outputs.archive_sha }}
+    needs: package
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/Project-Shinkirou.github.io
+          ref: 51395a6525cadc16c75b7ea5d61a3399ecf1d6b5
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: manager-web
+          path: bundle
+      - name: Exercise portal rejection and rollback rules offline
+        run: python3 scripts/test-stage-manager.py
+      - name: Ensure the actual PR preview cannot enter promotion
+        if: github.event_name == 'push'
+        run: |
+          if python3 scripts/stage-manager.py bundle/manager-web.json 2>rejection.log; then
+            echo "Unexpectedly accepted a branch preview"
+            exit 1
+          fi
+          grep -F 'ValueError: expected Web cut and nonempty feed' rejection.log
+          test ! -e dist/shinkiemu/manager
+      - name: Stage with the portal consumer and read back over HTTP
+        run: |
+          channel=preview
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then channel=web; fi
+          jq -e --arg sha "$GITHUB_SHA" --arg channel "$channel" '.commit == $sha and .tag == ($channel + "-" + $sha)' bundle/manager-web.json
+          python3 scripts/stage-manager.py bundle/manager-web.json bundle/*.zip
+          python3 -m http.server 8092 --bind 127.0.0.1 --directory dist &
+          trap 'kill $!' EXIT
+          base="http://127.0.0.1:8092/shinkiemu/manager/$GITHUB_SHA"
+          curl -fsS --retry 4 --retry-connrefused "$base/index.html" -o page
+          cmp page "dist/shinkiemu/manager/$GITHUB_SHA/index.html"
+          curl -fsS "$base/pkg/shinki_emu_manager_web_bg.wasm" -o manager.wasm
+          cmp manager.wasm "dist/shinkiemu/manager/$GITHUB_SHA/pkg/shinki_emu_manager_web_bg.wasm"
+          test ! -e dist/shinkiemu/play

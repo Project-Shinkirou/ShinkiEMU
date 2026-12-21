@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub const CORE_REPOSITORY_SCHEMA: &str = "shinki.emu.core_repository.v2";
-pub const OFFICIAL_CORE_REPOSITORY: &str = "https://project-shinkirou.github.io/data/shinkiemu/v2/";
+pub const OFFICIAL_CORE_REPOSITORY: &str = "https://project-shinkirou.github.io/data/shinkiemu/v3/";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -44,10 +44,14 @@ pub struct RuntimeRelease {
 
 impl RuntimeRelease {
     pub fn validate(&self) -> Result<(), MetadataError> {
+        self.validate_for("shinki.emu.native.c.v4")
+    }
+
+    fn validate_for(&self, abi: &str) -> Result<(), MetadataError> {
         self.runtime.validate()?;
         validate_core_version(&self.version, self.identity.as_ref())?;
         if !is_core_id(&self.plugin_id)
-            || self.abi != "shinki.emu.native.c.v4"
+            || self.abi != abi
             || target_platform(&self.runtime.target) != Some(&self.platform)
             || self.runtime.target.contains("-ios")
             || self.runtime.target.ends_with("-ohos")
@@ -64,7 +68,7 @@ impl RuntimeRelease {
     }
 
     fn preview_url(&self) -> bool {
-        self.runtime.target == "wasm32-unknown-unknown"
+        target_platform(&self.runtime.target) == Some("web-wasm32")
             && self.url.starts_with("http://127.0.0.1:")
             && Url::parse(&self.url).is_ok_and(|u| {
                 u.host_str() == Some("127.0.0.1")
@@ -93,6 +97,19 @@ impl RuntimeRelease {
 
     pub fn validate_official(&self, assigned_repo: &str) -> Result<(), MetadataError> {
         self.validate()?;
+        self.check_publisher(assigned_repo)
+    }
+
+    /// For the frozen native repository generator only. Installers use validate_official.
+    pub fn validate_archived_native(&self, repo: &str) -> Result<(), MetadataError> {
+        if self.platform == "web-wasm32" {
+            return Err(MetadataError::SchemaMismatch("archived_platform"));
+        }
+        self.validate_for("shinki.emu.native.c.v3")?;
+        self.check_publisher(repo)
+    }
+
+    fn check_publisher(&self, assigned_repo: &str) -> Result<(), MetadataError> {
         let invalid = || MetadataError::SchemaMismatch("runtime_release.repo");
         let repo = official_repo_name(assigned_repo).ok_or_else(invalid)?;
         if self.repo.as_deref() != Some(assigned_repo)
@@ -168,13 +185,27 @@ pub fn canonical_core_source(raw: &str) -> Result<Url, MetadataError> {
 
 impl CoreRepository {
     pub fn validate(&self) -> Result<(), MetadataError> {
+        self.validate_rows(RuntimeRelease::validate)
+    }
+
+    /// Retain historical metadata without widening client ABI eligibility.
+    pub fn validate_archived_native(&self) -> Result<(), MetadataError> {
+        self.validate_rows(|row| {
+            row.validate_archived_native(row.repo.as_deref().unwrap_or_default())
+        })
+    }
+
+    fn validate_rows(
+        &self,
+        validate: impl Fn(&RuntimeRelease) -> Result<(), MetadataError>,
+    ) -> Result<(), MetadataError> {
         if self.schema != CORE_REPOSITORY_SCHEMA || self.entries.len() > MAX_ENTRIES {
             return Err(MetadataError::SchemaMismatch("core_repository"));
         }
         let mut slots = BTreeSet::new();
         let mut sequences = std::collections::BTreeMap::new();
         for row in &self.entries {
-            row.validate()?;
+            validate(row)?;
             if !slots.insert((&row.plugin_id, &row.platform, &row.version)) {
                 return Err(MetadataError::Duplicate(row.plugin_id.clone()));
             }
@@ -188,6 +219,70 @@ impl CoreRepository {
         }
         Ok(())
     }
+}
+
+/// Select before decoding the package ABI. Foreign runtimes can evolve independently.
+pub fn parse_catalog_for(bytes: &[u8], target: &str) -> Result<CoreRepository, MetadataError> {
+    if bytes.len() as u64 > MAX_METADATA_FILE_BYTES {
+        return Err(MetadataError::ResponseBounds("core_repository"));
+    }
+    let bad = || MetadataError::SchemaMismatch("core_repository.v3");
+    let doc = parse_unique_json(bytes).map_err(|_| bad())?;
+    if doc["schema"] == CORE_REPOSITORY_SCHEMA {
+        return parse_core_repository(bytes);
+    }
+    if doc["schema"] != "shinki.emu.core_repository.v3"
+        || doc.as_object().ok_or_else(bad)?.len() != 2
+    {
+        return Err(bad());
+    }
+    let rows = doc["entries"].as_array().ok_or_else(bad)?;
+    if rows.len() > MAX_ENTRIES {
+        return Err(bad());
+    }
+    let key = target_platform(target).ok_or_else(bad)?;
+    let (os, arch) = key.split_once('-').ok_or_else(bad)?;
+    let variant = match os {
+        "web" => "browser",
+        "android" => "device",
+        _ => "desktop",
+    };
+    let mut entries = Vec::new();
+    for r in rows {
+        if r["platform"] != os || r["architecture"] != arch || r["variant"] != variant {
+            continue;
+        }
+        let triple = r["target"].as_str().ok_or_else(bad)?;
+        if triple != target && !(os == "web" && target_platform(triple) == Some(key)) {
+            return Err(bad());
+        }
+        let release: RuntimeRelease =
+            serde_json::from_value(r["release"].clone()).map_err(|_| bad())?;
+        if release.runtime.target != triple
+            || release.platform != key
+            || (os == "web" && r["abi_layout"] != "53484b4900040001")
+            || (os != "web" && !r["abi_layout"].is_null())
+            || r.as_object().ok_or_else(bad)?.len() != 6
+        {
+            return Err(bad());
+        }
+        if !release.preview_url() {
+            release.validate_official(release.repo.as_deref().ok_or_else(bad)?)?;
+        } else if !release
+            .asset_url()?
+            .path()
+            .ends_with(&format!("/assets/{}.zip", release.sha256))
+        {
+            return Err(bad());
+        }
+        entries.push(release);
+    }
+    let selected = CoreRepository {
+        schema: CORE_REPOSITORY_SCHEMA.into(),
+        entries,
+    };
+    selected.validate()?;
+    Ok(selected)
 }
 
 pub fn parse_core_repository(bytes: &[u8]) -> Result<CoreRepository, MetadataError> {
@@ -233,5 +328,49 @@ mod tests {
         assert!(
             parse_core_repository(br#"{"schema":"shinki.emu.cores.v2","entries":[]}"#).is_err()
         );
+    }
+
+    #[test]
+    fn v3_selects_before_decoding_and_rejects_selected_mismatches() {
+        use serde_json::json;
+        let row = |platform: &str, arch: &str, target: &str, variant: &str| {
+            json!({
+                "platform":platform,"architecture":arch,"target":target,"variant":variant,
+                "abi_layout":(platform=="web").then_some("53484b4900040001"),
+                "release":{"plugin_id":"example","version":"1.0.0","abi":"shinki.emu.native.c.v4",
+                    "platform":format!("{platform}-{arch}"),"license":"MIT","release_tag":"1.0.0",
+                    "repo":"https://github.com/Project-Shinkirou/example",
+                    "url":format!("https://github.com/Project-Shinkirou/example/releases/download/1.0.0/{platform}.zip"),
+                    "size":64,"sha256":"a".repeat(64),"runtime":{"display_name":"Example","target":target,
+                        "android_context":"optional","implementations":[{"plugin_id":"example","family_id":"example"}]}}
+            })
+        };
+        let windows = "x86_64-pc-windows-msvc";
+        let web = "wasm32-unknown-unknown";
+        let native = row("windows", "x86_64", windows, "desktop");
+        let browser = row("web", "wasm32", "wasm32-unknown-emscripten", "browser");
+        let doc = json!({"schema":"shinki.emu.core_repository.v3","entries":[native,browser]});
+        let parse = |v: &serde_json::Value, t: &str| parse_catalog_for(v.to_string().as_bytes(), t);
+        assert_eq!(
+            parse(&doc, web).unwrap().entries[0].runtime.target,
+            "wasm32-unknown-emscripten"
+        );
+        assert_eq!(
+            parse(&doc, windows).unwrap().entries[0].platform,
+            "windows-x86_64"
+        );
+        for path in [
+            "/abi_layout",
+            "/target",
+            "/release/abi",
+            "/release/url",
+            "/release/runtime/target",
+            "/release/sha256",
+        ] {
+            let mut invalid = doc.clone();
+            *invalid["entries"][1].pointer_mut(path).unwrap() = json!("bad");
+            assert!(parse(&invalid, web).is_err(), "{path}");
+            assert!(parse(&invalid, windows).is_ok(), "{path}");
+        }
     }
 }

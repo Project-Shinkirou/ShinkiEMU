@@ -57,7 +57,10 @@ const report = (e) => {
 }
 let retryGame
 const games = (await state('games')) ?? []
-const sources = (await state('sources')) ?? [
+// A legacy player on the same origin can still own the unversioned source list.
+const sourcesKey = local.endsWith('/v3/') ? 'sources-v4-layout1-v3' : 'sources-v4-layout1'
+const savedSources = await state(sourcesKey)
+const sources = savedSources ?? [
   {
     id: 'official',
     official: true,
@@ -65,8 +68,29 @@ const sources = (await state('sources')) ?? [
     url: official,
     enabled: true,
   },
-  { id: local, name: 'Web • Experimental', url: local, enabled: true },
+  ...(local === official ? [] : [{ id: local, name: 'Web • Experimental', url: local, enabled: true }]),
 ]
+if (!savedSources && local.endsWith('/v3/')) {
+  // Retain user subscriptions without importing cached packages, authority or legacy defaults.
+  const previous = await state('sources-v4-layout1')
+  if (Array.isArray(previous)) {
+    for (const row of previous) {
+      if (row?.official || row?.id !== row?.url || typeof row?.url !== 'string') continue
+      try {
+        const url = new URL(row.url)
+        if (url.origin === location.origin || url.origin === new URL(official).origin) {
+          if (/^\/shinkiemu\/(play|manager\/[a-f0-9]{40})\/v2\/$/.test(url.pathname) ||
+              url.pathname === '/data/shinkiemu/v2/') continue
+        }
+        const { insert } = JSON.parse(subscription('source', row.url, local, JSON.stringify(sources), '[]'))
+        insert.enabled = row.enabled === true && url.pathname.endsWith('/v3/')
+        sources.push(insert)
+      } catch {
+        // Invalid or duplicate sources remain available to the previous player.
+      }
+    }
+  }
+}
 async function updateGame(id, patch) {
   const updated = await editRows('games', (rows) => {
     const current = rows.find((row) => row.id === id)
@@ -210,7 +234,7 @@ async function refresh() {
         }
       }),
   )
-  await state('sources', sources)
+  await state(sourcesKey, sources)
   draw()
 }
 async function applyPreset(id) {

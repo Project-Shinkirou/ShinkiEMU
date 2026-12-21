@@ -68,10 +68,12 @@ def package_core(repo, descriptor, pkg, out, base):
     ).strip()
     if spec.get("abi_layout") != "53484b4900040001":
         raise ValueError("Producer does not declare the current CoreKit layout")
+    if spec.get("target", TARGET) not in (TARGET, "wasm32-unknown-emscripten"):
+        raise ValueError("Unsupported Web toolchain")
     stem = spec.get("crate", "core").replace("-", "_")
     runtime = dict(
         display_name=spec["display_name"],
-        target=TARGET,
+        target=spec.get("target", TARGET),
         android_context="optional",
         implementations=[
             dict(plugin_id=spec["plugin_id"], family_id=spec["family_id"])

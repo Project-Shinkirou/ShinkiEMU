@@ -14,14 +14,14 @@ use shinki_emu_metadata::{
     MetadataIndex, PresetDatabase, parse_compatibility_database, parse_core_catalog,
     parse_metadata_index, parse_preset_database,
 };
-use shinki_emu_metadata::{CoreRepository, parse_core_repository};
+use shinki_emu_metadata::{CoreRepository, parse_catalog_for};
 
 pub(crate) const METADATA_DIRECTORY: &str = "metadata";
 const STAGING_DIRECTORY: &str = "metadata.staging";
 const PREVIOUS_DIRECTORY: &str = "metadata.old";
-const RUNTIME_DIRECTORY: &str = "metadata-v2";
-const RUNTIME_STAGING: &str = "metadata-v2.staging";
-const RUNTIME_PREVIOUS: &str = "metadata-v2.old";
+const RUNTIME_DIRECTORY: &str = "metadata-v3";
+const RUNTIME_STAGING: &str = "metadata-v3.staging";
+const RUNTIME_PREVIOUS: &str = "metadata-v3.old";
 const COMPATIBILITY_FILE: &str = "compatibility.json";
 const COMPATIBILITY_V5_FILE: &str = "compatibility-v5.json";
 const PRESETS_FILE: &str = "presets.json";
@@ -91,10 +91,13 @@ impl MetadataCatalog {
             && !contents.contains_key(CORES_V3_FILE)
             && shinki_emu_metadata::parse_unique_json(required(CORES_FILE)?)
                 .ok()
-                .is_some_and(|value| value["schema"] == shinki_emu_metadata::CORE_REPOSITORY_SCHEMA)
-        {
+                .is_some_and(|value| {
+                    value["schema"] == shinki_emu_metadata::CORE_REPOSITORY_SCHEMA
+                        || value["schema"] == "shinki.emu.core_repository.v3"
+                }) {
             let repository =
-                parse_core_repository(required(CORES_FILE)?).map_err(|e| e.to_string())?;
+                parse_catalog_for(required(CORES_FILE)?, env!("SHINKI_EMU_BUILD_TARGET"))
+                    .map_err(|e| e.to_string())?;
             for entry in &repository.entries {
                 entry
                     .validate_official(entry.repo.as_deref().unwrap_or_default())
@@ -313,4 +316,3 @@ fn store_snapshot(
     catalog.root = target;
     Ok(catalog)
 }
-

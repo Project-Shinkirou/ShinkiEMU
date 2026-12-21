@@ -33,6 +33,14 @@ with sync_playwright() as pw:
     page.goto(sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8092/")
     page.wait_for_selector("#retry")
     assert page.locator("#retry").text_content() == "重试"
+    # Seed the old same-origin player before Manager starts on retry.
+    page.evaluate(
+        """async () => {
+        const {state} = await import('./storage.js')
+        const url = new URL('/shinkiemu/play/v2/', location.href).href
+        await state('sources', [{id:url, url, name:'Legacy', enabled:true}])
+    }"""
+    )
     with page.expect_navigation(wait_until="domcontentloaded"):
         page.click("#retry")
     page.wait_for_function("typeof window.shinki === 'function'")
@@ -100,7 +108,15 @@ with sync_playwright() as pw:
     page.wait_for_function(
         """async () => {
         const {state}=await import('./storage.js')
-        return (await state('sources'))?.some(row=>row.entries?.length)
+        const {local}=await import('./catalog.js')
+        return (await state('sources-v4-layout1'))?.some(row=>row.url===local && row.entries?.length)
+    }"""
+    )
+    assert page.evaluate(
+        """async () => {
+        const {state}=await import('./storage.js')
+        const legacy=await state('sources')
+        return legacy.length===1 && legacy[0].name==='Legacy' && !('status' in legacy[0])
     }"""
     )
     # Resize the same running Manager. CSS stretching alone must not pass.
@@ -128,24 +144,24 @@ with sync_playwright() as pw:
         page.mouse.click(1198, 113)
     for _ in range(120):
         if page.evaluate(
-            "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
+            "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
         ):
             break
         page.wait_for_timeout(1000)
     assert page.evaluate(
-        "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
     )
     page.route("**/v2/**", lambda route: route.abort())
     page.reload()
     page.wait_for_selector("#splash", state="detached")
     page.wait_for_function("document.querySelector('#status').textContent === ''")
     assert page.evaluate(
-        "async()=>!!(await (await import('./storage.js')).state('cores-v4'))?.length"
+        "async()=>!!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
     )
     page.evaluate("shinki('uninstall','ethornell-rs')")
     page.wait_for_timeout(500)
     assert page.evaluate(
-        "async()=>!(await (await import('./storage.js')).state('cores-v4'))?.length"
+        "async()=>!(await (await import('./storage.js')).state('cores-v4-layout1'))?.length"
     )
     # Exercise a real directory handle without touching any user game.
     page.evaluate(
