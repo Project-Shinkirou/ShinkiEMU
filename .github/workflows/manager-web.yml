@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Project-Shinkirou/Project-Shinkirou.github.io
-          ref: 51395a6525cadc16c75b7ea5d61a3399ecf1d6b5
+          ref: 97ec879f8ed2654165f3e26f8cb45cdd619652f2
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
