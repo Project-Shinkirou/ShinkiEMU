@@ -109,7 +109,7 @@ with sync_playwright() as pw:
         """async () => {
         const {state}=await import('./storage.js')
         const {local}=await import('./catalog.js')
-        return (await state('sources-v4-layout1'))?.some(row=>row.url===local && row.entries?.length)
+        return (await state('sources-v4-layout2'))?.some(row=>row.url===local && row.entries?.length)
     }"""
     )
     assert page.evaluate(

@@ -58,7 +58,7 @@ const report = (e) => {
 let retryGame
 const games = (await state('games')) ?? []
 // A legacy player on the same origin can still own the unversioned source list.
-const sourcesKey = local.endsWith('/v3/') ? 'sources-v4-layout1-v3' : 'sources-v4-layout1'
+const sourcesKey = local.endsWith('/v3/') ? 'sources-v4-layout2-v3' : 'sources-v4-layout2'
 const savedSources = await state(sourcesKey)
 const sources = savedSources ?? [
   {
@@ -70,9 +70,11 @@ const sources = savedSources ?? [
   },
   ...(local === official ? [] : [{ id: local, name: 'Web • Experimental', url: local, enabled: true }]),
 ]
-if (!savedSources && local.endsWith('/v3/')) {
+if (!savedSources) {
   // Retain user subscriptions without importing cached packages, authority or legacy defaults.
-  const previous = await state('sources-v4-layout1')
+  const previous = local.endsWith('/v3/')
+    ? (await state('sources-v4-layout1-v3')) ?? (await state('sources-v4-layout2')) ?? (await state('sources-v4-layout1'))
+    : await state('sources-v4-layout1')
   if (Array.isArray(previous)) {
     for (const row of previous) {
       if (row?.official || row?.id !== row?.url || typeof row?.url !== 'string') continue
@@ -83,7 +85,7 @@ if (!savedSources && local.endsWith('/v3/')) {
               url.pathname === '/data/shinkiemu/v2/') continue
         }
         const { insert } = JSON.parse(subscription('source', row.url, local, JSON.stringify(sources), '[]'))
-        insert.enabled = row.enabled === true && url.pathname.endsWith('/v3/')
+        insert.enabled = row.enabled === true && (!local.endsWith('/v3/') || url.pathname.endsWith('/v3/'))
         sources.push(insert)
       } catch {
         // Invalid or duplicate sources remain available to the previous player.
