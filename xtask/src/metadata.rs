@@ -201,7 +201,7 @@ fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
         let repo = producers
             .get(&row.plugin_id)
             .with_context(|| format!("no reviewed producer: {path}"))?;
-        row.validate_official(repo)
+        row.validate_archived_native(repo)
             .with_context(|| format!("invalid official release: {path}"))?;
         ensure!(
             path == format!(
@@ -212,7 +212,7 @@ fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
         );
         catalog.entries.push(row);
     }
-    catalog.validate()?;
+    catalog.validate_archived_native()?;
     Ok(catalog)
 }
 fn pretty(value: &impl Serialize) -> Result<Vec<u8>> {
@@ -348,6 +348,7 @@ fn collect_snapshot(
             && !reparse(&metadata_root),
         "metadata root must be a real directory"
     );
+    let mut native_reports_only = false;
     if schemas {
         let mut paths = Vec::new();
         walk(root, "schema", &mut paths)?;
@@ -357,8 +358,16 @@ fn collect_snapshot(
             "schema set differs; run cargo xtask metadata schema"
         );
         for (name, schema) in expected {
+            let actual = decode::<Value>(&root.join("schema").join(&name))?;
+            // Rebuilding an old pin must still check the entire native-only schema.
+            let historical = name == "compatibility.v5.schema.json"
+                && actual
+                    == serde_json::from_str::<Value>(include_str!(
+                        "metadata/compatibility-native-v5.schema.json"
+                    ))?;
+            native_reports_only |= historical;
             ensure!(
-                decode::<Value>(&root.join("schema").join(name))? == schema,
+                actual == schema || historical,
                 "stale schema; run cargo xtask metadata schema"
             );
         }
@@ -390,6 +399,10 @@ fn collect_snapshot(
     };
     for (path, e) in entries::<CompatibilityEntry>(root, "compatibility/entries")? {
         e.validate()?;
+        ensure!(
+            !native_reports_only || e.platform != "web",
+            "Web report requires updated v5 schema"
+        );
         if !check_plugin(&e.emulator)? {
             continue;
         }
@@ -683,7 +696,7 @@ mod tests {
         fs::create_dir_all(release.parent().unwrap()).unwrap();
         let repository = "https://github.com/Project-Shinkirou/demo";
         let row = json!({
-            "plugin_id":"demo.fvp", "version":"1.0.0", "abi":"shinki.emu.native.c.v4",
+            "plugin_id":"demo.fvp", "version":"1.0.0", "abi":"shinki.emu.native.c.v3",
             "platform":"windows-x86_64", "url":format!("{repository}/releases/download/1.0.0/demo.zip"),
             "size":1, "sha256":"a".repeat(64), "license":"MIT", "release_tag":"1.0.0", "repo":repository,
             "runtime":{"display_name":"Demo", "target":"x86_64-pc-windows-msvc", "android_context":"optional",
@@ -711,7 +724,13 @@ mod tests {
         );
         fs::write(&producer, pretty(&json!({"repo":repository})).unwrap()).unwrap();
         let runtime = collect_runtime(root_path, 0, true).unwrap();
-        let catalog = parse_core_repository(&runtime["cores.json"]).unwrap();
+        let catalog: CoreRepository = serde_json::from_slice(&runtime["cores.json"]).unwrap();
+        catalog.validate_archived_native().unwrap();
+        assert!(parse_core_repository(&runtime["cores.json"]).is_err());
+        assert!(parse_catalog_for(&runtime["cores.json"], "x86_64-pc-windows-msvc").is_err());
+        let mut incompatible = catalog.clone();
+        incompatible.entries[0].abi = "shinki.emu.native.c.v4".into();
+        assert!(incompatible.validate_archived_native().is_err());
         assert_eq!(catalog.entries[0].plugin_id, "demo.fvp");
         assert!(!runtime.contains_key("cores-v2.json"));
         // Runtime-only packages and implementations can receive compatibility

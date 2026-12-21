@@ -44,10 +44,14 @@ pub struct RuntimeRelease {
 
 impl RuntimeRelease {
     pub fn validate(&self) -> Result<(), MetadataError> {
+        self.validate_for("shinki.emu.native.c.v4")
+    }
+
+    fn validate_for(&self, abi: &str) -> Result<(), MetadataError> {
         self.runtime.validate()?;
         validate_core_version(&self.version, self.identity.as_ref())?;
         if !is_core_id(&self.plugin_id)
-            || self.abi != "shinki.emu.native.c.v4"
+            || self.abi != abi
             || target_platform(&self.runtime.target) != Some(&self.platform)
             || self.runtime.target.contains("-ios")
             || self.runtime.target.ends_with("-ohos")
@@ -93,6 +97,19 @@ impl RuntimeRelease {
 
     pub fn validate_official(&self, assigned_repo: &str) -> Result<(), MetadataError> {
         self.validate()?;
+        self.check_publisher(assigned_repo)
+    }
+
+    /// For the frozen native repository generator only. Installers use validate_official.
+    pub fn validate_archived_native(&self, repo: &str) -> Result<(), MetadataError> {
+        if self.platform == "web-wasm32" {
+            return Err(MetadataError::SchemaMismatch("archived_platform"));
+        }
+        self.validate_for("shinki.emu.native.c.v3")?;
+        self.check_publisher(repo)
+    }
+
+    fn check_publisher(&self, assigned_repo: &str) -> Result<(), MetadataError> {
         let invalid = || MetadataError::SchemaMismatch("runtime_release.repo");
         let repo = official_repo_name(assigned_repo).ok_or_else(invalid)?;
         if self.repo.as_deref() != Some(assigned_repo)
@@ -168,13 +185,27 @@ pub fn canonical_core_source(raw: &str) -> Result<Url, MetadataError> {
 
 impl CoreRepository {
     pub fn validate(&self) -> Result<(), MetadataError> {
+        self.validate_rows(RuntimeRelease::validate)
+    }
+
+    /// Retain historical metadata without widening client ABI eligibility.
+    pub fn validate_archived_native(&self) -> Result<(), MetadataError> {
+        self.validate_rows(|row| {
+            row.validate_archived_native(row.repo.as_deref().unwrap_or_default())
+        })
+    }
+
+    fn validate_rows(
+        &self,
+        validate: impl Fn(&RuntimeRelease) -> Result<(), MetadataError>,
+    ) -> Result<(), MetadataError> {
         if self.schema != CORE_REPOSITORY_SCHEMA || self.entries.len() > MAX_ENTRIES {
             return Err(MetadataError::SchemaMismatch("core_repository"));
         }
         let mut slots = BTreeSet::new();
         let mut sequences = std::collections::BTreeMap::new();
         for row in &self.entries {
-            row.validate()?;
+            validate(row)?;
             if !slots.insert((&row.plugin_id, &row.platform, &row.version)) {
                 return Err(MetadataError::Duplicate(row.plugin_id.clone()));
             }
