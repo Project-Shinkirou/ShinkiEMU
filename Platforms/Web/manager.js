@@ -57,7 +57,9 @@ const report = (e) => {
 }
 let retryGame
 const games = (await state('games')) ?? []
-const sources = (await state('sources')) ?? [
+// A legacy player on the same origin can still own the unversioned source list.
+const sourcesKey = 'sources-v4-layout1'
+const sources = (await state(sourcesKey)) ?? [
   {
     id: 'official',
     official: true,
@@ -210,7 +212,7 @@ async function refresh() {
         }
       }),
   )
-  await state('sources', sources)
+  await state(sourcesKey, sources)
   draw()
 }
 async function applyPreset(id) {

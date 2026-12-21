@@ -300,8 +300,12 @@ jobs:
           path: ShinkiEMU-Manager-*-macos-universal.dmg
           if-no-files-found: error
           compression-level: 0
+  web:
+    needs: select
+    uses: ./.github/workflows/manager-web.yml
+
   publish:
-    needs: [select, build, mobile, dmg]
+    needs: [select, build, mobile, dmg, web]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -325,6 +329,10 @@ jobs:
         with:
           name: manager-macos-dmg
           path: image
+      - uses: actions/download-artifact@v8
+        with:
+          name: manager-web
+          path: bundle
       - name: Verify all original binary receipts
         shell: bash
         run: |
