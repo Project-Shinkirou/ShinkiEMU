@@ -12,7 +12,7 @@ description: Formats, platform support, native behavior, and save paths of the S
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: siglus_rs` · Display name `siglus-rs` · Engine family `siglus` |
-| Source & version | Upstream [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs/tree/04deac3433ded8b9847eb930cbdcf8249e2e39b5) (`main` @ `04deac34`) · [Project-Shinkirou/siglus_rs](https://github.com/Project-Shinkirou/siglus_rs/tree/450a2c3d3146e6d4a50b79c37fcb67321ee81437) (`shinki` @ `450a2c3d`, `release_sequence = 9`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs/tree/04deac3433ded8b9847eb930cbdcf8249e2e39b5) (`main` @ `04deac34`) · [Project-Shinkirou/siglus_rs](https://github.com/Project-Shinkirou/siglus_rs/tree/b75f05edbe0d4b413477b59132526e4ecb56f214) (`shinki` @ `b75f05ed`, `release_sequence = 10`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MPL-2.0` (retains `LICENSE-MPL-2.0`, `shinki/THIRD_PARTY_NOTICES.md`, `shinki/MODIFICATIONS.md`, `kira` MIT/Apache-2.0 notices, and `OFL-NotoSansSC.txt`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 4`, `requires_context = true`) |

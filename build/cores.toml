@@ -48,7 +48,7 @@ ios_framework = true
 android_dynamic = { minimum_release = 4, requires_context = true }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 9
+release_sequence = 10
 upstream_identity = { repo = "https://github.com/xmoezzz/siglus_rs", ref_kind = "branch", ref_name = "main", commit = "04deac3433ded8b9847eb930cbdcf8249e2e39b5" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"

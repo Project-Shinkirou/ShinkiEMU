@@ -6,7 +6,7 @@ commit = "9c4bfc773009fbfb97942030dac1d9bbbfb182e5"
 
 [siglus_rs]
 repo = "https://github.com/Project-Shinkirou/siglus_rs"
-commit = "450a2c3d3146e6d4a50b79c37fcb67321ee81437"
+commit = "b75f05edbe0d4b413477b59132526e4ecb56f214"
 
 [art3m1s-core]
 repo = "https://github.com/Project-Shinkirou/art3m1s-core"
