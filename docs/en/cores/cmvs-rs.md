@@ -5,6 +5,8 @@ description: Upstream coverage, platform support, configuration, and host limits
 
 # cmvs-rs
 
+The fork tag `snapshot-7887d98425ad-shinki-5` uses an untagged upstream snapshot. v0.2.2 is the upstream baseline only. Settings and saves are separate from ShinkiEMU CMVS.
+
 `plugin_id: cmvs-rs` · Engine family: CMVS / CVNS (`cmvs`)
 
 This external core integrates [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs) through the adapter repository [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/shinki). It coexists with ShinkiEMU's first-party [`shinki.emu.cmvs`](shinki-emu-cmvs.md); selecting one does not replace or configure the other. Their VM, renderer, compatibility scope, and save policies are independent.
@@ -14,7 +16,7 @@ This external core integrates [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: cmvs-rs` · Display name `cmvs-rs` · Engine family `cmvs` |
-| Source & version | Upstream [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c) (`main` @ `7887d984`) · Adapter [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/88c62d6c45fc10c6a359f7f3a3c53d769a070162) (`shinki` @ `88c62d6c`, `release_sequence = 4`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c) (`main` @ `7887d984`) · Adapter [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/b6b8e76a154f2e4d1681eef6d98732e6d7f9b599) (`shinki` @ `b6b8e76a`, `release_sequence = 5`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MIT OR Apache-2.0` (retains `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.txt`, `MODIFICATIONS.md`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | Not currently supported (`cmvs-desktop` and `cmvs-audio` native backends lack Android Activity and audio lifecycle support) |

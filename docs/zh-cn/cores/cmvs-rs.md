@@ -5,6 +5,8 @@ description: 外部 CMVS/CVNS 核心的上游覆盖范围、平台支持、配�
 
 # cmvs-rs
 
+项目分支标签 `snapshot-7887d98425ad-shinki-5` 使用未打标签的上游快照。v0.2.2 仅为上游基线。配置与存档和自研 CMVS 分开管理。
+
 `plugin_id: cmvs-rs` · 引擎家族：CMVS / CVNS（`cmvs`）
 
 这个外部核心通过组织适配仓库 [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/shinki) 接入 [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs)。它与 ShinkiEMU 自研的 [`shinki.emu.cmvs`](shinki-emu-cmvs.md) 并存，选择其中一个不会替换或配置另一个。两者的 VM、渲染器、兼容范围和存档策略各自独立。
@@ -14,7 +16,7 @@ description: 外部 CMVS/CVNS 核心的上游覆盖范围、平台支持、配�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: cmvs-rs` · 显示名称 `cmvs-rs` · 引擎家族 `cmvs` |
-| 源码与版本 | 上游 [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c)（`main` @ `7887d984`） · 适配仓库 [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/88c62d6c45fc10c6a359f7f3a3c53d769a070162)（`shinki` @ `88c62d6c`，`release_sequence = 4`）；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c)（`main` @ `7887d984`） · 适配仓库 [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/b6b8e76a154f2e4d1681eef6d98732e6d7f9b599)（`shinki` @ `b6b8e76a`，`release_sequence = 5`）；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MIT OR Apache-2.0`（保留 `LICENSE-MIT`、`LICENSE-APACHE`、`THIRD_PARTY_NOTICES.txt`、`MODIFICATIONS.md`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 暂不支持（`cmvs-desktop` 与 `cmvs-audio` 原生后端缺少 Android Activity 与音频生命周期支持） |

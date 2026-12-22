@@ -5,6 +5,8 @@ description: 外部 CMVS/CVNS コアの上流対応範囲、対応プラット�
 
 # cmvs-rs
 
+フォークのタグ `snapshot-7887d98425ad-shinki-5` はタグのない上流スナップショットを使用します。v0.2.2 は上流の基準版です。設定とセーブデータは ShinkiEMU の CMVS と別に管理されます。
+
 `plugin_id: cmvs-rs` · エンジンファミリー: CMVS / CVNS（`cmvs`）
 
 組織の適応リポジトリ [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/shinki) を通じて [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs) を組み込んだ外部コアです。ShinkiEMU 自社開発の [`shinki.emu.cmvs`](shinki-emu-cmvs.md) と共存します。一方を選択しても、もう一方の実装や設定は置き換わりません。VM、レンダラー、互換範囲、セーブ方針はそれぞれ独立しています。
@@ -14,7 +16,7 @@ description: 外部 CMVS/CVNS コアの上流対応範囲、対応プラット�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: cmvs-rs` · 表示名 `cmvs-rs` · エンジンファミリー `cmvs` |
-| ソース・バージョン | 上流 [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c)（`main` @ `7887d984`） · 適応リポジトリ [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/88c62d6c45fc10c6a359f7f3a3c53d769a070162)（`shinki` @ `88c62d6c`、`release_sequence = 4`）。固定コミットは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c)（`main` @ `7887d984`） · 適応リポジトリ [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/b6b8e76a154f2e4d1681eef6d98732e6d7f9b599)（`shinki` @ `b6b8e76a`、`release_sequence = 5`）。固定コミットは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MIT OR Apache-2.0`（`LICENSE-MIT`、`LICENSE-APACHE`、`THIRD_PARTY_NOTICES.txt`、`MODIFICATIONS.md` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 未対応（`cmvs-desktop` と `cmvs-audio` のネイティブバックエンドに Android Activity およびオーディオのライフサイクル対応がない） |

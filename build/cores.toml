@@ -19,9 +19,9 @@ supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarc
 ios_framework = true
 android_dynamic = { minimum_release = 4, requires_context = true }
 [cores.attribution]
-adapter_branch = "fix/sakura-font"
-release_sequence = 4
-upstream_identity = { repo = "https://github.com/xmoezzz/rfvp", ref_kind = "tag", ref_name = "0.7.0", commit = "99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1" }
+adapter_branch = "shinki"
+release_sequence = 6
+upstream_identity = { repo = "https://github.com/xmoezzz/rfvp", ref_kind = "branch", ref_name = "main", commit = "1f0c2795f26e3a7d705980f7de2a8891a513281c" }
 [[cores.blocked]]
 target = "aarch64-unknown-linux-ohos"
 reason = "GStreamer is not the only OHOS blocker: RFVP's kira audio runs on cpal, which selects ALSA (alsa-sys) on aarch64-unknown-linux-ohos and has no OHAudio backend, and its mp4 movie path uses video-sys, which selects GStreamer on target_os = \"linux\"."
@@ -47,9 +47,9 @@ supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarc
 ios_framework = true
 android_dynamic = { minimum_release = 4, requires_context = true }
 [cores.attribution]
-adapter_branch = "shinki-cjk-glyph-fallback"
-release_sequence = 4
-upstream_identity = { repo = "https://github.com/xmoezzz/siglus_rs", ref_kind = "tag", ref_name = "1.0.0", commit = "5f358ef1360b0439e92aed2b749e8f25d8721954" }
+adapter_branch = "shinki"
+release_sequence = 8
+upstream_identity = { repo = "https://github.com/xmoezzz/siglus_rs", ref_kind = "branch", ref_name = "main", commit = "04deac3433ded8b9847eb930cbdcf8249e2e39b5" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "Bundled as a signed iOS Manager framework; standalone core packages are not supported."
@@ -74,9 +74,9 @@ adapter_licenses = ["LICENSE", "crates/shinki-emu-art3m1s-core/THIRD_PARTY_NOTIC
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-linux-android", "x86_64-linux-android", "x86_64-apple-darwin", "aarch64-apple-darwin"]
 android_dynamic = { minimum_release = 2, requires_context = true }
 [cores.attribution]
-adapter_branch = "shinki-android-isolation"
-release_sequence = 9
-upstream_identity = { repo = "https://github.com/Alphaly2K/art3m1s-core", ref_kind = "tag", ref_name = "v0.4.0-fix.1", commit = "13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a" }
+adapter_branch = "shinki"
+release_sequence = 15
+upstream_identity = { repo = "https://github.com/Alphaly2K/art3m1s-core", ref_kind = "branch", ref_name = "master", commit = "eead53799b3add392d8acd7a6f15a26e59147330" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "pending: shared FFmpeg static closure + native build not yet verified"
@@ -128,7 +128,7 @@ supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarc
 ios_framework = true
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 3
+release_sequence = 4
 upstream_identity = { repo = "https://github.com/xmoezzz/sena-rs", ref_kind = "branch", ref_name = "main", commit = "5ea58b0a02bd591b0267c8b48b6969147c76ccd3" }
 [[cores.blocked]]
 target = "aarch64-linux-android"
@@ -160,9 +160,9 @@ adapter_licenses = ["LICENSE", "shinki/README.md", "cpp/plugins/layerExImage/LIC
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
 android_dynamic = { minimum_release = 3, requires_context = true }
 [cores.attribution]
-adapter_branch = "shinki-common63"
-release_sequence = 4
-upstream_identity = { repo = "https://github.com/fenghengzhi/kirikiroid2-web", ref_kind = "branch", ref_name = "web", commit = "2028cbccaa91498bd36f270d349ae711d0e8fed3" }
+adapter_branch = "shinki"
+release_sequence = 9
+upstream_identity = { repo = "https://github.com/fenghengzhi/kirikiroid2-web", ref_kind = "branch", ref_name = "web", commit = "443ccb37b181cebe2cdc4472f0aa8c58b88ed51e" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "Integrated iOS KiriKiri Manager gates are owned by a separate candidate and have not been accepted for this desktop release."
@@ -188,7 +188,7 @@ ios_framework = true
 android_dynamic = { minimum_release = 2, requires_context = true }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 9
+release_sequence = 10
 upstream_identity = { repo = "https://github.com/xmoezzz/ethornell-rs", ref_kind = "branch", ref_name = "main", commit = "b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
@@ -296,8 +296,8 @@ reason = "ReMinori's adapter build script does not support Android."
 target = "x86_64-linux-android"
 reason = "ReMinori's adapter build script does not support Android."
 [cores.attribution]
-adapter_branch = "shinki-save-policy"
-release_sequence = 1
+adapter_branch = "shinki"
+release_sequence = 3
 upstream_identity = { repo = "https://github.com/luoyily/ReMinori", ref_kind = "branch", ref_name = "main", commit = "79b00990324404bfbd496e7fa76c690cf040f744" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
@@ -324,8 +324,8 @@ supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_
 android_dynamic = { minimum_release = 4, requires_context = false }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 11
-upstream_identity = { repo = "https://github.com/CommitteeOfZero/impacto", ref_kind = "branch", ref_name = "master", commit = "a4288b61cea6ecdd2ecd83d5124c9a25659167fc" }
+release_sequence = 14
+upstream_identity = { repo = "https://github.com/CommitteeOfZero/impacto", ref_kind = "branch", ref_name = "master", commit = "4e2f8b4d948c1fd86a59d4bca591601a2a1f3cac" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "Impacto's static CMake adapter has no verified iOS native dependency and package path."
@@ -351,8 +351,8 @@ licenses = ["docs/licenses/renpy/README.md"]
 adapter_licenses = ["shinki/LICENSE", "licenses/renpy/python", "licenses/renpy/python-sources.json", "licenses/renpy/native-sources.json"]
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
 [cores.attribution]
-adapter_branch = "shinki-android-ports"
-release_sequence = 3
+adapter_branch = "shinki"
+release_sequence = 8
 upstream_identity = { repo = "https://github.com/renpy/renpy", ref_kind = "tag", ref_name = "8.5.3.26051504", commit = "39895c1e017f0b36ffea2447d97eccd69d76ee1c" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
@@ -378,7 +378,7 @@ adapter_licenses = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.txt", 
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"]
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 4
+release_sequence = 5
 upstream_identity = { repo = "https://github.com/Shizuku-in/cmvs-rs", ref_kind = "branch", ref_name = "main", commit = "7887d98425ad15e22f993111d293fbc7a41ab54c" }
 [[cores.blocked]]
 target = "aarch64-linux-android"
@@ -413,8 +413,8 @@ ios_resource_subdir = "cores/krkr2"
 android_dynamic = { minimum_release = 2, requires_context = true }
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 3
-upstream_identity = { repo = "https://github.com/2468785842/krkr2", ref_kind = "branch", ref_name = "main", commit = "dca7264572a63e753c1b07ca7053513d1751ce70" }
+release_sequence = 6
+upstream_identity = { repo = "https://github.com/2468785842/krkr2", ref_kind = "branch", ref_name = "main", commit = "55cd95ed552b53fe9e6748fbe1f32478c3770d76" }
 [[cores.blocked]]
 target = "x86_64-pc-windows-msvc"
 reason = "KrKr2 is built only as an Android core ZIP or a signed iOS Framework."
@@ -451,8 +451,8 @@ adapter_licenses = ["LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "MODIFICAT
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
 [cores.attribution]
 adapter_branch = "main"
-release_sequence = 1
-upstream_identity = { repo = "https://github.com/dorakyuraduang/whitealbum2-Android", ref_kind = "branch", ref_name = "main", commit = "e5b9dcd22123fdb51a5c3db24d76f81afbb3ce68" }
+release_sequence = 5
+upstream_identity = { repo = "https://github.com/dorakyuraduang/whitealbum2-Android", ref_kind = "branch", ref_name = "main", commit = "bf4c1b400962baff13213395f23c668dff7fa60c" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "No signed iOS Manager Framework."
@@ -512,9 +512,9 @@ logical_cores = [
     { id = "crysirror-naughty-dog", family_id = "naughty-dog", family_name = "Naughty Dog (Uncharted 2)" },
 ]
 [cores.attribution]
-adapter_branch = "codex/shinkiemu-all-engines"
-release_sequence = 2
-upstream_identity = { repo = "https://github.com/xmoezzz/CrySirror", ref_kind = "branch", ref_name = "main", commit = "f15fe4f1d84a921350b6ede15b718c940c54f922" }
+adapter_branch = "Shinki"
+release_sequence = 12
+upstream_identity = { repo = "https://github.com/xmoezzz/CrySirror", ref_kind = "branch", ref_name = "main", commit = "f838310b3951eebe49a072a7fe4813c2a8dcacec" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
 reason = "No signed iOS Framework."
