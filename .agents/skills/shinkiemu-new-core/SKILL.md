@@ -25,6 +25,12 @@ Establish the per-instruction and per-branch baseline with the [coverage tables]
 
 Review [core and SDK responsibilities](../../../docs/en/core-development.md#share-mechanisms-keep-policy-in-the-core) before choosing abstractions. Record the existing SDK or RoukakuEngine facility, the behavior the core must preserve and any evidence for sharing a primitive across VMs. Check script semantics independently of archive type.
 
+### Naming a new engine
+
+- For a general-purpose engine, use its established community name or codename. Check upstream sources. VNDB engine records can corroborate usage. A game title, developer credit or archive extension alone cannot identify an engine.
+- For a proprietary runtime without an established name, prefer a lowercase `vendor-bytecode` repository slug. Combine a verified, stable vendor name with a distinctive script format, header magic or instruction signature. Name separate VMs from one vendor only when their semantics demonstrably differ. An archive type or generic magic alone cannot establish a generation.
+- Mark uncertain names as `provisional`. Keep the display name separate from the repository slug and preserve existing core and format IDs.
+
 ## Implementation and verification
 
 - Start from the [example core](../../../Source/Examples/shinki-emu-tilefix) and the [ABI contract](../../../docs/en/core-abi.md). Keep discovery read-only, `query` free of I/O, and the native clock and workers owned by the core. Check cancellation, frame leases and shutdown when changing the session.
