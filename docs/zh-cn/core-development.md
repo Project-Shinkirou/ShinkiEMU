@@ -14,6 +14,16 @@ ShinkiEMU 的所有引擎核心均在各自独立仓库中开发、测试与打�
 
 完整的 ABI 语义与内存所有权约定请配合阅读 [核心 ABI 与 SDK](core-abi.md)。
 
+## 共享机制，策略留在核心
+
+新增辅助函数前，先查项目锁定的 [CoreKit SDK](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/Source/SDK/shinki-emu-sdk) 和 [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine/tree/main/Engine/Source/Runtime)。链接指向上游源码，实际能力以构建所用版本为准。
+
+- **宿主与 SDK**。通过协商后的宿主服务访问设备和窗口、接收输入、输出 PCM 和提交帧。时间换算、输入归一化、字体排版与栅格化、图形、纹理、资源访问和媒体处理优先复用 SDK 与 RoukakuEngine。高频循环留在核心内，跨 ABI 批量提交 PCM 缓冲区、帧或命令列表。这些需求无需新增 ABI。
+- **引擎行为**。时钟负责计时。语音播放时按下确认键，究竟是显示整句、跳过延迟还是推进脚本，由核心决定。逐字显示、选择、剧情推进、等待和调度规则由各引擎保留。RoukakuVN 保持独立，只共享不参与这些决策的基础设施。
+- **引擎家族**。根据脚本结构和行为识别 VM。单凭 LNK 或 AFS 容器无法判定引擎世代。KID 可以在一个核心内保留 SC3 和 BIP 两套 VM。共享内部原语前，先核对操作数位宽、溢出、写回和可观察时序。程序计数器、调用栈、寄存器、随机序列和存档语义分别由各 VM 管理。例如，比较运算可以复用，跳转目标和标志位写入仍可各不相同。
+
+只有独立引擎确实需要同一套稳定契约时，才提议新增可选的 SDK 功能。记录实际调用方、失败与取消行为、各平台支持情况和 WebAssembly 回退路径。通过默认关闭的 Cargo feature 提供该能力，避免增加默认依赖。为原生平台和 WebAssembly 提供可移植路径，并保留非 Rust 核心使用的宿主契约。
+
 ---
 
 ## 路径 A：使用 ShinkiEMU CoreKit 从零开发独立新核心

@@ -14,6 +14,16 @@ Before starting, identify which path fits your project:
 
 Pair this guide with [Core ABI and SDK](core-abi.md) for the full ABI contract and memory-ownership semantics.
 
+## Share mechanisms, keep policy in the core
+
+Before adding a helper, check the pinned [CoreKit SDK](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/tree/main/Source/SDK/shinki-emu-sdk) and [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine/tree/main/Engine/Source/Runtime) revisions. The links show upstream sources. Verify capabilities against the versions in your build.
+
+- **Host and SDK.** Use negotiated host services for device and window access, input, PCM output and frame submission. Reuse SDK and RoukakuEngine facilities for time conversion, input normalization, font layout and rasterization, graphics, textures, resource access and media. Keep hot loops inside the core and batch PCM buffers, frames or command lists across the ABI. These needs require no new ABI.
+- **Engine behavior.** A clock measures elapsed time. The core decides whether a press during voice playback completes a line, skips a delay or advances the script. Keep text reveal, choices, story progression, waits and scheduling in each engine. RoukakuVN stays independent. Share only facilities that make no such decisions.
+- **Engine families.** Identify a VM from script structure and behavior. A container such as LNK or AFS alone cannot establish a generation. KID can keep SC3 and BIP as separate VMs behind one core. Share internal operations only after checking operand widths, overflow, writeback and observable timing. Each VM owns its program counter, call stack, registers, random sequence and save semantics. For example, a comparison can be shared even when branch targets and flag writes differ.
+
+Propose an optional SDK helper only when independent engines need the same stable contract. Document the callers, failure and cancellation behavior, platform support and WebAssembly fallback. Gate it behind an opt-in Cargo feature with no new default dependencies. Provide a portable path for native and WebAssembly targets. Preserve the existing host contract for non-Rust cores.
+
 ---
 
 ## Path A: Building a Standalone Core from Scratch with ShinkiEMU CoreKit

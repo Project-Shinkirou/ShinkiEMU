@@ -21,6 +21,7 @@ Keep the [current checkpoint](../shinkiemu-new-core/references/coverage-audit.md
 
 1. Follow the [shared audit](../shinkiemu-new-core/references/coverage-audit.md). On a first port analyze samples independently before grouping. Confirm selection across different engines or incompatible VMs. Trace all relevant paths for new capabilities and affected paths and callers for fixes.
 2. Apply the [adapter audit](references/adapter-audit.md) to distinguish original behavior, upstream support and adapter gaps. Record the [instruction and branch baseline](../shinkiemu-new-core/references/coverage-tables.md) in the producer repository. Report findings and order the work before coding.
+3. Review [core and SDK responsibilities](../../../docs/en/core-development.md#share-mechanisms-keep-policy-in-the-core). Map upstream host calls to existing SDK or RoukakuEngine facilities. Keep the upstream VM in control of input consumption, waits, choices and saves. Flag any adapter that changes their order or timing.
 
 ## Port and verify
 

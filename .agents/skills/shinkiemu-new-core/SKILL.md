@@ -23,6 +23,8 @@ Follow the [shared audit](references/coverage-audit.md). On a first port analyze
 
 Establish the per-instruction and per-branch baseline with the [coverage tables](references/coverage-tables.md) in the core repository. Report gaps and the implementation order before coding. Proceed in batches without waiting for routine approvals.
 
+Review [core and SDK responsibilities](../../../docs/en/core-development.md#share-mechanisms-keep-policy-in-the-core) before choosing abstractions. Record the existing SDK or RoukakuEngine facility, the behavior the core must preserve and any evidence for sharing a primitive across VMs. Check script semantics independently of archive type.
+
 ## Implementation and verification
 
 - Start from the [example core](../../../Source/Examples/shinki-emu-tilefix) and the [ABI contract](../../../docs/en/core-abi.md). Keep discovery read-only, `query` free of I/O, and the native clock and workers owned by the core. Check cancellation, frame leases and shutdown when changing the session.
