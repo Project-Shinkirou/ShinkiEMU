@@ -12,7 +12,7 @@ description: Ethornell / BGI 核心的格式、平台支持、原生行为与限
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: ethornell-rs` · 显示名称 `ethornell-rs` · 引擎家族 `ethornell` |
-| 源码与版本 | 上游 [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa)（`main` @ `b1d5f3a0`） · 适配仓库 [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/e64c2b168f9bf06095dda915b3e9dc8b48b8f966)（`shinki` @ `e64c2b16`，`release_sequence = 9`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa) (`main` @ `b1d5f3a0`) · [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/aeba34d9378644413c311a4f2a39786dd58b1d5a) (`shinki` @ `aeba34d9`, `release_sequence = 11`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MPL-2.0`（保留 `LICENSE-MPL-2.0`、`MODIFICATIONS.md`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 2`，`requires_context = true`） |

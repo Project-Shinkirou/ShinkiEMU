@@ -12,7 +12,7 @@ description: impacto（MAGES. 引擎）核心的格式、平台支持、profile 
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: impacto` · 显示名称 `impacto` · 引擎家族 `mages` |
-| 源码与版本 | 上游 [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/a4288b61cea6ecdd2ecd83d5124c9a25659167fc)（`master` @ `a4288b61`） · 适配仓库 [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/68f88b404cb0c9fc8cf842ee57dbffa895ccef01)（`shinki` @ `68f88b40`，`release_sequence = 11`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/4e2f8b4d948c1fd86a59d4bca591601a2a1f3cac) (`master` @ `4e2f8b4d`) · [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/ba73423fede46693533b715f4d07280776a67a69) (`shinki` @ `ba73423f`, `release_sequence = 15`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `GPL-2.0-only`（保留 `LICENSE`、`THIRDPARTY.md`、`licenses/Tyranor-Next-MAGES-GPL-2.0.txt`、`licenses/Tyranor-Next-MAGES-ATTRIBUTION.md`、`licenses/NotoSansCJK-OFL.txt` 与 `vendor/libbink2/LICENSE`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 4`，`requires_context = false`） |

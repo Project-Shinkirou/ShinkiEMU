@@ -12,7 +12,7 @@ description: Sena（SoftPAL 引擎）核心的格式、平台支持、原生行�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: sena-rs` · 显示名称 `Sena` · 引擎家族 `softpal` |
-| 源码与版本 | 上游 [xmoezzz/sena-rs](https://github.com/xmoezzz/sena-rs/tree/5ea58b0a02bd591b0267c8b48b6969147c76ccd3)（`main` @ `5ea58b0a`） · 适配仓库 [Project-Shinkirou/sena-rs](https://github.com/Project-Shinkirou/sena-rs/tree/c49a8b202c753499d2f246781d6db92142a540f7)（`shinki` @ `c49a8b20`，`release_sequence = 3`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [xmoezzz/sena-rs](https://github.com/xmoezzz/sena-rs/tree/5ea58b0a02bd591b0267c8b48b6969147c76ccd3) (`main` @ `5ea58b0a`) · [Project-Shinkirou/sena-rs](https://github.com/Project-Shinkirou/sena-rs/tree/97302d80689e60102f16628f3ef98a7f0b78fc97) (`shinki` @ `97302d80`, `release_sequence = 5`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MPL-2.0`（保留 `LICENSE-MPL-2.0` 与随附字体声明 [`MS-PGothic.txt`](../../licenses/sena-rs/MS-PGothic.txt)） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 暂不支持（`sena-rs` 适配器构建脚本尚未支持 Android 目标） |

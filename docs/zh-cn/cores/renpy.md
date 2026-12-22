@@ -12,7 +12,7 @@ description: Ren’Py 核心的格式、平台支持、存储规则、原生行�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: renpy` · 显示名称 `Ren’Py` · 引擎家族 `renpy` |
-| 源码与版本 | 上游 [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c)（tag `8.5.3.26051504` @ `39895c1e`） · 适配仓库 [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/c5147f1f5f39285d9706c89b586acac672628ceb)（`shinki-android-ports` @ `c5147f1f`，`release_sequence = 3`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c) (`8.5.3.26051504` @ `39895c1e`) · [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/2d25ab6583741e0bace5f9808806d0eed2b57285) (`shinki` @ `2d25ab65`, `release_sequence = 9`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MIT AND LGPL-2.1-or-later`（详见 [`docs/licenses/renpy/README.md`](../../licenses/renpy/README.md) 及核心包随附的 `shinki/LICENSE` 与源码清单） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 3`，`requires_context = false`） |

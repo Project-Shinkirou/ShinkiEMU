@@ -12,7 +12,7 @@ description: RFVP（FVP 引擎）核心的格式、平台支持、原生行为�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: rfvp` · 显示名称 `RFVP` · 引擎家族 `fvp` |
-| 源码与版本 | 上游 [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp/tree/99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1)（tag `0.7.0` @ `99435f22`） · 适配仓库 [Project-Shinkirou/rfvp](https://github.com/Project-Shinkirou/rfvp/tree/bac0b9f63718e4830ca22ba128d49df4108ce439)（`fix/sakura-font` @ `bac0b9f6`，`release_sequence = 4`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c) (`main` @ `1f0c2795`) · [Project-Shinkirou/rfvp](https://github.com/Project-Shinkirou/rfvp/tree/9c4bfc773009fbfb97942030dac1d9bbbfb182e5) (`shinki` @ `9c4bfc77`, `release_sequence = 7`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MPL-2.0`（保留 `LICENSE`、`crates/shinki-emu-rfvp/THIRD_PARTY_NOTICES.md`、`crates/shinki-emu-rfvp/MODIFICATIONS.md`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 4`，`requires_context = true`） |

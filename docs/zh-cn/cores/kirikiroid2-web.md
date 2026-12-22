@@ -12,7 +12,7 @@ description: KiriKiri / Kirikiroid2-web 核心的格式、平台支持、原生�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: kirikiroid2-web` · 显示名称 `KiriKiri2` · 引擎家族 `krkr` |
-| 源码与版本 | 上游 [fenghengzhi/kirikiroid2-web](https://github.com/fenghengzhi/kirikiroid2-web/tree/2028cbccaa91498bd36f270d349ae711d0e8fed3)（`web` @ `2028cbcc`） · 适配仓库 [Project-Shinkirou/kirikiroid2-web](https://github.com/Project-Shinkirou/kirikiroid2-web/tree/6856ab4527478dc0aa7720d50a359a234e3b9e4c)（`shinki-common63` @ `6856ab45`，Android 宿主提交 `host_commit = f5f70f19`，`release_sequence = 4`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [fenghengzhi/kirikiroid2-web](https://github.com/fenghengzhi/kirikiroid2-web/tree/443ccb37b181cebe2cdc4472f0aa8c58b88ed51e) (`web` @ `443ccb37`) · [Project-Shinkirou/kirikiroid2-web](https://github.com/Project-Shinkirou/kirikiroid2-web/tree/86069aaaec8105b0a5ff9ba697e6c7a361397fa4) (`shinki` @ `86069aaa`, `release_sequence = 10`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `(MIT OR Apache-2.0) AND LicenseRef-KiriKiri2`（保留 `LICENSE`、`shinki/README.md` 及随附的 `layerExImage`、`DroidSansFallback`、`libbpg`、`minizip`、`UnRAR`、`FMOD` 等声明） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 3`，`requires_context = true`；配套 Java/JNI 宿主随 Manager APK 打包并由 `host_commit` 校验） |

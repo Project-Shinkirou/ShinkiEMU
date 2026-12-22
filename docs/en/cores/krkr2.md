@@ -12,7 +12,7 @@ description: Independent native KrKr2 core for mobile Manager, including platfor
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: krkr2` · Display name `KrKr2` · Engine family `krkr` |
-| Source & version | Upstream [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/dca7264572a63e753c1b07ca7053513d1751ce70) (`main` @ `dca72645`) · Adapter [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/08538d08749fbfee97b1246d22d97ec3f49507be) (`shinki` @ `08538d08`, Android host commit `host_commit = ac4c4bbc`, `release_sequence = 3`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/55cd95ed552b53fe9e6748fbe1f32478c3770d76) (`main` @ `55cd95ed`) · [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/708768390f4505740bc876679869fb84b8b5490f) (`shinki` @ `70876839`, `release_sequence = 6`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `LicenseRef-KiriKiri2` (original license and scope of changes in the adapter repository's `LICENSE` and `MODIFICATIONS.md`) |
 | Desktop | Not currently supported (mobile-only build; use [`kirikiroid2-web`](kirikiroid2-web.md) for KiriKiri on desktop) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core ZIP; `android_dynamic`: `minimum_release = 2`, `requires_context = true`; companion Java/JNI host bundled in the Manager APK and verified by `host_commit`) |

@@ -12,7 +12,7 @@ description: ReMinori コアのフォーマット、対応プラットフォー�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: ReMinori` · 表示名 `ReMinori` · エンジンファミリー `musica` |
-| ソース・バージョン | 上流 [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744)（`main` @ `79b00990`） · 適応リポジトリ [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/7d025f4aa2338f3d89064f193036e54c305f712c)（`shinki-save-policy` @ `7d025f4a`、`release_sequence = 1`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744) (`main` @ `79b00990`) · [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/c13bd91b2c7c63dcd791cc71613fee649889fc06) (`shinki` @ `c13bd91b`, `release_sequence = 4`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `AGPL-3.0-only`（`LICENSE`、`MODIFICATIONS.md` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 未対応（ReMinori アダプターのビルドスクリプトが Android 未対応） |

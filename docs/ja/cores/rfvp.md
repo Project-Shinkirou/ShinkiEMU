@@ -12,7 +12,7 @@ description: RFVP（FVP エンジン）コアのフォーマット、対応プ�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: rfvp` · 表示名 `RFVP` · エンジンファミリー `fvp` |
-| ソース・バージョン | 上流 [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp/tree/99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1)（tag `0.7.0` @ `99435f22`） · 適応リポジトリ [Project-Shinkirou/rfvp](https://github.com/Project-Shinkirou/rfvp/tree/bac0b9f63718e4830ca22ba128d49df4108ce439)（`fix/sakura-font` @ `bac0b9f6`、`release_sequence = 4`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [xmoezzz/rfvp](https://github.com/xmoezzz/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c) (`main` @ `1f0c2795`) · [Project-Shinkirou/rfvp](https://github.com/Project-Shinkirou/rfvp/tree/9c4bfc773009fbfb97942030dac1d9bbbfb182e5) (`shinki` @ `9c4bfc77`, `release_sequence = 7`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MPL-2.0`（`LICENSE`、`crates/shinki-emu-rfvp/THIRD_PARTY_NOTICES.md`、`crates/shinki-emu-rfvp/MODIFICATIONS.md` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 4`、`requires_context = true`） |

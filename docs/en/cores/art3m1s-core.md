@@ -12,7 +12,7 @@ description: Formats, platform support, native behavior, and limits of Artemis /
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: art3m1s-core` · Display name `Art3m1s` · Engine family `artemis` |
-| Source & version | Upstream [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a) (tag `v0.4.0-fix.1` @ `13bbc8bf`) · Adapter [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/4fc7ce652cef11fabec965a2aea54252760ca6ef) (`shinki-android-isolation` @ `4fc7ce65`, `release_sequence = 9`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/eead53799b3add392d8acd7a6f15a26e59147330) (`master` @ `eead5379`) · [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/662ba51a248079b46b9175d4debf8cacd1781c30) (`shinki` @ `662ba51a`, `release_sequence = 17`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) · The fork uses an untagged upstream snapshot. `snapshot-eead53799b3a-shinki-17` |
 | License | `MPL-2.0` (retains `LICENSE`, `crates/shinki-emu-art3m1s-core/THIRD_PARTY_NOTICES.md`, `crates/shinki-emu-art3m1s-core/MODIFICATIONS.md`, `crates/pf8/LICENSE`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 2`, `requires_context = true`) |

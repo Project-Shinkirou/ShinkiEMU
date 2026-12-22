@@ -14,7 +14,7 @@ description: 实验性 Leaf 原生核心（whitealbum2-Android）的格式识别
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: whitealbum2-Android` · 显示名称 `Leaf native (experimental)` · 引擎家族 `leaf` |
-| 源码与版本 | 上游 [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/e5b9dcd22123fdb51a5c3db24d76f81afbb3ce68)（`main` @ `e5b9dcd2`） · 适配仓库 [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/c1d0e7d6f30debd62c34d585296de871b7fb918b)（`main` @ `c1d0e7d6`，`release_sequence = 1`）；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/bf4c1b400962baff13213395f23c668dff7fa60c) (`main` @ `bf4c1b40`) · [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/093725ab2e317f9b118d914f4e54cabfa1bd3c53) (`main` @ `093725ab`, `release_sequence = 6`)；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MIT`（随核心附带上游与第三方组件许可声明） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 构建目标包含 `aarch64` 与 `x86_64`；[`build/cores.toml`](../../../build/cores.toml) 尚未配置 `android_dynamic` 准入策略，暂未开放 Android Manager 动态核心准入 |
@@ -29,7 +29,7 @@ Manager 识别 Leaf 作品时，仅检查候选目录直属的 `KCAP` 或 `LAC`�
 
 ## 实验性状态与限制
 
-当前核心处于实验阶段（界面显示为 `Leaf native (experimental)`，`release_sequence = 1`）。目录识别命中只表明存在符合 Leaf 结构的剧本归档，不代表具体发行版、路线、影片或存档互通已完成验收。使用前请保留原版游戏文件与既有存档的独立备份。
+当前核心处于实验阶段（界面显示为 `Leaf native (experimental)`，`release_sequence = 6`）。目录识别命中只表明存在符合 Leaf 结构的剧本归档，不代表具体发行版、路线、影片或存档互通已完成验收。使用前请保留原版游戏文件与既有存档的独立备份。
 
 ## 上游归属与许可
 

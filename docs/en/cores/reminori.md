@@ -12,7 +12,7 @@ description: Formats, platform support, native behavior, and save interoperabili
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: ReMinori` · Display name `ReMinori` · Engine family `musica` |
-| Source & version | Upstream [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744) (`main` @ `79b00990`) · Adapter [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/7d025f4aa2338f3d89064f193036e54c305f712c) (`shinki-save-policy` @ `7d025f4a`, `release_sequence = 1`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744) (`main` @ `79b00990`) · [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/c13bd91b2c7c63dcd791cc71613fee649889fc06) (`shinki` @ `c13bd91b`, `release_sequence = 4`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `AGPL-3.0-only` (retains `LICENSE`, `MODIFICATIONS.md`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | Not currently supported (the ReMinori adapter build script does not yet support Android) |

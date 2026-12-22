@@ -12,7 +12,7 @@ description: Ethornell / BGI コアのフォーマット、対応プラットフ
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: ethornell-rs` · 表示名 `ethornell-rs` · エンジンファミリー `ethornell` |
-| ソース・バージョン | 上流 [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa)（`main` @ `b1d5f3a0`） · 適応リポジトリ [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/e64c2b168f9bf06095dda915b3e9dc8b48b8f966)（`shinki` @ `e64c2b16`、`release_sequence = 9`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa) (`main` @ `b1d5f3a0`) · [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/aeba34d9378644413c311a4f2a39786dd58b1d5a) (`shinki` @ `aeba34d9`, `release_sequence = 11`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MPL-2.0`（`LICENSE-MPL-2.0`、`MODIFICATIONS.md` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 2`、`requires_context = true`） |

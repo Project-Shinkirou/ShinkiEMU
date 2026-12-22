@@ -2,44 +2,44 @@
 # This file does not add any producer to the Manager Cargo graph.
 [rfvp]
 repo = "https://github.com/Project-Shinkirou/rfvp"
-commit = "1b3c62eeea9d5a3b8cf44832c21766a4bfa6d3f4"
+commit = "9c4bfc773009fbfb97942030dac1d9bbbfb182e5"
 
 [siglus_rs]
 repo = "https://github.com/Project-Shinkirou/siglus_rs"
-commit = "6974b53bf6c4a7c7c4b65c248fa4a12d6f08c436"
+commit = "450a2c3d3146e6d4a50b79c37fcb67321ee81437"
 
 [art3m1s-core]
 repo = "https://github.com/Project-Shinkirou/art3m1s-core"
-commit = "9b29194dd44aa92a4ae4ec849ae5fc89aaf7e47a"
+commit = "662ba51a248079b46b9175d4debf8cacd1781c30"
 
 [sena-rs]
 repo = "https://github.com/Project-Shinkirou/sena-rs"
-commit = "16f62720deb7cb4187f01b8101b6e6e599b86c50"
+commit = "97302d80689e60102f16628f3ef98a7f0b78fc97"
 
 [kirikiroid2-web]
 repo = "https://github.com/Project-Shinkirou/kirikiroid2-web"
-commit = "b3c0c03608c45925388133d7fa5576373d6d6f4e"
+commit = "86069aaaec8105b0a5ff9ba697e6c7a361397fa4"
 host_commit = "f5f70f1942928605cbaaf720bf36a2f88837cf58"
 
 [ethornell-rs]
 repo = "https://github.com/Project-Shinkirou/ethornell-rs"
-commit = "c25ae9379fc8e4ae9469cb1fc550603eb34d9550"
+commit = "aeba34d9378644413c311a4f2a39786dd58b1d5a"
 
 [ReMinori]
 repo = "https://github.com/Project-Shinkirou/ReMinori"
-commit = "3ea0c4a219656b6c119b2fd87ec73a8d37c46dd2"
+commit = "c13bd91b2c7c63dcd791cc71613fee649889fc06"
 
 [impacto]
 repo = "https://github.com/Project-Shinkirou/impacto"
-commit = "4c815bb1570125181bc99663884990927f66a6b4"
+commit = "ba73423fede46693533b715f4d07280776a67a69"
 
 [renpy]
 repo = "https://github.com/Project-Shinkirou/renpy"
-commit = "1d538ee15065da84e511d79758b4cbb621bab5d5"
+commit = "2d25ab6583741e0bace5f9808806d0eed2b57285"
 
 [cmvs-rs]
 repo = "https://github.com/Project-Shinkirou/cmvs-rs"
-commit = "b6b8e76a154f2e4d1681eef6d98732e6d7f9b599"
+commit = "fa6cc348112cb7ab89fd393dc8c8b3cabf008f6d"
 
 [krkr2]
 repo = "https://github.com/Project-Shinkirou/krkr2"
@@ -48,7 +48,7 @@ host_commit = "ac4c4bbcf116297d839445313b6fe74622596de7"
 
 [whitealbum2-Android]
 repo = "https://github.com/Project-Shinkirou/shinki-leaf"
-commit = "564f48be2ba0a439ef9a430e2393580e499c0b5e"
+commit = "093725ab2e317f9b118d914f4e54cabfa1bd3c53"
 
 [CrySirror]
 repo = "https://github.com/Project-Shinkirou/CrySirror"

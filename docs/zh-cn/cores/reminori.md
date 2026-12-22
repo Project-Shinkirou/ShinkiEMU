@@ -12,7 +12,7 @@ description: ReMinori 核心的格式、平台支持、原生行为与存档互�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: ReMinori` · 显示名称 `ReMinori` · 引擎家族 `musica` |
-| 源码与版本 | 上游 [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744)（`main` @ `79b00990`） · 适配仓库 [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/7d025f4aa2338f3d89064f193036e54c305f712c)（`shinki-save-policy` @ `7d025f4a`，`release_sequence = 1`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [luoyily/ReMinori](https://github.com/luoyily/ReMinori/tree/79b00990324404bfbd496e7fa76c690cf040f744) (`main` @ `79b00990`) · [Project-Shinkirou/ReMinori](https://github.com/Project-Shinkirou/ReMinori/tree/c13bd91b2c7c63dcd791cc71613fee649889fc06) (`shinki` @ `c13bd91b`, `release_sequence = 4`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `AGPL-3.0-only`（保留 `LICENSE`、`MODIFICATIONS.md`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | 暂不支持（ReMinori 适配器构建脚本尚未支持 Android） |

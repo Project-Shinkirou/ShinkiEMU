@@ -12,7 +12,7 @@ description: モバイル Manager 向けの独立したネイティブ KrKr2 コ
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: krkr2` · 表示名 `KrKr2` · エンジンファミリー `krkr` |
-| ソース・バージョン | 上流 [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/dca7264572a63e753c1b07ca7053513d1751ce70)（`main` @ `dca72645`） · 適応リポジトリ [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/08538d08749fbfee97b1246d22d97ec3f49507be)（`shinki` @ `08538d08`、Android ホストコミット `host_commit = ac4c4bbc`、`release_sequence = 3`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/55cd95ed552b53fe9e6748fbe1f32478c3770d76) (`main` @ `55cd95ed`) · [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/708768390f4505740bc876679869fb84b8b5490f) (`shinki` @ `70876839`, `release_sequence = 6`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `LicenseRef-KiriKiri2`（元のライセンスおよび変更範囲は適応リポジトリの `LICENSE`、`MODIFICATIONS.md` を参照） |
 | デスクトップ | 未対応（モバイル専用ビルド。デスクトップの KiriKiri は [`kirikiroid2-web`](kirikiroid2-web.md) を使用） |
 | Android | `aarch64` / `x86_64`（単独の動的コア ZIP、`android_dynamic`: `minimum_release = 2`、`requires_context = true`。対応する Java/JNI ホストは Manager APK に同梱され、`host_commit` で検証） |

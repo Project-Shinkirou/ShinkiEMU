@@ -12,7 +12,7 @@ description: Artemis / Art3m1s のフォーマット、対応プラットフォ�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: art3m1s-core` · 表示名 `Art3m1s` · エンジンファミリー `artemis` |
-| ソース・バージョン | 上流 [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a)（tag `v0.4.0-fix.1` @ `13bbc8bf`） · 適応リポジトリ [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/4fc7ce652cef11fabec965a2aea54252760ca6ef)（`shinki-android-isolation` @ `4fc7ce65`、`release_sequence = 9`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/eead53799b3add392d8acd7a6f15a26e59147330) (`master` @ `eead5379`) · [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/662ba51a248079b46b9175d4debf8cacd1781c30) (`shinki` @ `662ba51a`, `release_sequence = 17`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 · このフォークは上流のタグのないスナップショットを使用します。 `snapshot-eead53799b3a-shinki-17` |
 | ライセンス | `MPL-2.0`（`LICENSE`、`crates/shinki-emu-art3m1s-core/THIRD_PARTY_NOTICES.md`、`crates/shinki-emu-art3m1s-core/MODIFICATIONS.md`、`crates/pf8/LICENSE` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 2`、`requires_context = true`） |

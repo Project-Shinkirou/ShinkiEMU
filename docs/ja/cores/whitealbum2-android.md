@@ -14,7 +14,7 @@ description: 実験的な Leaf ネイティブコア（whitealbum2-Android）の
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: whitealbum2-Android` · 表示名 `Leaf native (experimental)` · エンジンファミリー `leaf` |
-| ソース・バージョン | 上流 [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/e5b9dcd22123fdb51a5c3db24d76f81afbb3ce68)（`main` @ `e5b9dcd2`） · 適応リポジトリ [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/c1d0e7d6f30debd62c34d585296de871b7fb918b)（`main` @ `c1d0e7d6`、`release_sequence = 1`）。固定コミットは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/bf4c1b400962baff13213395f23c668dff7fa60c) (`main` @ `bf4c1b40`) · [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/093725ab2e317f9b118d914f4e54cabfa1bd3c53) (`main` @ `093725ab`, `release_sequence = 6`)。固定コミットは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MIT`（上流およびサードパーティーコンポーネントのライセンス表記を同梱） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | ビルド対象に `aarch64` と `x86_64` を含むが、[`build/cores.toml`](../../../build/cores.toml) に `android_dynamic` の受け入れポリシーが未設定のため、Android Manager の動的コア受け入れはまだ開放されていない |
@@ -29,7 +29,7 @@ Manager が Leaf 作品を識別する際は、候補ディレクトリ直下の
 
 ## 実験的ステータスと制限
 
-本コアは現在実験段階にあります（UI 表示名は `Leaf native (experimental)`、`release_sequence = 1`）。ディレクトリ識別の一致は Leaf 構造に適合するシナリオアーカイブが存在することを示すのみであり、特定のリリース、ルート、動画、セーブ互換の受け入れが完了していることを意味しません。使用前に、元のゲームファイルと既存セーブデータの独立したバックアップを残してください。
+本コアは現在実験段階にあります（UI 表示名は `Leaf native (experimental)`、`release_sequence = 6`）。ディレクトリ識別の一致は Leaf 構造に適合するシナリオアーカイブが存在することを示すのみであり、特定のリリース、ルート、動画、セーブ互換の受け入れが完了していることを意味しません。使用前に、元のゲームファイルと既存セーブデータの独立したバックアップを残してください。
 
 ## 上流の帰属とライセンス
 

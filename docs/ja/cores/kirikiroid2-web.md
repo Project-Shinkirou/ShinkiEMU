@@ -12,7 +12,7 @@ description: KiriKiri / Kirikiroid2-web コアのフォーマット、対応プ�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: kirikiroid2-web` · 表示名 `KiriKiri2` · エンジンファミリー `krkr` |
-| ソース・バージョン | 上流 [fenghengzhi/kirikiroid2-web](https://github.com/fenghengzhi/kirikiroid2-web/tree/2028cbccaa91498bd36f270d349ae711d0e8fed3)（`web` @ `2028cbcc`） · 適応リポジトリ [Project-Shinkirou/kirikiroid2-web](https://github.com/Project-Shinkirou/kirikiroid2-web/tree/6856ab4527478dc0aa7720d50a359a234e3b9e4c)（`shinki-common63` @ `6856ab45`、Android ホストコミット `host_commit = f5f70f19`、`release_sequence = 4`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [fenghengzhi/kirikiroid2-web](https://github.com/fenghengzhi/kirikiroid2-web/tree/443ccb37b181cebe2cdc4472f0aa8c58b88ed51e) (`web` @ `443ccb37`) · [Project-Shinkirou/kirikiroid2-web](https://github.com/Project-Shinkirou/kirikiroid2-web/tree/86069aaaec8105b0a5ff9ba697e6c7a361397fa4) (`shinki` @ `86069aaa`, `release_sequence = 10`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `(MIT OR Apache-2.0) AND LicenseRef-KiriKiri2`（`LICENSE`、`shinki/README.md` および同梱の `layerExImage`、`DroidSansFallback`、`libbpg`、`minizip`、`UnRAR`、`FMOD` などの表記を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 3`、`requires_context = true`。対応する Java/JNI ホストは Manager APK に同梱され、`host_commit` で検証） |

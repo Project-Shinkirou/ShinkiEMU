@@ -12,7 +12,7 @@ description: Formats, platform support, native behavior, and save paths of the S
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: sena-rs` · Display name `Sena` · Engine family `softpal` |
-| Source & version | Upstream [xmoezzz/sena-rs](https://github.com/xmoezzz/sena-rs/tree/5ea58b0a02bd591b0267c8b48b6969147c76ccd3) (`main` @ `5ea58b0a`) · Adapter [Project-Shinkirou/sena-rs](https://github.com/Project-Shinkirou/sena-rs/tree/c49a8b202c753499d2f246781d6db92142a540f7) (`shinki` @ `c49a8b20`, `release_sequence = 3`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [xmoezzz/sena-rs](https://github.com/xmoezzz/sena-rs/tree/5ea58b0a02bd591b0267c8b48b6969147c76ccd3) (`main` @ `5ea58b0a`) · [Project-Shinkirou/sena-rs](https://github.com/Project-Shinkirou/sena-rs/tree/97302d80689e60102f16628f3ef98a7f0b78fc97) (`shinki` @ `97302d80`, `release_sequence = 5`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MPL-2.0` (retains `LICENSE-MPL-2.0` and bundled font notice [`MS-PGothic.txt`](../../licenses/sena-rs/MS-PGothic.txt)) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | Not currently supported (the `sena-rs` adapter build script does not yet support Android targets) |

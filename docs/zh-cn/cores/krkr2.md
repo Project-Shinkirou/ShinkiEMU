@@ -12,7 +12,7 @@ description: 面向移动端 Manager 的独立原生 KrKr2 核心，含平台支
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: krkr2` · 显示名称 `KrKr2` · 引擎家族 `krkr` |
-| 源码与版本 | 上游 [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/dca7264572a63e753c1b07ca7053513d1751ce70)（`main` @ `dca72645`） · 适配仓库 [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/08538d08749fbfee97b1246d22d97ec3f49507be)（`shinki` @ `08538d08`，Android 宿主提交 `host_commit = ac4c4bbc`，`release_sequence = 3`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [2468785842/krkr2](https://github.com/2468785842/krkr2/tree/55cd95ed552b53fe9e6748fbe1f32478c3770d76) (`main` @ `55cd95ed`) · [Project-Shinkirou/krkr2](https://github.com/Project-Shinkirou/krkr2/tree/708768390f4505740bc876679869fb84b8b5490f) (`shinki` @ `70876839`, `release_sequence = 6`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `LicenseRef-KiriKiri2`（原许可与修改范围见适配仓库的 `LICENSE`、`MODIFICATIONS.md`） |
 | 桌面平台 | 暂不支持（仅面向移动端构建；桌面端 KiriKiri 请使用 [`kirikiroid2-web`](kirikiroid2-web.md)） |
 | Android | `aarch64` / `x86_64`（独立动态核心 ZIP，`android_dynamic`: `minimum_release = 2`，`requires_context = true`；配套 Java/JNI 宿主随 Manager APK 打包并由 `host_commit` 校验） |

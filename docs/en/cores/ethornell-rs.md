@@ -12,7 +12,7 @@ description: Formats, platform support, native behavior, and limits of the Ethor
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: ethornell-rs` · Display name `ethornell-rs` · Engine family `ethornell` |
-| Source & version | Upstream [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa) (`main` @ `b1d5f3a0`) · Adapter [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/e64c2b168f9bf06095dda915b3e9dc8b48b8f966) (`shinki` @ `e64c2b16`, `release_sequence = 9`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [xmoezzz/ethornell-rs](https://github.com/xmoezzz/ethornell-rs/tree/b1d5f3a0038fdcb272d1b307db9c63a4a76fadfa) (`main` @ `b1d5f3a0`) · [Project-Shinkirou/ethornell-rs](https://github.com/Project-Shinkirou/ethornell-rs/tree/aeba34d9378644413c311a4f2a39786dd58b1d5a) (`shinki` @ `aeba34d9`, `release_sequence = 11`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MPL-2.0` (retains `LICENSE-MPL-2.0`, `MODIFICATIONS.md`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 2`, `requires_context = true`) |

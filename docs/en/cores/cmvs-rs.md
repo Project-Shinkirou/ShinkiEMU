@@ -5,7 +5,7 @@ description: Upstream coverage, platform support, configuration, and host limits
 
 # cmvs-rs
 
-The fork tag `snapshot-7887d98425ad-shinki-5` uses an untagged upstream snapshot. v0.2.2 is the upstream baseline only. Settings and saves are separate from ShinkiEMU CMVS.
+The fork tag `snapshot-7887d98425ad-shinki-6` uses an untagged upstream snapshot. v0.2.2 is the upstream baseline only. Settings and saves are separate from ShinkiEMU CMVS.
 
 `plugin_id: cmvs-rs` · Engine family: CMVS / CVNS (`cmvs`)
 
@@ -16,7 +16,7 @@ This external core integrates [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: cmvs-rs` · Display name `cmvs-rs` · Engine family `cmvs` |
-| Source & version | Upstream [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c) (`main` @ `7887d984`) · Adapter [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/b6b8e76a154f2e4d1681eef6d98732e6d7f9b599) (`shinki` @ `b6b8e76a`, `release_sequence = 5`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [Shizuku-in/cmvs-rs](https://github.com/Shizuku-in/cmvs-rs/tree/7887d98425ad15e22f993111d293fbc7a41ab54c) (`main` @ `7887d984`) · [Project-Shinkirou/cmvs-rs](https://github.com/Project-Shinkirou/cmvs-rs/tree/fa6cc348112cb7ab89fd393dc8c8b3cabf008f6d) (`shinki` @ `fa6cc348`, `release_sequence = 6`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MIT OR Apache-2.0` (retains `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.txt`, `MODIFICATIONS.md`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | Not currently supported (`cmvs-desktop` and `cmvs-audio` native backends lack Android Activity and audio lifecycle support) |

@@ -12,7 +12,7 @@ description: Artemis / Art3m1s 的格式、平台支持、原生行为与限制�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: art3m1s-core` · 显示名称 `Art3m1s` · 引擎家族 `artemis` |
-| 源码与版本 | 上游 [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/13bbc8bf2bc36556f9037a65a4fcc3a8c239d07a)（tag `v0.4.0-fix.1` @ `13bbc8bf`） · 适配仓库 [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/4fc7ce652cef11fabec965a2aea54252760ca6ef)（`shinki-android-isolation` @ `4fc7ce65`，`release_sequence = 9`）；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [Alphaly2K/art3m1s-core](https://github.com/Alphaly2K/art3m1s-core/tree/eead53799b3add392d8acd7a6f15a26e59147330) (`master` @ `eead5379`) · [Project-Shinkirou/art3m1s-core](https://github.com/Project-Shinkirou/art3m1s-core/tree/662ba51a248079b46b9175d4debf8cacd1781c30) (`shinki` @ `662ba51a`, `release_sequence = 17`)；固定版本见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) · 项目分支使用未打标签的上游快照。 `snapshot-eead53799b3a-shinki-17` |
 | 许可证 | `MPL-2.0`（保留 `LICENSE`、`crates/shinki-emu-art3m1s-core/THIRD_PARTY_NOTICES.md`、`crates/shinki-emu-art3m1s-core/MODIFICATIONS.md`、`crates/pf8/LICENSE`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 2`，`requires_context = true`） |

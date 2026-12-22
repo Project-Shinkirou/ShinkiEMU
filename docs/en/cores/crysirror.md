@@ -14,7 +14,7 @@ This external core is based on [xmoezzz/CrySirror](https://github.com/xmoezzz/Cr
 | Field | Details |
 | --- | --- |
 | Core identity | Package `plugin_id: CrySirror` (`family_id: crysirror`), exporting 33 independent logical core IDs at runtime |
-| Source & version | Upstream [xmoezzz/CrySirror](https://github.com/xmoezzz/CrySirror/tree/f15fe4f1d84a921350b6ede15b718c940c54f922) (`main` @ `f15fe4f1`) · Adapter [Project-Shinkirou/CrySirror](https://github.com/Project-Shinkirou/CrySirror/tree/92729b7634e5734efc67580f4e2b04c74d55d819) (`codex/shinkiemu-all-engines` @ `92729b76`, `release_sequence = 2`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [xmoezzz/CrySirror](https://github.com/xmoezzz/CrySirror/tree/f838310b3951eebe49a072a7fe4813c2a8dcacec) (`main` @ `f838310b`) · [Project-Shinkirou/CrySirror](https://github.com/Project-Shinkirou/CrySirror/tree/defd6a402ed72aba0ff67466ad3be48d59920951) (`Shinki` @ `defd6a40`, `release_sequence = 12`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MPL-2.0` (retains `LICENSE`, `crates/crysirror-shinkiemu/MODIFICATIONS.md`, `crates/crysirror-formats-arc/LICENSE.md`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 2`, `requires_context = true`) |

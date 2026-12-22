@@ -12,7 +12,7 @@ description: Formats, platform support, profile configuration, native behavior, 
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: impacto` · Display name `impacto` · Engine family `mages` |
-| Source & version | Upstream [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/a4288b61cea6ecdd2ecd83d5124c9a25659167fc) (`master` @ `a4288b61`) · Adapter [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/68f88b404cb0c9fc8cf842ee57dbffa895ccef01) (`shinki` @ `68f88b40`, `release_sequence = 11`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/4e2f8b4d948c1fd86a59d4bca591601a2a1f3cac) (`master` @ `4e2f8b4d`) · [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/ba73423fede46693533b715f4d07280776a67a69) (`shinki` @ `ba73423f`, `release_sequence = 15`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `GPL-2.0-only` (retains `LICENSE`, `THIRDPARTY.md`, `licenses/Tyranor-Next-MAGES-GPL-2.0.txt`, `licenses/Tyranor-Next-MAGES-ATTRIBUTION.md`, `licenses/NotoSansCJK-OFL.txt`, and `vendor/libbink2/LICENSE`) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 4`, `requires_context = false`) |

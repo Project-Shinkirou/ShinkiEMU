@@ -12,7 +12,7 @@ description: Siglus（siglus-rs）コアのフォーマット、対応プラッ�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: siglus_rs` · 表示名 `siglus-rs` · エンジンファミリー `siglus` |
-| ソース・バージョン | 上流 [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs/tree/5f358ef1360b0439e92aed2b749e8f25d8721954)（tag `1.0.0` @ `5f358ef1`） · 適応リポジトリ [Project-Shinkirou/siglus_rs](https://github.com/Project-Shinkirou/siglus_rs/tree/87be569a42c08296c8ed1d8f551bbb10dc6d416e)（`shinki-cjk-glyph-fallback` @ `87be569a`、`release_sequence = 4`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [xmoezzz/siglus_rs](https://github.com/xmoezzz/siglus_rs/tree/04deac3433ded8b9847eb930cbdcf8249e2e39b5) (`main` @ `04deac34`) · [Project-Shinkirou/siglus_rs](https://github.com/Project-Shinkirou/siglus_rs/tree/450a2c3d3146e6d4a50b79c37fcb67321ee81437) (`shinki` @ `450a2c3d`, `release_sequence = 9`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MPL-2.0`（`LICENSE-MPL-2.0`、`shinki/THIRD_PARTY_NOTICES.md`、`shinki/MODIFICATIONS.md`、`kira` の MIT/Apache-2.0 表記および `OFL-NotoSansSC.txt` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 4`、`requires_context = true`） |

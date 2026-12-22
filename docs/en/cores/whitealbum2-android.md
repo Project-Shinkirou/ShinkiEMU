@@ -14,7 +14,7 @@ This external core is based on [dorakyuraduang/whitealbum2-Android](https://gith
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: whitealbum2-Android` · Display name `Leaf native (experimental)` · Engine family `leaf` |
-| Source & version | Upstream [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/e5b9dcd22123fdb51a5c3db24d76f81afbb3ce68) (`main` @ `e5b9dcd2`) · Adapter [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/c1d0e7d6f30debd62c34d585296de871b7fb918b) (`main` @ `c1d0e7d6`, `release_sequence = 1`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [dorakyuraduang/whitealbum2-Android](https://github.com/dorakyuraduang/whitealbum2-Android/tree/bf4c1b400962baff13213395f23c668dff7fa60c) (`main` @ `bf4c1b40`) · [Project-Shinkirou/shinki-leaf](https://github.com/Project-Shinkirou/shinki-leaf/tree/093725ab2e317f9b118d914f4e54cabfa1bd3c53) (`main` @ `093725ab`, `release_sequence = 6`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MIT` (shipped with upstream and third-party component notices) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | Build targets include `aarch64` and `x86_64`; [`build/cores.toml`](../../../build/cores.toml) does not yet declare an `android_dynamic` admission policy, so Android Manager dynamic-core admission is not yet open |
@@ -29,7 +29,7 @@ Recognition does not rely on executable filenames or title whitelists. Archive r
 
 ## Experimental status and limits
 
-This core is experimental (shown in the UI as `Leaf native (experimental)`, `release_sequence = 1`). A directory match confirms only a structurally valid Leaf scenario archive and does not imply that a specific release, route, movie, or save-file exchange has passed acceptance. Keep an independent backup of original game files and existing saves before use.
+This core is experimental (shown in the UI as `Leaf native (experimental)`, `release_sequence = 6`). A directory match confirms only a structurally valid Leaf scenario archive and does not imply that a specific release, route, movie, or save-file exchange has passed acceptance. Keep an independent backup of original game files and existing saves before use.
 
 ## Upstream attribution and licensing
 

@@ -12,7 +12,7 @@ description: impacto（MAGES. エンジン）コアのフォーマット、対�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: impacto` · 表示名 `impacto` · エンジンファミリー `mages` |
-| ソース・バージョン | 上流 [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/a4288b61cea6ecdd2ecd83d5124c9a25659167fc)（`master` @ `a4288b61`） · 適応リポジトリ [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/68f88b404cb0c9fc8cf842ee57dbffa895ccef01)（`shinki` @ `68f88b40`、`release_sequence = 11`）。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [CommitteeOfZero/impacto](https://github.com/CommitteeOfZero/impacto/tree/4e2f8b4d948c1fd86a59d4bca591601a2a1f3cac) (`master` @ `4e2f8b4d`) · [Project-Shinkirou/impacto](https://github.com/Project-Shinkirou/impacto/tree/ba73423fede46693533b715f4d07280776a67a69) (`shinki` @ `ba73423f`, `release_sequence = 15`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `GPL-2.0-only`（`LICENSE`、`THIRDPARTY.md`、`licenses/Tyranor-Next-MAGES-GPL-2.0.txt`、`licenses/Tyranor-Next-MAGES-ATTRIBUTION.md`、`licenses/NotoSansCJK-OFL.txt` および `vendor/libbink2/LICENSE` を保持） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 4`、`requires_context = false`） |
