@@ -12,7 +12,7 @@ description: Formats, platform support, storage rules, native behavior, and limi
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: renpy` · Display name `Ren’Py` · Engine family `renpy` |
-| Source & version | Upstream [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c) (`8.5.3.26051504` @ `39895c1e`) · [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/2d25ab6583741e0bace5f9808806d0eed2b57285) (`shinki` @ `2d25ab65`, `release_sequence = 9`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
+| Source & version | Upstream [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c) (`8.5.3.26051504` @ `39895c1e`) · [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/a4129b244ee4f189df2d8330d102c4b0289c6ade) (`shinki` @ `a4129b24`, `release_sequence = 10`); pinned revisions in [`build/core-producers.toml`](../../../build/core-producers.toml) and [`build/cores.toml`](../../../build/cores.toml) |
 | License | `MIT AND LGPL-2.1-or-later` (see [`docs/licenses/renpy/README.md`](../../licenses/renpy/README.md) and the bundled `shinki/LICENSE` and source inventory) |
 | Desktop | Windows x64, Linux x64, macOS (Apple Silicon / Intel) |
 | Android | `aarch64` / `x86_64` (standalone dynamic core; `android_dynamic`: `minimum_release = 3`, `requires_context = false`) |

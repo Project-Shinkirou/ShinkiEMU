@@ -12,7 +12,7 @@ description: Ren’Py コアのフォーマット、対応プラットフォー�
 | 項目 | 内容 |
 | --- | --- |
 | コア識別子 | `plugin_id: renpy` · 表示名 `Ren’Py` · エンジンファミリー `renpy` |
-| ソース・バージョン | 上流 [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c) (`8.5.3.26051504` @ `39895c1e`) · [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/2d25ab6583741e0bace5f9808806d0eed2b57285) (`shinki` @ `2d25ab65`, `release_sequence = 9`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
+| ソース・バージョン | 上流 [renpy/renpy](https://github.com/renpy/renpy/tree/39895c1e017f0b36ffea2447d97eccd69d76ee1c) (`8.5.3.26051504` @ `39895c1e`) · [Project-Shinkirou/renpy](https://github.com/Project-Shinkirou/renpy/tree/a4129b244ee4f189df2d8330d102c4b0289c6ade) (`shinki` @ `a4129b24`, `release_sequence = 10`)。固定リビジョンは [`build/core-producers.toml`](../../../build/core-producers.toml) および [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `MIT AND LGPL-2.1-or-later`（詳細は [`docs/licenses/renpy/README.md`](../../licenses/renpy/README.md) およびコアパッケージ同梱の `shinki/LICENSE` とソース一覧を参照） |
 | デスクトップ | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（単独の動的コア、`android_dynamic`: `minimum_release = 3`、`requires_context = false`） |

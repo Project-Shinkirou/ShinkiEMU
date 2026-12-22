@@ -35,7 +35,7 @@ commit = "ba73423fede46693533b715f4d07280776a67a69"
 
 [renpy]
 repo = "https://github.com/Project-Shinkirou/renpy"
-commit = "2d25ab6583741e0bace5f9808806d0eed2b57285"
+commit = "a4129b244ee4f189df2d8330d102c4b0289c6ade"
 
 [cmvs-rs]
 repo = "https://github.com/Project-Shinkirou/cmvs-rs"
@@ -52,4 +52,4 @@ commit = "093725ab2e317f9b118d914f4e54cabfa1bd3c53"
 
 [CrySirror]
 repo = "https://github.com/Project-Shinkirou/CrySirror"
-commit = "defd6a402ed72aba0ff67466ad3be48d59920951"
+commit = "25151a42dd4ef6a140b1904d72fdd34b118a01f1"

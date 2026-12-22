@@ -14,7 +14,7 @@ description: 多引擎核心 CrySirror 的多核心架构、33 个逻辑子核�
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | 核心包 `plugin_id: CrySirror`（`family_id: crysirror`），运行时导出 33 个独立逻辑核心 ID |
-| 源码与版本 | 上游 [xmoezzz/CrySirror](https://github.com/xmoezzz/CrySirror/tree/f838310b3951eebe49a072a7fe4813c2a8dcacec) (`main` @ `f838310b`) · [Project-Shinkirou/CrySirror](https://github.com/Project-Shinkirou/CrySirror/tree/defd6a402ed72aba0ff67466ad3be48d59920951) (`Shinki` @ `defd6a40`, `release_sequence = 12`)；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与版本 | 上游 [xmoezzz/CrySirror](https://github.com/xmoezzz/CrySirror/tree/f838310b3951eebe49a072a7fe4813c2a8dcacec) (`main` @ `f838310b`) · [Project-Shinkirou/CrySirror](https://github.com/Project-Shinkirou/CrySirror/tree/25151a42dd4ef6a140b1904d72fdd34b118a01f1) (`Shinki` @ `25151a42`, `release_sequence = 13`)；固定提交见 [`build/core-producers.toml`](../../../build/core-producers.toml) 与 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `MPL-2.0`（保留 `LICENSE`、`crates/crysirror-shinkiemu/MODIFICATIONS.md`、`crates/crysirror-formats-arc/LICENSE.md`） |
 | 桌面平台 | Windows x64、Linux x64、macOS（Apple Silicon / Intel） |
 | Android | `aarch64` / `x86_64`（独立动态核心，`android_dynamic`: `minimum_release = 2`，`requires_context = true`） |
