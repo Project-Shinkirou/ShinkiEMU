@@ -1,3 +1,4 @@
+import { checkThreadHost } from './core-loader.js'
 import {
   Package,
   repository_profiles,
@@ -97,5 +98,6 @@ export function unpack(origin, entry, bytes) {
       (spec.target ?? "wasm32-unknown-unknown") === entry.runtime.target && WebAssembly.validate(wasm),
     'module',
   )
+  checkThreadHost(spec)
   return { wasm, glue, adapter, spec, entry, source: origin, bundled }
 }

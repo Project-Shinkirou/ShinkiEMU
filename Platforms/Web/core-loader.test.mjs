@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const src = await readFile(new URL('core-loader.js', import.meta.url))
-const { checkedQuery } = await import('data:text/javascript;base64,' + src.toString('base64'))
+const { checkedQuery, checkThreadHost } = await import('data:text/javascript;base64,' + src.toString('base64'))
 function run(change) {
   const memory = new WebAssembly.Memory({ initial: 1 })
   let freed = 0
@@ -29,3 +29,8 @@ assert.throws(() => run(d => d.setBigUint64(72, 0x53484b4900040001n, true)), /la
 assert.throws(() => run(d => d.setUint32(64, 40, true)), /layout/)
 assert.throws(() => run(d => d.setUint32(8, 65, true)), /layout/)
 assert.throws(() => run(d => d.setUint32(104, 0, true)), /Incomplete/)
+
+checkThreadHost({})
+checkThreadHost({requiresSharedMemory: false})
+assert.throws(() => checkThreadHost({requiresSharedMemory: 'true'}), /Invalid/)
+assert.throws(() => checkThreadHost({requiresSharedMemory: true}), /SharedArrayBuffer/)

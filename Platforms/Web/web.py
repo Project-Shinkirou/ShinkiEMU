@@ -149,6 +149,7 @@ def stage_shell(out):
     for name in [
         "index.html",
         "startup.js",
+        "isolate.js",
         "viewport.js",
         "manager.js",
         "platform.js",

@@ -107,7 +107,44 @@ async function start() {
   setTimeout(() => splash.remove(), 350)
 }
 retry.onclick = () => location.reload()
-start().catch((error) => {
+// Run before opening storage or importing Manager. Never reload a live game.
+async function bootstrap() {
+  const scope = new URL('./', location.href)
+  const sw = navigator.serviceWorker
+  if (sw && self === top && scope.pathname === '/shinkiemu/manager/stable/' &&
+      [scope.pathname, scope.pathname + 'index.html'].includes(location.pathname)) {
+    try {
+      const script = new URL('isolate.js', scope).href
+      const existing = await sw.getRegistration(scope.href)
+      const own = existing?.scope === scope.href &&
+        [existing.active, existing.waiting, existing.installing].filter(Boolean)
+          .every(worker => worker.scriptURL === script)
+      if (new URL(location.href).searchParams.get('isolation') === 'off') {
+        if (own) await existing.unregister()
+        sessionStorage.removeItem('manager-isolation-retry')
+      } else if (!existing || own) {
+        const first = !crossOriginIsolated && !sw.controller
+        const ready = sw.register(script, { scope: scope.href, updateViaCache: 'none' })
+          .then(() => sw.ready)
+        if (first && sessionStorage.getItem('manager-isolation-retry') !== '1') {
+          const registration = await Promise.race([ready, new Promise(resolve => setTimeout(resolve, 5000))])
+          if (registration?.active?.scriptURL === script) {
+            sessionStorage.setItem('manager-isolation-retry', '1')
+            location.reload()
+            return
+          }
+        } else {
+          ready.catch(error => console.warn('Manager isolation unavailable', error))
+          if (crossOriginIsolated) sessionStorage.removeItem('manager-isolation-retry')
+        }
+      }
+    } catch (error) {
+      console.warn('Manager isolation unavailable', error)
+    }
+  }
+  await start()
+}
+bootstrap().catch((error) => {
   console.error('ShinkiEMU startup', error)
   splash.classList.add('failed')
   phase.textContent = copy[3]

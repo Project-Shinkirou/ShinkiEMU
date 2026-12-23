@@ -7,7 +7,7 @@ import tomllib
 import zipfile
 
 REQUIRED = {
-    "index.html", "startup.js", "manager.js", "worker.js", "catalog.js",
+    "index.html", "startup.js", "isolate.js", "manager.js", "worker.js", "catalog.js",
     "pkg/shinki_emu_manager_web_bg.wasm", "pkg/shinki_emu_manager_web.js",
     "shinki_patch_worker.wasm", "shinki_extension_worker.wasm",
     "shinki-patch-worker.js", "shinki-extension-worker.js",

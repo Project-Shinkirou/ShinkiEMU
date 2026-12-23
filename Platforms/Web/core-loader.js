@@ -10,7 +10,14 @@ async function loadModule(bytes) {
     URL.revokeObjectURL(url)
   }
 }
-export async function instantiate({ glue, wasm, adapter }) {
+export function checkThreadHost(spec) {
+  if (spec?.requiresSharedMemory === undefined || spec.requiresSharedMemory === false) return
+  if (spec.requiresSharedMemory !== true) throw Error('Invalid requiresSharedMemory')
+  if (!globalThis.crossOriginIsolated || typeof SharedArrayBuffer !== 'function')
+    throw Error('This core requires cross-origin isolation and SharedArrayBuffer. Open the stable Manager in a top-level tab with service workers enabled.')
+}
+export async function instantiate({ glue, wasm, adapter, spec }) {
+  checkThreadHost(spec)
   const module = await loadModule(glue)
   const api = await module.default({
     module_or_path: wasm,
