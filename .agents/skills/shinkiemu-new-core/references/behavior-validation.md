@@ -8,7 +8,7 @@ Follow the user's test schedule. During a requested implementation-only phase, r
 
 Use the requested primary platform, otherwise a local target that permits comparison with the original. Identify the edition, patch state, input sequence, settings, save state, expected transition and observable result. Keep original and candidate runs in separate disposable environments. If the original is unavailable, mark the comparison pending and keep source or fixture evidence separate.
 
-1. Exercise the exact package through Manager. Use the [headless guide](../../../../docs/en/headless.md) for replay and captures. Check the selected implementation and distinguish Manager discovery from direct library loading.
+1. Exercise the exact package through Manager. Follow the [repository validation rules](../../../../AGENTS.md#validation) for null audio on headless runs. Use the [headless guide](../../../../docs/en/headless.md) for replay and captures. Check the selected implementation and distinguish Manager discovery from direct library loading.
 2. Compare the same scene and state. Native clocks can differ, so align by input, transition and visible outcome. Inspect frames, timing, state, return values and ordered side effects. Investigate differing hashes and apparent matches alike when a wait, animation or input may have been missed.
 3. After each shared change repeat affected checkpoints across all samples using the code. Reopen failures, record newly discovered branches and retest the original reproducer after fixing them.
 

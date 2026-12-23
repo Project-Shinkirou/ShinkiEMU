@@ -2,7 +2,17 @@
 
 Manager and the engine cores ship independently. For a standalone v2 core implementing known engine families, use the producer repository and the reviewed `shinki-metadata/engines/producers` and `engines/runtime-cores` records. Do not add per-core Manager registrations, pins or tests for runtime discovery. Existing `build/core-producers.toml` pins apply to the corresponding build recipes. Check a core in its own repository and verify the artifact through Manager's consumer path for any ABI or packaging change.
 
+## Validation
+
 Choose validation for the affected component and its declared targets. Record unsupported or untested cases with their actual reason. Release acceptance requires real game opens and rendering evidence when a core can run them.
+
+For all headless tests, including automated runs, explicitly select a clocked null audio backend. Keep PCM decoding, mixing, buffering and audio timing active without opening or requiring a system audio device. For example, with a supported core and a test fixture, run
+
+```sh
+shinki-emu-manager headless --core core.zip --game-dir fixtures/game --audio-device nullaudiodevice --frames 180 --output artifacts/headless
+```
+
+Use the same option with `shinki-emu-headless run`. If the runner or core cannot provide null audio, report the test as blocked. Never retry with physical output. Only enable a real backend explicitly in a separate audio output or device integration test. Null audio results cannot establish audible playback or device compatibility.
 
 Keep user saves and original game data intact. Coordinate ownership before publishing a release, moving distribution metadata, or writing to an organization fork.
 
