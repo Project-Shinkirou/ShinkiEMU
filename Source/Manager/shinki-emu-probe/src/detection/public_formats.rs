@@ -583,6 +583,19 @@ fn fixed_header(path: &Path, h: &Header<'_>) -> Option<Format> {
                 && h.le32(12) == 4 * h.le32(8)
                 && 32 + h.le32(12) + h.le32(16) + h.le32(20) + h.le32(24) == h.length,
         ),
+        b"YKS0" if extension(path, "yks") && h.bytes.len() >= 48 => (
+            "yuka-system",
+            "yuka-system.yks",
+            h.has(4, b"01")
+                && h.le16(6) <= 1
+                && h.le32(8) >= 48
+                && h.le32(8) <= h.le32(16)
+                && h.index(h.le32(16), h.le32(20), 4)
+                && h.le32(16) + h.le32(20) * 4 <= h.le32(24)
+                && h.index(h.le32(24), h.le32(28), 16)
+                && h.le32(24) + h.le32(28) * 16 <= h.le32(32)
+                && h.region(h.le32(32), h.le32(36)),
+        ),
         b"YKC0" => (
             "yuka-system",
             "yuka-system.ykc",

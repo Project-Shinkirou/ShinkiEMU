@@ -101,7 +101,11 @@ impl<T: DetectionTree> Scan<'_, T> {
         *remaining -= size;
         let mut data = self.bytes(&mut source, 0, size)?;
         match mode {
-            Script::Text => {}
+            Script::Text => {
+                if data.starts_with(b"\xef\xbb\xbf") {
+                    data.drain(..3);
+                }
+            }
             Script::Dat => data.iter_mut().for_each(|byte| *byte ^= 0x84),
             Script::SecureDat => data
                 .iter_mut()
