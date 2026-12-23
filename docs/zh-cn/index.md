@@ -26,6 +26,7 @@ ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎�
 - [系统架构与源码导览](architecture.md)：跨仓库生态、全部 21 个 Cargo crate 分工，以及 Slint UI、引擎识别（`shinki-emu-probe`）、滤镜、翻译与商店 Provider 的开发入口。
 - [从源码构建](build-and-release.md)：Cargo 本地构建、固定工具链、vcpkg/CoreKit 依赖与各平台（Windows / Linux / macOS / Android / iOS / OpenHarmony）前置条件。
 - [核心开发与引擎移植指南](core-development.md)：使用 ShinkiEMU CoreKit 从零开发新核心（基于 `tilefix` 示例）或适配/移植现有开源引擎，以及官方验收清单。
+- [共享运行时选型与接入](shared-runtime.md) 帮助新核心选择纹理、缓存、异步文本和命令循环接口。
 - [核心 ABI 与 SDK](core-abi.md)：C ABI v3 生命周期、9 个能力位、10 个可选扩展（含 `SessionPauseV1` 与 `multi_core`）、`GpuSceneServiceV1/V2/V3`、异步文本替换与 CPU 帧租约。
 - [Luau 补丁编写与沙箱 API 指南](patch-authoring.md)：面向汉化组与脚本作者的完整 `ctx.*` 沙箱 API 参考、能力校验、QLIE 示例剖析与本地测试流程。
 - [无窗口运行与界面截图](headless.md)：`shinki-emu-headless` 出帧验收、输入回放、空音频、像素基线比对与 Manager 深浅主题三语界面截图。

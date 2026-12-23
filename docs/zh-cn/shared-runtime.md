@@ -1,0 +1,76 @@
+---
+title: 新核心共享运行时选型与接入
+description: 在独立生产者仓库复用 CoreKit、RoukakuEngine 的现有功能，减少每个核心的宿主适配代码。
+---
+
+# 新核心如何使用共享运行时
+
+第一次接入，先运行 CoreKit 仓库内的 `Source/SDK/shinki-emu-sdk/examples/shared_core.rs` 示例。它在内存中创建一个像素的纹理，检查首帧上传一次、次帧复用，并编译纹理准备与异步文本回调示例。运行它不需要游戏文件、窗口或 GPU 设备。
+
+在 CoreKit 仓库根目录执行
+
+```powershell
+cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features runtime,image,gpu-render,resources --example shared_core
+```
+
+这个示例只演示运行时复用。独立核心还需要描述符、ABI 入口和生产者自己的构建清单。使用与目标 Manager 匹配的 CoreKit 修订。不同 ABI 版本的动态库不能互换。先核对所用修订是否包含下面的接口。
+
+## 1. 决定代码归属
+
+| 需求 | 首选位置 | 核心保留的内容 |
+|---|---|---|
+| 会话取消、CPU 帧租约、宿主窗口与异步文本 | CoreKit SDK 的 native 和 runtime | VM 等待点、暂停后允许执行的操作、翻译失败策略 |
+| 逻辑分辨率、纹理驻留和可选放大 | CoreKit 的 StageCanvas、SceneTextureResidency、SceneOutput | 绘制顺序、临时资源判定、裁剪与图层语义 |
+| 内存缓存、通用图片解码、持久缓存 | ResourceCache、TextureCache、PlaintextCache | 资源键、来源版本、解码器、预算与持久化许可 |
+| AFS、PSP 目录、只读程序数据、虚拟按键 | shinki-emu-formats，可通过 SDK 的 afs、psp 启用 | 游戏识别、地址表、按键语义 |
+| 工作线程、Kira 通道、桌面 FFmpeg 管道 | shinki-emu-playback | 线程调度、通道号、淡出和解码回退 |
+| 设备音频、解码任务、PCM 队列 | SDK 的 device-audio、video | 选择脚本时钟、跳过条件、重复帧规则 |
+| 字形、图像、媒体和数学运算 | RoukakuEngine 的 roukaku-text、roukaku-media、roukaku-media-core、roukaku-legacy-media | 原引擎编码、取整模式选择、特效编号 |
+| 游戏识别元数据、安装及宿主管理 | shinki-metadata 和 Manager | 生产者声明支持范围并生成自己的包 |
+
+判断边界时，先看移除游戏名、资源编号和脚本指令后是否仍有可测试的输入输出。依赖宿主服务的部分放在 CoreKit。单独读取字节、图片或时间戳就能计算的部分放在 Roukaku。兼容行为由引擎选择，保留旧模式并为新增模式写对照用例。
+
+## 在新核心中接入
+
+1. 按[核心开发指南](core-development.md)选择生产者仓库和 ABI。使用实验分支时先核对 [CoreKit v4](corekit-v4.md)。CoreKit 与生产者必须解析到同一套 Roukaku 类型。
+2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/35f7db403eb294afccc65f199e60c99a5656f984/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
+3. 按需开启 SDK 的 `resources`、`runtime`、`image`、`gpu-render`。宿主异步文本与原生命令循环只需 runtime。不要为了复用 CPU 缓存引入 GPU。
+4. 先实现游戏识别、资源表、脚本推进和输入语义。其余能力按下表复用。完成后用[无界面测试指南](headless.md)验证实际产物。
+
+| 场景 | 公共入口 | 首批接入示例 |
+|---|---|---|
+| 缓存带原点、调色板或其他元数据的图片 | ResourceCache::new、get、insert | ADV32 graphics.rs |
+| 普通 RGBA 图片缓存 | TextureCache::new、decode、insert | SDK TextureCache 复用资源预算 |
+| 不可变精灵上传与可选放大 | SceneOutput::prepare_sprites | Musica scene.rs、ADV32 render.rs |
+| 带自定义临时纹理排除策略的图集 | register_scaled_assets | Lucifen graphics/presentation/gpu.rs |
+| 异步文本服务 | AsyncTextClient::submit、poll、cancel | Musica native/text.rs、Lucifen host/translation.rs |
+| 原生输入与定时推进 | CommandPump::next_tick、reset_clock | CMVS、Musica native/worker.rs、ADV32 native.rs |
+
+## 验收时保留的行为
+
+- 纹理首次上传、跨帧复用、裁剪、释放和宿主拒绝后的原始上传路径。
+- 文本等待期间不重复提交，过期结果不进入下一场景，确认或取消请求只发生一次。
+- 暂停不推进游戏时钟，队列断开能正常关闭，已发出的帧租约在宿主归还前有效。
+- 检查实际游戏首帧、选择与文本推进、音视频进度、存档隔离以及各声明目标的构建。未验证项单独注明。
+
+## 轻量适配器
+
+新接入的 Rust 适配器可以只引用 shinki-emu-abi。在包含生产者辅助函数的 CoreKit 修订中运行下面的示例，检查同一帧重复查询、生产者释放后宿主保活和最终归还。
+
+```powershell
+cargo +stable run --locked -p shinki-emu-abi --example cpu_snapshot
+```
+
+- 由生产者管理回读槽时，使用 CpuLease::share 保持已有的不可变 Arc。多个消费者可以借用同一帧。
+- 用独立计数器限制三份并发借出时，使用 lease_cpu。FrameSurface::snapshot 会在没有新画面或借出已满时避免产生无效租约。
+- C++ 适配器可使用 CoreKit 的 Source/SDK/include/shinki_cpu_pool.hpp 管理不可变槽，或用 ABI include 目录中的 shinki_cpu_bytes.hpp 复制带行距的像素。原生层仍负责上锁、选择读回时机及处理错误。
+- 有界缓存、同目录存档替换、字体绑定和批次预读分别启用 resources、storage、text 和 video。构建时同时核对真实产物启用的功能。脚本时钟、资源映射、存档格式与游戏专属策略留在核心。
+
+本文示例使用 [CoreKit 35f7db40](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/commit/35f7db403eb294afccc65f199e60c99a5656f984) 和 [RoukakuEngine 516e7924](https://github.com/Project-Shinkirou/RoukakuEngine/commit/516e7924c07cf6770777b18c5eee02f944492f02)。独立生产者可按需引入下列不暴露其他 Roukaku 类型的媒体工具包。
+
+```toml
+[dependencies]
+roukaku-legacy-media = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "516e7924c07cf6770777b18c5eee02f944492f02" }
+```
+
+在干净的同级目录 CoreKit、RoukakuEngine 与生产者仓库中验证每个变更。记录源修订及本地补丁，避免引用未发布接口。跨目标编译、设备实测和发行验收分别记录。

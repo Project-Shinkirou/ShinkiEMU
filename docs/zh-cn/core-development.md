@@ -5,6 +5,8 @@ description: 使用 ShinkiEMU CoreKit 从零实现独立 C ABI v3 核心，或�
 
 # 核心开发与引擎移植指南
 
+新核心可先阅读[共享运行时选型与接入](shared-runtime.md)，按需使用 CoreKit 的纹理驻留、资源缓存和异步文本接口。
+
 ShinkiEMU 的所有引擎核心均在各自独立仓库中开发、测试与打包，通过公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 提供的 **C ABI v3**（`shinki.emu.native.c.v3`）接入 Manager。核心不需要修改 Manager 代码即可在桌面端和 Android 上通过本地 ZIP 导入或在线目录直接运行。
 
 在动手前，请先确认你的目标属于以下哪一条路径：
