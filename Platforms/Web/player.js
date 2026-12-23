@@ -102,6 +102,8 @@ export async function play(core, entries, storage, font, settings, notify) {
 }
 async function open(core, entries, storage, font, settings) {
   audio = await startAudio(settings)
+  if (core.portable && (!audio?.port || audio.context.sampleRate !== 48000))
+    throw Error('This core requires 48 kHz AudioWorklet. Enable audio or use a compatible device.')
   $('stage').hidden = false
   $('canvas').hidden = true
   const canvas = $('screen')

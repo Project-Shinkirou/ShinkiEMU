@@ -25,16 +25,23 @@ export function state(key, value) {
 // Read and merge in the same transaction. A tab with a stale library
 // snapshot must never overwrite another game's play history or folder grant.
 export function editRows(key, edit) {
+  return editStores([key], ([rows]) => edit(rows)).then(([rows]) => rows)
+}
+
+// Compare and update the effective installation across both profiles atomically.
+export function editStores(keys, edit) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('state', 'readwrite')
     const store = tx.objectStore('state')
-    const request = store.get(key)
+    const requests = keys.map(key => store.get(key))
     let rows
-    request.onsuccess = () => {
+    requests.at(-1).onsuccess = () => {
       try {
-        rows = request.result ?? []
-        edit(rows)
-        store.put(rows, key)
+        rows = requests.map(request => request.result ?? [])
+        const changed = edit(rows)
+        rows.forEach((value, i) => {
+          if (keys.length === 1 || i === changed) store.put(value, keys[i])
+        })
       } catch (e) {
         tx.abort()
         reject(e)

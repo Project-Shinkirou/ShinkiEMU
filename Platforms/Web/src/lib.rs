@@ -55,6 +55,14 @@ pub fn repository_index(bytes: &[u8]) -> Result<String, JsValue> {
         .map_err(|e| e.to_string().into())
 }
 #[wasm_bindgen]
+pub fn repository_profiles(bytes: &[u8]) -> Result<String, JsValue> {
+    let (catalog, portable) =
+        shinki_emu_metadata::parse_portable_catalog(bytes, TARGET).map_err(|e| e.to_string())?;
+    let entries = latest_releases(&catalog.entries, TARGET);
+    serde_json::to_string(&(entries.into_values().collect::<Vec<_>>(), portable))
+        .map_err(|e| e.to_string().into())
+}
+#[wasm_bindgen]
 pub fn repository_entry(bytes: &[u8]) -> Result<String, JsValue> {
     let catalog = parse_catalog_for(bytes, TARGET).map_err(|e| e.to_string())?;
     let entries = latest_releases(&catalog.entries, TARGET);

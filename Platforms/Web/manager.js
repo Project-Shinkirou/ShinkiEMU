@@ -25,7 +25,7 @@ import init, {
 } from './pkg/shinki_emu_manager_web.js'
 import { official, local, latest, install, sha, unpack } from './catalog.js'
 import { bindExtensions } from './extensions.js'
-import { state, list, mount, editRows } from './storage.js'
+import { state, list, mount, editRows, editStores } from './storage.js'
 import { patchIO } from './patch-io.js'
 import { readLicense, syncCollection, showFolder } from './services.js'
 import { play, readPad, sessionAction, sessionInput } from './player.js'
@@ -58,8 +58,11 @@ const report = (e) => {
 let retryGame
 const games = (await state('games')) ?? []
 // A legacy player on the same origin can still own the unversioned source list.
-const sourcesKey = local.endsWith('/v3/') ? 'sources-v4-layout2-v3' : 'sources-v4-layout2'
-const savedSources = await state(sourcesKey)
+const priorKey = local.endsWith('/v3/') ? 'sources-v4-layout2-v3' : 'sources-v4-layout2'
+const sourcesKey = priorKey + '-portable-v1'
+const cache = await state(sourcesKey)
+const savedSources = cache?.sources
+const profiles = new Map(cache?.profiles ?? [])
 const sources = savedSources ?? [
   {
     id: 'official',
@@ -72,9 +75,9 @@ const sources = savedSources ?? [
 ]
 if (!savedSources) {
   // Retain user subscriptions without importing cached packages, authority or legacy defaults.
-  const previous = local.endsWith('/v3/')
+  const previous = (await state(priorKey)) ?? (local.endsWith('/v3/')
     ? (await state('sources-v4-layout1-v3')) ?? (await state('sources-v4-layout2')) ?? (await state('sources-v4-layout1'))
-    : await state('sources-v4-layout1')
+    : await state('sources-v4-layout1'))
   if (Array.isArray(previous)) {
     for (const row of previous) {
       if (row?.official || row?.id !== row?.url || typeof row?.url !== 'string') continue
@@ -113,22 +116,34 @@ let lastScan = '',
   scan,
   download,
   playing = false
-const installed = new Map((await state('cores-v4-layout2')) ?? [])
+const stores = ['cores-v4-layout2', 'cores-v4-layout2-portable-v1']
+const installed = new Map()
+function mergeInventory(groups) {
+  installed.clear()
+  for (const [i, rows] of groups.entries())
+    for (const [key, value] of rows) installed.set(key, { ...value, portable: i === 1 })
+}
+mergeInventory(await Promise.all(stores.map(async key => (await state(key)) ?? [])))
 const inventory = () => Array.from(installed.values(), (c) => c.entry)
 async function saveInventory(plugin, core, expected = installed.get(plugin)) {
-  const next = await editRows('cores-v4-layout2', (rows) => {
+  const next = await editStores(stores, (groups) => {
+    const active = groups[1].some(([id]) => id === plugin) ? 1 : 0
+    const stored = groups[active].find(([id]) => id === plugin)?.[1]
+    const target = core ? Number(core.portable) : active
+    const rows = groups[target]
     const index = rows.findIndex(([id]) => id === plugin)
-    const stored = rows[index]?.[1]
     if (
+      (stored && active !== Number(expected?.portable)) ||
+      (core && active === 1 && target === 0) ||
       stored?.entry.sha256 !== expected?.entry.sha256 ||
       stored?.source !== expected?.source
     )
       throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
     if (index >= 0) rows.splice(index, 1)
     if (core) rows.push([plugin, core])
+    return target
   })
-  installed.clear()
-  for (const [key, value] of next) installed.set(key, value)
+  mergeInventory(next)
 }
 const plan = (game) =>
   JSON.parse(
@@ -227,7 +242,9 @@ async function refresh() {
       .filter((s) => s.enabled)
       .map(async (s) => {
         try {
-          s.entries = await latest(s)
+          const [entries, digests] = await latest(s)
+          profiles.set(s.id, digests)
+          s.entries = entries
           s.status = 'ready'
           s.error = ''
         } catch (e) {
@@ -236,7 +253,7 @@ async function refresh() {
         }
       }),
   )
-  await state(sourcesKey, sources)
+  await state(sourcesKey, { sources, profiles: [...profiles] })
   draw()
 }
 async function applyPreset(id) {
@@ -282,6 +299,24 @@ async function runBatch(targets) {
     draw()
   }
 }
+async function requirePortable() {
+  let context
+  try {
+    context = new AudioContext({ sampleRate: 48000 })
+    if (context.sampleRate === 48000 && context.audioWorklet &&
+        globalThis.AudioWorkletNode && globalThis.MessageChannel && globalThis.indexedDB) {
+      await context.audioWorklet.addModule('audio-worklet.js')
+      return
+    }
+  } catch {
+    // The host cannot provide consumed-frame receipts.
+  } finally {
+    await context?.close()
+  }
+  throw Error(({ zh: '此核心需要 48 kHz AudioWorklet 和存档提交服务。',
+    ja: 'このコアには 48 kHz AudioWorklet と保存確定サービスが必要です。' })[language]
+    ?? 'This core requires 48 kHz AudioWorklet and file commit support.')
+}
 async function downloadCore(source, plugin, archive, consent) {
   if (download || !source?.enabled) return
   const core = installed.get(plugin)
@@ -293,6 +328,11 @@ async function downloadCore(source, plugin, archive, consent) {
   )
   if (!raw) return
   const { entry, replace } = JSON.parse(raw)
+  const digests = profiles.get(source.id)
+  if (!Array.isArray(digests)) throw Error('Missing host profile. Refresh the catalog.')
+  const portable = digests.includes(entry.sha256)
+  if (core?.portable && !portable)
+    throw Error('Uninstall the portable version before reverting to the legacy version.')
   if (consent && (!replace || consent.origin !== core?.source))
     throw Error('SHINKI_EMU_CORE_INSTALL_REPLACE_REQUIRED')
   if (replace) {
@@ -321,12 +361,13 @@ async function downloadCore(source, plugin, archive, consent) {
   source.loading = plugin
   draw()
   try {
+    if (portable) await requirePortable()
     const next = archive
       ? unpack(source.id, entry, archive)
       : await install(source, entry, download.signal)
     download.signal.throwIfAborted()
     if (!source.enabled || !sources.includes(source)) return
-    await saveInventory(plugin, next, core)
+    await saveInventory(plugin, { ...next, portable }, core)
     trace('info', 'CoreKit · ' + entry.version, plugin)
     return true
   } finally {

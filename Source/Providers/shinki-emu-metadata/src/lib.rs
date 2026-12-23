@@ -28,7 +28,7 @@ pub use core_recognition::{CoreRecognition, CoreRecognitionRule};
 pub use core_repository::{
     CORE_REPOSITORY_SCHEMA, CoreRepository, OFFICIAL_CORE_REPOSITORY, RuntimeRelease,
     canonical_core_source, is_https_asset, official_repo_name, parse_catalog_for,
-    parse_core_repository, same_https_origin,
+    parse_core_repository, parse_portable_catalog, same_https_origin,
 };
 pub use core_runtime::{
     AndroidContext, CORE_PACKAGE_V2_SCHEMA, CoreImplementation, MAX_CORE_IMPLEMENTATIONS,

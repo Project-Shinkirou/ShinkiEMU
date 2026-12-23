@@ -1,6 +1,6 @@
 import {
   Package,
-  repository_entry,
+  repository_profiles,
   repository_index,
 } from './pkg/shinki_emu_manager_web.js'
 export const official = 'https://project-shinkirou.github.io/data/shinkiemu/v3/'
@@ -55,7 +55,7 @@ export async function latest(source) {
   if (source.url === official || (source.url === local && local.endsWith('/v3/'))) {
     check(JSON.parse(new TextDecoder().decode(data)).schema === 'shinki.emu.core_repository.v3', 'v3 repository')
   }
-  return JSON.parse(repository_entry(data))
+  return JSON.parse(repository_profiles(data))
 }
 export async function install(source, entry, signal) {
   const url = new URL(entry.url)

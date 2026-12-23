@@ -223,6 +223,24 @@ impl CoreRepository {
 
 /// Select before decoding the package ABI. Foreign runtimes can evolve independently.
 pub fn parse_catalog_for(bytes: &[u8], target: &str) -> Result<CoreRepository, MetadataError> {
+    select_catalog(bytes, target, None)
+}
+
+/// Only the portable Web host opts in. Preserve the release wire format.
+pub fn parse_portable_catalog(
+    bytes: &[u8],
+    target: &str,
+) -> Result<(CoreRepository, Vec<String>), MetadataError> {
+    let mut digests = Vec::new();
+    let catalog = select_catalog(bytes, target, Some(&mut digests))?;
+    Ok((catalog, digests))
+}
+
+fn select_catalog(
+    bytes: &[u8],
+    target: &str,
+    mut portable: Option<&mut Vec<String>>,
+) -> Result<CoreRepository, MetadataError> {
     if bytes.len() as u64 > MAX_METADATA_FILE_BYTES {
         return Err(MetadataError::ResponseBounds("core_repository"));
     }
@@ -249,7 +267,11 @@ pub fn parse_catalog_for(bytes: &[u8], target: &str) -> Result<CoreRepository, M
     };
     let mut entries = Vec::new();
     for r in rows {
-        if r["platform"] != os || r["architecture"] != arch || r["variant"] != variant {
+        let extended = os == "web" && portable.is_some() && r["variant"] == "browser-portable-v1";
+        if r["platform"] != os
+            || r["architecture"] != arch
+            || (!extended && r["variant"] != variant)
+        {
             continue;
         }
         let triple = r["target"].as_str().ok_or_else(bad)?;
@@ -274,6 +296,12 @@ pub fn parse_catalog_for(bytes: &[u8], target: &str) -> Result<CoreRepository, M
             .ends_with(&format!("/assets/{}.zip", release.sha256))
         {
             return Err(bad());
+        }
+        if extended {
+            portable
+                .as_mut()
+                .ok_or_else(bad)?
+                .push(release.sha256.clone());
         }
         entries.push(release);
     }
@@ -359,6 +387,25 @@ mod tests {
             parse(&doc, windows).unwrap().entries[0].platform,
             "windows-x86_64"
         );
+        let mut mixed = doc.clone();
+        let mut next = mixed["entries"][1].clone();
+        next["variant"] = json!("browser-portable-v1");
+        next["release"]["version"] = json!("1.1.0");
+        next["release"]["release_tag"] = json!("1.1.0");
+        next["release"]["url"] =
+            json!("https://github.com/Project-Shinkirou/example/releases/download/1.1.0/web.zip");
+        next["release"]["sha256"] = json!("b".repeat(64));
+        mixed["entries"].as_array_mut().unwrap().push(next);
+        assert_eq!(parse(&mixed, web).unwrap().entries.len(), 1);
+        let portable = |doc: &serde_json::Value| {
+            parse_portable_catalog(&serde_json::to_vec(doc).unwrap(), web)
+        };
+        let (both, digests) = portable(&mixed).unwrap();
+        assert_eq!(both.entries.len(), 2);
+        assert_eq!(digests, ["b".repeat(64)]);
+        mixed["entries"].as_array_mut().unwrap().last_mut().unwrap()["abi_layout"] = json!("bad");
+        assert!(portable(&mixed).is_err());
+        assert!(parse(&mixed, web).is_ok());
         for path in [
             "/abi_layout",
             "/target",
