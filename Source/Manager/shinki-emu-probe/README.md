@@ -28,8 +28,15 @@ independent of the producer list and package versions.
 
 The overflow-mainsys ID follows the MAINSYS.INI lineage (VNRevival vnr-lpp).
 It is a provisional name, distinct from the later modular MainSystem.
-The existing topcat-engine rule covers sectioned TCD containers. The additional\ntopcat-tcd3 candidate requires an executable and TSD with matching stems and\na pack record naming a validated TCD3 archive (ASCII pack names only, up to\neight packs and eight startup lists of at most 16 KiB each). See vnr-tcd3\nsrc/assets.rs and VNTools-rs topcat-tcd3/src/save.rs. A TCD match
-alone cannot establish which versions a particular implementation supports.
+The existing topcat-engine rule covers sectioned TCD containers. The additional
+topcat-tcd3 candidate requires an executable and TSD with matching stems and a
+pack record naming a validated TCD3 archive (ASCII pack names only, up to eight
+packs and eight startup lists of at most 16 KiB each). See vnr-tcd3
+src/assets.rs and VNTools-rs topcat-tcd3/src/save.rs. When both families have
+installed providers, the linked startup match ranks the first TCD3 choice ahead
+of generic TopCat. Manual selections remain available and a saved compatible
+choice takes precedence on both hosts. A TCD match alone cannot establish which
+versions a particular implementation supports.
 The scanner does not unpack protected data or execute game files.
 
 Run the synthetic filesystem and relative-tree parity checks with
