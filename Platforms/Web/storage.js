@@ -19,7 +19,7 @@ export function state(key, value) {
     const store = tx.objectStore('state')
     const request = value === undefined ? store.get(key) : store.put(value, key)
     tx.oncomplete = () => resolve(request.result)
-    tx.onabort = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error ?? new DOMException('Storage transaction aborted', 'AbortError'))
   })
 }
 // Read and merge in the same transaction. A tab with a stale library
@@ -85,6 +85,11 @@ export async function mount(game, entries, userFiles = []) {
       else saves.set(path, record.bytes)
     }
   }
+  // An aborted journal transaction must never reappear in a later write.
+  async function journal(path, record) {
+    await state(key, { ...log, [path]: record })
+    log[path] = record
+  }
   async function commit(path, record) {
     if (!game.handle) return
     let dir = game.handle
@@ -115,8 +120,7 @@ export async function mount(game, entries, userFiles = []) {
         index.set(path.toLowerCase(), { path, file })
         bases.set(path, current)
       }
-      log[path] = { pending: false }
-      await state(key, log)
+      await journal(path, { pending: false })
       return
     }
     if (previous) await state('backup:' + game.id + ':' + path, previous)
@@ -132,8 +136,7 @@ export async function mount(game, entries, userFiles = []) {
       index.set(path.toLowerCase(), { path, file: await handle.getFile() })
       bases.set(path, desired)
     }
-    log[path] = { pending: false }
-    await state(key, log)
+    await journal(path, { pending: false })
   }
   async function persist(path, bytes) {
     validate_save_path(path)
@@ -148,8 +151,7 @@ export async function mount(game, entries, userFiles = []) {
           ? (bases.get(path) ?? (await sha(await old.file.arrayBuffer())))
           : null,
     }
-    log[path] = record
-    await state(key, log)
+    await journal(path, record)
     await commit(path, record)
   }
   return {

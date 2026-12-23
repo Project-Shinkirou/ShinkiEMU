@@ -115,12 +115,16 @@ async function open(core, entries, storage, font, settings) {
   worker.onmessage = (e) => {
     if (e.data.type === 'persist') {
       const { path, bytes } = e.data
+      const receipt = e.ports[0]
       queue = queue
         .then(() => storage.persist(path, bytes))
+        .then(() => receipt?.postMessage(true))
         .catch((reason) => {
+          receipt?.postMessage(false)
           error = reason
           status('Save sync failed · ' + reason)
         })
+        .finally(() => receipt?.close())
     } else if (e.data.type === 'error') finish(e.data.message)
     else onWorkerMessage(e)
   }
@@ -136,6 +140,7 @@ async function open(core, entries, storage, font, settings) {
       ...core,
       files: entries.map((e) => e.file),
       paths: entries.map((e) => e.path),
+      fileCommit: 1,
       saves: storage.saves,
       font,
       settings,

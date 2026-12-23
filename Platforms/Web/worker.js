@@ -191,6 +191,29 @@ function guarded(action) {
   }
 }
 
+// A private reply channel identifies one submission, even after a session reopens.
+function commitFile(path, bytes) {
+  return new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel()
+    const finish = (ok) => {
+      clearTimeout(timeout)
+      port1.close()
+      resolve(ok === true)
+    }
+    const timeout = setTimeout(() => finish(false), 30000)
+    port1.onmessage = (event) => finish(event.data)
+    port1.onmessageerror = () => finish(false)
+    try {
+      postMessage({ type: 'persist', path, bytes }, [port2])
+    } catch (error) {
+      clearTimeout(timeout)
+      port1.close()
+      port2.close()
+      reject(error)
+    }
+  })
+}
+
 async function start(message) {
   files.push(...message.files)
   output = message.output
@@ -208,6 +231,7 @@ async function start(message) {
       ? new Map(message.saves)
       : message.saves,
     audioClock: message.audioPort && message.sampleRate === 48000 ? 1 : 0,
+    commitFile: message.fileCommit === 1 ? commitFile : undefined,
     asyncText:true,
     canvas,
     readAt,
