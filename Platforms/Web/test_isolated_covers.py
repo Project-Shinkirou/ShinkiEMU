@@ -12,6 +12,53 @@ class Site(SimpleHTTPRequestHandler):
         pass
 
 
+class RestrictedSite(Site):
+    def end_headers(self):
+        self.send_header("Permissions-Policy", "cross-origin-isolated=()")
+        super().end_headers()
+
+
+def restricted_host(browser, root):
+    # A real browser policy denies isolation even after the service worker activates.
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(RestrictedSite, directory=root)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        navigations = []
+        page.on("response", lambda r: navigations.append(r.from_service_worker)
+                if r.request.resource_type == "document" else None)
+        url = f"http://127.0.0.1:{server.server_port}/shinkiemu/manager/stable/"
+        for visit in range(2):
+            page.goto(url, wait_until="commit")
+            page.wait_for_function("typeof shinki === 'function' && !document.querySelector('#splash')")
+            assert navigations == [False] + [True] * (visit + 1)
+            result = page.evaluate("""async visit => {
+              const {state} = await import('./storage.js')
+              if (!visit) await state('writes:fixture', {slot:'saved'})
+              const {checkThreadHost} = await import('./core-loader.js')
+              checkThreadHost({})
+              let refused = false
+              try { checkThreadHost({requiresSharedMemory:true}) }
+              catch (e) { refused = String(e).includes('SharedArrayBuffer') }
+              const worker = new Worker('./worker.js', {type:'module'})
+              try {
+                const rejected = await new Promise((resolve,reject) => {
+                  const timer = setTimeout(()=>reject(Error('No worker response')),5000)
+                  worker.onmessage = ({data}) => {
+                    clearTimeout(timer)
+                    resolve(data.type === 'error' && data.message.includes('SharedArrayBuffer'))
+                  }
+                  worker.postMessage({type:'start',spec:{requiresSharedMemory:true}})
+                })
+                return [crossOriginIsolated,refused,rejected,(await state('writes:fixture')).slot]
+              } finally { worker.terminate() }
+            }""", visit)
+            print(navigations, result)
+            assert result == [False, True, True, "saved"]
+        ctx.close()
+        server.shutdown()
+
+
 class Images(Site):
     def do_GET(self):
         self.server.cookies[self.path] = self.headers.get("Cookie")
@@ -59,6 +106,7 @@ def run(root):
             assert widths == [23, 0, 29]
             assert images.cookies["/public"] == (None if isolated else "sample=test")
             ctx.close()
+        restricted_host(browser, root)
         browser.close()
         for server in (site, images):
             server.shutdown()
