@@ -95,6 +95,9 @@ pub struct Arguments {
     pub configuration: Option<PathBuf>,
     #[arg(long, default_value_t = 30000)]
     pub startup_timeout_ms: u64,
+    /// Acknowledge single-button notices without text input in this isolated run.
+    #[arg(long)]
+    pub ack_single_button_modals: bool,
     /// Explicit test endpoint; requires core support and never falls back to native audio.
     #[arg(long, value_parser = ["nullaudiodevice"])]
     pub audio_device: Option<String>,
@@ -367,7 +370,8 @@ fn run(arguments: Arguments, manager: bool) -> Result<RunReport> {
         ));
     }
     let epoch = allocate_session_epoch()?;
-    let window = files::HeadlessWindow::new(epoch);
+    let mut window = files::HeadlessWindow::new(epoch);
+    window.ack_single_button_modals = arguments.ack_single_button_modals;
     let mut session = plugin.open(open_request(
         &window,
         epoch,

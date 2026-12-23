@@ -61,6 +61,8 @@ The owner thread and default Rust native-worker stack budget are 8 MiB. If a deb
 
 Native size, position, mode, visibility, and minimize requests operate on a coherent virtual display state without creating an OS window, and state queries return that virtual state. Native modal prompts requiring user answers fail explicitly; the host never invents dialog responses.
 
+Headless stops on modal dialogs and reports their caption and message by default. Pass `--ack-single-button-modals` in isolated runs to press the only button, including on error notices. Choices and text input still require interaction. Keep logs private because they may include game text.
+
 `--configuration` reads Manager's `ConfigEntry` JSON array—for example `[{"id":"profile_path","value":{"String":"key.toml"}}]`—using the field IDs declared by the selected core. `--startup-timeout-ms` defaults to `30000` and begins waiting for the first complete CPU frame after native `open` returns. The runner does not silently disable rendering, scripts, audio, or video to pass acceptance; any GPU or audio device required by the core must remain available.
 
 ### Runtime control and artifact export flags

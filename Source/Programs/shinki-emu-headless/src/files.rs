@@ -228,6 +228,7 @@ fn find_library(root: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
 /// A virtual display, not an OS window. Native geometry/mode requests update
 /// this state; modal requests remain interactive and are rejected explicitly.
 pub(crate) struct HeadlessWindow {
+    pub(crate) ack_single_button_modals: bool,
     session: u64,
     epoch: std::sync::atomic::AtomicU64,
     state: std::sync::Mutex<VirtualDisplay>,
@@ -245,6 +246,7 @@ impl HeadlessWindow {
     pub(crate) fn new(session: u64) -> Box<Self> {
         Box::new(Self {
             session,
+            ack_single_button_modals: false,
             epoch: std::sync::atomic::AtomicU64::new(1),
             state: std::sync::Mutex::new(VirtualDisplay {
                 width: 1280,
@@ -297,6 +299,43 @@ unsafe extern "C" fn window_request(
     let Ok(mut state) = window.state.lock() else {
         return abi::PANICKED;
     };
+    if request.kind == abi::WINDOW_MODAL {
+        output.valid_fields = 0;
+        output.selected_button = 0;
+        output.input.len = 0;
+        // Borrow only for the duration of this synchronous ABI call.
+        let (Ok(caption), Ok(message), Ok(buttons)) = (unsafe {
+            (
+                request.caption.text(abi::MAX_MODAL_TEXT),
+                request.text.text(abi::MAX_MODAL_TEXT),
+                abi::borrowed_array(request.buttons, request.button_count, 16),
+            )
+        }) else {
+            return abi::INVALID_ARGUMENT;
+        };
+        let notice = format!("{caption:?} {message:?}");
+        if window.ack_single_button_modals
+            && request.flags == 0
+            && let [button] = buttons
+        {
+            if button.reserved != 0 || unsafe { button.label.text(256) }.is_err() {
+                return abi::INVALID_ARGUMENT;
+            }
+            output.selected_button = button.id;
+            output.valid_fields = abi::WINDOW_RESULT_MODAL;
+            // Do not let a broken stderr pipe unwind through the C ABI.
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "Acknowledged modal {notice}");
+            return abi::OK;
+        }
+        if let Some(error) = unsafe { error.as_mut() } {
+            error.set(
+                "SHINKI_EMU_HEADLESS_WINDOW_REQUEST",
+                &format!("modal {notice}"),
+            );
+        }
+        return abi::UNSUPPORTED;
+    }
     match request.kind {
         abi::WINDOW_TITLE | abi::WINDOW_ICON | abi::WINDOW_POINTER | abi::WINDOW_QUERY_STATE => {}
         abi::WINDOW_SIZE if request.width > 0 && request.height > 0 => {
@@ -375,6 +414,62 @@ mod tests {
         archive(&unsafe_zip, &["../escaped"]);
         assert!(library(&unsafe_zip, &root.path().join("unsafe")).is_err());
         assert!(!root.path().join("escaped").exists());
+    }
+
+    #[test]
+    fn modal_ack_requires_opt_in_and_one_non_input_button() {
+        let buttons = [11, 42].map(|id| abi::WindowButton {
+            id,
+            reserved: 0,
+            label: abi::Bytes::new(b"OK"),
+        });
+        let mut request: abi::WindowRequest = unsafe { std::mem::zeroed() };
+        request.session_epoch = 7;
+        request.context_epoch = 1;
+        request.kind = abi::WINDOW_MODAL;
+        request.text = abi::Bytes::new(b"startup error");
+        request.buttons = buttons.as_ptr();
+        request.button_count = 1;
+        let mut output: abi::WindowResult = unsafe { std::mem::zeroed() };
+        let mut error = abi::Error::default();
+        let mut window = HeadlessWindow::new(7);
+        let call = |w: &HeadlessWindow,
+                    r: &abi::WindowRequest,
+                    out: &mut abi::WindowResult,
+                    err: &mut abi::Error| {
+            let service = w.service();
+            unsafe { service.request.unwrap()(service.context, r, out, err) }
+        };
+        assert_eq!(
+            call(&window, &request, &mut output, &mut error),
+            abi::UNSUPPORTED
+        );
+        assert!(
+            std::str::from_utf8(&error.message[..error.message_len as usize])
+                .unwrap()
+                .contains("startup error")
+        );
+        window.ack_single_button_modals = true;
+        assert_eq!(call(&window, &request, &mut output, &mut error), abi::OK);
+        assert_eq!(output.selected_button, 11);
+        assert_eq!(output.valid_fields, abi::WINDOW_RESULT_MODAL);
+        request.flags = abi::MODAL_TEXT_INPUT;
+        assert_eq!(
+            call(&window, &request, &mut output, &mut error),
+            abi::UNSUPPORTED
+        );
+        assert_eq!(output.valid_fields, 0);
+        request.flags = 0;
+        request.button_count = 2;
+        assert_eq!(
+            call(&window, &request, &mut output, &mut error),
+            abi::UNSUPPORTED
+        );
+        request.button_count = 17;
+        assert_eq!(
+            call(&window, &request, &mut output, &mut error),
+            abi::INVALID_ARGUMENT
+        );
     }
 
     #[test]
