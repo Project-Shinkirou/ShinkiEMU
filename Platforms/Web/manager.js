@@ -68,7 +68,7 @@ const sources = savedSources ?? [
     url: official,
     enabled: true,
   },
-  ...(local === official ? [] : [{ id: local, name: 'Web • Experimental', url: local, enabled: true }]),
+  ...(local === official ? [] : [{ id: local, name: 'Web', url: local, enabled: true }]),
 ]
 if (!savedSources) {
   // Retain user subscriptions without importing cached packages, authority or legacy defaults.
@@ -173,9 +173,9 @@ $('readonly').onclick = () => {
 }
 $('folder').oncancel = () => status('')
 const guide = {
-  zh: '实验版 · 桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录、访问物理光驱或启动本地翻译进程。滤镜支持内置 WGSL，暂不支持外部 HLSL。跨域下载需来源允许。联网匹配会发送游戏标题。请只运行可信的 Luau 补丁。原位操作会逐文件写入，断电可能导致中断。备份存档后再授权，使用退出按钮完成写入。',
-  ja: '実験版 · デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア認証、光学ドライブ、翻訳プロセスの起動には対応していません。組込 WGSL フィルターを使用できます。外部配布元は CORS 許可が必要です。作品名をオンライン照合します。信頼できる Luau パッチのみ実行してください。停電で書き込みが中断されることがあります。セーブをバックアップし、終了ボタンで保存を完了してください。',
-  en: 'Experimental · Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. This player cannot access physical drives, sign into stores or launch local translators. Only built-in WGSL filters are available. Cross-origin downloads require CORS. Online matching sends game titles. Only use trusted Luau patches. Power loss can interrupt in-place writes. Back up saves and use Exit to finish writing.',
+  zh: '桌面 Chrome / Edge。先在「核心」中安装核心，再从游戏库选择本地游戏目录。静态页面无法接管商店登录、访问物理光驱或启动本地翻译进程。滤镜支持内置 WGSL，暂不支持外部 HLSL。跨域下载需来源允许。联网匹配会发送游戏标题。请只运行可信的 Luau 补丁。原位操作会逐文件写入，断电可能导致中断。备份存档后再授权，使用退出按钮完成写入。',
+  ja: 'デスクトップ Chrome / Edge。コアをインストールしてゲームフォルダーを選択してください。ストア認証、光学ドライブ、翻訳プロセスの起動には対応していません。組込 WGSL フィルターを使用できます。外部配布元は CORS 許可が必要です。作品名をオンライン照合します。信頼できる Luau パッチのみ実行してください。停電で書き込みが中断されることがあります。セーブをバックアップし、終了ボタンで保存を完了してください。',
+  en: 'Desktop Chrome / Edge. Install a core in Cores, then select your game folder in Library. This player cannot access physical drives, sign into stores or launch local translators. Only built-in WGSL filters are available. Cross-origin downloads require CORS. Online matching sends game titles. Only use trusted Luau patches. Power loss can interrupt in-place writes. Back up saves and use Exit to finish writing.',
 }
 $('help').onclick = (e) => {
   e.preventDefault()

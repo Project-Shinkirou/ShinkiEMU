@@ -170,7 +170,14 @@ const LEFT = 1,
 
 async function startAudio(settings) {
   if (settings.silent) return null
-  const context = new AudioContext({ sampleRate: 48000 })
+  let context
+  try {
+    context = new AudioContext({ sampleRate: 48000 })
+  } catch (error) {
+    if (error.name !== 'NotSupportedError') throw error
+    // Legacy cores can render at the device rate. Worker checks the actual rate.
+    context = new AudioContext()
+  }
   try {
     await context.audioWorklet.addModule('audio-worklet.js')
   } catch (e) {

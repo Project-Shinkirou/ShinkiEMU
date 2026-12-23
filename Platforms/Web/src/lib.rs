@@ -35,7 +35,7 @@ pub fn boot(
     let window = adapter.window().clone_strong();
     let app = window.global::<App>();
     app.set_web(true);
-    app.set_version("Web • Experimental".into());
+    app.set_version("Web".into());
     app.set_system_dark(dark);
     host::settings(&window, language, theme, appearance, mapping);
     platform::wire(&window);
@@ -110,7 +110,7 @@ pub fn render(json: &str) -> Result<(), JsValue> {
         let w = adapter.window();
         let a = w.global::<App>().get_appearance();
         let mut model = ManagerViewModel::default();
-        model.app.version = "Web • Experimental".into();
+        model.app.version = "Web".into();
         model.app.appearance = lifecycle::appearance_view(&lifecycle::appearance_settings(&a));
         host::input_view(&mut model.settings);
         let nav = NAV.with_borrow(Clone::clone);
