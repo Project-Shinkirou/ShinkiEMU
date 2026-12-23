@@ -645,3 +645,7 @@ fn sectioned_tcd(h: &Header<'_>, sections: usize) -> bool {
     }
     count == total
 }
+
+pub(super) fn tcd3_pack(bytes: &[u8], length: u64) -> bool {
+    bytes.starts_with(b"TCD3") && sectioned_tcd(&Header { bytes, length }, 5)
+}

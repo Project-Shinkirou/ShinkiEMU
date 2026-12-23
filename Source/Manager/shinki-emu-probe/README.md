@@ -1,7 +1,7 @@
 # Bootstrap recognition
 
 The native scanner and the Web tree provider call the same bounded detection
-rules. Cache revision 14 invalidates older native probe results. Rescan existing
+rules. Cache revision 15 invalidates older native probe results. Rescan existing
 library entries to apply the rules. A scan does not change saves or packages.
 
 A family match is evidence for selecting a core. A directory can have several
@@ -24,9 +24,11 @@ independent of the producer list and package versions.
 | onscripter | Existing NScripter checks plus UTF-8 BOM in numbered text scripts. Opaque nt2/nt3 names and NSA containers alone do not establish the dialect. | YuriSizuku/OnscripterYuri @ c8d053c1af1e80900974ee184d645b1bdf03bc74, src/onsyuri/ScriptHandler.cpp |
 | yuka-system | YKS001 with ordered and bounded code, index and data regions in addition to the existing YKC rule. | kesmeey/YUka-Rs @ 276b1b2bb5622379e2e64c96615d12d0dd063471, src/script.rs and docs/yks.md |
 | overflow-adv2, overflow-adv3 | Both use the same DAT container. Require matching generation INI and section, project keys, and script and graphics packs. Conflicting startup INIs suppress the DAT match. | Yamato6/VNRevival @ f0b738adbc373a694d81fdcdf9bc81a470c226bd, crates/vnr-adv2 and vnr-adv3, src/ini.rs |
-| overflow-lpp, overflow-mainsystem | MainSys.ini plus a bounded 512-byte sector index (up to 128 sectors) with end sentinel, or property.cnf plus scrth module and an MZ script CMP with an in-range index. | Same VNRevival revision, crates/vnr-lpp and vnr-mainsystem, and Yamato6/VNTools-rs @ 757688d100e5195674050e1b6a35a6bd2b1a25a3, overflow-lpp and overflow-mainsystem src/pack.rs |
+| overflow-mainsys, overflow-mainsystem | MainSys.ini plus a bounded 512-byte sector index (up to 128 sectors) with end sentinel, or property.cnf plus scrth module and an MZ script CMP with an in-range index. | Same VNRevival revision, crates/vnr-lpp and vnr-mainsystem, and Yamato6/VNTools-rs @ 757688d100e5195674050e1b6a35a6bd2b1a25a3, overflow-lpp and overflow-mainsystem src/pack.rs |
 
-The existing topcat-engine rule covers sectioned TCD containers. A TCD match
+The overflow-mainsys ID follows the MAINSYS.INI lineage (VNRevival vnr-lpp).
+It is a provisional name, distinct from the later modular MainSystem.
+The existing topcat-engine rule covers sectioned TCD containers. The additional\ntopcat-tcd3 candidate requires an executable and TSD with matching stems and\na pack record naming a validated TCD3 archive (ASCII pack names only, up to\neight packs and eight startup lists of at most 16 KiB each). See vnr-tcd3\nsrc/assets.rs and VNTools-rs topcat-tcd3/src/save.rs. A TCD match
 alone cannot establish which versions a particular implementation supports.
 The scanner does not unpack protected data or execute game files.
 

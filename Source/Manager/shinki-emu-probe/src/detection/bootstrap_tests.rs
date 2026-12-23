@@ -160,6 +160,7 @@ fn overflow_needs_generation_specific_evidence() {
     check(&[data, gfx, ini2], &["overflow-adv2"]);
     check(&[data, gfx, ini3], &["overflow-adv3"]);
     check(&[data, gfx, ini2, ini3], &[]);
+    check(&[data, gfx, ini2, ("of_adv3.exe", b"MZ")], &[]);
     let mut lpp = vec![0; 2048];
     put(&mut lpp, 0, 3);
     put(&mut lpp, 4, 1024);
@@ -167,7 +168,7 @@ fn overflow_needs_generation_specific_evidence() {
     lpp[1040..1052].fill(0xff);
     put(&mut lpp, 1052, 4);
     let ini = ("MainSys.ini", b"[config]".as_slice());
-    check(&[ini, ("pack/script.dat", &lpp)], &["overflow-lpp"]);
+    check(&[ini, ("pack/script.dat", &lpp)], &["overflow-mainsys"]);
     put(&mut lpp, 1036, 4);
     check(&[ini, ("pack/script.dat", &lpp)], &[]);
     let mut cmp = vec![0; 256];
@@ -180,4 +181,21 @@ fn overflow_needs_generation_specific_evidence() {
         &["overflow-mainsystem"],
     );
     check(&[cfg, ("Res/script.cmp", &cmp)], &[]);
+}
+
+#[test]
+fn topcat_generation_requires_linked_startup() {
+    let mut pack = [0; 192];
+    pack[..4].copy_from_slice(b"TCD3");
+    put(&mut pack, 4, 1);
+    put(&mut pack, 12, 168);
+    put(&mut pack, 24, 1);
+    let list = b"\x0aStory\0\0".map(|b| b.rotate_left(1));
+    let exe = ("player.exe", b"MZ".as_slice());
+    let tsd = ("PLAYER.TSD", list.as_slice());
+    let tcd = ("Story.tcd", pack.as_slice());
+    check(&[exe, tsd, tcd], &["topcat-engine", "topcat-tcd3"]);
+    check(&[tsd, tcd], &["topcat-engine"]);
+    check(&[exe, tsd, ("Other.TCD", &pack)], &["topcat-engine"]);
+    check(&[exe, tsd, ("Story.TCD", b"TCD3")], &[]);
 }

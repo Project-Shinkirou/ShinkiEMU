@@ -55,7 +55,11 @@ impl<T: DetectionTree> Project<'_, '_, T> {
         if !self.scan.matches.iter().any(|m| m.family_id == "ai6win") && self.ai5()? {
             self.scan.matched("ai5win", "ai5win.ini-mes")?;
         }
-        self.overflow()
+        self.overflow()?;
+        if self.topcat_startup()? {
+            self.scan.matched("topcat-tcd3", "topcat.tsd-tcd3")?;
+        }
+        Ok(())
     }
 
     // ADISK.DAT: one-based sectors, two-byte links, page 1 starts at byte 2.
@@ -153,6 +157,70 @@ impl<T: DetectionTree> Project<'_, '_, T> {
         Ok(false)
     }
 
+    // VNRevival vnr-tcd3 assets.rs and VNTools-rs save.rs. Compare only
+    // startup metadata with existing file names. Never read an executable.
+    fn topcat_startup(&mut self) -> DetectionResult<bool> {
+        if !self
+            .scan
+            .matches
+            .iter()
+            .any(|m| m.family_id == "topcat-engine")
+        {
+            return Ok(false);
+        }
+        let packs = self.paths("", |p| extension(p, "tcd"))?;
+        let mut names = Vec::new();
+        for p in packs.iter().take(8) {
+            let Some(stem) = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| s.is_ascii() && s.len() <= 255)
+            else {
+                continue;
+            };
+            let (h, len) = self.sample(p, 168)?;
+            if public_formats::tcd3_pack(&h, len) {
+                names.push(stem);
+            }
+        }
+        if names.is_empty() {
+            return Ok(false);
+        }
+        for p in self.paths("", |p| extension(p, "tsd"))?.iter().take(8) {
+            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !self.has(&format!("{stem}.exe"), EntryKind::File)? {
+                continue;
+            }
+            let (data, len) = self.sample(p, 16384)?;
+            if data.len() as u64 != len || !data.ends_with(&[0, 0]) {
+                continue;
+            }
+            let mut found = false;
+            for record in data.split(|&b| b == 0) {
+                let Some((&key, name)) = record.split_first() else {
+                    break;
+                };
+                if key == 10u8.rotate_left(1)
+                    && names.iter().any(|stem| {
+                        stem.len() == name.len()
+                            && stem.bytes().zip(name).all(|(c, &v)| {
+                                v == c.to_ascii_lowercase().rotate_left(1)
+                                    || v == c.to_ascii_uppercase().rotate_left(1)
+                            })
+                    })
+                {
+                    found = true;
+                }
+            }
+            if found {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn overflow(&mut self) -> DetectionResult<()> {
         if self.has("property.cnf", EntryKind::File)?
             && self.has("module/scrth.dll", EntryKind::File)?
@@ -188,6 +256,9 @@ impl<T: DetectionTree> Project<'_, '_, T> {
         let v2 = self.has("of_adv2.ini", EntryKind::File)?;
         let v3 = self.has("of_adv3.ini", EntryKind::File)?;
         let lpp = self.has("mainsys.ini", EntryKind::File)?;
+        if !v3 && self.has("of_adv3.exe", EntryKind::File)? {
+            return Ok(());
+        }
         if u8::from(v2) + u8::from(v3) + u8::from(lpp) != 1 {
             return Ok(());
         }
@@ -208,7 +279,8 @@ impl<T: DetectionTree> Project<'_, '_, T> {
                         s.length / 512,
                     )
                 {
-                    self.scan.matched("overflow-lpp", "overflow.sector-pack")?;
+                    self.scan
+                        .matched("overflow-mainsys", "overflow.sector-pack")?;
                 }
             }
         } else {
