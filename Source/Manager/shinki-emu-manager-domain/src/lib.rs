@@ -101,10 +101,60 @@ pub fn choices<'a>(
     // Validated evidence outranks candidate-only evidence. When evidence is
     // equal, prefer a dedicated core and use the plugin ID as a stable fallback.
     choices.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
-    choices
+    let mut ranked: Vec<_> = choices
         .into_iter()
         .map(|(_, candidate)| candidate)
-        .collect()
+        .collect();
+    // The linked startup list narrows a generic TCD match. Keep both choices
+    // available and leave explicit bindings to lifecycle::select_candidate.
+    if detections.iter().any(|hit| {
+        hit.declared.is_none() && hit.family_id == "topcat-tcd3" && hit.format == "topcat.tsd-tcd3"
+    }) && let Some(generic) = ranked.iter().position(|c| c.family_id == "topcat-engine")
+        && let Some(specific) = ranked.iter().position(|c| c.family_id == "topcat-tcd3")
+        && generic < specific
+    {
+        ranked[generic..=specific].rotate_right(1);
+    }
+    ranked
+}
+
+#[test]
+fn linked_tcd3_prefers_specific_without_overriding_saved_choice() {
+    let runtime = |id: &str, family: &str| RuntimeDescriptor {
+        display_name: id.into(),
+        target: "x86_64-pc-windows-msvc".into(),
+        android_context: shinki_emu_metadata::AndroidContext::Optional,
+        implementations: vec![CoreImplementation {
+            plugin_id: id.into(),
+            family_id: family.into(),
+        }],
+    };
+    let generic = runtime("a", "topcat-engine");
+    let specific = runtime("z", "topcat-tcd3");
+    let hit = |family: &str, format: &str| EngineDetection {
+        family_id: family.into(),
+        format: format.into(),
+        declared: None,
+    };
+    let mut hits = [
+        hit("topcat-engine", "topcat.sectioned-tcd"),
+        hit("topcat-tcd3", "topcat.tsd-tcd3"),
+    ];
+    let both = || {
+        [&generic, &specific]
+            .into_iter()
+            .map(|r| (r, &r.implementations[0]))
+    };
+    let ranked = choices(both(), &hits);
+    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked[0].plugin_id, "z");
+    let saved =
+        lifecycle::select_candidate(&ranked, Some("a"), Some("topcat-engine"), |_| true, || None);
+    assert_eq!(saved, Some(&ranked[1]));
+    assert_eq!(choices(both().take(1), &hits), ranked[1..]);
+    assert_eq!(choices(both(), &hits[..1]), ranked[1..]);
+    hits[1].format.clear();
+    assert_eq!(choices(both(), &hits)[0].plugin_id, "a");
 }
 
 pub fn cmp_ascii(left: &str, right: &str) -> Ordering {

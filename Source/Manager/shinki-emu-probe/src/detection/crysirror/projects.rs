@@ -69,9 +69,10 @@ impl<T: DetectionTree> Project<'_, '_, T> {
                 continue;
             }
             let rows = table[start..start + count as usize * 8].chunks_exact(8);
-            if rows.map(|row| (u32le(row, 0) * block, u32le(row, 4))).all(|(offset, length)| {
-                offset >= end && offset + length <= archive.length
-            }) {
+            if rows
+                .map(|row| (u32le(row, 0) * block, u32le(row, 4)))
+                .all(|(offset, length)| offset >= end && offset + length <= archive.length)
+            {
                 return Ok(true);
             }
         }
@@ -140,11 +141,13 @@ impl<T: DetectionTree> Project<'_, '_, T> {
     fn system4(&mut self, prefix: &str) -> DetectionResult<Option<&'static str>> {
         for ini in ["system40.ini", "alicestart.ini"] {
             let data = self.read(&format!("{prefix}{ini}"), CONFIG_LIMIT)?;
-            let text = encoding_rs::SHIFT_JIS.decode(&data).0;
-            let Some((_, value)) = text.split_once("CodeName") else {
-                continue;
-            };
-            let Some(value) = value.trim_start().strip_prefix('=') else {
+            let text = encoding_rs::SHIFT_JIS
+                .decode(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data))
+                .0;
+            let Some(value) = text.lines().find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                (key.trim() == "CodeName").then_some(value)
+            }) else {
                 continue;
             };
             let value = value.trim_start();
@@ -160,14 +163,36 @@ impl<T: DetectionTree> Project<'_, '_, T> {
             let Some(path) = self.find(&format!("{prefix}{program}"), EntryKind::File)? else {
                 continue;
             };
-            let (head, len) = self.sample(&path, 16)?;
-            if head.len() == 16 && head.starts_with(b"AI2\0\0\0\0\0") {
-                if u32le(&head, 8) > 0 && u32le(&head, 12) + 16 == len {
+            let (head, len) = self.sample(&path, 18)?;
+            if head.starts_with(b"AI2\0") {
+                if head.len() == 18
+                    && (8..=0x7fff_ffff).contains(&u32le(&head, 8))
+                    && (8..=0x7fff_ffff).contains(&u32le(&head, 12))
+                    && u32le(&head, 12) + 16 == len
+                    && head[16] & 15 == 8
+                    && head[16] >> 4 <= 7
+                    && head[17] & 32 == 0
+                    && u16::from_be_bytes([head[16], head[17]]) % 31 == 0
+                {
                     return Ok(Some("system4.ai2"));
                 }
-            } else if head.len() >= 8 && head.starts_with(b"VERS") && u32le(&head, 4) > 0 {
+            } else if head.len() >= 8
+                && head.starts_with(b"VERS")
+                && (1..=255).contains(&u32le(&head, 4))
+            {
                 return Ok(Some("system4.ain"));
-            } else if head.len() == 16 {
+            } else if head.len() == 18
+                && len > 18
+                && !head.starts_with(b"VERS")
+                && head.iter().any(|&b| b != head[0])
+                && text
+                    .lines()
+                    .filter_map(|l| l.split_once('='))
+                    .any(|(k, v)| {
+                        matches!(k.trim(), "GameName" | "SaveFolder") && !v.trim().is_empty()
+                    })
+            {
+                // Opaque AIN is only a layout candidate. Never decode it in the scanner.
                 return Ok(Some("system4.encrypted-ain"));
             }
         }

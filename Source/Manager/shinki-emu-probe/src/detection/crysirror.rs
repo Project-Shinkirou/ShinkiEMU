@@ -4,7 +4,9 @@
 use super::{formats::u32le, *};
 use std::{collections::BTreeMap, path::Component};
 
+mod alice;
 mod archives;
+mod bootstrap;
 mod pairs;
 mod players;
 mod projects;
@@ -35,6 +37,7 @@ pub(super) fn recognize<T: DetectionTree>(
         )]),
     };
     project.native_projects()?;
+    project.bootstrap()?;
     project.player_projects()?;
     project.public_archive_pairs()?;
     Ok(())
