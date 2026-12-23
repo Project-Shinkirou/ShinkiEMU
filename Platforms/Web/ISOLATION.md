@@ -7,9 +7,14 @@ folder permission request or save can be active in this page at that point. Exis
 clients are never claimed and updates wait for old tabs to close.
 
 The worker passes through storage, downloads and network traffic. It adds COOP
-same-origin and COEP require-corp on the stable document, and COEP on its own same-origin
-worker scripts. It does not cache responses. Remote resources must support CORS or
-the appropriate CORP policy. Cross-origin popups cannot depend on window.opener.
+same-origin and COEP credentialless on the stable document, and COEP on its own same-origin
+worker scripts. It does not cache responses. Use a current desktop Chrome or Edge with COEP credentialless support (Chromium 96+
+for the policy itself). Cross-origin no-cors requests such as public poster images
+omit cookies and HTTP authentication. Images requiring sign-in may not load.
+Explicit CORP restrictions still apply, canvas pixels stay protected, and cross-origin
+fetches in CORS mode still require server permission. Same-origin storage and requests
+are unaffected. Cross-origin popups cannot depend on window.opener. Browsers that
+ignore this policy may lack isolation. Threaded cores must check actual availability.
 Check crossOriginIsolated and SharedArrayBuffer in both the page and a dedicated worker.
 A core requiring pthreads should declare boolean requiresSharedMemory in web.json
 and use the reviewed browser-portable-v1 catalog variant. The Manager checks the flag
