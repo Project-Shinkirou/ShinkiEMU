@@ -1,6 +1,6 @@
-# ShinkiEMU Manager 0.6.2
+# ShinkiEMU Manager 0.6.3
 
-**Install matching cores before switching.** Manager 0.6.2 requires CoreKit ABI v4 layout 2. Earlier experimental v4 binaries are incompatible. Keep Manager 0.5.0 and its v3 cores for titles that need them. Back up saves and settings before upgrading.
+**Install matching cores before switching.** Manager 0.6.3 requires CoreKit ABI v4 layout 2. Earlier experimental v4 binaries are incompatible. Keep Manager 0.5.0 and its v3 cores for titles that need them. Back up saves and settings before upgrading.
 
 Core features, extensions and host services are negotiated by name and version. Install the matching core for each platform. The iOS and OpenHarmony packages ship without native cores and use their separate assembly and signing procedures.
 
