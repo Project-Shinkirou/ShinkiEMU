@@ -17,8 +17,8 @@ class EthornellOutput extends AudioWorkletProcessor {
     this.port.onmessage = (event) => {
       this.feed = event.data.port
       this.feed.onmessage = (message) => {
-        const chunk = message.data
-        this.chunks.push(chunk)
+        const chunk = message.data.chunk ?? message.data
+        this.chunks.push(message.data)
         this.queued += chunk.length / 2
         this.waiting = false
       }
@@ -27,8 +27,10 @@ class EthornellOutput extends AudioWorkletProcessor {
 
   process(_inputs, outputs) {
     const [left, right] = outputs[0]
+    let progress = false
     for (let i = 0; i < left.length; i += 1) {
-      const chunk = this.chunks[0]
+      const item = this.chunks[0]
+      const chunk = item?.chunk ?? item
       if (!chunk) {
         left[i] = 0
         if (right) right[i] = 0
@@ -36,6 +38,15 @@ class EthornellOutput extends AudioWorkletProcessor {
       }
       left[i] = chunk[this.offset * 2]
       if (right) right[i] = chunk[this.offset * 2 + 1]
+      // Exclude the zero-padded tail. Legacy buffers have no progress channel.
+      if (this.offset < item.frames) {
+        if (item.epoch !== this.epoch) {
+          this.epoch = item.epoch
+          this.played = 0
+        }
+        this.played++
+        progress = true
+      }
       this.offset += 1
       this.queued -= 1
       if (this.offset * 2 >= chunk.length) {
@@ -43,6 +54,8 @@ class EthornellOutput extends AudioWorkletProcessor {
         this.offset = 0
       }
     }
+    if (progress)
+      this.feed.postMessage({ type: 'played', epoch: this.epoch, played: this.played })
     if (this.feed && !this.waiting && this.queued < LOW) {
       this.waiting = true
       this.feed.postMessage(CHUNK)

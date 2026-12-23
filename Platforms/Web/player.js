@@ -165,7 +165,7 @@ const LEFT = 1,
 
 async function startAudio(settings) {
   if (settings.silent) return null
-  const context = new AudioContext()
+  const context = new AudioContext({ sampleRate: 48000 })
   try {
     await context.audioWorklet.addModule('audio-worklet.js')
   } catch (e) {

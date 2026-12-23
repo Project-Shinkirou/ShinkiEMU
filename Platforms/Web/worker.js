@@ -59,6 +59,14 @@ let canvas = null
 
 let pendingSize
 let stopped = false
+let feed = null
+
+function stopAudio() {
+  if (!feed) return
+  feed.onmessage = null
+  feed.close()
+  feed = null
+}
 
 // --- Functions the wasm module imports from the worker's global scope ----
 
@@ -81,6 +89,7 @@ const nextFrame = globalThis.requestAnimationFrame
 function report(error) {
   if (stopped) return
   stopped = true
+  stopAudio()
   engine?.free()
   engine = null
   postMessage({
@@ -105,6 +114,7 @@ function drainEvents() {
       postMessage({ type: 'confirm', id: requestId, code, text })
     } else if (kind === 3) {
       stopped = true
+      stopAudio()
       engine?.free()
       engine = null
       postMessage({ type: 'closed' })
@@ -193,6 +203,11 @@ async function start(message) {
   const remove = (path) => postMessage({ type: 'persist', path, bytes: null })
   engine = await adapter.open(module, query, {
     ...message,
+    // Portable file services require a Map. Legacy adapters receive their original pairs.
+    saves: typeof module.openPortableSession === 'function'
+      ? new Map(message.saves)
+      : message.saves,
+    audioClock: message.audioPort && message.sampleRate === 48000 ? 1 : 0,
     asyncText:true,
     canvas,
     readAt,
@@ -207,10 +222,28 @@ async function start(message) {
   if (pendingSize) resize(pendingSize)
   if (message.audioPort) {
     // The AudioWorklet asks for frames; render and transfer them.
-    message.audioPort.onmessage = (event) => {
-      const chunk = new Float32Array(event.data * 2)
-      module.renderAudio?.(chunk)
-      message.audioPort.postMessage(chunk, [chunk.buffer])
+    feed = message.audioPort
+    let epoch
+    feed.onmessage = ({ data }) => {
+      if (!engine || stopped || !feed) return
+      try {
+        if (data?.type === 'played') {
+          if (epoch !== undefined && data.epoch === epoch)
+            module.acknowledgeAudio(epoch, data.played)
+          return
+        }
+        if (!Number.isSafeInteger(data) || data <= 0 || data > 16384) return
+        const chunk = new Float32Array(data * 2)
+        const meta = module.renderAudio?.(chunk)
+        if (meta && typeof module.acknowledgeAudio === 'function') {
+          epoch = meta.epoch
+          feed.postMessage({ chunk, epoch, frames: meta.frames }, [chunk.buffer])
+        } else {
+          feed.postMessage(chunk, [chunk.buffer])
+        }
+      } catch (error) {
+        report(error)
+      }
     }
   }
   drainEvents()
