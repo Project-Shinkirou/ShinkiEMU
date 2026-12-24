@@ -42,6 +42,18 @@ fn check(files: &[(&str, &[u8])], expected: &[&str]) {
         assert!(crate::engine_families::label(id).is_some());
     }
 }
+
+#[test]
+fn flyingshine_script_pack_header() {
+    let mut pack = vec![0; 0x34 + 0x30];
+    pack[..8].copy_from_slice(b"PackPlus");
+    put(&mut pack, 0x2c, 1);
+    put(&mut pack, 0x30, 0x34);
+    check(&[("script.pd", &pack)], &["flyingshine-dsf"]);
+    pack[0x2c..0x30].copy_from_slice(&0u32.to_le_bytes());
+    check(&[("script.pd", &pack)], &[]);
+    check(&[("script.pd", b"PackOnly")], &[]);
+}
 fn put(b: &mut [u8], at: usize, value: u32) {
     b[at..at + 4].copy_from_slice(&value.to_le_bytes())
 }
