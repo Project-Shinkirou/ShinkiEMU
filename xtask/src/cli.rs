@@ -58,7 +58,7 @@ impl Selection {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Build or serve the experimental browser Manager.
+    /// Build or serve the Web Manager.
     Web {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,

@@ -299,7 +299,7 @@ pub(super) fn install<C: ManagerController, R: ShinkiUnderlayRenderer>(
     let action_names=store.list().unwrap_or_default().into_iter().filter(|e|e.enabled)
         .flat_map(|e|e.provides.into_keys()).filter(|s|shinki_emu_manager_core::InputMapping::action_label(s).is_some()).collect::<Vec<_>>().join(",");
     let weak=window.as_weak();
-    window.global::<shinki_emu_manager_ui_slint::Settings>().on_extension_setting(move|name,raw,reset|{
+    shinki_emu_manager_domain::commands::bind_extension_setting(&window, move |name, raw, reset| {
         let Some(window)=weak.upgrade() else{return};
         use shinki_emu_manager_domain::plugin_settings;
         let update=||->Result<(),String>{

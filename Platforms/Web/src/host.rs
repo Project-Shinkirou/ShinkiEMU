@@ -63,7 +63,7 @@ pub fn settings(
             .filter(|m| m.validate().is_ok())
             .unwrap_or_default(),
     );
-    window.global::<Settings>().on_extension_setting(|name,raw,reset|{
+    commands::bind_extension_setting(window, |name, raw, reset| {
         shinki("extension-setting",&json!([name.as_str(),raw.as_str(),reset]).to_string());
     });
     pad::bind_overlay(window,MAPPING.with_borrow(Clone::clone),|portrait,keys|{

@@ -257,6 +257,9 @@ pub fn bind_prepare_configuration(w: &ManagerWindow, prepare: impl Fn() + 'stati
 pub fn bind_default_path(w: &ManagerWindow, pick: impl Fn(Text) + 'static) {
     w.global::<Cores>().on_pick_default_path(pick);
 }
+pub fn bind_extension_setting(w: &ManagerWindow, change: impl Fn(Text, Text, bool) + 'static) {
+    w.global::<Settings>().on_extension_setting(change);
+}
 pub fn bind_graphics(w: &ManagerWindow, change: impl Fn(Text) + 'static) {
     w.global::<Settings>().on_graphics_backend_changed(change);
 }

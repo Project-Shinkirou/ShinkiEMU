@@ -1,8 +1,8 @@
-# ShinkiEMU 全新 v4 实验分支
+# ShinkiEMU CoreKit v4 构建与迁移指南
 
 新核心可先阅读[共享运行时选型与接入](shared-runtime.md)，按需使用 CoreKit 的纹理驻留、资源缓存和异步文本接口。
 
-本分支使用独立的 Manager、CoreKit 和生产者仓库。正式版 v3 与早期实验版的核心需要重新构建。请使用单独的数据目录测试，保留原游戏和存档。
+Manager、CoreKit 和各核心生产者分别维护独立仓库。当前 Manager 使用 CoreKit ABI v4 布局 2（`53484b4900040002`）。使用 v3 或早期 v4 布局的核心需要重新构建。请使用单独的数据目录测试，保留原游戏和存档。
 
 ## 本地构建
 
@@ -70,7 +70,7 @@ ZIP 根目录的 extension.json 使用下列格式，脚本通过 resources["nam
 
 Windows 使用 Manager 的 headless 子命令，从隔离副本运行游戏。静态 Web 使用 Platforms/Web/web.py 构建，并在本地 HTTP 站点测试。桌面和网页复用 Manager 域逻辑，Web 适配浏览器读写、Worker、音频和呈现。Lucifen 与 NP2kai 共用 CoreKit 的 Emscripten 会话适配。运行说明见 [Web 构建指南](../../Platforms/Web/README.md)。
 
-软件帧、宿主 GPU 和可选资源超分按能力使用。PPSSPP 首轮仅使用软件渲染。CrySirror 的逻辑实现目录验证与实际游戏覆盖分别记录。完整发布需要重新固定依赖、验证正式包、目标矩阵与真实游戏，实验构建不作为发布凭证。
+软件帧、宿主 GPU 和可选资源超分按能力使用。PPSSPP 首轮仅使用软件渲染。CrySirror 的逻辑实现目录验证与实际游戏覆盖分别记录。发布前需固定依赖，验证各目标平台的正式包，并记录真实游戏的启动和渲染结果。
 
 ## 文本服务插件迁移
 

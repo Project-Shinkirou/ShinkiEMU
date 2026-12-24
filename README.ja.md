@@ -1,5 +1,3 @@
-> この実験ブランチは新しい CoreKit v4 を使用します。[ビルドと移行の手順](docs/zh-cn/corekit-v4.md)を確認してください。
-
 <div align="center">
 
 <picture>
@@ -75,8 +73,10 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 
 ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+**、**OpenHarmony**に対応し、**84 のビジュアルノベルエンジン系統**を自動検出し、**17 のネイティブコアパッケージ**（14 の専用エンジン系統＋`CrySirror` 内の 33 論理コア）を提供しています。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
 
+**[Web 版 Manager を開く](https://project-shinkirou.github.io/shinkiemu/manager/stable/)** · デスクトップ版の Chrome または Edge で公式カタログから Web 用コアをインストールしてください。 [Web](Platforms/Web/README.md) · [CoreKit v4](docs/zh-cn/corekit-v4.md)
+
 <details>
-<summary><strong>現在のコア一覧（Manager 0.4.x および現行ソース）</strong></summary>
+<summary><strong>ネイティブコアの対応環境</strong></summary>
 
 | エンジン系統 | コア | Windows | Linux | macOS | Android | iOS | OpenHarmony |
 |---|---|---|---|---|---|---|---|

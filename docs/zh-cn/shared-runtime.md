@@ -32,7 +32,7 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 
 ## 在新核心中接入
 
-1. 按[核心开发指南](core-development.md)选择生产者仓库和 ABI。使用实验分支时先核对 [CoreKit v4](corekit-v4.md)。CoreKit 与生产者必须解析到同一套 Roukaku 类型。
+1. 按[核心开发指南](core-development.md)选择生产者仓库和 ABI。按 [CoreKit v4 构建与迁移指南](corekit-v4.md)核对 ABI 布局。CoreKit 与生产者必须解析到同一套 Roukaku 类型。
 2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/d6606c3ba475ada1dc6947c883eb70a29b8c57e4/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
 3. 按需开启 SDK 的 `resources`、`runtime`、`image`、`gpu-render`。宿主异步文本与原生命令循环只需 runtime。不要为了复用 CPU 缓存引入 GPU。
 4. 先实现游戏识别、资源表、脚本推进和输入语义。其余能力按下表复用。完成后用[无界面测试指南](headless.md)验证实际产物。

@@ -213,7 +213,7 @@ def stage_shell(out):
             + str((out / "pkg/shinki_emu_manager_web_bg.wasm").stat().st_size)
             + '"',
         )
-        .replace("tree/codex/experimental-wasm/", f"tree/{commit}/"),
+        .replace("tree/main/", f"tree/{commit}/"),
         "utf8",
     )
 
