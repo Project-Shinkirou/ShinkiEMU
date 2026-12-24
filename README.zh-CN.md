@@ -73,7 +73,7 @@ ShinkiEMU 是跨平台视觉小说游戏库管理器与模块化原生运行宿�
 
 ## 支持的平台与引擎核心
 
-ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+** 与 **OpenHarmony**，可自动识别 **84 个视觉小说引擎家族**，当前登记 **17 个原生核心包**（覆盖 14 个独立引擎家族与 `CrySirror` 提供的 33 个逻辑子核心）。完整构建清单与准入策略见 [`build/cores.toml`](build/cores.toml)。
+ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+** 与 **OpenHarmony**，可自动识别 **84 个视觉小说引擎家族**，当前登记 **18 个原生核心包**（覆盖 15 个独立引擎家族与 `CrySirror` 提供的 33 个逻辑子核心）。完整构建清单与准入策略见 [`build/cores.toml`](build/cores.toml)。
 
 <details>
 <summary><strong>当前核心矩阵（Manager 0.4.x 与主线源码）</strong></summary>
@@ -95,6 +95,7 @@ ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Int
 | BGI / Ethornell | [`ethornell-rs`](docs/zh-cn/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | 动态安装 | Framework | — |
 | ADV32 | [`shinki.emu.adv32`](docs/zh-cn/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | 动态安装（ARM64） | — | HAP（ARM64） |
 | Lucifen | [`shinki.emu.lucifen`](docs/zh-cn/cores/shinki-emu-lucifen.md) | ✓ | ✓ | ✓ | 动态安装 | — | HAP（ARM64） |
+| FlyingShine DSF | [`shinki.emu.flyingshine-dsf`](docs/zh-cn/cores/flyingshine-dsf.md) | ✓ | — | — | — | — | — |
 | 多引擎（33 子核） | [`CrySirror`](docs/zh-cn/cores/crysirror.md) | ✓ | ✓ | ✓ | 动态安装 | — | — |
 | Leaf | [`whitealbum2-Android`](docs/zh-cn/cores/whitealbum2-android.md) | ✓ | ✓ | ✓ | ✓（实验性） | — | — |
 
@@ -103,7 +104,7 @@ ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Int
 </details>
 
 <details>
-<summary><strong>展开查看全部 17 个核心的读取格式与存档约定</strong></summary>
+<summary><strong>展开查看全部 18 个核心的读取格式与存档约定</strong></summary>
 
 | 核心 | 引擎家族 | 读取内容与适用范围 |
 |---|---|---|
@@ -122,6 +123,7 @@ ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Int
 | [`impacto`](docs/zh-cn/cores/impacto.md) | MAGES. | MAGES. SC3 脚本、MPK/CPK 与逐游戏 profile 配置 |
 | [`shinki.emu.adv32`](docs/zh-cn/cores/shinki-emu-adv32.md) | ADV32 | 自研原生 CIRCUS ADV32 引擎实现（`AdvData/MES/start.mes`） |
 | [`shinki.emu.lucifen`](docs/zh-cn/cores/shinki-emu-lucifen.md) | Lucifen | 自研原生 Lucifen 实现（`SCRIPT.LPK` / `LPK1` / `gameinit.sob`） |
+| [`shinki.emu.flyingshine-dsf`](docs/zh-cn/cores/flyingshine-dsf.md) | FlyingShine DSF | PackOnly/PackPlus `.pd` 封包、`.dsf` 文本脚本与原版 `player000`/`player001`–`player101` 存档 |
 | [`CrySirror`](docs/zh-cn/cores/crysirror.md) | 多引擎（33 子核） | 单库多逻辑核心，覆盖 QLIE、AVG32、RealLive、CatSystem2、NScripter 等 33 个子引擎 |
 | [`whitealbum2-Android`](docs/zh-cn/cores/whitealbum2-android.md) | Leaf | 实验性 Leaf 原生核心（`KCAP` / `LAC` 归档与 `BNR`/`TXT` 剧本） |
 

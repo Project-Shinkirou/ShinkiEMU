@@ -280,6 +280,44 @@ target = "aarch64-unknown-linux-ohos"
 reason = "Bundled as a signed OHOS Manager HAP library; standalone core packages are not supported."
 
 [[cores]]
+id = "shinki.emu.flyingshine-dsf"
+family_id = "flyingshine-dsf"
+display_name = "FlyingShine DSF"
+family_name = "FlyingShine DSF"
+license = "GPL-3.0-only"
+resources = []
+licenses = ["LICENSE", "Resources/OFL-NotoSansSC.txt", "THIRD_PARTY_NOTICES.md"]
+supported_targets = ["x86_64-pc-windows-msvc"]
+publish_blocked = "Standalone package publication is pending."
+[[cores.blocked]]
+target = "x86_64-unknown-linux-gnu"
+reason = "Standalone packaging and native playback are only validated for Windows x64."
+[[cores.blocked]]
+target = "x86_64-apple-darwin"
+reason = "Standalone packaging and native playback are only validated for Windows x64."
+[[cores.blocked]]
+target = "aarch64-apple-darwin"
+reason = "Standalone packaging and native playback are only validated for Windows x64."
+[[cores.blocked]]
+target = "aarch64-linux-android"
+reason = "No Android package or static Manager adapter."
+[[cores.blocked]]
+target = "x86_64-linux-android"
+reason = "No Android package or static Manager adapter."
+[[cores.blocked]]
+target = "aarch64-apple-ios"
+reason = "No iOS package or static Manager adapter."
+[[cores.blocked]]
+target = "aarch64-apple-ios-sim"
+reason = "No iOS package or static Manager adapter."
+[[cores.blocked]]
+target = "x86_64-apple-ios"
+reason = "No iOS package or static Manager adapter."
+[[cores.blocked]]
+target = "aarch64-unknown-linux-ohos"
+reason = "No OpenHarmony package or static Manager adapter."
+
+[[cores]]
 id = "ReMinori"
 family_id = "musica"
 display_name = "ReMinori"

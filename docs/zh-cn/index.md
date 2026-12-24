@@ -43,6 +43,7 @@ ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎�
 - [Shinki CMVS](cores/shinki-emu-cmvs.md)（`shinki.emu.cmvs` · CMVS）
 - [Shinki ADV32](cores/shinki-emu-adv32.md)（`shinki.emu.adv32` · CIRCUS ADV32）
 - [Shinki Lucifen](cores/shinki-emu-lucifen.md)（`shinki.emu.lucifen` · Lucifen）
+- [FlyingShine DSF](cores/flyingshine-dsf.md)（`shinki.emu.flyingshine-dsf` · FlyingShine DSF）
 
 ### 外部适配核心（Third-Party Adapters）
 
