@@ -12,6 +12,21 @@ pub(super) fn recognize<T: DetectionTree>(
         has_state_directory |= name.eq_ignore_ascii_case(".shinki");
         advdata.observe(name);
     })?;
+    // Only examine the USRDIR child of an extracted PSP_GAME.
+    for parent in directory
+        .children
+        .iter()
+        .filter(|p| p.as_os_str().eq_ignore_ascii_case("PSP_GAME"))
+    {
+        let psp = Directory::read(scan, root, parent, |_| {})?;
+        for path in psp.children.iter().filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("USRDIR"))
+        }) {
+            let nested = Directory::read(scan, root, path, |_| {})?;
+            kid::recognize(scan, root, &nested.files)?;
+        }
+    }
     let siglus = SelectedRoot::select(scan, root, &directory.files)?;
     directory.inspect_files(scan, root, &siglus)?;
     scan.hunex_ps(root, &directory.files, &directory.children)?;
@@ -98,6 +113,13 @@ impl Directory {
         root: &Path,
         siglus: &SelectedRoot,
     ) -> DetectionResult<()> {
+        if self.files.first().is_some_and(|p| {
+            p.parent().is_some_and(|d| {
+                d.as_os_str().is_empty() || d.as_os_str().eq_ignore_ascii_case("USRDIR")
+            })
+        }) {
+            kid::recognize(scan, root, &self.files)?;
+        }
         for path in &self.files {
             scan.checkpoint()?;
             inspect_file(scan, root, path, siglus)?;
