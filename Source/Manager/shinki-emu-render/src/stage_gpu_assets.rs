@@ -251,7 +251,7 @@ impl Assets {
                     released.insert(resource_id.as_str());
                 }
                 SceneCommand::Texture { id, .. } => sample(id),
-                SceneCommand::Sprite { texture_id, .. } => sample(texture_id),
+                SceneCommand::Sprite { texture_id, .. } | SceneCommand::SampledSprite { texture_id, .. } => sample(texture_id),
                 SceneCommand::CrossfadeSprite {
                     previous_texture_id,
                     current_texture_id,

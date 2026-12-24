@@ -11,4 +11,4 @@ description: OpenHarmony 硬件加速、原生 GPU 后端看门狗、纯 WGSL �
 - **独立移动端装配工具 `shinki-pack` 与两阶段发布流程**：精简约 77% 的 iOS/OHOS 打包代码，新增 `shinki-pack` CLI 与 `assemble-mobile.yml` 工作流，Manager 发布 0-core 基础 `.ipa`/`.hap`，支持按需自由装配任意版本的 v2 移动核心包。
 - **本地游戏库扫描修复**：修复批量扫描包含补丁目录时触发 SQLite `cannot start a transaction within a transaction` 崩溃的问题，并将普通目录扫描改为按单游戏隔离，避免单个不兼容补丁目录导致整个目录扫描中断与回滚。
 
-本次发布包含 Windows x64、Linux x64、macOS Universal、Android、iOS 自签侧载与实验性 OpenHarmony 基础包。Android APK 使用正式发布证书；iOS 与 OpenHarmony 基础包默认不内置原生核心，可通过 `shinki-pack` 或 `assemble-mobile.yml` 自由装配。
+本次发布包含 Windows x64、Linux x64、macOS Universal、Android、iOS 自签侧载与 OpenHarmony 基础包。Android APK 使用正式发布证书；iOS 与 OpenHarmony 基础包默认不内置原生核心，可通过 `shinki-pack` 或 `assemble-mobile.yml` 自由装配。

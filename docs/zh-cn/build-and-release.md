@@ -123,7 +123,7 @@ cargo build --locked --release -p shinki-emu-pack
 
 ### OpenHarmony Manager
 
-使用 DevEco Studio 自带的 OpenHarmony Native SDK 5.0.5（API 17）。安装 Rust 目标 `aarch64-unknown-linux-ohos`，将 `OHOS_SDK_NATIVE` 指向 `sdk/default/openharmony/native`。打包 HAP 时，将 `SHINKI_EMU_OHOS_SIGNING_DIR` 设为仓库外的目录。打包工具会配置 SDK 链接器，默认以 `--bundled-cores none` 生成用 SDK 测试 PKI 签名的 0 核心基础 HAP。该 HAP 处于实验阶段，尚未验证在零售设备上的安装或真机启动。
+使用 DevEco Studio 自带的 OpenHarmony Native SDK 5.0.5（API 17）。安装 Rust 目标 `aarch64-unknown-linux-ohos`，将 `OHOS_SDK_NATIVE` 指向 `sdk/default/openharmony/native`。打包 HAP 时，将 `SHINKI_EMU_OHOS_SIGNING_DIR` 设为仓库外的目录。打包工具会配置 SDK 链接器，默认以 `--bundled-cores none` 生成用 SDK 测试 PKI 签名的 0 核心基础 HAP。尚未验证在零售设备上的安装或真机启动。
 
 自 Manager `0.4.0` 起，OpenHarmony 宿主接入了 **`wgpu 30.0.1`**（EGL/GLES）与 **`FemtoVGWGPURenderer`** 硬件加速，GPU 初始化或渲染异常时自动回退到软件渲染器。如需强制软件渲染进行调试或排查驱动问题，可设置环境变量 `SHINKI_EMU_OHOS_SOFTWARE=1`（或在设置页切换为软件渲染）。
 

@@ -73,7 +73,7 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 
 ## 対応プラットフォームとコア
 
-ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+**、**OpenHarmony**（実験版）に対応し、**84 のビジュアルノベルエンジン系統**を自動検出し、**17 のネイティブコアパッケージ**（14 の専用エンジン系統＋`CrySirror` 内の 33 論理コア）を提供しています。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
+ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+**、**OpenHarmony**に対応し、**84 のビジュアルノベルエンジン系統**を自動検出し、**17 のネイティブコアパッケージ**（14 の専用エンジン系統＋`CrySirror` 内の 33 論理コア）を提供しています。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
 
 <details>
 <summary><strong>現在のコア一覧（Manager 0.4.x および現行ソース）</strong></summary>

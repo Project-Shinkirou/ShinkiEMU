@@ -11,4 +11,4 @@ description: Multi-keyword search & filtering, 45 classic visual novel engine de
 - Games now fit to the window by default.
 - Fixed a Windows exit crash (`STATUS_ACCESS_VIOLATION` in `nvoglv64.dll` during process exit after running a game), restored console stdout logging for desktop release builds, fixed compatibility report URL autofill fields, and repaired credential and self-update checks.
 
-This release includes Windows x64, Linux x64, universal macOS, Android, iOS device sideload, and experimental OpenHarmony packages. The Android APK uses the production signing certificate. The signed iOS and OpenHarmony packages ship without native cores.
+This release includes Windows x64, Linux x64, universal macOS, Android, iOS device sideload, and OpenHarmony packages. The Android APK uses the production signing certificate. The signed iOS and OpenHarmony packages ship without native cores.

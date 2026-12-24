@@ -123,7 +123,7 @@ For runtime acceptance, confirm that launching Manager and scanning games do not
 
 ### OpenHarmony Manager
 
-Use DevEco Studio's OpenHarmony Native SDK 5.0.5 (API 17). Install the `aarch64-unknown-linux-ohos` Rust target and point `OHOS_SDK_NATIVE` to `sdk/default/openharmony/native`. Set `SHINKI_EMU_OHOS_SIGNING_DIR` to a directory outside the repository. Packaging configures the SDK linker and defaults to `--bundled-cores none`, generating a 0-core base HAP signed with the SDK test PKI. The HAP is experimental; retail-device installation and launch remain unverified.
+Use DevEco Studio's OpenHarmony Native SDK 5.0.5 (API 17). Install the `aarch64-unknown-linux-ohos` Rust target and point `OHOS_SDK_NATIVE` to `sdk/default/openharmony/native`. Set `SHINKI_EMU_OHOS_SIGNING_DIR` to a directory outside the repository. Packaging configures the SDK linker and defaults to `--bundled-cores none`, generating a 0-core base HAP signed with the SDK test PKI. Retail-device installation and launch remain unverified.
 
 Starting with Manager `0.4.0`, the OpenHarmony host uses **`wgpu 30.0.1`** (EGL/GLES) with **`FemtoVGWGPURenderer`** hardware acceleration and falls back automatically to software rendering on GPU initialization or rendering errors. Set `SHINKI_EMU_OHOS_SOFTWARE=1` (or switch to software rendering in Settings) to force software rendering for debugging or driver triage.
 

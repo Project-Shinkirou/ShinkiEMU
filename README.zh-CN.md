@@ -73,7 +73,7 @@ ShinkiEMU 是跨平台视觉小说游戏库管理器与模块化原生运行宿�
 
 ## 支持的平台与引擎核心
 
-ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+** 与 **OpenHarmony**（实验性），可自动识别 **84 个视觉小说引擎家族**，当前登记 **17 个原生核心包**（覆盖 14 个独立引擎家族与 `CrySirror` 提供的 33 个逻辑子核心）。完整构建清单与准入策略见 [`build/cores.toml`](build/cores.toml)。
+ShinkiEMU 支持 **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+** 与 **OpenHarmony**，可自动识别 **84 个视觉小说引擎家族**，当前登记 **17 个原生核心包**（覆盖 14 个独立引擎家族与 `CrySirror` 提供的 33 个逻辑子核心）。完整构建清单与准入策略见 [`build/cores.toml`](build/cores.toml)。
 
 <details>
 <summary><strong>当前核心矩阵（Manager 0.4.x 与主线源码）</strong></summary>

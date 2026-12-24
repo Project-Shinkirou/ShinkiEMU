@@ -28,7 +28,7 @@ description: 面向视觉小说 / Galgame 玩家的 3 分钟入门指南：下�
 | **macOS（Apple Silicon / Intel）** | 下载 `*-macos-universal.dmg`，打开并将 `ShinkiEMU.app` 拖入「应用程序」文件夹（ad hoc 签名，未公证，首次打开可能需在系统设置中放行） | 在应用内「核心」页按需安装 |
 | **Android（9+ / API 28+）** | 下载通用正式签名 APK（`*-android-universal.apk`，同时兼容 `arm64-v8a` 与 `x86_64`）并安装 | 在应用内「核心」页在线安装，或导入匹配 ABI 的核心 ZIP |
 | **iOS（16+）** | 发行页提供 **0 核心基础 IPA**（`*-ios-aarch64-device-sideload.ipa`）；需先用 `assemble-mobile` 工作流或 `shinki-pack` 装配所需核心，再用个人签名身份重签侧载 | 装配进 IPA 后随应用加载（详见[移动端指南](mobile-guide.md#三ios-装配与侧载指南ios-16)） |
-| **OpenHarmony（实验性）** | 发行页提供 **0 核心测试签名 HAP**（`*-ohos-aarch64-debug-test-signed.hap`）；可通过 `assemble-mobile` 或 `shinki-pack` 装配已支持的 OHOS 核心 | 装配进 HAP 后随应用加载（详见[移动端指南](mobile-guide.md#四openharmony--harmonyos-实验性指南)） |
+| **OpenHarmony** | 发行页提供 **0 核心测试签名 HAP**（`*-ohos-aarch64-debug-test-signed.hap`）；可通过 `assemble-mobile` 或 `shinki-pack` 装配已支持的 OHOS 核心 | 装配进 HAP 后随应用加载（详见[移动端指南](mobile-guide.md#四openharmony--harmonyos-指南)） |
 
 > [!TIP]
 > 手机和平板玩家（Android / iOS / OpenHarmony）建议同时阅读专门的[移动端游玩与装配指南](mobile-guide.md)，了解如何把 PC 游戏传到手机、处理压缩包日文乱码与存储权限。

@@ -11,4 +11,4 @@ description: OpenHarmony ハードウェア加速、GPU バックエンド監視
 - **独立アセンブリツール `shinki-pack` と二段階モバイル配信**：iOS / OHOS のベースパッケージ処理を約 77% 削減し、ベース `.ipa`/`.hap` と独立 v2 モバイルコアを自由に組み合わせられる `shinki-pack` CLI および `assemble-mobile.yml` を追加しました。
 - **ライブラリスキャン修正**：一括スキャン内のネストされた SQLite トランザクションをセーブポイント化し、通常スキャン時に一部のパッチ出力が不整合でも他のゲームの取り込みが中断・ロールバックされないよう改善しました。
 
-本リリースには Windows x64、Linux x64、macOS Universal、Android、自己署名向け iOS IPA、実験的 OpenHarmony HAP が含まれます。iOS / OpenHarmony ベースパッケージにはコアは同梱されません。
+本リリースには Windows x64、Linux x64、macOS Universal、Android、自己署名向け iOS IPA、OpenHarmony HAP が含まれます。iOS / OpenHarmony ベースパッケージにはコアは同梱されません。

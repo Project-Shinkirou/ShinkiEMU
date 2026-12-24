@@ -11,4 +11,4 @@ description: 多关键词组合检索与五维筛选、新增 45 款经典引擎
 - 游戏画面默认自适应窗口显示。
 - 修复 Windows 运行游戏后退出 Manager 时触发 `nvoglv64.dll` 访问冲突（`0xc0000005`）的问题；恢复桌面 Release 版本的控制台 stdout 日志输出；修复兼容性反馈链接部分字段无法自动填充的问题，并修复凭据与自动更新检测。
 
-本次发布包含 Windows x64、Linux x64、macOS Universal、Android、iOS 自签侧载与实验性 OpenHarmony 包。Android APK 使用正式发布证书；iOS 与 OpenHarmony 包默认不内置原生核心。
+本次发布包含 Windows x64、Linux x64、macOS Universal、Android、iOS 自签侧载与 OpenHarmony 包。Android APK 使用正式发布证书；iOS 与 OpenHarmony 包默认不内置原生核心。

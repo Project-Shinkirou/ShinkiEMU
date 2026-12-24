@@ -5,7 +5,7 @@ description: 在 Android、iOS 与 OpenHarmony 设备上传输 PC 视觉小说�
 
 # 移动端游玩与装配指南
 
-ShinkiEMU 支持在 **Android 9+**、**iOS 16+** 与 **OpenHarmony（实验性）** 设备上原生运行 PC 视觉小说。由于移动系统的安全沙箱、签名机制和存储权限与桌面端不同，这份指南专门面向手机和平板玩家，一步步说明如何准备游戏、安装或装配核心并顺利开玩。
+ShinkiEMU 支持在 **Android 9+**、**iOS 16+** 与 **OpenHarmony** 设备上原生运行 PC 视觉小说。由于移动系统的安全沙箱、签名机制和存储权限与桌面端不同，这份指南专门面向手机和平板玩家，一步步说明如何准备游戏、安装或装配核心并顺利开玩。
 
 ---
 
@@ -121,10 +121,10 @@ cargo build --locked --release -p shinki-emu-pack
 
 ---
 
-## 四、OpenHarmony / HarmonyOS 实验性指南
+## 四、OpenHarmony / HarmonyOS 指南
 
 > [!NOTE]
-> OpenHarmony 支持目前处于**实验性阶段**，官方构建使用 SDK 测试 PKI 签名，面向具备开发者模式与测试设备的用户。
+> OpenHarmony 是正式支持的平台。官方构建使用 SDK 测试 PKI 签名，面向具备开发者模式与测试设备的用户。
 
 ### 1. 支持的核心与架构
 

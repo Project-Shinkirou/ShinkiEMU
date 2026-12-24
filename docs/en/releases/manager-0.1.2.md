@@ -11,4 +11,4 @@ description: In-game filter performance overlay, panel motion, Android seamless 
 - Dismissed game notifications release their screen space. Game settings load and save against the selected core. Unsupported window decoration and pointer requests log a warning and let the game continue.
 - The cores page opens details in a separate panel. A missing core opens the list filtered by the game's engine. The interface uses system fonts first, with bundled CJK fonts available when needed.
 
-This release includes Windows x64, Linux x64, universal macOS, Android, and experimental OpenHarmony packages. The Android APK uses the production signing certificate. This release skips the iOS build.
+This release includes Windows x64, Linux x64, universal macOS, Android, and OpenHarmony packages. The Android APK uses the production signing certificate. This release skips the iOS build.

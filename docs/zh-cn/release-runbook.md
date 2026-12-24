@@ -80,7 +80,7 @@ git push origin "refs/tags/$VERSION"
 - **Manager [0.4.1](releases/manager-0.4.1.md)**：支持为多核心包（如 CrySirror 的 33 个子核心）下的每个逻辑子核心分别配置和重置全局默认值，并接入 `shinki.emu.config_paths` 校验与常用字段中/日/英三语本地化；新增 Steam/PC 版 MAGES. 作品识别（`USRDIR/script.mpk` + `USRDIR/system.mpk` 与 `data/script.cpk` + `data/mes00.cpk`，配套 `impacto 1.0.0-shinki-11`）；完整包含 0.4.0 全部图形、滤镜与两阶段装配升级。
 - **Manager [0.4.0](releases/manager-0.4.0.md)**：OpenHarmony 接入 `wgpu 30.0.1` + `FemtoVGWGPURenderer` 硬件加速与异常软件回退；默认图形后端改为平台原生优先并新增启动崩溃回退看门狗；打通 Android/OHOS 同线程零回读 `GpuStage` 与 `GpuSceneServiceV3` 资源加载期按资产 GPU 过滤；内置纯 WGSL 滤镜套件大幅扩容（`realesr-animevideov3`、`Anime4K v4.0.1` 全套、`xBRZ`、AMD FSR 1.0、`Deband`、`SharpBilinear`）；引入 `shinki-pack` 与两阶段移动端发布流程（发布 0 核心基础 `.ipa`/`.hap`）；修复本地库扫描嵌套 SQLite 事务崩溃与单游戏隔离。
 - **Manager [0.3.0](releases/manager-0.3.0.md)**：全面升级游戏库、核心页与补丁页的多关键词组合搜索和筛选；新增 45 款经典视觉小说引擎识别规则；游戏画面默认自适应窗口显示；修复 Windows 运行游戏后退出触发 `nvoglv64.dll` 访问冲突的问题并恢复桌面 Release stdout 日志输出。
-- **Manager [0.1.2](releases/manager-0.1.2.md)**：游戏内「画面滤镜」菜单新增性能叠加层；移动端底部面板和桌面侧面板加入开合动画并遵循「减少动态效果」设置；Android 优先请求无缝转屏；核心页改用独立详情面板并优先使用系统字体。本次发布桌面端、Android 正式签名 APK 与实验性 OHOS 包，跳过 iOS 构建。
+- **Manager [0.1.2](releases/manager-0.1.2.md)**：游戏内「画面滤镜」菜单新增性能叠加层；移动端底部面板和桌面侧面板加入开合动画并遵循「减少动态效果」设置；Android 优先请求无缝转屏；核心页改用独立详情面板并优先使用系统字体。本次发布桌面端、Android 正式签名 APK 与 OHOS 包，跳过 iOS 构建。
 
 ### 历史 Beta 与早期核心交付记录
 
@@ -91,7 +91,7 @@ git push origin "refs/tags/$VERSION"
 | Windows x86_64、Linux x86_64、macOS aarch64/x86_64 | Manager 桌面包，独立核心另行安装。 |
 | Android | 一个通用正式发行 APK，包含 aarch64 和 x86_64 两个 ABI，内嵌 8 核：RFVP、Siglus、Artemis、Musica、KiriKiri2、CMVS（本版新增）、Impacto、Ren'Py。 |
 | iOS | 三个测试包：aarch64 device-test、aarch64 simulator-test、x86_64 simulator-test。每包内嵌 6 核：RFVP、Siglus、Musica、Sena、Ethornell、ReMinori。 |
-| OHOS aarch64 | 实验性 debug-test 签名 HAP，内嵌 1 核 Musica，使用 OpenHarmony SDK 测试 PKI。设备/模拟器启动和零售设备安装性仍未验证。 |
+| OHOS aarch64 | debug-test 签名 HAP，内嵌 1 核 Musica，使用 OpenHarmony SDK 测试 PKI。设备/模拟器启动和零售设备安装性仍未验证。 |
 
 该版本的 Android 证书 SHA-256 为 `c415bd462d26574758ed455055ff528a3bd6036e39d5ac6887308f8cf69e97fc`。发行资产清单和该源码提交的 [`build/cores.toml`](https://github.com/Project-Shinkirou/ShinkiEMU/blob/051a05bceff139e60ef6f973781ffa1f093fb2fc/build/cores.toml) 记录交付目标与内嵌核心；Android 的两个 ABI 共用一个 APK。新 Musica 补丁需要 Musica 核心 `0.1.0-beta.5` 或更高版本。**Manager beta.7 及更早的公开 tag 和资产保持不变。**
 

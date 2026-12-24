@@ -23,6 +23,7 @@ pub(super) struct PendingScene {
 
 #[derive(Clone)]
 pub(super) struct GpuFrame {
+    pub(super) origin: (u64, u64),
     pub(super) identity: FrameIdentity,
     pub(super) info: FrameInfo,
     pub(super) texture: wgpu::Texture,
@@ -32,15 +33,23 @@ pub(super) struct GpuFrame {
 
 #[derive(Clone)]
 pub(super) enum StageFrame {
-    Cpu(FrameLease),
+    Cpu(FrameLease, Option<(u64, u64)>),
     Gpu(GpuFrame),
     PendingScene(PendingScene),
 }
 
 impl StageFrame {
+    pub(super) fn origin(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Cpu(_, origin) => *origin,
+            Self::Gpu(frame) => Some(frame.origin),
+            Self::PendingScene(frame) => Some((frame.target, frame.scene.sequence)),
+        }
+    }
+
     pub(super) fn identity(&self) -> FrameIdentity {
         match self {
-            Self::Cpu(frame) => frame.identity,
+            Self::Cpu(frame, _) => frame.identity,
             Self::Gpu(frame) => frame.identity,
             Self::PendingScene(frame) => frame.identity,
         }
@@ -48,7 +57,7 @@ impl StageFrame {
 
     pub(super) fn info(&self) -> FrameInfo {
         match self {
-            Self::Cpu(frame) => frame.info,
+            Self::Cpu(frame, _) => frame.info,
             Self::Gpu(frame) => frame.info,
             Self::PendingScene(frame) => frame.info,
         }
@@ -56,6 +65,17 @@ impl StageFrame {
 }
 
 impl FrameMailboxInner {
+    pub(super) fn feedback(&self, epoch: u64, id: Option<shinki_emu_abi::FrameIdentity>)
+        -> Result<shinki_emu_abi::GpuPresentationInfoV1, shinki_emu_abi::Status> {
+        use shinki_emu_abi as abi;
+        let state = self.state.lock().map_err(|_| abi::PANICKED)?;
+        if state.session_epoch != Some(epoch) || id.is_some_and(|i| i.session_epoch != epoch) {
+            return Err(abi::STALE_CONTEXT);
+        }
+        let wanted = id.or_else(|| state.displayed.map(|(i, _)| i.into())).ok_or(abi::PENDING)?;
+        state.history.iter().rev().find(|p| p.identity == wanted).copied().ok_or(abi::PENDING)
+    }
+
     pub(super) fn require_epoch(&self, epoch: u64) -> Result<(), shinki_emu_abi::Status> {
         let state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
         if state.session_epoch != Some(epoch) {
@@ -66,6 +86,7 @@ impl FrameMailboxInner {
 
     pub(super) fn publish_gpu(
         &self,
+        origin: (u64, u64),
         session_epoch: u64,
         info: FrameInfo,
         texture: wgpu::Texture,
@@ -75,7 +96,7 @@ impl FrameMailboxInner {
         let wake = {
             let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
             let identity = state.next_scene_identity(session_epoch)?;
-            state.frame = Some(StageFrame::Gpu(GpuFrame { identity, info, texture, _lease: lease, has_filtered_assets }));
+            state.frame = Some(StageFrame::Gpu(GpuFrame { origin, identity, info, texture, _lease: lease, has_filtered_assets }));
             state.scene_output = true;
             state.gpu_committed.then(|| state.wake.clone()).flatten()
         };
@@ -108,6 +129,7 @@ impl FrameMailboxInner {
 
     pub(super) fn publish_native_raster(
         &self,
+        origin: (u64, u64),
         session_epoch: u64,
         info: FrameInfo,
         pixels: roukaku_media_core::OwnedPixelBuffer,
@@ -117,7 +139,7 @@ impl FrameMailboxInner {
             let identity = state.next_scene_identity(session_epoch)?;
             let frame = FrameLease::from_owner(pixels, |pixels| pixels.as_slice(), info, identity)
                 .map_err(|_| shinki_emu_abi::INVALID_ARGUMENT)?;
-            state.frame = Some(StageFrame::Cpu(frame));
+            state.frame = Some(StageFrame::Cpu(frame, Some(origin)));
             state.scene_output = true;
             state.gpu_committed.then(|| state.wake.clone()).flatten()
         };
@@ -140,6 +162,8 @@ struct FrameMailboxState {
     frame: Option<StageFrame>,
     displayed: Option<(FrameIdentity, FrameInfo)>,
     displayed_count: u64,
+    scene_generation: u64,
+    history: std::collections::VecDeque<shinki_emu_abi::GpuPresentationInfoV1>,
     wake: Option<crate::HostWake>,
 }
 
@@ -148,17 +172,14 @@ impl FrameMailboxState {
         self.frame.as_ref().filter(|_| self.gpu_committed || !self.scene_output)
     }
 
-    fn next_scene_identity(&self, session_epoch: u64) -> Result<FrameIdentity, shinki_emu_abi::Status> {
+    fn next_scene_identity(&mut self, session_epoch: u64) -> Result<FrameIdentity, shinki_emu_abi::Status> {
         use shinki_emu_abi as abi;
         if self.session_epoch != Some(session_epoch) {
             return Err(abi::STALE_CONTEXT);
         }
-        let generation = match &self.frame {
-            None => 1,
-            Some(previous) if self.scene_output => previous.identity().generation
-                .checked_add(1).ok_or(abi::INVALID_STATE)?,
-            Some(_) => return Err(abi::INVALID_STATE),
-        };
+        if self.frame.is_some() && !self.scene_output { return Err(abi::INVALID_STATE); }
+        let generation = self.scene_generation.checked_add(1).ok_or(abi::INVALID_STATE)?;
+        self.scene_generation = generation;
         Ok(FrameIdentity { session_epoch, output_epoch: 1, generation })
     }
 }
@@ -233,6 +254,8 @@ impl FrameMailbox {
         .validate(false)?;
         let mut state = self.inner.state.lock().map_err(|_| lock_error())?;
         state.session_epoch = Some(session_epoch);
+        state.scene_generation = 0;
+        state.history.clear();
         state.views=Default::default();
         state.caption_position = (0,0,false);
         state.pending_caption = None;
@@ -260,7 +283,7 @@ impl FrameMailbox {
                     "frame transport changed during the session",
                 ));
             }
-            if let Some(StageFrame::Cpu(previous)) = &state.frame {
+            if let Some(StageFrame::Cpu(previous, _)) = &state.frame {
                 if frame.identity.output_epoch < previous.identity.output_epoch
                     || (frame.identity.output_epoch == previous.identity.output_epoch
                         && frame.identity.generation < previous.identity.generation)
@@ -280,7 +303,7 @@ impl FrameMailbox {
                     return Ok(());
                 }
             }
-            state.frame = Some(StageFrame::Cpu(frame));
+            state.frame = Some(StageFrame::Cpu(frame, None));
             state.wake.clone()
         };
         if let Some(wake) = wake {
@@ -346,6 +369,7 @@ impl FrameMailbox {
     }
     pub(super) fn presented(
         &self,
+        origin: Option<(u64, u64)>,
         identity: FrameIdentity,
         info: shinki_emu_manager_core::model::FrameInfo,
     ) -> Result<(), String> {
@@ -356,6 +380,14 @@ impl FrameMailbox {
             }
             let previous = state.displayed.replace((identity, info));
             if previous.is_none_or(|(previous, _)| previous != identity) {
+                if let Some((target, sequence)) = origin {
+                    if state.history.len() == 256 {
+                        state.history.pop_front();
+                    }
+                    state.history.push_back(shinki_emu_abi::GpuPresentationInfoV1 {
+                        identity: identity.into(), target, sequence,
+                    });
+                }
                 state.displayed_count = state.displayed_count.wrapping_add(1);
             }
             previous.is_none()
@@ -405,6 +437,7 @@ impl FrameMailbox {
         if state.session_epoch == Some(session_epoch) {
             state.frame = None;
             state.session_epoch = None;
+            state.history.clear();
             state.pending_caption = None;
         state.caption = Some(String::new());
             state.gpu_committed = false;
@@ -422,9 +455,9 @@ impl FrameMailbox {
     }
 
     #[cfg(target_env = "ohos")]
-    pub(super) fn snapshot(&self) -> Result<Option<FrameLease>, String> {
+    pub(super) fn snapshot(&self) -> Result<Option<(FrameLease, Option<(u64, u64)>)>, String> {
         Ok(match self.stage_snapshot()? {
-            Some(StageFrame::Cpu(frame)) => Some(frame),
+            Some(StageFrame::Cpu(frame, origin)) => Some((frame, origin)),
             _ => None,
         })
     }

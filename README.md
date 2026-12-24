@@ -73,7 +73,7 @@ Read the [3-Minute Quick Start](docs/en/quick-start.md), full [User Guide](docs/
 
 ## Supported Platforms & Cores
 
-ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Intel)**, **Android 9+**, **iOS 16+**, and **OpenHarmony** (experimental), automatically recognizing **84 visual novel engine families** with **17 native core packages** (14 dedicated engine families plus 33 logical engines inside `CrySirror`). See [`build/cores.toml`](build/cores.toml) for the authoritative per-target build inventory and policies.
+ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Intel)**, **Android 9+**, **iOS 16+**, and **OpenHarmony**, automatically recognizing **84 visual novel engine families** with **17 native core packages** (14 dedicated engine families plus 33 logical engines inside `CrySirror`). See [`build/cores.toml`](build/cores.toml) for the authoritative per-target build inventory and policies.
 
 <details>
 <summary><strong>Current core matrix (Manager 0.4.x &amp; active source)</strong></summary>

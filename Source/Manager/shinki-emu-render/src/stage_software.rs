@@ -84,7 +84,7 @@ impl SoftwarePresentation {
         mailbox: &FrameMailbox,
         buffer: &mut dyn SoftwareFrameBuffer,
     ) -> Result<Option<StageImageUpdate>, String> {
-        let Some(frame) = mailbox.snapshot()? else {
+        let Some((frame, origin)) = mailbox.snapshot()? else {
             return Ok(self.clear());
         };
         if Some(frame.identity) == self.identity {
@@ -140,7 +140,7 @@ impl SoftwarePresentation {
                 output.copy_from_slice(&[r, g, b, if opaque { u8::MAX } else { input[3] }]);
             }
         }
-        mailbox.presented(frame.identity, info)?;
+        mailbox.presented(origin, frame.identity, info)?;
         self.identity = Some(frame.identity);
         let content = super::content_viewport_for_output(
             info.logical_width,

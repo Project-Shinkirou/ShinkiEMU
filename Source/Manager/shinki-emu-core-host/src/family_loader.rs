@@ -855,7 +855,7 @@ impl LoadedFamilyPlugin {
             FamilyError::invalid("SHINKI_EMU_CALLBACK_LAYOUT", "invalid callback declaration")
         })?;
         let sink = callbacks.as_ref().map(|cb| cb.sink());
-        let mut services = Vec::with_capacity(9);
+        let mut services = Vec::with_capacity(11);
         if let Some(view) = &request.view {
             services.push(abi::ServiceEntry::new(abi::CAPTION_SERVICE,2,view));
         }
@@ -888,6 +888,12 @@ impl LoadedFamilyPlugin {
                 1,
                 &gpu.scene,
             ));
+            if let Some(feedback) = &gpu.feedback {
+                services.push(abi::ServiceEntry::new(abi::GPU_PRESENTATION_SERVICE, 1, feedback));
+            }
+            if gpu.sprite_sampling {
+                services.push(abi::ServiceEntry::new(abi::GPU_SPRITE_SAMPLING_SERVICE, 1, &abi::GPU_SPRITE_SAMPLING_MARKER));
+            }
             if let Some(upscale) = &gpu.upscale {
                 services.push(abi::ServiceEntry::new(
                     abi::ASSET_UPSCALE_SERVICE,

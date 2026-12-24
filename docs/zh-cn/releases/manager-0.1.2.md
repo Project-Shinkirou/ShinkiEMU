@@ -11,4 +11,4 @@ description: 游戏内滤镜性能叠加、面板动画、Android 无缝转屏�
 - 游戏通知会在关闭后释放占位，模拟器参数按已选核心读取和保存。平台不支持的窗口装饰与指针请求记录 warning，游戏可以继续运行。
 - 核心页将详情移入独立面板，缺少核心时会按游戏引擎筛选。界面优先使用系统字体，并提供随包的中日韩字体作为补充。
 
-本次发布包含 Windows x64、Linux x64、macOS Universal、Android 和实验性 OpenHarmony 包。Android APK 使用正式发布证书，本次跳过 iOS 构建。
+本次发布包含 Windows x64、Linux x64、macOS Universal、Android 和 OpenHarmony 包。Android APK 使用正式发布证书，本次跳过 iOS 构建。

@@ -11,4 +11,4 @@ description: 多キーワード検索・絞り込み刷新、45 種の古典ビ�
 - ゲーム画面はデフォルトでウィンドウに合わせて表示されます。
 - Windows でゲーム実行後に Manager を終了する際のクラッシュ（`nvoglv64.dll` の `0xc0000005`）を修正し、デスクトップ Release ビルドでの標準出力ログ、互換性報告フォームの自動入力項目、認証情報および更新チェックを修正しました。
 
-本リリースには Windows x64、Linux x64、macOS Universal、Android、iOS サイドロード用 IPA、実験版 OpenHarmony パッケージが含まれます。Android APK は本番証明書で署名されています。iOS および OpenHarmony パッケージにはネイティブコアを同梱していません。
+本リリースには Windows x64、Linux x64、macOS Universal、Android、iOS サイドロード用 IPA、OpenHarmony パッケージが含まれます。Android APK は本番証明書で署名されています。iOS および OpenHarmony パッケージにはネイティブコアを同梱していません。

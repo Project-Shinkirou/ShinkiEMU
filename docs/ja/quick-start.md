@@ -28,7 +28,7 @@ description: ビジュアルノベル／美少女ゲームプレイヤー向け�
 | **macOS（Apple Silicon / Intel）** | `*-macos-universal.dmg` を開き、`ShinkiEMU.app` を「アプリケーション」フォルダーへドラッグ（ad hoc 署名・公証なしのため、初回起動時はシステム設定で許可が必要な場合があります） | アプリ内の「コア」画面から必要に応じてインストール |
 | **Android（9+ / API 28+）** | 本番証明書で署名済みのユニバーサル APK（`*-android-universal.apk`、`arm64-v8a` と `x86_64` の両対応）をインストール | アプリ内の「コア」画面からオンライン導入、または対応 ABI のコア ZIP を取り込み |
 | **iOS（16+）** | リリースページでは **0 コアのベース IPA**（`*-ios-aarch64-device-sideload.ipa`）を配布。`assemble-mobile` ワークフローまたは `shinki-pack` で必要なコアを組み込み、個人の署名 ID で再署名してサイドロード | IPA に組み込んでアプリから読み込み（詳細は[モバイルガイド](mobile-guide.md#3-ios-コア組み込みとサイドロードガイドios-16)） |
-| **OpenHarmony（実験的）** | リリースページでは **0 コアのテスト署名 HAP**（`*-ohos-aarch64-debug-test-signed.hap`）を配布。`assemble-mobile` または `shinki-pack` で対応 OHOS コアを組み込み可能 | HAP に組み込んでアプリから読み込み（詳細は[モバイルガイド](mobile-guide.md#4-openharmonyharmonyos-実験的ガイド)） |
+| **OpenHarmony** | リリースページでは **0 コアのテスト署名 HAP**（`*-ohos-aarch64-debug-test-signed.hap`）を配布。`assemble-mobile` または `shinki-pack` で対応 OHOS コアを組み込み可能 | HAP に組み込んでアプリから読み込み（詳細は[モバイルガイド](mobile-guide.md#4-openharmonyharmonyos-ガイド)） |
 
 > [!TIP]
 > スマートフォンやタブレット（Android / iOS / OpenHarmony）で遊びたい方は、PC ゲームの転送方法、圧縮ファイル内の日本語ファイル名文字化け対策、ストレージ権限の設定まで解説した[モバイル向けプレイ＆コア組み込みガイド](mobile-guide.md)もあわせてお読みください。

@@ -7,7 +7,7 @@ description: Musica 切换至原版 .sav 存档格式，新增 iOS 静态集成�
 
 Musica 的手动存档、快速存档和自动存档改用 eden/Perseus 原生 `.sav` 槽位及配套 `.png` 缩略图。旧测试版 `.asav` 文件不兼容，仍留在原目录，不读取、转换、移动或删除。
 
-Musica 除 Android 和实验性 OHOS 外，也静态集成到 iOS 真机目标和两种模拟器目标的 Manager。iOS 不支持单独安装动态核心。集成版本必须通过自身精确提交的构建、打包、签名、原生依赖闭包及对应源码门禁，不能用独立移植的结果替代。
+Musica 除 Android 和 OHOS 外，也静态集成到 iOS 真机目标和两种模拟器目标的 Manager。iOS 不支持单独安装动态核心。集成版本必须通过自身精确提交的构建、打包、签名、原生依赖闭包及对应源码门禁，不能用独立移植的结果替代。
 
 Android Manager 在 ARM64 和 x86_64 上内置六核：RFVP、Siglus、Musica、Artemis、Impacto 和 Ren’Py。不包含 KiriKiri；其 Android 静态接入仍在开发，将随后续 Manager 版本交付。独立 Android 核心 ZIP 不代表 Manager 可用。本版保留既有 iOS 核心范围，不包含开发中的 KiriKiri/Ren’Py iOS 移植。
 
@@ -19,4 +19,4 @@ Android Manager 在 ARM64 和 x86_64 上内置六核：RFVP、Siglus、Musica、
 
 Sakura 配方 0.2 使用原生 GBK 脚本文字和资源文件名，并明确选择 HanaMinA 首选字体，不再使用旧运行时翻译表。它需要具备脚本存档隔离和配置字体优先能力的新 RFVP 核心。请先更新核心，再转换到新的独立目录；已有转换目录不会被改写。新脚本身份不复用旧日文版或外部翻译表版本的存档、既读记录。原字幕样式和本地字体输入保持不变。
 
-OHOS HAP 仍为实验性 OpenHarmony SDK 测试 PKI 签名包。设备、模拟器、游戏及账户启动验收已获豁免，零售设备安装性尚未验证。每个已发布平台包均附对应源码和依赖许可。已发布 Manager beta4、beta5 的资产保持不变。
+OHOS HAP 仍为 OpenHarmony SDK 测试 PKI 签名包。设备、模拟器、游戏及账户启动验收已获豁免，零售设备安装性尚未验证。每个已发布平台包均附对应源码和依赖许可。已发布 Manager beta4、beta5 的资产保持不变。

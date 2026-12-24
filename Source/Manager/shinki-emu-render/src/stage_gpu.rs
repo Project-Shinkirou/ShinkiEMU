@@ -177,6 +177,12 @@ impl GpuStage {
 
 pub(super) fn service(context: &Arc<FrameMailboxInner>) -> shinki_emu_manager_core::model::GpuServices {
     shinki_emu_manager_core::model::GpuServices {
+        sprite_sampling: true,
+        feedback: Some(abi::GpuPresentationFeedbackV1 {
+            header: abi::GpuPresentationFeedbackV1::HEADER,
+            context: Arc::as_ptr(context).cast_mut().cast(),
+            query: Some(query_presentation),
+        }),
         scene: abi::GpuSceneServiceV2 {
             base: abi::GpuSceneServiceV1 {
                 version: abi::GPU_SCENE_VERSION,
@@ -275,6 +281,25 @@ unsafe extern "C" fn create(
             session_epoch = epoch,
             target = next
         );
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn query_presentation(
+    pointer: *mut c_void,
+    epoch: u64,
+    id: *const abi::FrameIdentity,
+    out: *mut abi::GpuPresentationInfoV1,
+) -> abi::Status {
+    boundary(std::ptr::null_mut(), || {
+        if !id.is_aligned() || out.is_null() || !out.is_aligned() {
+            return Err(Failure::status(abi::INVALID_ARGUMENT));
+        }
+        let context = unsafe { context(pointer) }?;
+        let value = context
+            .feedback(epoch, unsafe { id.as_ref() }.copied())
+            .map_err(Failure::status)?;
+        unsafe { out.write(value) };
         Ok(())
     })
 }
@@ -383,7 +408,7 @@ unsafe extern "C" fn submit(
                 .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
             let (texture, lease, filtered) = target.draw(device, queue, &gpu.filter, &scene)?;
             context
-                .publish_gpu(target.epoch, info, texture, lease, filtered)
+                .publish_gpu((target.id, frame.sequence), target.epoch, info, texture, lease, filtered)
                 .map_err(Failure::status)?;
         }
         target.sequence = frame.sequence;
@@ -442,7 +467,7 @@ unsafe extern "C" fn present_raster(
         let pixels =
             unsafe { shinki_emu_sdk::gpu_scene::decode_raster(frame) }.map_err(Failure::status)?;
         context
-            .publish_native_raster(target.epoch, info, pixels)
+            .publish_native_raster((target.id, frame.sequence), target.epoch, info, pixels)
             .map_err(Failure::status)?;
         target.sequence = frame.sequence;
         Ok(())
@@ -546,6 +571,7 @@ impl Target {
         let (texture, lease, has_filtered_assets) =
             self.draw(device, queue, filter, &frame.scene)?;
         self.rendered = Some(GpuFrame {
+            origin: (frame.target, frame.scene.sequence),
             identity: frame.identity,
             info: frame.info,
             texture,
@@ -939,11 +965,111 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a native wgpu adapter"]
+    fn sdk_feedback_tracks_displayed_sampled_sprite_across_replacement() {
+        use roukaku_media_core::{BlendMode, RectI, TextureFilter2D, TextureFrame};
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let mailbox = FrameMailbox::new();
+        mailbox.activate(17).unwrap();
+        let context = mailbox.inner_for_test();
+        let tables = service(context);
+        let feedback = tables.feedback.unwrap();
+        let services = [
+            abi::ServiceEntry::new(abi::GPU_SCENE_SERVICE, 1, &tables.scene),
+            abi::ServiceEntry::new(abi::GPU_PRESENTATION_SERVICE, 1, &feedback),
+            abi::ServiceEntry::new(
+                abi::GPU_SPRITE_SAMPLING_SERVICE,
+                1,
+                &abi::GPU_SPRITE_SAMPLING_MARKER,
+            ),
+        ];
+        let mut request: abi::OpenRequest = unsafe { std::mem::zeroed() };
+        request.header = abi::Header::of::<abi::OpenRequest>();
+        request.session_epoch = 17;
+        request.services = services.as_ptr();
+        request.service_count = services.len();
+        let host = unsafe { shinki_emu_sdk::gpu_scene::GpuSceneHost::from_request(&request) }
+            .unwrap()
+            .unwrap();
+        mailbox.commit_gpu_open(17).unwrap();
+        for deferred in [false, true] {
+            {
+                let mut gpu = context.gpu.lock().unwrap();
+                gpu.device = Some((device.clone(), queue.clone()));
+                gpu.deferred = deferred;
+            }
+            let mut client = host.create().unwrap().unwrap();
+            let mut frame = SceneFrame {
+                sequence: 101,
+                width: 4,
+                height: 1,
+                clear_rgba: [0; 4],
+                semantics: None,
+                commands: vec![
+                    SceneCommand::UploadTexture {
+                        resource_id: "ui".into(),
+                        frame: TextureFrame::from_vec(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255])
+                            .unwrap(),
+                    },
+                    SceneCommand::SampledSprite {
+                        id: "button".into(),
+                        texture_id: "ui".into(),
+                        source: Some(RectI::new(0, 0, 1, 1)),
+                        destination: RectI::new(0, 0, 4, 1),
+                        opacity: 1.,
+                        blend: BlendMode::Opaque,
+                        texture_filter: TextureFilter2D::Linear,
+                        clamp_to_source: true,
+                    },
+                ],
+            };
+            let size = abi::Extent {
+                width: 4,
+                height: 1,
+            };
+            client.submit(&frame, size).unwrap();
+            let skipped = mailbox.scene_identity().unwrap().unwrap();
+            frame.commands.remove(0);
+            frame.sequence = 109;
+            client.submit(&frame, size).unwrap();
+            let selected = mailbox.stage_snapshot().unwrap().unwrap();
+            let gpu = match &selected {
+                StageFrame::Gpu(f) => f.clone(),
+                StageFrame::PendingScene(p) => mailbox.resolve_pending(p).unwrap().unwrap(),
+                _ => unreachable!(),
+            };
+            let mut pixels = [0; 16];
+            capture_rgba8(&device, &queue, &gpu.texture, &mut pixels).unwrap();
+            assert_eq!(&pixels[..], [255, 0, 0, 255].repeat(4));
+            assert_eq!(client.resolve_displayed(skipped.into()).unwrap(), None);
+            assert_eq!(client.resolve_displayed(gpu.identity.into()).unwrap(), None);
+            mailbox
+                .presented(Some(gpu.origin), gpu.identity, gpu.info)
+                .unwrap();
+            let displayed = client.latest_displayed().unwrap().unwrap();
+            assert_eq!(
+                (displayed.target, displayed.sequence),
+                (client.target_id(), 109)
+            );
+            assert_eq!(
+                client.resolve_displayed(gpu.identity.into()).unwrap(),
+                Some(displayed)
+            );
+        }
+    }
+
+    #[test]
     fn deferred_submit_publishes_owned_scene_after_open_commits() {
         let mailbox = FrameMailbox::new();
         mailbox.activate(7).unwrap();
         let context = mailbox.inner_for_test();
-        let service = service(context).scene.base;
+        let tables = service(context);
+        let feedback = tables.feedback.unwrap();
+        let service = tables.scene.base;
         {
             let mut gpu = context.gpu.lock().unwrap();
             gpu.deferred = true;
@@ -975,6 +1101,76 @@ mod tests {
         assert_ne!(pending.scene.clear_rgba, frame.clear_rgba);
         assert_eq!(pending.scene.sequence, 5);
         assert_eq!(pending.identity.generation, 1);
+        let query = |id: Option<abi::FrameIdentity>| {
+            let mut out = abi::GpuPresentationInfoV1::default();
+            let status = unsafe {
+                feedback.query.unwrap()(
+                    feedback.context,
+                    7,
+                    id.as_ref().map_or(ptr::null(), ptr::from_ref),
+                    &mut out,
+                )
+            };
+            if status == abi::OK {
+                Ok(out)
+            } else {
+                Err(status)
+            }
+        };
+        assert_eq!(query(None), Err(abi::PENDING));
+        for sequence in [8, 19] {
+            frame.sequence = sequence;
+            assert_eq!(
+                unsafe { service.submit.unwrap()(service.context, 1, &frame, ptr::null_mut()) },
+                abi::OK
+            );
+        }
+        // The renderer can still be drawing an older snapshot when 19 arrives.
+        mailbox
+            .presented(
+                Some((pending.target, pending.scene.sequence)),
+                pending.identity,
+                pending.info,
+            )
+            .unwrap();
+        let first = query(None).unwrap();
+        assert_eq!((first.target, first.sequence), (1, 5));
+        let latest = mailbox.stage_snapshot().unwrap().unwrap();
+        mailbox
+            .presented(latest.origin(), latest.identity(), latest.info())
+            .unwrap();
+        assert_eq!(query(None).unwrap().sequence, 19);
+        assert_eq!(query(Some(first.identity)), Ok(first));
+        assert_eq!(
+            query(Some(abi::FrameIdentity {
+                generation: 2,
+                ..first.identity
+            })),
+            Err(abi::PENDING)
+        );
+        assert_eq!(
+            query(Some(abi::FrameIdentity {
+                session_epoch: 6,
+                ..first.identity
+            })),
+            Err(abi::STALE_CONTEXT)
+        );
+        for generation in 4..=259 {
+            mailbox
+                .presented(
+                    Some((2, generation + 100)),
+                    shinki_emu_manager_core::model::FrameIdentity {
+                        generation,
+                        ..pending.identity
+                    },
+                    pending.info,
+                )
+                .unwrap();
+        }
+        assert_eq!(query(None).unwrap().target, 2);
+        assert_eq!(query(Some(first.identity)), Err(abi::PENDING));
+        mailbox.clear(7).unwrap();
+        assert_eq!(query(None), Err(abi::STALE_CONTEXT));
         assert!(
             context.gpu.lock().unwrap().targets[0]
                 .as_ref()

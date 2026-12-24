@@ -5,7 +5,7 @@ description: Complete guide to transferring PC visual novels, configuring storag
 
 # Mobile Play & Assembly Guide
 
-ShinkiEMU natively runs PC visual novels on **Android 9+**, **iOS 16+**, and **OpenHarmony (experimental)**. Because mobile operating systems enforce different sandboxing, code-signing, and storage rules than desktop OSes, this guide walks phone and tablet players step by step through preparing games, installing or assembling cores, and getting straight to playing.
+ShinkiEMU natively runs PC visual novels on **Android 9+**, **iOS 16+**, and **OpenHarmony**. Because mobile operating systems enforce different sandboxing, code-signing, and storage rules than desktop OSes, this guide walks phone and tablet players step by step through preparing games, installing or assembling cores, and getting straight to playing.
 
 ---
 
@@ -121,10 +121,10 @@ Official release and cloud-assembled device IPAs are **ad hoc signed** and **con
 
 ---
 
-## OpenHarmony / HarmonyOS Experimental Guide
+## OpenHarmony / HarmonyOS Guide
 
 > [!NOTE]
-> OpenHarmony support is **experimental**. Official builds use SDK test PKI signing and are intended for developer-mode test devices.
+> OpenHarmony is an officially supported platform. Official builds use SDK test PKI signing and are intended for developer-mode test devices.
 
 ### 1. Supported Cores & Architecture
 

@@ -33,7 +33,7 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 ## 在新核心中接入
 
 1. 按[核心开发指南](core-development.md)选择生产者仓库和 ABI。使用实验分支时先核对 [CoreKit v4](corekit-v4.md)。CoreKit 与生产者必须解析到同一套 Roukaku 类型。
-2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/35f7db403eb294afccc65f199e60c99a5656f984/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
+2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/d6606c3ba475ada1dc6947c883eb70a29b8c57e4/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
 3. 按需开启 SDK 的 `resources`、`runtime`、`image`、`gpu-render`。宿主异步文本与原生命令循环只需 runtime。不要为了复用 CPU 缓存引入 GPU。
 4. 先实现游戏识别、资源表、脚本推进和输入语义。其余能力按下表复用。完成后用[无界面测试指南](headless.md)验证实际产物。
 
@@ -45,6 +45,19 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 | 带自定义临时纹理排除策略的图集 | register_scaled_assets | Lucifen graphics/presentation/gpu.rs |
 | 异步文本服务 | AsyncTextClient::submit、poll、cancel | Musica native/text.rs、Lucifen host/translation.rs |
 | 原生输入与定时推进 | CommandPump::next_tick、reset_clock | CMVS、Musica native/worker.rs、ADV32 native.rs |
+
+## GPU 显示帧关联与逐条 Sprite 采样
+
+Manager 在支持 GPU Scene 时提供两项独立可选的 v1 服务。旧核心继续用原来的提交接口。Rust 生产者需统一 Roukaku 依赖修订，并在穷举匹配中处理新增的 `SceneCommand::SampledSprite`。详见 [SDK 示例](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/d6606c3ba475ada1dc6947c883eb70a29b8c57e4/docs/shared-runtime.zh-CN.md#按显示帧处理输入与图集采样)。
+
+| 服务名 | 用法 |
+|---|---|
+| `shinki.emu.presentation_feedback` | 通过 `SceneOutput::hosted_target()` 获取客户端。用 `latest_displayed()` 查询当前交互画面，用 `resolve_displayed(input.displayed)` 解析点击发生时的画面。 |
+| `shinki.emu.sprite_sampling` | 用 `supports_sprite_sampling()` 检查支持情况。UI 可选择 `Nearest`，背景可选择 `Linear`。图集建议启用 `clamp_to_source`，将插值后的 UV 限制在源矩形内的物理像素中心范围。 |
+
+例如，先后提交 101、105、109，宿主只采用 101 和 109。点击发生于 101 时，使用事件的完整帧身份查询，返回的仍是 101。用会话、目标和序号查找当时的命中区域，再核对当前读档代次。没有匹配记录时忽略该点击，不能用最新提交代替。
+
+反馈以渲染器更新交互画面为准，不等待 GPU，也不承诺物理屏幕已完成扫描。Manager 保留最近 256 条已采用记录，普通场景与原生光栅帧共享顺序。未采用或记录已被淘汰时返回 `PENDING`，会话过期时返回 `STALE_CONTEXT`。旧宿主缺少服务时仍可提交普通 Sprite。
 
 ## 读档、回滚与音频跳转
 
@@ -79,11 +92,11 @@ cargo +stable run --locked -p shinki-emu-abi --example cpu_snapshot
 - C++ 适配器可使用 CoreKit 的 Source/SDK/include/shinki_cpu_pool.hpp 管理不可变槽，或用 ABI include 目录中的 shinki_cpu_bytes.hpp 复制带行距的像素。原生层仍负责上锁、选择读回时机及处理错误。
 - 有界缓存、同目录存档替换、字体绑定和批次预读分别启用 resources、storage、text 和 video。构建时同时核对真实产物启用的功能。脚本时钟、资源映射、存档格式与游戏专属策略留在核心。
 
-本文示例使用 [CoreKit 35f7db40](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/commit/35f7db403eb294afccc65f199e60c99a5656f984) 和 [RoukakuEngine 516e7924](https://github.com/Project-Shinkirou/RoukakuEngine/commit/516e7924c07cf6770777b18c5eee02f944492f02)。独立生产者可按需引入下列不暴露其他 Roukaku 类型的媒体工具包。
+本文示例使用 [CoreKit d6606c3b](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/commit/d6606c3ba475ada1dc6947c883eb70a29b8c57e4) 和 [RoukakuEngine ff990a94](https://github.com/Project-Shinkirou/RoukakuEngine/commit/ff990a944414a4a518163dea42ac31315f1ade55)。独立生产者可按需引入下列不暴露其他 Roukaku 类型的媒体工具包。
 
 ```toml
 [dependencies]
-roukaku-legacy-media = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "516e7924c07cf6770777b18c5eee02f944492f02" }
+roukaku-legacy-media = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "ff990a944414a4a518163dea42ac31315f1ade55" }
 ```
 
 在干净的同级目录 CoreKit、RoukakuEngine 与生产者仓库中验证每个变更。记录源修订及本地补丁，避免引用未发布接口。跨目标编译、设备实测和发行验收分别记录。

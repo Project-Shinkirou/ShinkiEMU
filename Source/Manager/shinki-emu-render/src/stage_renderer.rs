@@ -205,7 +205,7 @@ impl ManagerStageRenderer {
         let identity = frame.identity();
         let gpu = match frame {
             StageFrame::Gpu(gpu) => Some(gpu),
-            StageFrame::Cpu(_) => None,
+            StageFrame::Cpu(..) => None,
             StageFrame::PendingScene(_) => unreachable!("resolve scenes on the render thread"),
         };
         let gpu_input_changed = self.gpu_input_changed(frame);
@@ -272,7 +272,7 @@ impl ManagerStageRenderer {
         } else {
             (baseline.clone(), baseline.clone(), None)
         };
-        if let (true, StageFrame::Cpu(cpu)) = (fresh, frame) {
+        if let (true, StageFrame::Cpu(cpu, _)) = (fresh, frame) {
             let data = cpu.pixels().ok_or_else(|| DrawError::Host("SHINKI_EMU_HOST_FRAME_PIXELS".into()))?;
             let data = info.required_bytes().and_then(|length| data.get(..length))
                 .ok_or_else(|| DrawError::Host("SHINKI_EMU_HOST_FRAME_SIZE".into()))?;
@@ -303,7 +303,7 @@ impl ManagerStageRenderer {
             prepare_stage_sampling(&mut encoder, &output);
             context.queue.submit([encoder.finish()]);
         }
-        self.mailbox.presented(identity, info).map_err(DrawError::Host)?;
+        self.mailbox.presented(frame.origin(), identity, info).map_err(DrawError::Host)?;
         if let Some((capture, start)) = capture {
             capture.presented(start, fresh);
         }

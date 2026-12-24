@@ -123,7 +123,7 @@ cargo build --locked --release -p shinki-emu-pack
 
 ### OpenHarmony Manager
 
-DevEco Studio に付属する OpenHarmony Native SDK 5.0.5（API 17）を使用します。Rust ターゲット `aarch64-unknown-linux-ohos` を導入し、`OHOS_SDK_NATIVE` を `sdk/default/openharmony/native` に設定します。HAP を作成する際は、`SHINKI_EMU_OHOS_SIGNING_DIR` にリポジトリ外のディレクトリを指定します。パッケージングツールは SDK リンカーを設定し、既定の `--bundled-cores none` によって SDK テスト PKI 署名の 0 コアベース HAP を生成します。この HAP は実験的段階にあり、市販端末へのインストールや実機起動は未検証です。
+DevEco Studio に付属する OpenHarmony Native SDK 5.0.5（API 17）を使用します。Rust ターゲット `aarch64-unknown-linux-ohos` を導入し、`OHOS_SDK_NATIVE` を `sdk/default/openharmony/native` に設定します。HAP を作成する際は、`SHINKI_EMU_OHOS_SIGNING_DIR` にリポジトリ外のディレクトリを指定します。パッケージングツールは SDK リンカーを設定し、既定の `--bundled-cores none` によって SDK テスト PKI 署名の 0 コアベース HAP を生成します。市販端末へのインストールや実機起動は未検証です。
 
 Manager `0.4.0` 以降、OpenHarmony ホストは **`wgpu 30.0.1`**（EGL/GLES）および **`FemtoVGWGPURenderer`** によるハードウェアアクセラレーションに対応しており、GPU の初期化や描画で異常が発生すると自動でソフトウェアレンダラーへフォールバックします。デバッグやドライバー不具合の切り分けでソフトウェア描画を強制する場合は、環境変数 `SHINKI_EMU_OHOS_SOFTWARE=1` を設定してください（設定画面からもソフトウェア描画へ切り替えられます）。
 

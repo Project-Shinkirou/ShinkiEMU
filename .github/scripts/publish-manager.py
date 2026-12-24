@@ -84,7 +84,7 @@ def publish(repo, plan, paths):
 - macOS: Universal DMG, ad hoc signed, not notarized.
 - Android 9+ (API 28): back up before replacing an installation signed with the old key; it cannot be upgraded in place.
 {ios}
-- OpenHarmony: experimental HAP signed with the SDK test PKI.{core_notes}
+- OpenHarmony: HAP signed with the SDK test PKI.{core_notes}
 '''
     pages = gh('api', '--paginate', '--slurp', f'{base}/releases?per_page=100')
     releases = [r for page in json.loads(pages) for r in page if r['tag_name'] == tag]
