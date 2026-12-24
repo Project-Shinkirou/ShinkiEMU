@@ -7,14 +7,14 @@ description: ShinkiEMU 自研 FlyingShine DSF 核心的格式识别、平台支�
 
 `plugin_id: shinki.emu.flyingshine-dsf` · 引擎家族：FlyingShine DSF（`flyingshine-dsf`）
 
-这是 ShinkiEMU 团队在独立仓库维护的自研核心，源码见 [Project-Shinkirou/shinki-emu-flyingshine](https://github.com/Project-Shinkirou/shinki-emu-flyingshine)。
+这是 ShinkiEMU 团队在独立仓库维护的自研核心，源码见 [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf)。
 
 ## 信息总览
 
 | 项目 | 说明 |
 | --- | --- |
 | 核心标识 | `plugin_id: shinki.emu.flyingshine-dsf` · 显示名称 `FlyingShine DSF` · 引擎家族 `flyingshine-dsf` |
-| 源码与清单 | 独立自研仓库 [Project-Shinkirou/shinki-emu-flyingshine](https://github.com/Project-Shinkirou/shinki-emu-flyingshine)；构建与打包声明见 [`build/cores.toml`](../../../build/cores.toml) |
+| 源码与清单 | 独立自研仓库 [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf)；构建与打包声明见 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `GPL-3.0-only`；内置 Noto Sans SC 字体采用 SIL OFL |
 | 桌面平台 | Windows x64 独立包；其他桌面目标暂无发布包 |
 | Android | 暂不支持 |

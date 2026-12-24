@@ -263,7 +263,7 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
     Some(match plugin_id {
         "shinki.emu.adv32" => "shinki-emu-adv32",
         "shinki.emu.cmvs" => "shinki-emu-cmvs",
-        "shinki.emu.flyingshine-dsf" => "shinki-emu-flyingshine",
+        "shinki.emu.flyingshine-dsf" => "shinki-emu-flyingshine-dsf",
         "shinki.emu.lucifen" => "shinki-emu-lucifen",
         "shinki.emu.musica" => "shinki-emu-musica",
         "whitealbum2-Android" => "shinki-leaf",
@@ -298,9 +298,9 @@ mod tests {
 
     #[test]
     fn flying_shine_release_must_use_its_designated_repository() {
-        let valid = parse_core_catalog(&catalog("shinki-emu-flyingshine"));
+        let valid = parse_core_catalog(&catalog("shinki-emu-flyingshine-dsf"));
         assert!(valid.is_ok(), "{valid:?}");
         assert!(parse_core_catalog(&catalog("shinki-emu-musica")).is_err());
-        assert!(parse_core_catalog(&catalog("shinki-emu-flyingshine-old")).is_err());
+        assert!(parse_core_catalog(&catalog("shinki-emu-flyingshine-dsf-old")).is_err());
     }
 }

@@ -7,14 +7,14 @@ description: Format recognition, platform support, save layout, and native runti
 
 `plugin_id: shinki.emu.flyingshine-dsf` · Engine family: FlyingShine DSF (`flyingshine-dsf`)
 
-This is a first-party core maintained by the ShinkiEMU team in a standalone repository: [Project-Shinkirou/shinki-emu-flyingshine](https://github.com/Project-Shinkirou/shinki-emu-flyingshine).
+This is a first-party core maintained by the ShinkiEMU team in a standalone repository: [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf).
 
 ## Overview
 
 | Field | Details |
 | --- | --- |
 | Core identity | `plugin_id: shinki.emu.flyingshine-dsf` · Display name `FlyingShine DSF` · Engine family `flyingshine-dsf` |
-| Source & manifests | Standalone first-party repository [Project-Shinkirou/shinki-emu-flyingshine](https://github.com/Project-Shinkirou/shinki-emu-flyingshine); build and packaging declarations in [`build/cores.toml`](../../../build/cores.toml) |
+| Source & manifests | Standalone first-party repository [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf); build and packaging declarations in [`build/cores.toml`](../../../build/cores.toml) |
 | License | `GPL-3.0-only`; bundled Noto Sans SC font under the SIL OFL |
 | Desktop | Windows x64 standalone package; other desktop targets have no published package |
 | Android | Not supported |
