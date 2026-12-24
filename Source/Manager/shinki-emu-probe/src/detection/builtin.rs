@@ -14,6 +14,7 @@ pub(super) fn recognize<T: DetectionTree>(
     })?;
     let siglus = SelectedRoot::select(scan, root, &directory.files)?;
     directory.inspect_files(scan, root, &siglus)?;
+    scan.hunex_ps(root, &directory.files, &directory.children)?;
 
     if directory
         .children

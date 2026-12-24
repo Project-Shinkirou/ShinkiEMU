@@ -25,6 +25,7 @@ mod flyingshine;
 pub use declared::{DeclaredMatch, DeclaredRules};
 mod formats;
 pub use formats::is_psp_umd;
+mod hunex_ps;
 mod krkr;
 mod leaf;
 mod musica;
