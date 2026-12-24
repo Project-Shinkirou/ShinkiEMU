@@ -136,6 +136,7 @@ CrySirror 的 33 个逻辑核心共用一个动态库。除上表已覆盖的 `q
 | `shinki.emu.patch_transform` | `1` | `PatchTransformV1`（`transform`） | 在原生 owner 线程上为补丁 `ctx.transform(...)` 提供无文件句柄的纯内存资源转换 |
 | `shinki.emu.session_menu` | `1` | `SessionMenuApi`（`items`、`count`，上限 16 项） | 声明核心自定义游戏内菜单项，宿主通过 `control >= CONTROL_CORE_BASE`（`0x1000`）调用 |
 | `shinki.emu.audio_output` | `1` | `OpenRequestAudioV1` / `AudioOutputV1` | 由宿主播放核心提交的 48 kHz 立体声 f32 混音。SDK 的 `HostAudioSink` 提供写入、排空、进度查询与取消。未协商时沿用原有设备。 |
+| `shinki.emu.audio_output.control` | `2` | `AudioOutputV2` / `AudioProgressV2` | 读档、回滚或跳转时先停止提交旧 PCM，清空核心混音队列，再调用 `HostAudioSink::discard_pending()`。成功后在原会话继续写入。仅有 V1 时返回 `Ok(false)`，允许旧音频播完。不要用终止性的 `cancel` 代替清空。详见[音频接入指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/host-audio.md)。 |
 | `shinki.emu.session_pause` | `1` | `SessionPauseV1`（`set_paused`） | 在 owner 线程显式请求会话暂停（`1`）或恢复（`0`），独立于窗口生命周期通知 |
 | `shinki.emu.frame_pacing` | `1` | `FramePacingV1`（`update`） | 向核心传递 `FramePacingHint`（刷新周期、下次刷新偏移、最小帧间隔），用于渲染限帧与显示节拍同步 |
 | `shinki.emu.dynamic_render_extent` | `1` | `DynamicRenderExtentV1`（`request`） | 运行期间在 `Descriptor.render` 声明范围内动态请求变更渲染分辨率 |

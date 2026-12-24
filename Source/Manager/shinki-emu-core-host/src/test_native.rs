@@ -339,6 +339,21 @@ unsafe extern "C" fn open<const N: usize>(
         if p.accepted_frames < 4096 || p.played_frames > p.accepted_frames {
             return abi::CORE_ERROR;
         }
+        // Some deployed V1 consumers match only the service name.
+        let request = unsafe { &*raw };
+        let services = unsafe { std::slice::from_raw_parts(request.services, request.service_count) };
+        let audio_entries = services.iter().filter(|e| {
+            (unsafe { e.name.as_slice(128) }) == Ok(abi::AUDIO_OUTPUT_EXTENSION)
+        });
+        if audio_entries.count() != 1 {
+            return abi::INVALID_ARGUMENT;
+        }
+        if !matches!(sink.discard_pending(), Ok(true))
+            || !matches!(sink.progress_v2(), Ok(Some(p)) if p.generation == 1 && p.played_frames + p.discarded_frames == p.accepted_frames)
+            || !matches!(sink.write(vec![-0.125; 1024]), Ok(Some(_)))
+        {
+            return abi::CORE_ERROR;
+        }
         fixture::<N, _>(|v| record(&v.calls, "audio", "mixed".into()));
     }
     let raw = unsafe { &*raw };

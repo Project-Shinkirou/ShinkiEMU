@@ -136,6 +136,7 @@ CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有し
 | `shinki.emu.patch_transform` | `1` | `PatchTransformV1`（`transform`） | ネイティブ owner スレッド上でパッチの `ctx.transform(...)` 向けにファイルハンドルなしの純メモリリソース変換を提供 |
 | `shinki.emu.session_menu` | `1` | `SessionMenuApi`（`items`、`count`、上限 16 項目） | コア独自のゲーム内メニュー項目を宣言し、ホストが `control >= CONTROL_CORE_BASE`（`0x1000`）で呼び出す |
 | `shinki.emu.audio_output` | `1` | `OpenRequestAudioV1` / `AudioOutputV1` | ホストがミックス済み 48 kHz ステレオ f32 PCM を再生します。SDK の `HostAudioSink` で書き込み、フラッシュ、進捗確認とキャンセルができます。未対応の場合は元の出力を使います。 |
+| `shinki.emu.audio_output.control` | `2` | `AudioOutputV2` / `AudioProgressV2` | ロードや巻き戻し時は旧 PCM の送信を止め、ローカルキューを空にして `HostAudioSink::discard_pending()` を呼びます。同じセッションで出力を再開できます。V1 のみの場合は `Ok(false)` が返り、残りの音声が再生されます。`cancel` は出力を終了します。[接続例](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/host-audio.md) |
 | `shinki.emu.session_pause` | `1` | `SessionPauseV1`（`set_paused`） | ウィンドウのライフサイクル通知とは独立に、owner スレッドでセッションの一時停止（`1`）または再開（`0`）を明示要求 |
 | `shinki.emu.frame_pacing` | `1` | `FramePacingV1`（`update`） | コアへ `FramePacingHint`（リフレッシュ周期、次回リフレッシュオフセット、最小フレーム間隔）を渡し、描画 FPS 制限と表示タイミング同期に利用 |
 | `shinki.emu.dynamic_render_extent` | `1` | `DynamicRenderExtentV1`（`request`） | 実行中に `Descriptor.render` の宣言範囲内で描画解像度の動的変更を要求 |

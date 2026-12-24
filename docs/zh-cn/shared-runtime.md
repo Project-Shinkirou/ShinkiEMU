@@ -46,6 +46,19 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 | 异步文本服务 | AsyncTextClient::submit、poll、cancel | Musica native/text.rs、Lucifen host/translation.rs |
 | 原生输入与定时推进 | CommandPump::next_tick、reset_clock | CMVS、Musica native/worker.rs、ADV32 native.rs |
 
+## 读档、回滚与音频跳转
+
+原生 ABI v4 的核心继续通过 `CoreApi.extension` 声明 `shinki.emu.audio_output` 版本 1。宿主在 `OpenRequest.services` 中提供 V1 混音输出，并可额外提供 `shinki.emu.audio_output.control` 版本 2。两个服务都在打开时复制，关闭前停止并回收所有调用线程。已使用宿主音频的核心无需再打开 WASAPI 等设备。
+
+Rust 核心启用 SDK 的 `runtime`，打开时用 `HostAudioSink::from_request` 获取输出。C/C++ 核心按名称和版本查找 `ShinkiEmuAudioOutputV2`，校验表长度、对齐、头部、上下文和回调后复制。见 [CoreKit 接入示例](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/3334b27d79aa8f87e2b0ce8814b48c5d5c998038/host-audio.md)。
+
+1. 暂停旧剧情的提交，令旧解码任务失效，并清空核心侧混音队列。保留单一写入线程。
+2. 控制线程调用 `sink.discard_pending()?`，或调用 `control.discard_pending(control.context)`。不要持有写入线程退出所需的锁。阻塞中的旧写入可能返回 `CANCELLED`，SDK 对应 `Ok(None)`。不要重试这批 PCM。
+3. 清空成功并确认旧任务停止后，重新建立媒体时钟基准，通过原 V1 输出提交新剧情的音频。硬件已经接收的缓冲可能产生短暂尾音。
+4. 旧宿主缺少控制表时，SDK 返回 `Ok(false)`，队列保持不变。允许队尾自然播完或延后切换。`flush` 用于正常排空，`cancel` 只用于终止输出。
+
+用 `progress_v2()` 读取同一快照中的累计计数。每次成功清空，`generation` 增加 1。待播放帧数等于 `accepted_frames - played_frames - discarded_frames`，以 48 kHz 源帧为单位。不要把丢弃帧算入剧情播放时间。
+
 ## 验收时保留的行为
 
 - 纹理首次上传、跨帧复用、裁剪、释放和宿主拒绝后的原始上传路径。

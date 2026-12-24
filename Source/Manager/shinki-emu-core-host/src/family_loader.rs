@@ -842,6 +842,7 @@ impl LoadedFamilyPlugin {
             .then(|| crate::audio::Output::open(request.null_audio))
             .transpose()?;
         let output_table = audio.as_ref().map(|a| a.service());
+        let audio_control = audio.as_ref().map(|a| a.control());
         let callbacks = query_optional_table::<abi::CallbackV1>(
             &self.inner.api,
             abi::CALLBACK_EXTENSION,
@@ -854,7 +855,7 @@ impl LoadedFamilyPlugin {
             FamilyError::invalid("SHINKI_EMU_CALLBACK_LAYOUT", "invalid callback declaration")
         })?;
         let sink = callbacks.as_ref().map(|cb| cb.sink());
-        let mut services = Vec::with_capacity(7);
+        let mut services = Vec::with_capacity(9);
         if let Some(view) = &request.view {
             services.push(abi::ServiceEntry::new(abi::CAPTION_SERVICE,2,view));
         }
@@ -869,6 +870,13 @@ impl LoadedFamilyPlugin {
                 abi::AUDIO_OUTPUT_EXTENSION,
                 abi::AUDIO_OUTPUT_VERSION,
                 audio,
+            ));
+        }
+        if let Some(control) = &audio_control {
+            services.push(abi::ServiceEntry::new(
+                abi::AUDIO_OUTPUT_CONTROL_SERVICE,
+                abi::AUDIO_OUTPUT_CONTROL_VERSION,
+                control,
             ));
         }
         if let Some(text) = request.text_async.as_ref() {
