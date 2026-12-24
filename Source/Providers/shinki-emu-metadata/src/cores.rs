@@ -263,6 +263,7 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
     Some(match plugin_id {
         "shinki.emu.adv32" => "shinki-emu-adv32",
         "shinki.emu.cmvs" => "shinki-emu-cmvs",
+        "shinki.emu.flyingshine-dsf" => "shinki-emu-flyingshine-dsf",
         "shinki.emu.lucifen" => "shinki-emu-lucifen",
         "shinki.emu.musica" => "shinki-emu-musica",
         "whitealbum2-Android" => "shinki-leaf",
@@ -272,4 +273,34 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_core_catalog;
+
+    fn catalog(repo: &str) -> Vec<u8> {
+        format!(
+            r#"{{"schema":"shinki.emu.cores.v3","entries":[{{
+                "plugin_id":"shinki.emu.flyingshine-dsf",
+                "display_name":"FlyingShine DSF",
+                "family_name":"FlyingShine DSF",
+                "version":"0.1.0",
+                "abi":"shinki.emu.native.c.v4",
+                "platform":"windows-x86_64",
+                "url":"https://github.com/Project-Shinkirou/{repo}/releases/download/0.1.0/pkg.zip",
+                "sha256":"{}","size":1,"license":"GPL-3.0-only","release_tag":"0.1.0"
+            }}]}}"#,
+            "a".repeat(64)
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn flying_shine_release_must_use_its_designated_repository() {
+        let valid = parse_core_catalog(&catalog("shinki-emu-flyingshine-dsf"));
+        assert!(valid.is_ok(), "{valid:?}");
+        assert!(parse_core_catalog(&catalog("shinki-emu-musica")).is_err());
+        assert!(parse_core_catalog(&catalog("shinki-emu-flyingshine-dsf-old")).is_err());
+    }
 }

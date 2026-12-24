@@ -78,6 +78,7 @@ Manager 在 [`build/engine-families.toml`](../../build/engine-families.toml) 中
 | `ethornell` | 候选目录直属文件中的 BURIKO ARC20 索引，或含 `ipl._bp` 的 PackFile 索引，以及资源范围 | 不解压引导脚本，不保证 VM 兼容 |
 | `cmvs` | CPZ3/5/6/7 固定头和索引范围，或 PS2A 段范围 | CPZ1/2 保持未知；加密索引、校验和、profile 兼容性留给启动检查 |
 | `lucifen` | 根目录的 `SCRIPT.LPK`（不区分大小写）、LPK1 文件头和索引范围 | 加密索引、`gameinit.sob` 和启动资源由选定核心在启动时校验 |
+| `flyingshine-dsf` | 根目录 `script.pd`（不区分大小写）的 `PackOnly` / `PackPlus` 文件头、非零条目数量及有界的 `0x30` 字节条目索引 | 仅确认封包结构；加密变体与实际脚本、资源兼容性由选定核心在启动时校验 |
 | `adv32` | 根目录的 `AdvData/MES/start.mes`（不区分大小写）、受支持的 MES 版本标记和有效的入口偏移表 | 指令与入口是否落在指令边界上，由选定核心在启动时校验 |
 | `leaf` | 候选目录直属的 KCAP 或 LAC 归档索引有效，且包含同名、非空的 BNR/TXT 剧本配对 | 不依赖 EXE 或作品名；归档内容与启动资源由所选核心验证 |
 | `mages` | MPK v2 有界完整索引和资源范围；Steam/PC 版根目录存在 `game.exe` 时，校验成对的 `USRDIR/script.mpk` + `USRDIR/system.mpk` 或 `data/script.cpk` + `data/mes00.cpk`（CRI CPK） | 归档结构证明家族，不代表 Impacto 选定运行 profile 可用 |

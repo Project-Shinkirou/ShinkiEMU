@@ -78,6 +78,7 @@ Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に
 | `ethornell` | 候補ディレクトリ直下の BURIKO ARC20 索引、または `ipl._bp` を含む PackFile 索引とリソース範囲 | ブートスクリプトの展開は行わず、VM 互換性は保証しない |
 | `cmvs` | CPZ3/5/6/7 の固定ヘッダーと索引範囲、または PS2A セグメント範囲 | CPZ1/2 は未識別。暗号化索引、チェックサム、profile 互換性は起動時の検査に委ねる |
 | `lucifen` | ルートの `SCRIPT.LPK`（大文字・小文字を区別しない）、LPK1 ヘッダーと索引範囲 | 暗号化索引、`gameinit.sob`、起動リソースは選択したコアが起動時に検証 |
+| `flyingshine-dsf` | ルートの `script.pd`（大文字・小文字を区別しない）にある `PackOnly` / `PackPlus` ヘッダー、0 でないエントリー数、有界な `0x30` バイトのエントリー索引 | パック構造のみを確認する。暗号化バリアントや実際のスクリプト・リソース互換性は選択したコアが起動時に検証 |
 | `adv32` | ルートの `AdvData/MES/start.mes`（大文字・小文字を区別しない）、対応 MES バージョンマーカー、有効なエントリーオフセット表 | 命令と入口が命令境界上にあるかは選択したコアが起動時に検証 |
 | `leaf` | 候補ディレクトリ直下の KCAP または LAC アーカイブの索引が有効で、同名の空でない BNR/TXT シナリオ対を含むこと | EXE や作品名に依存しない。アーカイブ内容と起動リソースは選択したコアが検証 |
 | `mages` | MPK v2 の有界な完全索引とリソース範囲。Steam/PC 版でルートに `game.exe` がある場合は、対になる `USRDIR/script.mpk` + `USRDIR/system.mpk` または `data/script.cpk` + `data/mes00.cpk`（CRI CPK）を検証 | アーカイブ構造で系統を判定するが、Impacto が選ぶ実行 profile の利用可否までは保証しない |

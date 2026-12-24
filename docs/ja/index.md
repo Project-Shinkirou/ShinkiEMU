@@ -42,6 +42,7 @@ ShinkiEMU では、**エンジン系統（family）**が元のエンジン形式
 - [Shinki CMVS](cores/shinki-emu-cmvs.md)（`shinki.emu.cmvs` · CMVS）
 - [Shinki ADV32](cores/shinki-emu-adv32.md)（`shinki.emu.adv32` · CIRCUS ADV32）
 - [Shinki Lucifen](cores/shinki-emu-lucifen.md)（`shinki.emu.lucifen` · Lucifen）
+- [FlyingShine DSF](cores/flyingshine-dsf.md)（`shinki.emu.flyingshine-dsf` · FlyingShine DSF）
 
 ### 外部エンジン適応コア（Third-Party Adapters）
 

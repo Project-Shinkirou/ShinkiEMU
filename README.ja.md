@@ -71,7 +71,7 @@ ShinkiEMU は、PC とモバイル向けのビジュアルノベルライブラ�
 
 ## 対応プラットフォームとコア
 
-ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+**、**OpenHarmony**に対応し、**84 のビジュアルノベルエンジン系統**を自動検出し、**17 のネイティブコアパッケージ**（14 の専用エンジン系統＋`CrySirror` 内の 33 論理コア）を提供しています。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
+ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel）**、**Android 9+**、**iOS 16+**、**OpenHarmony**に対応し、**84 のビジュアルノベルエンジン系統**を自動検出し、**18 のネイティブコアパッケージ**（15 の専用エンジン系統＋`CrySirror` 内の 33 論理コア）を提供しています。最新のビルド対象とポリシーは [`build/cores.toml`](build/cores.toml) を参照してください。
 
 **[Web 版 Manager を開く](https://project-shinkirou.github.io/shinkiemu/manager/stable/)** · デスクトップ版の Chrome または Edge で公式カタログから Web 用コアをインストールしてください。 [Web](Platforms/Web/README.md) · [CoreKit v4](docs/zh-cn/corekit-v4.md)
 
@@ -95,6 +95,7 @@ ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel�
 | BGI / Ethornell | [`ethornell-rs`](docs/ja/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | 動的導入 | Framework | — |
 | ADV32 | [`shinki.emu.adv32`](docs/ja/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | 動的導入（ARM64） | — | HAP（ARM64） |
 | Lucifen | [`shinki.emu.lucifen`](docs/ja/cores/shinki-emu-lucifen.md) | ✓ | ✓ | ✓ | 動的導入 | — | HAP（ARM64） |
+| FlyingShine DSF | [`shinki.emu.flyingshine-dsf`](docs/ja/cores/flyingshine-dsf.md) | ✓ | — | — | — | — | — |
 | 複数エンジン（33） | [`CrySirror`](docs/ja/cores/crysirror.md) | ✓ | ✓ | ✓ | 動的導入 | — | — |
 | Leaf | [`whitealbum2-Android`](docs/ja/cores/whitealbum2-android.md) | ✓ | ✓ | ✓ | ✓（実験的） | — | — |
 
@@ -103,7 +104,7 @@ ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel�
 </details>
 
 <details>
-<summary><strong>全 17 コアの対応形式とセーブ仕様を見る</strong></summary>
+<summary><strong>全 18 コアの対応形式とセーブ仕様を見る</strong></summary>
 
 | コア | エンジン系統 | 主な対応形式と範囲 |
 |---|---|---|
@@ -122,6 +123,7 @@ ShinkiEMU は **Windows x64**、**Linux x64**、**macOS（Apple Silicon / Intel�
 | [`impacto`](docs/ja/cores/impacto.md) | MAGES. | MAGES. SC3 スクリプト、MPK/CPK と作品ごとのプロファイル設定 |
 | [`shinki.emu.adv32`](docs/ja/cores/shinki-emu-adv32.md) | ADV32 | 独自のネイティブ CIRCUS ADV32 エンジン実装（`AdvData/MES/start.mes`） |
 | [`shinki.emu.lucifen`](docs/ja/cores/shinki-emu-lucifen.md) | Lucifen | 独自のネイティブ Lucifen 実装（`SCRIPT.LPK` / `LPK1` / `gameinit.sob`） |
+| [`shinki.emu.flyingshine-dsf`](docs/ja/cores/flyingshine-dsf.md) | FlyingShine DSF | PackOnly/PackPlus `.pd` コンテナ、`.dsf` テキストスクリプト、原版 `player000`/`player001`–`player101` セーブ |
 | [`CrySirror`](docs/ja/cores/crysirror.md) | 複数エンジン（33） | 単一ライブラリ多エンジンコア（QLIE、AVG32、RealLive、CatSystem2、NScripter 等 33 論理コア） |
 | [`whitealbum2-Android`](docs/ja/cores/whitealbum2-android.md) | Leaf | 実験的 Leaf ネイティブコア（`KCAP` / `LAC` アーカイブと `BNR`/`TXT` シナリオ） |
 

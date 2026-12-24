@@ -71,7 +71,7 @@ Read the [3-Minute Quick Start](docs/en/quick-start.md), full [User Guide](docs/
 
 ## Supported Platforms & Cores
 
-ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Intel)**, **Android 9+**, **iOS 16+**, and **OpenHarmony**, automatically recognizing **84 visual novel engine families** with **17 native core packages** (14 dedicated engine families plus 33 logical engines inside `CrySirror`). See [`build/cores.toml`](build/cores.toml) for the authoritative per-target build inventory and policies.
+ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Intel)**, **Android 9+**, **iOS 16+**, and **OpenHarmony**, automatically recognizing **84 visual novel engine families** with **18 native core packages** (15 dedicated engine families plus 33 logical engines inside `CrySirror`). See [`build/cores.toml`](build/cores.toml) for the authoritative per-target build inventory and policies.
 
 **[Open Web Manager](https://project-shinkirou.github.io/shinkiemu/manager/stable/)** · Use desktop Chrome or Edge and install a Web core from the official catalog. [Web](Platforms/Web/README.md) · [CoreKit v4](docs/zh-cn/corekit-v4.md)
 
@@ -95,6 +95,7 @@ ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Inte
 | BGI / Ethornell | [`ethornell-rs`](docs/en/cores/ethornell-rs.md) | ✓ | ✓ | ✓ | Dynamic | Framework | — |
 | ADV32 | [`shinki.emu.adv32`](docs/en/cores/shinki-emu-adv32.md) | ✓ | ✓ | ✓ | Dynamic (ARM64) | — | HAP (ARM64) |
 | Lucifen | [`shinki.emu.lucifen`](docs/en/cores/shinki-emu-lucifen.md) | ✓ | ✓ | ✓ | Dynamic | — | HAP (ARM64) |
+| FlyingShine DSF | [`shinki.emu.flyingshine-dsf`](docs/en/cores/flyingshine-dsf.md) | ✓ | — | — | — | — | — |
 | Multi-engine (33) | [`CrySirror`](docs/en/cores/crysirror.md) | ✓ | ✓ | ✓ | Dynamic | — | — |
 | Leaf | [`whitealbum2-Android`](docs/en/cores/whitealbum2-android.md) | ✓ | ✓ | ✓ | ✓ (exp.) | — | — |
 
@@ -103,7 +104,7 @@ ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Inte
 </details>
 
 <details>
-<summary><strong>Technical format &amp; save details for all 17 cores</strong></summary>
+<summary><strong>Technical format &amp; save details for all 18 cores</strong></summary>
 
 | Core | Engine Family | Primary Formats &amp; Scope |
 |---|---|---|
@@ -122,6 +123,7 @@ ShinkiEMU supports **Windows x64**, **Linux x64**, **macOS (Apple Silicon & Inte
 | [`impacto`](docs/en/cores/impacto.md) | MAGES. | MAGES. SC3 scripts, MPK/CPK archives, and per-game profile configuration |
 | [`shinki.emu.adv32`](docs/en/cores/shinki-emu-adv32.md) | ADV32 | First-party native CIRCUS ADV32 engine implementation (`AdvData/MES/start.mes`) |
 | [`shinki.emu.lucifen`](docs/en/cores/shinki-emu-lucifen.md) | Lucifen | First-party native Lucifen implementation (`SCRIPT.LPK` / `LPK1` / `gameinit.sob`) |
+| [`shinki.emu.flyingshine-dsf`](docs/en/cores/flyingshine-dsf.md) | FlyingShine DSF | PackOnly/PackPlus `.pd` containers, `.dsf` text scripts, and original `player000`/`player001`–`player101` saves |
 | [`CrySirror`](docs/en/cores/crysirror.md) | Multi-engine (33) | Single-library multi-core covering QLIE, AVG32, RealLive, CatSystem2, NScripter, and 28 more |
 | [`whitealbum2-Android`](docs/en/cores/whitealbum2-android.md) | Leaf | Experimental native Leaf core (`KCAP` / `LAC` archives with `BNR`/`TXT` pairs) |
 
