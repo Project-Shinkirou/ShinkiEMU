@@ -15,6 +15,12 @@ pub fn configured_dxc_path() -> PathBuf {
 
 pub fn options() -> FilterOptions {
     FilterOptions {
+        asset_cache_directory: || {
+            if env::var_os("SHINKI_EMU_DISABLE_ASSET_CACHE").is_some() {
+                return None;
+            }
+            Some(crate::platform::data_dir().ok()?.join("cache").join("upscaled"))
+        },
         model_directory: || Ok(crate::platform::data_dir()?.join("effects").join("models")),
         label: |label| match label {
             "外部 HLSL 效果" => tr!("外部 HLSL 效果"),
@@ -25,6 +31,9 @@ pub fn options() -> FilterOptions {
             _ => label,
         },
         model_error: |path, error| {
+            if path.parent().is_some_and(|dir| dir.ends_with("realcugan-se")) {
+                return format!("Real-CUGAN SE {} ({error})", path.display());
+            }
             tr!(
                 "无法加载 Real-ESRGAN 权重 {path}。请用 Assets/Effects/RealESRGAN/convert_srvgg.py 转换对应倍率的权重。详细信息：{error}",
                 path = path.display(),

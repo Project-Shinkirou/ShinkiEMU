@@ -25,6 +25,7 @@ pub(super) struct GpuStage {
 
 struct Target {
     id: u64,
+    deferred: bool,
     epoch: u64,
     sequence: u64,
     pending: VecDeque<PendingScene>,
@@ -81,20 +82,26 @@ impl GpuStage {
     }
 
     pub(super) fn teardown(&mut self) {
-        if self.deferred {
-            for target in self.targets.iter_mut().flatten() {
+        for slot in &mut self.targets {
+            if let Some(target) = slot
+                && (self.deferred || target.deferred)
+            {
                 target.gpu = None;
                 target.rendered = None;
                 target.assets.reset_device();
+            } else {
+                *slot = None;
             }
-        } else {
-            self.targets = Default::default();
         }
         self.device = None;
     }
 
     pub(super) fn available(&self) -> bool {
         self.device.is_some()
+    }
+
+    pub(super) fn assets_ready(&mut self, id: u64) -> bool {
+        self.targets.iter_mut().flatten().any(|t| t.id == id && t.assets.poll())
     }
 
     pub(super) fn render_pending(
@@ -143,7 +150,9 @@ impl GpuStage {
             target.remember_resources(&frame.scene);
             target.latest = Some(frame);
         }
-        if (target.rendered.is_none() || target.assets.needs_refresh(&self.filter))
+        if (target.assets.poll()
+            || target.rendered.is_none()
+            || target.assets.needs_refresh(&self.filter))
             && let Some(latest) = &target.latest
         {
             let frame = PendingScene {
@@ -175,7 +184,9 @@ impl GpuStage {
     }
 }
 
-pub(super) fn service(context: &Arc<FrameMailboxInner>) -> shinki_emu_manager_core::model::GpuServices {
+pub(super) fn service(
+    context: &Arc<FrameMailboxInner>,
+) -> shinki_emu_manager_core::model::GpuServices {
     shinki_emu_manager_core::model::GpuServices {
         sprite_sampling: true,
         feedback: Some(abi::GpuPresentationFeedbackV1 {
@@ -195,7 +206,9 @@ pub(super) fn service(context: &Arc<FrameMailboxInner>) -> shinki_emu_manager_co
             },
             present_raster: Some(present_raster),
         },
-        upscale: Some(abi::AssetUpscaleV1 { register_filtered_asset: Some(register_filtered_asset) }),
+        upscale: Some(abi::AssetUpscaleV1 {
+            register_filtered_asset: Some(register_filtered_asset),
+        }),
     }
 }
 
@@ -270,7 +283,8 @@ unsafe extern "C" fn create(
             .checked_add(1)
             .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
         let mut target = Target::new(next, epoch);
-        if !gpu.deferred {
+        target.deferred = gpu.deferred || (gpu.filter.cnn() && gpu.filter.wake.is_some());
+        if !target.deferred {
             target.gpu = Some(RenderTarget::new(device));
         }
         *slot = Some(target);
@@ -370,7 +384,7 @@ unsafe extern "C" fn submit(
         let mut commands = Vec::new();
         unsafe { shinki_emu_sdk::gpu_scene::decode(frame, &mut commands) }
             .map_err(Failure::status)?;
-        if gpu.deferred {
+        if gpu.deferred || target.deferred {
             // Pending scenes and the recovery snapshot can outlive native close.
             // Keep their pixel storage entirely within the host module.
             for command in &mut commands {
@@ -385,7 +399,7 @@ unsafe extern "C" fn submit(
             commands,
             semantics: None,
         });
-        if gpu.deferred {
+        if gpu.deferred || target.deferred {
             let pending = context
                 .publish_pending(target.epoch, target.id, info, scene)
                 .map_err(Failure::status)?;
@@ -507,7 +521,10 @@ unsafe extern "C" fn register_filtered_asset(
         if !gpu.filter.accepts(&asset) {
             return Err(Failure::status(abi::UNSUPPORTED));
         }
-        if gpu.deferred {
+        if gpu.filter.cnn() && gpu.filter.wake.is_some() {
+            target.deferred = true;
+        }
+        if gpu.deferred || target.deferred {
             if gpu.device.as_ref().is_some_and(|(device, _)| {
                 let limit = device.limits().max_texture_dimension_2d;
                 asset.source.width > limit || asset.source.height > limit
@@ -533,6 +550,7 @@ impl Target {
     fn new(id: u64, epoch: u64) -> Self {
         Self {
             id,
+            deferred: false,
             epoch,
             sequence: 0,
             pending: VecDeque::new(),
@@ -758,17 +776,13 @@ unsafe extern "C" fn capture(
             return Err(Failure::status(abi::INVALID_ARGUMENT));
         }
         let context = unsafe { context(pointer) }?;
-        let gpu = context
+        let mut gpu = context
             .gpu
             .lock()
             .map_err(|_| Failure::status(abi::PANICKED))?;
         if gpu.deferred {
             return Err(Failure::status(abi::UNSUPPORTED));
         }
-        let (device, queue) = gpu
-            .device
-            .as_ref()
-            .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
         let target = gpu
             .targets
             .iter()
@@ -778,6 +792,25 @@ unsafe extern "C" fn capture(
         context
             .require_epoch(target.epoch)
             .map_err(Failure::status)?;
+        // A desktop capture may precede the UI's first draw of a deferred scene.
+        if target.deferred {
+            let pending = target
+                .pending
+                .back()
+                .or(target.latest.as_ref())
+                .cloned()
+                .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
+            let frame = gpu
+                .render_pending(&pending)
+                .map_err(|_| Failure::status(abi::CORE_ERROR))?
+                .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
+            let (device, queue) = gpu.device.as_ref().unwrap();
+            return capture_texture(device, queue, &frame.texture, bytes, len);
+        }
+        let (device, queue) = gpu
+            .device
+            .as_ref()
+            .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
         let target = target.gpu.as_ref().unwrap();
         let slot = target
             .last
@@ -787,7 +820,6 @@ unsafe extern "C" fn capture(
     })
 }
 
-#[cfg(any(test, target_env = "ohos"))]
 pub(super) fn capture_rgba8(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

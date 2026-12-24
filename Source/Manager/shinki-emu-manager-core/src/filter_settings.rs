@@ -55,6 +55,11 @@ pub enum FilterStage {
     Anime4kMode {
         mode: Anime4kMode,
     },
+    RealCugan2x,
+    RealCuganConservative2x,
+    RealCugan4x,
+    ArtCnn16,
+    ArtCnn32,
     RealEsrAnimeVideoV3 {
         scale: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,6 +101,13 @@ impl FilterSettings {
 }
 
 impl FilterStage {
+    pub fn asset_only(&self) -> bool {
+        matches!(
+            self,
+            Self::RealCugan2x | Self::RealCuganConservative2x | Self::RealCugan4x
+        )
+    }
+
     pub fn validate_chain(stages: &[Self]) -> Result<(), String> {
         if stages.len() > 16
             || stages.iter().any(|stage| match stage {

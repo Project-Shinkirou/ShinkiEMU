@@ -4719,6 +4719,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lz4_flex"
+version = "0.11.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "373f5eceeeab7925e0c1098212f2fbc4d416adec9d35051a6ab251e824c1854a"
+
+[[package]]
 name = "lzma-rs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8431,15 +8437,19 @@ dependencies = [
 name = "shinki-emu-render"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "lz4_flex",
  "pollster 1.0.1",
  "roukaku-media-core",
  "roukaku-platform",
  "roukaku-platform-common",
+ "serde_json",
  "shinki-emu-abi",
  "shinki-emu-filter",
  "shinki-emu-manager-core",
  "shinki-emu-sdk",
  "slint",
+ "tempfile",
  "tracing",
  "wgpu",
 ]

@@ -27,12 +27,26 @@ pub enum FilterError {
     Compile(String),
 }
 
+// Count physical slots, not logical steps. This includes an intermediate
+// native 4x target when an SRVGG preset requests a smaller output.
+fn target_bytes(plan: ChainPlan) -> u64 {
+    plan.slots
+        .iter()
+        .map(|slot| {
+            let bpp = slot.format.block_copy_size(None).unwrap_or(16);
+            u64::from(slot.size.0) * u64::from(slot.size.1) * u64::from(bpp)
+        })
+        .sum()
+}
+
 /// Metadata-only chain. Every output extent is checked before creating targets.
 pub struct PreparedFilter(Vec<PreparedStage>);
 
 /// Host-supplied paths and presentation for filter preparation.
 #[derive(Clone, Copy)]
 pub struct FilterOptions {
+    /// None disables both content caches (e.g. a host with no private storage).
+    pub asset_cache_directory: fn() -> Option<std::path::PathBuf>,
     pub model_directory: fn() -> Result<std::path::PathBuf, String>,
     pub label: fn(&'static str) -> &'static str,
     pub model_error: fn(&std::path::Path, &dyn std::fmt::Display) -> String,
@@ -41,6 +55,7 @@ pub struct FilterOptions {
 impl Default for FilterOptions {
     fn default() -> Self {
         Self {
+            asset_cache_directory: || None,
             model_directory: || Err("SHINKI_EMU_FILTER_MODEL_DIRECTORY_MISSING".into()),
             label: |label| label,
             model_error: |path, detail| {
@@ -56,6 +71,19 @@ impl PreparedFilter {
         Ok(Self(prepared_stages(stages, options)?))
     }
 
+    /// Hash the actual validated external weights, including a native-scale fallback.
+    pub fn model_digest(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for stage in &self.0 {
+            if let Some(bytes) = stage.external_weights() {
+                hash.update((bytes.len() as u64).to_le_bytes());
+                hash.update(bytes);
+            }
+        }
+        hash.finalize().into()
+    }
+
     /// Whether every stage safely filters straight-alpha sprites.
     pub fn is_alpha_safe(&self) -> bool {
         self.0.iter().all(PreparedStage::is_alpha_safe)
@@ -68,6 +96,10 @@ impl PreparedFilter {
     pub fn output_dimensions(&self, width: u32, height: u32) -> Result<(u32, u32), FilterError> {
         let plan = self.plan((width, height), u32::MAX)?;
         Ok(plan.output())
+    }
+
+    pub fn target_bytes(&self, input: (u32, u32), limit: u32) -> Result<u64, FilterError> {
+        self.plan(input, limit).map(target_bytes)
     }
 
     fn plan(&self, input: (u32, u32), limit: u32) -> Result<ChainPlan, FilterError> {
@@ -150,6 +182,24 @@ impl FilterEngine {
         })
     }
 
+    pub fn output_dimensions(&self, input: (u32, u32)) -> Result<(u32, u32), FilterError> {
+        Ok(ChainPlan::new(input, u32::MAX, self.0.iter().map(|stage| stage.layout))?.output())
+    }
+
+    pub fn target_bytes(&self, input: (u32, u32), limit: u32) -> Result<u64, FilterError> {
+        ChainPlan::new(input, limit, self.0.iter().map(|stage| stage.layout)).map(target_bytes)
+    }
+
+    /// Drop disposable activation buffers when serving cached assets.
+    /// Keep the convolution pipelines and immutable weights for future misses.
+    pub fn release_asset_scratch(&mut self) {
+        for stage in &mut self.0 {
+            if let super::chain::Backend::Cugan(net) = &mut stage.backend {
+                net.release_scratch();
+            }
+        }
+    }
+
     pub fn resize_targets(
         &mut self,
         device: &wgpu::Device,
@@ -189,7 +239,7 @@ impl FilterEngine {
         input: &'a wgpu::Texture,
         targets: &'a FilterTargets,
     ) -> Result<&'a wgpu::Texture, FilterError> {
-        self.encode_inner(device, encoder, input, targets, None)
+        self.encode_inner(device, encoder, input, targets, None, None)
     }
 
     /// Names in execution order, including each stage of expanded presets.
@@ -210,7 +260,21 @@ impl FilterEngine {
         cpu: &mut [Duration],
     ) -> Result<&'a wgpu::Texture, FilterError> {
         assert_eq!(cpu.len(), self.0.len());
-        self.encode_inner(device, encoder, input, targets, Some((cpu, gpu)))
+        self.encode_inner(device, encoder, input, targets, Some((cpu, gpu)), None)
+    }
+
+    /// Resource processing may submit intermediate batches. Frame encoding
+    /// and timestamped passes always stay in the caller's encoder.
+    pub fn encode_asset<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &'a wgpu::Texture,
+        targets: &'a FilterTargets,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<&'a wgpu::Texture, FilterError> {
+        self.encode_inner(device, encoder, input, targets, None, Some((queue, cancel)))
     }
 
     #[inline(always)]
@@ -221,6 +285,7 @@ impl FilterEngine {
         input: &'a wgpu::Texture,
         targets: &'a FilterTargets,
         mut timing: Option<(&mut [Duration], Option<&wgpu::QuerySet>)>,
+        batch: Option<(&wgpu::Queue, &std::sync::atomic::AtomicBool)>,
     ) -> Result<&'a wgpu::Texture, FilterError> {
         if !targets.matches_input(input.width(), input.height())
             || targets.plan.steps.len() != self.0.len()
@@ -242,7 +307,10 @@ impl FilterEngine {
             if source == target || target.format() != stage.layout.format {
                 return Err(FilterError::TextureFormat);
             }
-            if let Some((cpu, gpu)) = &mut timing {
+            if let (Some(batch), super::chain::Backend::Cugan(effect)) = (batch, &mut stage.backend)
+            {
+                effect.run(device, encoder, source, target, None, Some(batch))?;
+            } else if let Some((cpu, gpu)) = &mut timing {
                 let timestamps = gpu.map(|query_set| StageTimestamps {
                     query_set,
                     begin: index as u32 * 2,

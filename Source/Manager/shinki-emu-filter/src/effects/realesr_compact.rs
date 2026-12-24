@@ -13,6 +13,17 @@ const HALO: u32 = BODY as u32 + 2;
 const TILE_SIDE: u32 = 256;
 const SHADER: &str = include_str!("../../../../../Assets/Effects/Builtin/srvgg_compact.wgsl");
 
+pub(super) fn decode_half(bits: u16) -> f32 {
+    let exponent = (bits >> 10) & 31;
+    let fraction = bits & 1023;
+    let magnitude = match exponent {
+        0 => f32::from(fraction) * (1.0 / 16_777_216.0),
+        31 => f32::NAN,
+        _ => f32::from_bits((u32::from(exponent) + 112) << 23 | u32::from(fraction) << 13),
+    };
+    if bits >> 15 == 0 { magnitude } else { -magnitude }
+}
+
 struct Layer {
     offset: u32,
     inputs: u32,
@@ -45,7 +56,7 @@ fn weight_count(scale: u32) -> usize {
 
 pub(super) struct Model {
     scale: u32,
-    weights: Vec<u8>,
+    pub(super) weights: Vec<u8>,
 }
 
 impl Model {
@@ -113,20 +124,7 @@ impl Model {
                 f32::from_le_bytes(word.try_into().unwrap())
             } else {
                 let bits = u16::from_le_bytes(word.try_into().unwrap());
-                let exponent = (bits >> 10) & 31;
-                let fraction = bits & 1023;
-                let magnitude = match exponent {
-                    0 => f32::from(fraction) * (1.0 / 16_777_216.0),
-                    31 => f32::NAN,
-                    _ => f32::from_bits(
-                        (u32::from(exponent) + 112) << 23 | u32::from(fraction) << 13,
-                    ),
-                };
-                if bits >> 15 == 0 {
-                    magnitude
-                } else {
-                    -magnitude
-                }
+                decode_half(bits)
             };
             if !value.is_finite() {
                 return Err("non-finite SRVGG weight");

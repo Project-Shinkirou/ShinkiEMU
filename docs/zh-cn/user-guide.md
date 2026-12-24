@@ -226,11 +226,21 @@ Windows、Linux 与 macOS 内置基于 `gilrs` 的手柄支持（移动端暂不
 | **AMD FSR 1.0（纯 WGSL）** | `FSR 1.0`（`EASU` 边缘自适应放大 + `RCAS` 锐化） | 性能开销低、锐利自然，适合大多数电脑与移动设备。 |
 | **像素与复古缩放（纯 WGSL）** | `xBRZ`（2× / 3× / 4×）、`Scale2x`、`SharpBilinear`、`Lanczos3` | 适合老像素风或想保留清晰线条、不想引入 AI 涂抹感的作品。 |
 | **画面去噪（纯 WGSL）** | `Deband`（去色带） | 消除老作品天空、渐变背景中的 8-bit 色带断层。 |
+| **ArtCNN C4F16 / C4F32** | `artcnn16` / `artcnn32` | 内置 2× 亮度超分，可用于整帧和静态资源。 |
+| **Real-CUGAN SE** | `cugan2x` / `cugan2x_conservative` / `cugan4x` | 仅处理核心注册的静态 GPU 资源。[下载对应权重](../../Assets/Effects/RealCUGAN/README.md)并放入数据目录的 `effects/models/realcugan-se/`。 |
 | **Real-ESRGAN AnimeVideo v3（纯 WGSL）** | `realesr`（2× / 3× / 4×） | 高精度神经网络超分，**需要用户自行转换一次官方权重**（见下方说明）。 |
 | **自定义 HLSL（Magpie 格式 4）** | 点击**添加滤镜 → 加载 HLSL 效果…** | 加载社区 Magpie v4 `.hlsl` 滤镜；需要 DXC 编译器（`dxcompiler` / `SHINKI_EMU_DXC_PATH`，桌面端可用；OpenHarmony 或缺失 DXC 时会在列表说明原因）。 |
 
 > **如何启用 Real-ESRGAN AnimeVideo v3 权重？**
 > 从 [Real-ESRGAN Releases](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth) 获取官方 `.pth` 权重后，使用仓库 `Assets/Effects/RealESRGAN/convert_srvgg.py` 转换为 `realesr-animevideov3-x4.shinki-srvgg`（详见 [Assets/Effects/RealESRGAN/README.md](../../Assets/Effects/RealESRGAN/README.md)），放入 Manager 数据目录下的 `effects/models/` 即可（选择 2×/3× 时若未放对应权重，会自动运行 4× 模型并经 Lanczos3 缩放）。
+
+**资源超分缓存**
+
+支持静态 GPU 纹理注册的核心使用内置 CNN 时，Manager 会在数据目录的 `cache/upscaled/` 保存无损压缩的 RGBA 结果。重进场景优先复用内存，重启后按源像素、目标尺寸、透明处理、滤镜设置、模型和 GPU 信息匹配文件。更换设置或权重可能触发重新计算。含外部 Format4 阶段的链不写入此缓存。
+
+桌面端每个工作线程最多保留 64 MiB 像素，磁盘目录上限为 1 GiB。移动端分别为 16 MiB 和 256 MiB。超过单项内存上限的纹理跳过缓存。首次生成包含 GPU 读回、压缩和写盘，缓存损坏或不可写时仍可使用原有推理路径。
+
+缓存含本地游戏画面，请勿随诊断日志分享。退出 Manager 后可删除该子目录，不影响存档。启动前设置环境变量 `SHINKI_EMU_DISABLE_ASSET_CACHE=1` 可以关闭这两级缓存。
 
 ### 图形后端、帧率限制与启动崩溃看门狗
 

@@ -233,16 +233,25 @@ impl FrameMailbox {
     }
 
     pub fn set_wake(&self, wake: crate::HostWake) {
+        if let Ok(mut gpu) = self.inner.gpu.lock() {
+            gpu.filter.wake = Some(wake.clone());
+        }
         if let Ok(mut state) = self.inner.state.lock() {
             state.wake = Some(wake);
         }
     }
 
     pub(super) fn has_unpresented_frame(&self) -> bool {
-        self.inner.state.lock().ok().is_some_and(|state| {
-            let visible = state.visible_frame().map(StageFrame::identity);
-            visible.is_some() && visible != state.displayed.map(|(id, _)| id)
-        })
+        let pending = {
+            let Ok(state) = self.inner.state.lock() else { return false };
+            let Some(frame) = state.visible_frame() else { return false };
+            if Some(frame.identity()) != state.displayed.map(|(id, _)| id) {
+                return true;
+            }
+            let StageFrame::PendingScene(pending) = frame else { return false };
+            pending.target
+        };
+        self.inner.gpu.lock().is_ok_and(|mut gpu| gpu.assets_ready(pending))
     }
 
     pub fn activate(&self, session_epoch: u64) -> FamilyResult<()> {

@@ -5,7 +5,9 @@
 //! The chain is replaced only after a candidate has been prepared successfully.
 
 mod anime4k_original;
+mod artcnn;
 mod chain;
+mod cugan;
 mod classic;
 mod compiler;
 mod engine;

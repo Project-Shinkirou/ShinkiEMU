@@ -175,6 +175,11 @@ pub fn stage_view(id: &str, stage: Option<&FilterStage>, mut reason: &str) -> Fi
         ("anime4k_mode_b", _) => tr!("Anime4K 模式 B"),
         ("anime4k_mode_c", _) => tr!("Anime4K 模式 C"),
         ("xbrz2x", _) => "xBRZ 2×",
+        ("cugan2x", _) => "Real-CUGAN SE 2× (Asset)",
+        ("cugan2x_conservative", _) => "Real-CUGAN SE Conservative 2× (Asset)",
+        ("cugan4x", _) => "Real-CUGAN SE 4× (Asset)",
+        ("artcnn16", _) => "ArtCNN C4F16 2×",
+        ("artcnn32", _) => "ArtCNN C4F32 2×",
         ("realesr2x", _) => "Real-ESRGAN AnimeVideo v3 2×",
         ("xbrz3x", _) => "xBRZ 3×",
         ("realesr3x", _) => "Real-ESRGAN AnimeVideo v3 3×",
@@ -283,6 +288,11 @@ pub fn builtin_stage(id: &str) -> Result<FilterStage, String> {
             mode: Anime4kMode::C,
         },
         "xbrz2x" => FilterStage::Xbrz { scale: 2 },
+        "cugan2x" => FilterStage::RealCugan2x,
+        "cugan2x_conservative" => FilterStage::RealCuganConservative2x,
+        "cugan4x" => FilterStage::RealCugan4x,
+        "artcnn16" => FilterStage::ArtCnn16,
+        "artcnn32" => FilterStage::ArtCnn32,
         "realesr2x" => FilterStage::RealEsrAnimeVideoV3 {
             scale: 2,
             model_path: None,
@@ -376,6 +386,11 @@ pub fn stage_id(stage: &FilterStage) -> &'static str {
             mode: Anime4kMode::C,
         } => "anime4k_mode_c",
         FilterStage::Xbrz { scale: 2 } => "xbrz2x",
+        FilterStage::RealCugan2x => "cugan2x",
+        FilterStage::RealCuganConservative2x => "cugan2x_conservative",
+        FilterStage::RealCugan4x => "cugan4x",
+        FilterStage::ArtCnn16 => "artcnn16",
+        FilterStage::ArtCnn32 => "artcnn32",
         FilterStage::RealEsrAnimeVideoV3 { scale: 2, .. } => "realesr2x",
         FilterStage::Xbrz { scale: 3 } => "xbrz3x",
         FilterStage::RealEsrAnimeVideoV3 { scale: 3, .. } => "realesr3x",
@@ -511,6 +526,23 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn neural_presets_roundtrip() {
+        for id in [
+            "artcnn16",
+            "artcnn32",
+            "cugan2x",
+            "cugan2x_conservative",
+            "cugan4x",
+        ] {
+            let mut settings = FilterSettings::default();
+            set_preset(&mut settings, &mut 0, id).unwrap();
+            settings.validate().unwrap();
+            let restored: FilterSettings = serde_json::from_value(json!(settings)).unwrap();
+            assert_eq!(preset_id(&restored), id);
+            assert_eq!(restored.stages[0].asset_only(), id.starts_with("cugan"));
+        }
+    }
     #[test]
     fn edits_validate_and_preserve_restore() {
         let mut chain = Chain::default();

@@ -226,11 +226,21 @@ Open **Filters** in the navigation bar, or **Screen filter** in the in-game menu
 | **AMD FSR 1.0 (pure WGSL)** | `FSR 1.0` (`EASU` edge-adaptive upscaling + `RCAS` sharpening) | Low overhead and crisp natural edges—great across both desktop and mobile hardware. |
 | **Pixel & Retro Scaling (pure WGSL)** | `xBRZ` (2× / 3× / 4×), `Scale2x`, `Sharp Bilinear`, `Lanczos3` | Crisp retro visuals or clean edges without neural-network smoothing. |
 | **Denoising (pure WGSL)** | `Deband` | Smooths 8-bit color banding in skies and gradient backgrounds on older titles. |
+| **ArtCNN C4F16 / C4F32** | `artcnn16` / `artcnn32` | Built-in 2× luma upscaling for frames and static assets. |
+| **Real-CUGAN SE** | `cugan2x` / `cugan2x_conservative` / `cugan4x` | Only affects static GPU assets registered by compatible cores. Put the [matching checkpoint](../../Assets/Effects/RealCUGAN/README.md) in `effects/models/realcugan-se/` under the data directory. |
 | **Real-ESRGAN AnimeVideo v3 (pure WGSL)** | `realesr` (2× / 3× / 4×) | High-precision neural upscaling; **requires converting the official weights once** (see below). |
 | **Custom HLSL (Magpie format 4)** | **Add filter → Load HLSL effect…** | Loads community Magpie v4 `.hlsl` shaders; requires DXC (`dxcompiler` / `SHINKI_EMU_DXC_PATH`, desktop only; unavailable stages explain why in the picker, including on OpenHarmony). |
 
 > **Enabling Real-ESRGAN AnimeVideo v3 weights**:
 > Download the official `.pth` weights from [Real-ESRGAN Releases](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth), convert them into `realesr-animevideov3-x4.shinki-srvgg` using `Assets/Effects/RealESRGAN/convert_srvgg.py` (see [Assets/Effects/RealESRGAN/README.md](../../Assets/Effects/RealESRGAN/README.md)), and place the result in `<Manager data folder>/effects/models/`. Selecting 2× or 3× without dedicated scale weights runs the 4× model and downscales cleanly with Lanczos3.
+
+**Upscaled asset cache**
+
+For cores that register static GPU textures, Manager caches losslessly compressed RGBA results of built-in CNN chains in `cache/upscaled/` under the data directory. Re-entering a scene uses the memory cache first. After a restart, disk entries are matched by source pixels, target dimensions, alpha handling, settings, model and GPU identity. Chains containing external Format4 stages bypass this cache.
+
+Desktop hosts retain up to 64 MiB per worker and 1 GiB on disk. Mobile limits are 16 MiB and 256 MiB respectively. Outputs larger than the memory limit bypass caching. The first load includes GPU readback, compression and writing. Missing or corrupt entries fall back to inference.
+
+Cached files contain game imagery. Keep them out of diagnostic bundles. To clear the cache, close Manager and remove only the `cache/upscaled/` subdirectory. Saves are separate. Set `SHINKI_EMU_DISABLE_ASSET_CACHE=1` before launch to disable both cache tiers.
 
 ### Graphics Backend, Frame Rate Limit & Startup Crash Watchdog
 

@@ -116,6 +116,12 @@ impl ManagerStageRenderer {
     fn configure_filter_inner(&mut self, settings: &FilterSettings) -> Result<FilterApplyState, String> {
         let prepared = PreparedFilter::prepare(&settings.stages, &self.filter_options).map_err(|error| error.to_string())?;
         let asset_filter_active = !prepared.is_bypass();
+        // Validate external checkpoints before accepting the preset. Heavy
+        // resource stages must never run on every video or software frame.
+        let prepared = if settings.stages.iter().any(|stage| stage.asset_only()) {
+            let display: Vec<_> = settings.stages.iter().filter(|stage| !stage.asset_only()).cloned().collect();
+            PreparedFilter::prepare(&display, &self.filter_options).map_err(|error| error.to_string())?
+        } else { prepared };
         let pending = if let (Some(device), Some(_)) = (&self.device, self.uploaded_identity) {
             PendingFilter::Ready(
                 ActiveFilter::build(device, &self.dxc_path, prepared, self.input_width, self.input_height)
@@ -165,7 +171,7 @@ impl ManagerStageRenderer {
                 self.mailbox.configure_gpu_filter(
                     &self.accepted_filter_settings,
                     &self.dxc_path,
-                    self.active_filter.is_some(),
+                    self.active_filter.is_some() || self.accepted_filter_settings.stages.iter().any(|stage|stage.asset_only()),
                     self.filter_options,
                 )?;
             }

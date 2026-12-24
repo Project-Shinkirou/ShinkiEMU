@@ -1,6 +1,8 @@
 use std::{borrow::Cow, collections::BTreeMap, path::Path};
 
-use shinki_emu_manager_core::{Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FilterStage};
+use shinki_emu_manager_core::{
+    Anime4kMode, Anime4kNetwork, Anime4kSize, FILTER_DEFAULT_STRENGTH, FilterStage,
+};
 
 use super::{
     FilterError,
@@ -162,6 +164,8 @@ enum PreparedBackend {
     Classic(ClassicKind),
     Anime4k(Anime4kKind),
     Anime4kVariant(usize),
+    Cugan(super::cugan::Model),
+    Art(u32),
     Srvgg(Model),
 }
 
@@ -176,10 +180,20 @@ pub(super) enum Backend {
     Classic(ClassicFilter),
     Anime4k(Anime4kFilter),
     Anime4kVariant(Anime4kVariant),
+    Cugan(super::cugan::Cugan),
+    Art(super::artcnn::Art),
     Srvgg(SrvggFilter),
 }
 
 impl PreparedStage {
+    pub(super) fn external_weights(&self) -> Option<&[u8]> {
+        match &self.backend {
+            PreparedBackend::Srvgg(model) => Some(&model.weights),
+            PreparedBackend::Cugan(model) => Some(&model.raw),
+            _ => None,
+        }
+    }
+
     pub(super) fn is_alpha_safe(&self) -> bool {
         matches!(
             self.backend,
@@ -211,6 +225,10 @@ impl PreparedStage {
             PreparedBackend::Anime4kVariant(id) => {
                 Backend::Anime4kVariant(Anime4kVariant::new(device, id)?)
             }
+            PreparedBackend::Cugan(model) => {
+                Backend::Cugan(super::cugan::Cugan::new(device, model)?)
+            }
+            PreparedBackend::Art(c) => Backend::Art(super::artcnn::Art::new(device, c)),
             PreparedBackend::Srvgg(model) => Backend::Srvgg(SrvggFilter::new(device, model)?),
         };
         Ok(Stage {
@@ -230,9 +248,12 @@ impl Backend {
     ) -> Result<(), FilterError> {
         match self {
             Self::Format4(effect) => effect.prepare(device, input, output),
-            Self::Classic(_) | Self::Anime4k(_) | Self::Anime4kVariant(_) | Self::Srvgg(_) => {
-                Ok(())
-            }
+            Self::Classic(_)
+            | Self::Anime4k(_)
+            | Self::Anime4kVariant(_)
+            | Self::Cugan(_)
+            | Self::Art(_)
+            | Self::Srvgg(_) => Ok(()),
         }
     }
 
@@ -249,6 +270,8 @@ impl Backend {
             Self::Classic(effect) => effect.encode(device, encoder, input, output, timing),
             Self::Anime4k(effect) => effect.encode(device, encoder, input, output, timing),
             Self::Anime4kVariant(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Cugan(effect) => effect.encode(device, encoder, input, output, timing),
+            Self::Art(effect) => effect.encode(device, encoder, input, output, timing),
             Self::Srvgg(effect) => effect.encode(device, encoder, input, output, timing),
         }
     }
@@ -329,6 +352,42 @@ pub(super) fn prepared_stages(
                 ]),
                 Anime4kMode::C => stages.push(anime(11, "Anime4K Upscale Denoise CNN VL", 2)),
             },
+            stage @ (FilterStage::RealCugan2x
+            | FilterStage::RealCuganConservative2x
+            | FilterStage::RealCugan4x) => {
+                let index = match stage {
+                    FilterStage::RealCugan2x => 0,
+                    FilterStage::RealCuganConservative2x => 1,
+                    _ => 2,
+                };
+                let model = super::cugan::Model::resolve(index, options)?;
+                stages.push(PreparedStage {
+                    layout: StageLayout {
+                        output: OutputMode::Resize(Resize::Exact {
+                            x: model.scale,
+                            y: model.scale,
+                        }),
+                        format: RGBA8,
+                    },
+                    label: Cow::Borrowed("Real-CUGAN SE"),
+                    backend: PreparedBackend::Cugan(model),
+                });
+            }
+            stage @ (FilterStage::ArtCnn16 | FilterStage::ArtCnn32) => {
+                let small = matches!(stage, FilterStage::ArtCnn16);
+                stages.push(PreparedStage {
+                    layout: StageLayout {
+                        output: OutputMode::Resize(Resize::Exact { x: 2, y: 2 }),
+                        format: RGBA8,
+                    },
+                    label: Cow::Borrowed(if small {
+                        "ArtCNN C4F16"
+                    } else {
+                        "ArtCNN C4F32"
+                    }),
+                    backend: PreparedBackend::Art(if small { 16 } else { 32 }),
+                });
+            }
             FilterStage::RealEsrAnimeVideoV3 { scale, model_path } => {
                 let model = Model::resolve(*scale, model_path.as_deref(), options)?;
                 let native = model.scale();
