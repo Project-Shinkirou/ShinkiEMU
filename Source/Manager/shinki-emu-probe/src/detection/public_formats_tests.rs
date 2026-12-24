@@ -391,6 +391,26 @@ const SAMPLES: &[Sample] = &[
     },
 ];
 
+#[test]
+fn kaleido_requires_both_scenario_and_script_archives() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("wind3d11data");
+    fs::create_dir(&data).unwrap();
+    let detect = || detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+    for name in [
+        "script_info.psb.m",
+        "script_body.bin",
+        "scenario_info.psb.m",
+        "scenario_body.bin",
+    ] {
+        assert!(!detect().iter().any(|hit| hit.family_id == "kaleido"));
+        fs::write(data.join(name), b"mzs\0\x08\0\0\0payload").unwrap();
+    }
+    assert!(detect().iter().any(|hit| hit.family_id == "kaleido"));
+    fs::write(data.join("script_body.bin"), b"PSB\0").unwrap();
+    assert!(!detect().iter().any(|hit| hit.family_id == "kaleido"));
+}
+
 fn detect_single(name: &str, bytes: &[u8]) -> Vec<EngineDetection> {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join(name), bytes).unwrap();

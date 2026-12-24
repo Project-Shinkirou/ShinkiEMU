@@ -15,6 +15,13 @@ pub(super) fn recognize<T: DetectionTree>(
     let siglus = SelectedRoot::select(scan, root, &directory.files)?;
     directory.inspect_files(scan, root, &siglus)?;
 
+    if directory
+        .children
+        .iter()
+        .any(|p| p.as_os_str().eq_ignore_ascii_case("wind3d11data"))
+    {
+        scan.kaleido_pc(root)?;
+    }
     scan.musica(root, &directory.files, has_state_directory)?;
     scan.loose_krkr(root, &directory.files)?;
     scan.ons(root, &directory.files)?;

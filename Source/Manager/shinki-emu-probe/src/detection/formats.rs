@@ -354,6 +354,33 @@ impl<T: DetectionTree> Scan<'_, T> {
         }
         Ok(())
     }
+    pub(super) fn kaleido_pc(&mut self, root: &Path) -> DetectionResult<()> {
+        match self.validate_kaleido(root) {
+            Ok(()) => self.matched("kaleido", "kaleido"),
+            Err(Rejected::NoMatch) => Ok(()),
+            Err(Rejected::Abort(error)) => Err(error),
+        }
+    }
+
+    fn validate_kaleido(&mut self, root: &Path) -> ScanResult<()> {
+        // PSB alone is shared with other engines. Require both ADV archives.
+        for part in [
+            "script_info.psb.m",
+            "script_body.bin",
+            "scenario_info.psb.m",
+            "scenario_body.bin",
+        ] {
+            let name = format!("wind3d11data/{part}");
+            let path = self.relative_path(root, &name)?.ok_or(Rejected::NoMatch)?;
+            let mut source = self.open(&root.join(path), 0)?.ok_or(Rejected::NoMatch)?;
+            let mut head = [0; 8];
+            range(0, 9, source.length)?;
+            self.read_at(&mut source, 0, &mut head)?;
+            require(head.starts_with(b"mzs\0") && u32le(&head, 4) > 0)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn mages_pc(&mut self, root: &Path) -> DetectionResult<()> {
         if self.matches.iter().any(|m| m.family_id == "mages") {
             return Ok(());
