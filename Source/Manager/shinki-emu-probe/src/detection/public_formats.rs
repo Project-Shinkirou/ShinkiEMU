@@ -70,6 +70,11 @@ pub(super) fn identify<T: DetectionTree>(
         length: source.length,
     };
     let format = match bytes.get(..4) {
+        Some(b"HUNE") if h.has(0, b"HUNEXGGEFA10") => {
+            let count = h.le32(12);
+            (h.index(16, count, 128) && 16 + count * 128 < h.length)
+                .then_some(("hunex-gge", "hunex-gge.hfa"))
+        }
         Some(b"GPK2") => {
             let offset = h.le32(4);
             if !h.payload(offset, 8, 4) {

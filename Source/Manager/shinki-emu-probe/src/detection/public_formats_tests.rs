@@ -24,6 +24,13 @@ impl Sample {
 
 const SAMPLES: &[Sample] = &[
     Sample {
+        name: "data00000.hfa",
+        engine: "hunex-gge",
+        length: 145,
+        bytes: &[(0, b"HUNEXGGEFA10"), (16, b"sample.chs")],
+        words: &[(12, 1), (116, 1)],
+    },
+    Sample {
         name: "disk.d88",
         engine: "pc98",
         length: 1024,
@@ -496,6 +503,7 @@ fn public_formats_reject_out_of_bounds_directories_and_a_generic_pac() {
         ("entisgls", 0x38),
         ("g2", 8),
         ("gpk2", 4),
+        ("hunex-gge", 12),
         ("nexas", 44),
         ("topcat-engine", 8),
         ("xuse-engine", 26),
