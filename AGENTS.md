@@ -31,3 +31,9 @@ Use one representative target for routine PR checks and cancel superseded PR run
 Stagger releases across repositories. Start with non-Apple targets where possible and check runner availability before starting the next batch. Do not push retry tags to diagnose missing CI. For a failed run, inspect the failing job and rerun only failed jobs when the cause is transient. Stop dispatches on permission errors or abuse warnings. Respect GitHub retry intervals and avoid tight polling.
 
 Prefer event-driven updates. Keep scheduled fallback jobs infrequent and staggered. Verify workflow-only changes locally without creating test tags or dispatching a full matrix.
+
+## ShinkiEMU native core builds
+
+Use a thin Rust producer package for native engines, including C/C++ libretro cores. Its build.rs invokes the engine's build system and reports the actual target library, resources and license notices in CoreKit's core-build.json format. Keep engine-specific build flags and dependency pins in the producer. Share platform setup, validation, staging and publication through CoreKit.
+
+Use the standard .shinki/core-ci.py entry point, locked Cargo build and reusable core-ci.yml workflow. Preserve the Cargo message log, dependency closure, tracked runtime descriptor and release identity. Use the common release verifier and publisher for standalone and signed-host ZIPs. Do not maintain a parallel per-engine packager or release workflow that bypasses those checks. Record compilation, assembly and device testing separately.
