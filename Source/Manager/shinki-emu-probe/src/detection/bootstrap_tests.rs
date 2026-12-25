@@ -54,6 +54,94 @@ fn flyingshine_script_pack_header() {
     check(&[("script.pd", &pack)], &[]);
     check(&[("script.pd", b"PackOnly")], &[]);
 }
+
+fn ig_family_pack(names: &[&str]) -> Vec<u8> {
+    let base = 16 + 48 * names.len();
+    let mut data = vec![0; base + names.len()];
+    data[..8].copy_from_slice(b"PACKDAT.");
+    put(&mut data, 8, names.len() as u32);
+    for (i, name) in names.iter().enumerate() {
+        let pos = 16 + 48 * i;
+        data[pos..pos + name.len()].copy_from_slice(name.as_bytes());
+        put(&mut data, pos + 32, (base + i) as u32);
+        put(&mut data, pos + 40, 1);
+        put(&mut data, pos + 44, 1);
+    }
+    data
+}
+
+fn ig_family_iga(name: &str) -> Vec<u8> {
+    let mut data = vec![0; 16];
+    data[..4].copy_from_slice(b"IGA0");
+    put(&mut data, 8, 2);
+    // Two records: an unrelated file "x" and the required resource.
+    data.extend([13, 1, 1, 3, 3, 3, 3, (name.len() as u8 + 1) * 2 + 1]);
+    data.extend(std::iter::once(b'x').chain(name.bytes()).map(|b| b * 2 + 1));
+    data.extend([0, 0]);
+    data
+}
+
+#[test]
+fn ig_family_epsilon() {
+    let script = ig_family_pack(&["start.s"]);
+    let system = ig_family_pack(&["sys_m_moji.bmp", "save_base.bmp"]);
+    let bmp = ig_family_pack(&["scene.bmp"]);
+    let mut files: [(&str, &[u8]); 3] = [
+        ("Script.DAT", &script),
+        ("system.dat", &system),
+        ("bmp.dat", &bmp),
+    ];
+    check(&files, &["system-epsilon"]);
+    check(&files[..1], &[]);
+    files[2].1 = &bmp[..bmp.len() - 1];
+    check(&files, &[]);
+    files[2].1 = &bmp;
+    files[1].1 = &script;
+    check(&files, &[]);
+    files[1].1 = &system;
+    files[0].1 = &script[..16];
+    check(&files, &[]);
+}
+
+#[test]
+fn ig_family_omega() {
+    let script = ig_family_iga("start.s");
+    let system = ig_family_iga("save_base.png");
+    let bmp = ig_family_iga("scene.bmp");
+    let mut files: [(&str, &[u8]); 3] = [
+        ("script.iga", &script),
+        ("SYSTEM.iga", &system),
+        ("bgimage.iga", &bmp),
+    ];
+    check(&files, &["system-omega"]);
+    check(&files[..1], &[]);
+    files[2].1 = &bmp[..bmp.len() - 1];
+    check(&files, &[]);
+    files[2].1 = &bmp;
+    files[0].1 = &script[..18];
+    check(&files, &[]);
+    let mut malformed = script.clone();
+    malformed[20] = 1; // Repeated name offset.
+    files[0].1 = &malformed;
+    check(&files, &[]);
+}
+
+#[test]
+fn ig_family_conflict() {
+    let system = ig_family_pack(&["sys_m_moji.bmp", "save_base.bmp"]);
+    check(
+        &[
+            ("script.dat", &ig_family_pack(&["start.s"])),
+            ("system.dat", &system),
+            ("bmp.dat", &ig_family_pack(&["scene.bmp"])),
+            ("script.iga", &ig_family_iga("start.s")),
+            ("system.iga", &ig_family_iga("save_base.png")),
+            ("bgimage.iga", &ig_family_iga("scene.bmp")),
+        ],
+        &[],
+    );
+}
+
 fn put(b: &mut [u8], at: usize, value: u32) {
     b[at..at + 4].copy_from_slice(&value.to_le_bytes())
 }
