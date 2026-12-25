@@ -7,6 +7,10 @@ description: Use to audit, implement or extend a first-party ShinkiEMU engine co
 
 Check the [runtime producers](https://github.com/Project-Shinkirou/shinki-metadata/tree/main/engines/producers) and upstream implementations first. For existing engine families, publish a self-describing v2 package and register its producer and runtime release in shinki-metadata without editing Manager. Use [shinkiemu-integrate-existing-core](../shinkiemu-integrate-existing-core/SKILL.md) for an existing upstream engine. Work in the owning core repository.
 
+## CoreKit CI and release targets
+
+Use the [shared release rules](../shinkiemu-maintenance/references/release-acceptance.md#corekit-producer-ci) from the first runnable package. A Windows development machine or first Windows game capture establishes only that test's scope. Never copy a Windows smoke target into the release allowlist. Check the producer entry point, platform gates, reusable workflow matrix and publisher together. A library that compiles with its ABI exports disabled is unusable.
+
 ## Execution and completion
 
 For implementation requests, keep working through the entire agreed scope in the current turn, even without Goal. Use `commentary` for the baseline and batch updates. Immediately [continue with the next actionable item](references/coverage-audit.md#iterate) after each update. Never use `final` to hand off unfinished work to a future turn or automatic restart.
