@@ -13,13 +13,13 @@ description: ShinkiEMU 自研 FlyingShine DSF 核心的格式识别、平台支�
 
 | 项目 | 说明 |
 | --- | --- |
-| 核心标识 | `plugin_id: shinki.emu.flyingshine-dsf` · 显示名称 `FlyingShine DSF` · 引擎家族 `flyingshine-dsf` |
+| 核心标识 | `plugin_id: shinki.emu.flyingshine-dsf` · 显示名称 `Shinki FlyingShine DSF` · 引擎家族 `flyingshine-dsf` |
 | 源码与清单 | 独立自研仓库 [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf)；构建与打包声明见 [`build/cores.toml`](../../../build/cores.toml) |
 | 许可证 | `GPL-3.0-only`；内置 Noto Sans SC 字体采用 SIL OFL |
-| 桌面平台 | Windows x64 独立包；其他桌面目标暂无发布包 |
-| Android | 暂不支持 |
-| iOS | 暂不支持 |
-| OpenHarmony | 暂不支持 |
+| 桌面平台 | Windows x64 · Linux x64 · macOS ARM64 / x64 |
+| Android | ARM64 / x64 |
+| iOS | ARM64 组装包 |
+| OpenHarmony | ARM64 组装包 |
 
 ## 格式与识别
 

@@ -13,13 +13,13 @@ ShinkiEMU チームが独立したリポジトリで保守している自社開�
 
 | 項目 | 内容 |
 | --- | --- |
-| コア識別子 | `plugin_id: shinki.emu.flyingshine-dsf` · 表示名 `FlyingShine DSF` · エンジンファミリー `flyingshine-dsf` |
+| コア識別子 | `plugin_id: shinki.emu.flyingshine-dsf` · 表示名 `Shinki FlyingShine DSF` · エンジンファミリー `flyingshine-dsf` |
 | ソース・マニフェスト | 独立した自社リポジトリ [Project-Shinkirou/shinki-emu-flyingshine-dsf](https://github.com/Project-Shinkirou/shinki-emu-flyingshine-dsf)。ビルドとパッケージ宣言は [`build/cores.toml`](../../../build/cores.toml) を参照 |
 | ライセンス | `GPL-3.0-only`。同梱の Noto Sans SC フォントは SIL OFL |
-| デスクトップ | Windows x64 の単独パッケージ。その他のデスクトップ向けパッケージは未公開 |
-| Android | 未対応 |
-| iOS | 未対応 |
-| OpenHarmony | 未対応 |
+| デスクトップ | Windows x64 · Linux x64 · macOS ARM64 / x64 |
+| Android | ARM64 / x64 |
+| iOS | ARM64 組み込み用パッケージ |
+| OpenHarmony | ARM64 組み込み用パッケージ |
 
 ## フォーマットと識別
 
