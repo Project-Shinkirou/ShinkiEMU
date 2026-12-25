@@ -48,7 +48,7 @@ In ShinkiEMU, an **engine family** is the original engine or format family, a **
 
 - [RFVP](cores/rfvp.md) (`rfvp` · FVP) · [Siglus](cores/siglus-rs.md) (`siglus_rs` · SiglusEngine) · [Art3m1s](cores/art3m1s-core.md) (`art3m1s-core` · Artemis) · [Sena](cores/sena-rs.md) (`sena-rs` · SoftPAL) · [ethornell-rs](cores/ethornell-rs.md) (`ethornell-rs` · BGI / Ethornell)
 - [KiriKiri2](cores/kirikiroid2-web.md) (`kirikiroid2-web` · KiriKiri) · [KrKr2](cores/krkr2.md) (`krkr2` · KiriKiri mobile) · [ReMinori](cores/reminori.md) (`ReMinori` · Musica) · [cmvs-rs](cores/cmvs-rs.md) (`cmvs-rs` · CMVS / CVNS)
-- [impacto](cores/impacto.md) (`impacto` · MAGES.) · [Ren’Py](cores/renpy.md) (`renpy` · Ren’Py) · [Leaf native (experimental)](cores/whitealbum2-android.md) (`whitealbum2-Android` · Leaf)
+- [impacto](cores/impacto.md) (`impacto` · MAGES.) · [Ren’Py](cores/renpy.md) (`renpy` · Ren’Py) · [whitealbum2-Android](cores/whitealbum2-android.md) (`whitealbum2-Android` · Leaf)
 - [CrySirror](cores/crysirror.md) (`CrySirror` · multi-engine library exposing 33 logical cores including QLIE, AVG32, RealLive, CatSystem2, and NScripter)
 
 Live core releases appear in the [Core Catalog](https://project-shinkirou.github.io/en/shinkiemu/cores/), and per-game test results live in the [Compatibility Catalog](https://project-shinkirou.github.io/en/shinkiemu/compatibility/).

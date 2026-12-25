@@ -49,7 +49,7 @@ ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎�
 
 - [RFVP](cores/rfvp.md)（`rfvp` · FVP） · [Siglus](cores/siglus-rs.md)（`siglus_rs` · SiglusEngine） · [Art3m1s](cores/art3m1s-core.md)（`art3m1s-core` · Artemis） · [Sena](cores/sena-rs.md)（`sena-rs` · SoftPAL） · [ethornell-rs](cores/ethornell-rs.md)（`ethornell-rs` · BGI / Ethornell）
 - [KiriKiri2](cores/kirikiroid2-web.md)（`kirikiroid2-web` · KiriKiri） · [KrKr2](cores/krkr2.md)（`krkr2` · KiriKiri 移动端） · [ReMinori](cores/reminori.md)（`ReMinori` · Musica） · [cmvs-rs](cores/cmvs-rs.md)（`cmvs-rs` · CMVS / CVNS）
-- [impacto](cores/impacto.md)（`impacto` · MAGES.） · [Ren’Py](cores/renpy.md)（`renpy` · Ren’Py） · [Leaf native（实验性）](cores/whitealbum2-android.md)（`whitealbum2-Android` · Leaf）
+- [impacto](cores/impacto.md)（`impacto` · MAGES.） · [Ren’Py](cores/renpy.md)（`renpy` · Ren’Py） · [whitealbum2-Android](cores/whitealbum2-android.md)（`whitealbum2-Android` · Leaf）
 - [CrySirror](cores/crysirror.md)（`CrySirror` · 单库多引擎核心，涵盖 QLIE、AVG32、RealLive、CatSystem2、NScripter 等 33 个逻辑子核心）
 
 实时发布版本见[核心目录](https://project-shinkirou.github.io/zh-cn/shinkiemu/cores/)，各作品实测状态见[兼容性列表](https://project-shinkirou.github.io/zh-cn/shinkiemu/compatibility/)。

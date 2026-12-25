@@ -266,7 +266,7 @@ fn designated_release_repo(plugin_id: &str) -> Option<&str> {
         "shinki.emu.flyingshine-dsf" => "shinki-emu-flyingshine-dsf",
         "shinki.emu.lucifen" => "shinki-emu-lucifen",
         "shinki.emu.musica" => "shinki-emu-musica",
-        "whitealbum2-Android" => "shinki-leaf",
+        "whitealbum2-Android" => plugin_id,
         "art3m1s-core" | "cmvs-rs" | "CrySirror" | "ethornell-rs" | "impacto"
         | "kirikiroid2-web" | "krkr2" | "ReMinori" | "renpy" | "rfvp" | "sena-rs" | "siglus_rs" => {
             plugin_id

@@ -80,7 +80,7 @@ Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に
 | `lucifen` | ルートの `SCRIPT.LPK`（大文字・小文字を区別しない）、LPK1 ヘッダーと索引範囲 | 暗号化索引、`gameinit.sob`、起動リソースは選択したコアが起動時に検証 |
 | `flyingshine-dsf` | ルートの `script.pd`（大文字・小文字を区別しない）にある `PackOnly` / `PackPlus` ヘッダー、0 でないエントリー数、有界な `0x30` バイトのエントリー索引 | パック構造のみを確認する。暗号化バリアントや実際のスクリプト・リソース互換性は選択したコアが起動時に検証 |
 | `adv32` | ルートの `AdvData/MES/start.mes`（大文字・小文字を区別しない）、対応 MES バージョンマーカー、有効なエントリーオフセット表 | 命令と入口が命令境界上にあるかは選択したコアが起動時に検証 |
-| `leaf` | 候補ディレクトリ直下の KCAP または LAC アーカイブの索引が有効で、同名の空でない BNR/TXT シナリオ対を含むこと | EXE や作品名に依存しない。アーカイブ内容と起動リソースは選択したコアが検証 |
+| `leaf-lscr` | 候補ディレクトリ直下の KCAP または LAC アーカイブの索引が有効で、同名の空でない BNR/TXT シナリオ対を含むこと | EXE や作品名に依存しない。アーカイブ内容と起動リソースは選択したコアが検証 |
 | `mages` | MPK v2 の有界な完全索引とリソース範囲。Steam/PC 版でルートに `game.exe` がある場合は、対になる `USRDIR/script.mpk` + `USRDIR/system.mpk` または `data/script.cpk` + `data/mes00.cpk`（CRI CPK）を検証 | アーカイブ構造で系統を判定するが、Impacto が選ぶ実行 profile の利用可否までは保証しない |
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC 内の完全な pickle opcode 列が宣言するシリアライズ済み `renpy.ast` オブジェクト | バイト列のみ検査し、pickle の import・構築・実行は行わない。汎用 zlib/pickle、RPA1、純ソース構成は未識別 |
 | `onscripter` | ルートで優先順に `0.txt`、`00.txt`、`nscr_sec.dat`、`nscript.dat` を検査（テキストスクリプトは必要に応じて番号付き分冊を継続読み込みし、`*define` → `game` → `*start` を検証）、任意で `arc.nsa`/`arc.sar` アーカイブ索引を検証。`crysirror-onscripter` で実行可能 | 外部鍵テーブルを要する `nscript.___` は未識別。具体的なスクリプト互換性はコア側の検証に委ねる |

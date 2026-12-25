@@ -8,7 +8,7 @@ impl<T: DetectionTree> Scan<'_, T> {
         // The game root directly contains its scenario bank. An archive in a
         // lookahead directory belongs to that candidate, not to its parent.
         require(path.parent() == Some(Path::new("")))?;
-        if self.matches.iter().any(|item| item.family_id == "leaf") {
+        if self.matches.iter().any(|item| item.family_id == "leaf-lscr") {
             return Ok(());
         }
         // Matches upstream Archive::open, including the two name encodings
@@ -67,7 +67,7 @@ impl<T: DetectionTree> Scan<'_, T> {
             paired = *seen == 3;
         }
         require(paired)?;
-        self.matched("leaf", "leaf.bnr")?;
+        self.matched("leaf-lscr", "leaf-lscr.bnr")?;
         Ok(())
     }
 }
@@ -109,8 +109,8 @@ mod tests {
             .unwrap();
             let detected = detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
             assert_eq!(detected.len(), 1);
-            assert_eq!(detected[0].family_id, "leaf");
-            assert_eq!(detected[0].format, "leaf.bnr");
+            assert_eq!(detected[0].family_id, "leaf-lscr");
+            assert_eq!(detected[0].format, "leaf-lscr.bnr");
         }
     }
 
@@ -153,7 +153,7 @@ mod tests {
         );
         assert_eq!(
             detect_game_directory(&child, &cancel).unwrap()[0].family_id,
-            "leaf"
+            "leaf-lscr"
         );
     }
 }

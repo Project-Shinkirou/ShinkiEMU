@@ -48,7 +48,7 @@ ShinkiEMU では、**エンジン系統（family）**が元のエンジン形式
 
 - [RFVP](cores/rfvp.md)（`rfvp` · FVP） · [Siglus](cores/siglus-rs.md)（`siglus_rs` · SiglusEngine） · [Art3m1s](cores/art3m1s-core.md)（`art3m1s-core` · Artemis） · [Sena](cores/sena-rs.md)（`sena-rs` · SoftPAL） · [ethornell-rs](cores/ethornell-rs.md)（`ethornell-rs` · BGI / Ethornell）
 - [KiriKiri2](cores/kirikiroid2-web.md)（`kirikiroid2-web` · KiriKiri） · [KrKr2](cores/krkr2.md)（`krkr2` · KiriKiri モバイル） · [ReMinori](cores/reminori.md)（`ReMinori` · Musica） · [cmvs-rs](cores/cmvs-rs.md)（`cmvs-rs` · CMVS / CVNS）
-- [impacto](cores/impacto.md)（`impacto` · MAGES.） · [Ren’Py](cores/renpy.md)（`renpy` · Ren’Py） · [Leaf native（実験的）](cores/whitealbum2-android.md)（`whitealbum2-Android` · Leaf）
+- [impacto](cores/impacto.md)（`impacto` · MAGES.） · [Ren’Py](cores/renpy.md)（`renpy` · Ren’Py） · [whitealbum2-Android](cores/whitealbum2-android.md)（`whitealbum2-Android` · Leaf）
 - [CrySirror](cores/crysirror.md)（`CrySirror` · 単一ライブラリ多エンジンコア。QLIE、AVG32、RealLive、CatSystem2、NScripter など 33 論理コアを収録）
 
 最新の公開コアは[コアカタログ](https://project-shinkirou.github.io/ja/shinkiemu/cores/)、作品別の実測結果は[互換性一覧](https://project-shinkirou.github.io/ja/shinkiemu/compatibility/)をご確認ください。
