@@ -17,6 +17,12 @@ Compare standalone upstream and the Manager-loaded artifact with equivalent inpu
 
 Split mixed fixes into independently reviewable changes. Base upstream work on clean upstream history without adapter or CI baggage. Test the native regression and the real producer artifact through Manager, reporting exact targets and gaps.
 
+## Organization fork layout
+
+- For a third-party engine use the Project-Shinkirou fork. Mirror upstream main (or the actual upstream branch such as master) without downstream commits. Base shinki on a reviewed upstream commit. Keep the adapter, CoreKit producer, packaging, downstream fixes and release workflows on shinki. Use public library APIs where available. Creating a separate wrapper repository or embedding the whole upstream as a submodule requires an explicit exception.
+- Before migrating, compare the fork parent, upstream tip, actual merge base and adapter changes. Check the producer assignment, attribution, pinned revisions, tag ancestry gate, CI triggers, release URLs, save IDs and portal links. A tracking branch can be behind the tip without containing any adapter changes. The repository default may be the adapter branch when required by release checks.
+- Preserve reviewed historical names such as Shinki and shinki/release until a coordinated migration. Git cannot store both shinki and shinki/release. Never force-reset branches, retarget tags, change visibility or replace a published producer to normalize names. Keep private candidates private unless public migration is authorized. Record exceptions and recommend migration only after identifying a concrete conflict.
+
 ## Sync a fork
 
 Compare the current upstream base, proposed revision and downstream changes before merging. For each local patch identify its owner and origin, then decide whether to keep, adapt or retire it. Verify an upstream replacement by diff and the original regression case, including partial or squashed fixes. Keep unresolved changes traceable and preserve published history.

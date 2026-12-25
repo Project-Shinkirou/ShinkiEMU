@@ -5,7 +5,7 @@ description: Use to port an existing engine into ShinkiEMU, audit upstream capab
 
 # Port an existing engine
 
-Find the [runtime producer](https://github.com/Project-Shinkirou/shinki-metadata/tree/main/engines/producers) and work in its repository. A standalone v2 implementation of a known family needs no Manager inventory entry or rebuild. Verify the package through an unchanged Manager. Prefer a standalone adapter over the upstream public library API. When a fork is needed, isolate host glue and document unavoidable divergence.
+Find the [runtime producer](https://github.com/Project-Shinkirou/shinki-metadata/tree/main/engines/producers) and work in its repository. A standalone v2 implementation of a known family needs no Manager inventory entry or rebuild. Verify the package through an unchanged Manager. Use the [organization fork layout](../shinkiemu-upstream/SKILL.md#organization-fork-layout) for third-party engines. Keep the upstream tracking branch clean and put CoreKit integration on shinki. Prefer upstream public APIs within that branch to minimize the patch set. Follow the [CoreKit producer CI rules](../shinkiemu-maintenance/references/release-acceptance.md#corekit-producer-ci).
 
 ## Execution and completion
 
