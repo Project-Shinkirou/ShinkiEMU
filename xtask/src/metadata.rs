@@ -176,7 +176,7 @@ struct RuntimeProducer {
     repo: String,
 }
 
-fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
+fn reviewed_producers(root: &Path) -> Result<BTreeMap<String, String>> {
     let mut producers = BTreeMap::new();
     for (path, producer) in entries::<RuntimeProducer>(root, "engines/producers")? {
         ensure!(
@@ -193,6 +193,40 @@ fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
             "duplicate producer: {path}"
         );
     }
+    Ok(producers)
+}
+
+// V3 packages may introduce logical engines before a Manager release.
+// Resolve metadata references without adding new rows to the archived feed.
+fn current_release_ids(root: &Path) -> Result<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
+    let producers = reviewed_producers(root)?;
+    for (path, row) in entries::<RuntimeRelease>(root, "engines/catalog-v3")? {
+        let repo = producers
+            .get(&row.plugin_id)
+            .with_context(|| format!("no reviewed producer: {path}"))?;
+        row.validate_official(repo)
+            .with_context(|| format!("invalid current release: {path}"))?;
+        ensure!(
+            path == format!(
+                "engines/catalog-v3/{}/{}/{}.json",
+                row.plugin_id, row.platform, row.version
+            ),
+            "current release path/content mismatch: {path}"
+        );
+        ids.insert(row.plugin_id);
+        ids.extend(
+            row.runtime
+                .implementations
+                .into_iter()
+                .map(|item| item.plugin_id),
+        );
+    }
+    Ok(ids)
+}
+
+fn runtime_catalog(root: &Path) -> Result<CoreRepository> {
+    let producers = reviewed_producers(root)?;
     let mut catalog = CoreRepository {
         schema: CORE_REPOSITORY_SCHEMA.into(),
         entries: Vec::new(),
@@ -373,6 +407,7 @@ fn collect_snapshot(
         }
     }
     let inventory = publication_inventory()?;
+    let current_ids = current_release_ids(root)?;
     let runtime_ids: BTreeSet<&str> = runtime
         .entries
         .iter()
@@ -388,7 +423,7 @@ fn collect_snapshot(
     let check_plugin = |id: &str| -> Result<bool> {
         match inventory.core_for_plugin(id) {
             Ok(_) => Ok(true),
-            Err(_) if runtime_ids.contains(id) => Ok(publish_runtime),
+            Err(_) if runtime_ids.contains(id) || current_ids.contains(id) => Ok(publish_runtime),
             Err(error) => Err(error),
         }
     };
@@ -757,6 +792,37 @@ mod tests {
         let db = parse_compatibility_database(&runtime["compatibility.json"]).unwrap();
         assert_eq!(db.entries[0].emulator, *logical);
         assert_eq!(legacy, collect(root_path, 0, true).unwrap());
+    }
+
+    #[test]
+    fn current_catalog_references_require_review_and_do_not_rewrite_archived_releases() {
+        let temp = crate::temporary::directory().unwrap();
+        let base = temp.path();
+        root(base);
+        let path = base.join("engines/catalog-v3/demo.engine/windows-x86_64/1.0.0.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let repo = "https://github.com/Project-Shinkirou/demo";
+        let release = json!({
+            "plugin_id":"demo.engine", "version":"1.0.0", "abi":"shinki.emu.native.c.v4",
+            "platform":"windows-x86_64","url":format!("{repo}/releases/download/1.0.0/demo.zip"),
+            "repo":repo,"size":1,"sha256":"a".repeat(64),"license":"MIT","release_tag":"1.0.0",
+            "runtime":{"display_name":"Demo","target":"x86_64-pc-windows-msvc","android_context":"optional",
+                       "implementations":[{"plugin_id":"demo.child","family_id":"demo"}]}
+        });
+        fs::write(&path, pretty(&release).unwrap()).unwrap();
+        assert!(current_release_ids(base).is_err());
+        let producer = base.join("engines/producers/demo.engine.json");
+        fs::create_dir_all(producer.parent().unwrap()).unwrap();
+        fs::write(&producer, pretty(&json!({"repo":repo})).unwrap()).unwrap();
+        let ids = current_release_ids(base).unwrap();
+        assert!(ids.contains("demo.child") && ids.contains("demo.engine"));
+        assert!(runtime_catalog(base).unwrap().entries.is_empty());
+        fs::write(
+            &producer,
+            pretty(&json!({"repo":format!("{repo}-wrong")})).unwrap(),
+        )
+        .unwrap();
+        assert!(current_release_ids(base).is_err());
     }
 
     fn event(path: &Path, platform: &str, core: &str) {
