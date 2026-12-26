@@ -10,7 +10,7 @@ commit = "b75f05edbe0d4b413477b59132526e4ecb56f214"
 
 [art3m1s-core]
 repo = "https://github.com/Project-Shinkirou/art3m1s-core"
-commit = "662ba51a248079b46b9175d4debf8cacd1781c30"
+commit = "ea980feb0d4afc4064007707688c160cd061d121"
 
 [sena-rs]
 repo = "https://github.com/Project-Shinkirou/sena-rs"
