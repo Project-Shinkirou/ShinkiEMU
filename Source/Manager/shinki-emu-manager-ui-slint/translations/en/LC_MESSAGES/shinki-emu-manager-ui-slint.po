@@ -3761,6 +3761,12 @@ msgstr "Load-time upscaling"
 msgid "实时配置"
 msgstr "Live configuration"
 
+msgid "GPU 场景出帧"
+msgstr "GPU scene output"
+
+msgid "字幕输出"
+msgstr "Caption output"
+
 msgid "直接画面输出"
 msgstr "Direct surface output"
 

@@ -178,6 +178,60 @@ fn session_menu_is_copied_from_core_extension() {
 }
 
 #[test]
+fn caption_and_gpu_output_are_independent_of_replacement_and_direct_surface() {
+    use crate::FamilyCapability as Cap;
+    use shinki_emu_abi as abi;
+
+    let mut registry = FamilyProviderRegistry::new();
+    let mut output = Fixture::new("output", "fvp", "fvp.hcb");
+    output.behavior = Some(abi::behaviors!(
+        abi::CAP_CPU_SURFACE => 1,
+        b"shinki.emu.caption_output" => 1,
+        abi::GPU_SCENE_SERVICE => 1,
+    ));
+    let mut legacy = Fixture::new("legacy", "fvp", "fvp.hcb");
+    legacy.behavior = Some(abi::behaviors!(
+        abi::CAP_CPU_SURFACE => 1,
+        abi::CAP_TEXT_HOOK => 1,
+        abi::CAP_DIRECT_SURFACE => 1,
+    ));
+    for (slot, fixture) in [output, legacy].into_iter().enumerate() {
+        registry
+            .register_provider(test_native::install(slot, fixture))
+            .unwrap();
+    }
+    let output = registry.descriptor("output").unwrap();
+    let legacy = registry.descriptor("legacy").unwrap();
+    for feature in [Cap::CaptionOutput, Cap::GpuScene] {
+        assert!(output.has_capability(feature));
+        assert!(!legacy.has_capability(feature));
+    }
+    for feature in [Cap::TextReplacement, Cap::DirectSurface] {
+        assert!(legacy.has_capability(feature));
+        assert!(!output.has_capability(feature));
+    }
+    assert!(!output.has_capability(Cap::AssetUpscale));
+}
+
+#[test]
+fn unknown_output_versions_do_not_block_cpu_cores() {
+    use crate::FamilyCapability as Cap;
+    use shinki_emu_abi as abi;
+
+    let mut future = Fixture::new("future", "fvp", "fvp.hcb");
+    future.behavior = Some(abi::behaviors!(
+        abi::CAP_CPU_SURFACE => 1,
+        b"shinki.emu.caption_output" => 2,
+        abi::GPU_SCENE_SERVICE => 2,
+    ));
+    let core = test_native::install(0, future);
+    let descriptor = core.manager_descriptor();
+    assert!(descriptor.has_capability(Cap::CpuFrame));
+    assert!(!descriptor.has_capability(Cap::CaptionOutput));
+    assert!(!descriptor.has_capability(Cap::GpuScene));
+}
+
+#[test]
 fn optional_render_and_configuration_features_require_explicit_support() {
     use shinki_emu_abi as abi;
     let mut registry = FamilyProviderRegistry::new();

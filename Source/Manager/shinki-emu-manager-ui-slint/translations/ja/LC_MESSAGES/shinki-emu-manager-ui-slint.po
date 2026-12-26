@@ -3757,6 +3757,12 @@ msgstr "読み込み時の超解像"
 msgid "实时配置"
 msgstr "リアルタイム設定"
 
+msgid "GPU 场景出帧"
+msgstr "GPU シーン出力"
+
+msgid "字幕输出"
+msgstr "字幕出力"
+
 msgid "直接画面输出"
 msgstr "画面への直接出力"
 

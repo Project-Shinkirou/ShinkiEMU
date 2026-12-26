@@ -2,6 +2,14 @@
 
 Manager and the engine cores ship independently. For a standalone v2 core implementing known engine families, use the producer repository and the reviewed `shinki-metadata/engines/producers` and `engines/runtime-cores` records. Do not add per-core Manager registrations, pins or tests for runtime discovery. Existing `build/core-producers.toml` pins apply to the corresponding build recipes. Check a core in its own repository and verify the artifact through Manager's consumer path for any ABI or packaging change.
 
+## Manager capabilities
+
+When building or adapting a core, use as many applicable Manager services as the engine and target can support through CoreKit. Check rendering, audio, input, timing, storage, captions and text replacement against the actual host interfaces before adding private equivalents.
+
+Assess GPU scene submission, rendering at a requested internal resolution and per-asset upscaling separately. Prefer submitting layers and registering eligible textures before compositing. A GPU used inside the engine or a resized final frame alone proves none of these integrations. Preserve logical coordinates and a working fallback when optional services are absent.
+
+Declare only implemented paths for each logical core and target. Verify what Manager detects and what the core actually uses, including fallback behavior. Record gaps and their reasons.
+
 ## Validation
 
 Choose validation for the affected component and its declared targets. Record unsupported or untested cases with their actual reason. Release acceptance requires real game opens and rendering evidence when a core can run them.

@@ -25,6 +25,8 @@ Keep the [current checkpoint](../shinkiemu-new-core/references/coverage-audit.md
 
 ## Port and verify
 
+Apply the [Manager capability rules](../../../AGENTS.md#manager-capabilities). Trace where the upstream renderer still exposes individual assets, scene commands and internal resolution controls. Use those interfaces through CoreKit where available. If the adapter receives only finished frames, document that boundary and [verify the available paths and fallbacks](../shinkiemu-new-core/references/behavior-validation.md#manager-services).
+
 Preserve upstream formats, profiles and save semantics. Identify engine characteristics at `probe` and `open`. Obtain release data from original files or release-bound metadata and recipes. Use [shinkiemu-upstream](../shinkiemu-upstream/SKILL.md) for portable fixes and contributor attribution.
 
 Proceed in batches, updating coverage and following the requested test schedule for [behavior validation](../shinkiemu-new-core/references/behavior-validation.md) on every affected sample. Exercise the packaged adapter through Manager. For registration or publication use the [build guide](../../../docs/en/build-and-release.md) and [release checklist](../shinkiemu-maintenance/references/release-acceptance.md), including redistribution terms and corresponding source.

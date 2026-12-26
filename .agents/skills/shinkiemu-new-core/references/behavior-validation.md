@@ -12,6 +12,12 @@ Use the requested primary platform, otherwise a local target that permits compar
 2. Compare the same scene and state. Native clocks can differ, so align by input, transition and visible outcome. Inspect frames, timing, state, return values and ordered side effects. Investigate differing hashes and apparent matches alike when a wait, animation or input may have been missed.
 3. After each shared change repeat affected checkpoints across all samples using the code. Reopen failures, record newly discovered branches and retest the original reproducer after fixing them.
 
+## Manager services
+
+For each applicable feature, compare the core declaration, Manager negotiation and observed calls on the tested target. Check operation without the optional service. Distinguish caption publication from replacement of text inside the game.
+
+For graphics, check scene submissions, the actual raster size relative to logical coordinates, and texture registration and filtering before composition. Compare the same scene at the same output size with resource upscaling off and on. Verify input alignment, alpha edges and text. If the runner lacks the relevant GPU service, record the gap and use a capable host for the comparison.
+
 ## Full acceptance for each selected sample
 
 | Area | Required evidence where applicable |

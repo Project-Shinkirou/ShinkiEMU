@@ -222,6 +222,18 @@ pub(super) unsafe fn descriptor(
     if has_render {
         capabilities.push(FamilyCapability::RenderExtent);
     }
+    // These are optional display hints, not required service negotiations.
+    // A newer core may know the name but not offer the v1 behavior.
+    let output_v1 = |name| match unsafe { raw.supports(name, 1) } {
+        Err(abi::INCOMPATIBLE) => Ok(false),
+        result => result.map_err(endpoint_error),
+    };
+    if output_v1(b"shinki.emu.caption_output")? {
+        capabilities.push(FamilyCapability::CaptionOutput);
+    }
+    if output_v1(abi::GPU_SCENE_SERVICE)? {
+        capabilities.push(FamilyCapability::GpuScene);
+    }
     if supports(abi::CAP_TEXT_HOOK)? {
         capabilities.push(FamilyCapability::TextReplacement);
     }

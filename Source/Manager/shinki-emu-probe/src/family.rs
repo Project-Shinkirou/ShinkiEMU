@@ -36,6 +36,10 @@ pub enum FamilyCapability {
     AssetUpscale,
     LiveConfiguration,
     DirectSurface,
+    /// Offers scene commands to the host, independently of direct presentation.
+    GpuScene,
+    /// Publishes captions without requiring replacement of the game's text.
+    CaptionOutput,
 }
 
 /// Optional C ABI v4 extensions negotiated via `CoreApi::extension`.

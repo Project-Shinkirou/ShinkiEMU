@@ -262,6 +262,8 @@ fn capability_label(capability: FamilyCapability) -> &'static str {
         FamilyCapability::DirectSurface => tr!("直接画面输出"),
         FamilyCapability::CpuFrame => tr!("CPU 帧输出"),
         FamilyCapability::RenderExtent => tr!("可调渲染分辨率"),
+        FamilyCapability::GpuScene => tr!("GPU 场景出帧"),
+        FamilyCapability::CaptionOutput => tr!("字幕输出"),
         FamilyCapability::TextReplacement => tr!("实时翻译"),
         FamilyCapability::AsyncTextReplacement => tr!("非阻塞翻译"),
         FamilyCapability::NativeScriptIdentity => tr!("原生脚本存档隔离"),

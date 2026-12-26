@@ -37,6 +37,7 @@ Review [core and SDK responsibilities](../../../docs/en/core-development.md#shar
 
 ## Implementation and verification
 
+- Apply the [Manager capability rules](../../../AGENTS.md#manager-capabilities) while designing the host boundary. Plan GPU scene submission, internal render sizing and per-asset upscaling before flattening layers. Reuse CoreKit services and [verify each path](references/behavior-validation.md#manager-services) against its declaration and fallback.
 - Start from the [example core](../../../Source/Examples/shinki-emu-tilefix) and the [ABI contract](../../../docs/en/core-abi.md). Keep discovery read-only, `query` free of I/O, and the native clock and workers owned by the core. Check cancellation, frame leases and shutdown when changing the session.
 - Use consistent engine traits at `probe` and `open`. Derive game identity, menu data, resource names and save semantics from original data. Use release-bound presets or [recipes](../shinkiemu-patch/SKILL.md) for edition-specific inputs. Avoid title allowlists and hard-coded routes.
 - Unless the user defers testing, after each batch run focused tests with synthetic or redistributable fixtures and regress affected samples. Update the tables and follow [behavior validation](references/behavior-validation.md) through Manager. Distinguish sample completeness from [release acceptance](../shinkiemu-maintenance/SKILL.md).
