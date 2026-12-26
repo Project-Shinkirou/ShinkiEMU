@@ -312,6 +312,14 @@ export component LibraryPage {
                     if !root.searching : IconButton {
                         width: 48px;
                         height: 48px;
+                        icon: Icons.refresh;
+                        tooltip: @tr("刷新");
+                        enabled: Library.can-refresh;
+                        clicked => { Library.prepare(); }
+                    }
+                    if !root.searching : IconButton {
+                        width: 48px;
+                        height: 48px;
                         icon: Icons.search;
                         tooltip: @tr("搜索");
                         clicked => { root.open-search(); }
