@@ -290,9 +290,7 @@ impl ShinkiEmuManagerController {
     ) -> Result<(), String> {
         let detections: Vec<_> = detections
             .into_iter()
-            .filter(|hit| {
-                hit.declared.is_none() && engine_families::label(&hit.family_id).is_some()
-            })
+            .filter(EngineDetection::is_builtin_family)
             .collect();
         self.library
             .set_app_state(&format!("recognition:{game_id}"), &detections)

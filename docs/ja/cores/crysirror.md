@@ -1,6 +1,6 @@
 ---
 title: CrySirror
-description: マルチエンジンコア CrySirror のマルチコア構成、33 個の論理サブコア一覧、設定項目と利用ガイド。
+description: マルチエンジンコア CrySirror のマルチコア構成、Manager が認識する論理サブコア一覧、設定項目と利用ガイド。
 ---
 
 # CrySirror
@@ -29,7 +29,7 @@ CrySirror は C ABI の `shinki.emu.multi_core` v1 拡張を用い、**単一の
 - **互換性レポートに記載するコア ID**：コミュニティへ互換性レポートやトラブルシュート情報を提出する際は、コア ID に実際に実行した**正確な論理コア ID**（例：`crysirror-qlie`、`crysirror-ethornell`）を記載してください。**パッケージ名の `CrySirror` は記載しないでください。**
 - **他のコアとの共存**：特定のエンジンファミリーに専用コア（`rfvp`、`siglus_rs`、`ethornell-rs`、`shinki.emu.cmvs` など）と CrySirror の論理サブコアの両方が存在する場合、両者は完全に独立しており、ユーザーはゲーム設定から自由に実装を切り替えられます。
 
-## 33 個の論理サブコア一覧
+## Manager が認識する 32 個の論理サブコア
 
 下表は [`build/cores.toml`](../../../build/cores.toml) の宣言と一致しています。
 
@@ -67,7 +67,6 @@ CrySirror は C ABI の `shinki.emu.multi_core` v1 拡張を用い、**単一の
 | `crysirror-tyranoscript` | `tyranoscript` | TyranoScript |
 | `crysirror-unity` | `unity` | Unity |
 | `crysirror-flash` | `flash` | Flash |
-| `crysirror-naughty-dog` | `naughty-dog` | Naughty Dog (Uncharted 2) |
 
 Manager は上限付きのファイルヘッダー、ディレクトリ構成、起動設定から上記のエンジンファミリーを識別します（詳細は[コア ABI — ディレクトリ識別](../core-abi.md#ディレクトリ識別)を参照してください）。論理コアが一覧に含まれていることは、コアパッケージが対応するフロントエンドとランタイムの入口を提供していることを示すのみであり、そのエンジンファミリーのすべての市販作品、暗号化バリアント、機能の互換検証が完了していることを意味しません。
 

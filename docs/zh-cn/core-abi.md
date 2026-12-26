@@ -74,7 +74,7 @@ CrySirror 的 33 个逻辑核心共用一个动态库。除上表已覆盖的 `q
 | Majiro、SugarPot、codeX RScript、N-System、N2System、WillPlus | 资源包索引边界、启动资源包和引擎标记 |
 | System-NNN、Malie | 安装目录中的启动文件，或引擎配置与加密资源包；回调 ABI 和资源包配置由所选核心检查 |
 | CM3D2、COM3D2、AmanatsuLocation、Unity | 播放器数据目录、序列化设置、脚本资源包以及 Mono 或 IL2CPP 布局 |
-| Cocos2d-x、TyranoScript、Flash、Naughty Dog | Lua 或 JavaScript 入口、KAG 脚本、独立 SWF，或 PS3 游戏资源包及清单 |
+| Cocos2d-x、TyranoScript、Flash | Lua 或 JavaScript 入口、KAG 脚本或独立 SWF |
 
 扫描只用限量读取的文件签名、结构和声明路径，不依赖引擎格式库，也不按作品名匹配。游戏库和核心列表依赖扫描结果、只含元数据的 `core_catalog` 与已校验的 `core.json`，不会为此查询原生核心。仅有候选证据时不会自动绑定核心。
 

@@ -210,13 +210,6 @@ const SAMPLES: &[Sample] = &[
         words: &[],
     },
     Sample {
-        name: "data.dat",
-        engine: "kid-engine",
-        length: 64,
-        bytes: &[(0, b"LNK\0")],
-        words: &[(4, 1), (20, 4)],
-    },
-    Sample {
         name: "game.dat",
         engine: "livemaker",
         length: 96,
@@ -620,4 +613,15 @@ fn reject_non_psp_or_truncated_media() {
     let mut disk = vec![0u8; 688];
     disk[28..32].copy_from_slice(&1024_u32.to_le_bytes());
     assert!(detect_single("disk.d88", &disk).is_empty());
+}
+
+#[test]
+fn ps3_archive_and_manifest_do_not_identify_a_vn() {
+    let root = tempfile::tempdir().unwrap();
+    let main = root.path().join("PS3_GAME/USRDIR/build/main");
+    fs::create_dir_all(&main).unwrap();
+    fs::write(main.join("pak22.psarc"), b"PSAR").unwrap();
+    fs::write(main.join("pak22.txt"), b"manifest").unwrap();
+    let hits = detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+    assert!(hits.is_empty(), "{hits:?}");
 }

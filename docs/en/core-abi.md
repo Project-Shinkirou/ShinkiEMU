@@ -74,7 +74,7 @@ CrySirror's 33 logical cores share one dynamic library. Beyond families such as 
 | Majiro, SugarPot, codeX RScript, N-System, N2System, WillPlus | Archive index bounds, startup banks, and engine markers |
 | System-NNN, Malie | Installed boot files, or engine configuration and encrypted banks; callback ABI and archive profiles are verified by the selected core |
 | CM3D2, COM3D2, AmanatsuLocation, Unity | Player data directory, serialized settings, script banks, and Mono or IL2CPP layout |
-| Cocos2d-x, TyranoScript, Flash, Naughty Dog | Lua or JavaScript bootstrap, KAG scripts, standalone SWF, or PS3 game archives and manifest |
+| Cocos2d-x, TyranoScript, Flash | Lua or JavaScript bootstrap, KAG scripts, or standalone SWF |
 
 Scans rely only on bounded file signatures, structural checks, and declared paths—never engine format libraries or title matching. Library scans and core lists use the detector, the metadata-only `core_catalog`, and validated `core.json` manifests without querying native cores. Tentative evidence never binds a core automatically.
 

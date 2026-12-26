@@ -5,6 +5,7 @@ use crate::{
     native_config::{self, ConfigPathRule},
 };
 use shinki_emu_abi as abi;
+use shinki_emu_probe::detection::{EngineDetection, detect_game_directory, ranked_candidates};
 use std::{
     collections::BTreeMap,
     mem::{ManuallyDrop, MaybeUninit},
@@ -16,6 +17,10 @@ use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum FamilyLoadError {
+    #[error("SHINKI_EMU_GAME_ENGINE_UNRECOGNIZED")]
+    Unrecognized,
+    #[error("SHINKI_EMU_FAMILY_BINDING_MISMATCH")]
+    BindingMismatch,
     #[error("SHINKI_EMU_FAMILY_DIAGNOSTIC_INIT")]
     Diagnostics,
     #[error("SHINKI_EMU_FAMILY_SCAN_DIRECTORY")]
@@ -52,6 +57,8 @@ pub enum FamilyLoadError {
 impl FamilyLoadError {
     pub fn diagnostic_code(&self) -> &str {
         match self {
+            Self::Unrecognized => "SHINKI_EMU_GAME_ENGINE_UNRECOGNIZED",
+            Self::BindingMismatch => "SHINKI_EMU_FAMILY_BINDING_MISMATCH",
             Self::Diagnostics => "SHINKI_EMU_FAMILY_DIAGNOSTIC_INIT",
             Self::Directory => "SHINKI_EMU_FAMILY_SCAN_DIRECTORY",
             Self::Layout => "SHINKI_EMU_CORE_LAYOUT",
@@ -72,6 +79,8 @@ impl FamilyLoadError {
             Self::DescriptorError(e) | Self::ProviderError(e) | Self::ProbeError(e) => &e.message,
             Self::PolicyError(e) => e,
             Self::DuplicatePlugin => "all cores with this duplicate plugin ID are disabled",
+            Self::Unrecognized => "Manager could not recognize the game directory",
+            Self::BindingMismatch => "the core does not match the detected game or selected implementation",
             Self::Diagnostics => "core diagnostic bridge initialization failed",
             _ => self.diagnostic_code(),
         }
@@ -167,53 +176,49 @@ unsafe fn initialize_android_context(
 
 #[derive(Clone, Copy)]
 enum CoreSelection<'a> {
-    Game(&'a Path),
+    Detected(&'a [EngineDetection]),
     Plugin(&'a str),
 }
 
-unsafe fn select_core_api(
+unsafe fn select_implementation(
     api: abi::CoreApi,
     selection: CoreSelection<'_>,
-) -> Result<abi::CoreApi, FamilyLoadError> {
+) -> Result<Option<abi::ImplementationV1>, FamilyLoadError> {
     let Some(directory) = query_optional_table::<abi::MultiCoreV1>(
         &api,
         abi::MULTI_CORE_EXTENSION,
         abi::MultiCoreV1::HEADER,
     )?
     else {
-        return Ok(api);
+        return Ok(None);
     };
     let entries = unsafe { directory.implementations() }.map_err(|_| FamilyLoadError::AbiLayout)?;
-    let selected = match selection {
+    let candidates;
+    let id = match selection {
         CoreSelection::Plugin(id) => {
             if unsafe { directory.package_id.text(128) } == Ok(id) {
-                return Ok(api);
+                return Ok(None);
             }
-            entries
-                .iter()
-                .find(|e| unsafe { e.plugin_id.text(128) } == Ok(id))
-                .map(|e| e.api)
-                .ok_or(FamilyLoadError::Provider)?
+            id
         }
-        CoreSelection::Game(game) => {
-            let select = directory.select_game.ok_or(FamilyLoadError::Provider)?;
-            let path = game.to_str().ok_or(FamilyLoadError::InvalidPath)?;
-            let mut output = std::ptr::null();
-            let mut error = abi::Error::default();
-            let status =
-                unsafe { select(abi::Bytes::new(path.as_bytes()), &mut output, &mut error) };
-            checked("select_core", status, error).map_err(FamilyLoadError::DescriptorError)?;
-            if !entries.iter().any(|e| e.api == output) {
-                return Err(FamilyLoadError::AbiLayout);
-            }
-            output
+        CoreSelection::Detected(hits) => {
+            // The dedicated-core preference is constant within a single package.
+            candidates = ranked_candidates(
+                entries.iter().filter_map(|entry| unsafe {
+                    let plugin = entry.plugin_id.text(128).ok()?;
+                    let family = entry.family_id.text(128).ok()?;
+                    Some((plugin, family, false))
+                }),
+                hits,
+            );
+            &candidates.first().ok_or(FamilyLoadError::BindingMismatch)?.plugin_id
         }
     };
-    let selected = unsafe { *selected };
-    selected
-        .validate()
-        .map_err(|_| FamilyLoadError::AbiLayout)?;
-    Ok(selected)
+    let selected = entries
+        .iter()
+        .find(|e| unsafe { e.plugin_id.text(128) } == Ok(id))
+        .ok_or(FamilyLoadError::Provider)?;
+    Ok(Some(*selected))
 }
 
 fn supports_pointer_cancel(api: &abi::CoreApi) -> Result<bool, FamilyLoadError> {
@@ -444,9 +449,17 @@ impl LoadedFamilyPlugin {
         Ok(core)
     }
 
-    /// Select the logical core for a game when the library exports multiple cores.
+    /// Apply Manager recognition to the supplied library without a saved binding.
     pub fn load_for_game(path: impl AsRef<Path>, game: &Path) -> Result<Self, FamilyLoadError> {
-        Self::load_with(path.as_ref(), Some(CoreSelection::Game(game)), |_| Ok(()))
+        let mut hits = detect_game_directory(game, &crate::NativeCancellation::new(0))
+            .map_err(|error| FamilyLoadError::PolicyError(error.to_string()))?;
+        hits.retain(EngineDetection::is_builtin_family);
+        if hits.is_empty() {
+            return Err(FamilyLoadError::Unrecognized);
+        }
+        Self::load_with(path.as_ref(), Some(CoreSelection::Detected(&hits)), |_| {
+            Ok(())
+        })
     }
 
     /// Select a registered logical plugin by its package catalog identity.
@@ -511,8 +524,13 @@ impl LoadedFamilyPlugin {
         setup: impl FnOnce(&abi::CoreApi) -> Result<(), FamilyLoadError>,
     ) -> Result<Self, FamilyLoadError> {
         let mut api = unsafe { abi::query_core(query) }.map_err(|_| FamilyLoadError::AbiLayout)?;
-        if let Some(selection) = selection {
-            api = unsafe { select_core_api(api, selection) }?;
+        let selected = match selection {
+            Some(selection) => unsafe { select_implementation(api, selection) }?,
+            None => None,
+        };
+        if let Some(entry) = selected {
+            // MultiCoreV1::implementations validated every API table.
+            api = unsafe { *entry.api };
         }
         setup(&api)?;
         if let Some(diagnostics) = query_optional_table::<abi::DiagnosticsSinkV1>(
@@ -558,6 +576,17 @@ impl LoadedFamilyPlugin {
         let (descriptor, configuration) =
             unsafe { super::native_config::descriptor(descriptor.assume_init()) }
                 .map_err(FamilyLoadError::DescriptorError)?;
+        if let Some(entry) = selected {
+            if unsafe { entry.plugin_id.text(128) } != Ok(descriptor.plugin_id.as_str())
+                || unsafe { entry.family_id.text(128) } != Ok(descriptor.family_id.as_str())
+            {
+                return Err(FamilyLoadError::BindingMismatch);
+            }
+        } else if let Some(CoreSelection::Detected(hits)) = selection
+            && !hits.iter().any(|hit| hit.family_id == descriptor.family_id)
+        {
+            return Err(FamilyLoadError::BindingMismatch);
+        }
         if descriptor.has_capability(crate::FamilyCapability::CpuFrame) && frame.is_none() {
             return Err(FamilyLoadError::AbiLayout);
         }
@@ -1523,6 +1552,27 @@ mod android_context_tests {
         }
         .unwrap();
         assert_eq!(core.manager_descriptor().plugin_id, "logical");
+
+        let by_family = |family: &str| {
+            let hits = [EngineDetection {
+                family_id: family.into(),
+                format: "fixture".into(),
+                declared: None,
+            }];
+            unsafe {
+                LoadedFamilyPlugin::from_query_for_game(
+                    query,
+                    Some(CoreSelection::Detected(&hits)),
+                    |_| Ok(()),
+                )
+            }
+        };
+        let detected = by_family("logical").unwrap();
+        assert_eq!(detected.manager_descriptor(), core.manager_descriptor());
+        assert!(matches!(
+            by_family("other"),
+            Err(FamilyLoadError::BindingMismatch)
+        ));
     }
 }
 

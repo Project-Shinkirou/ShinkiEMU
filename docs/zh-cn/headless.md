@@ -48,6 +48,8 @@ shinki-emu-headless compare --actual artifacts/compare/frame-000180.png --baseli
 
 独立运行器和桌面端的 `shinki-emu-manager headless` 都通过 `--core` 接收核心 ZIP、解压目录或动态库路径。ZIP 内的依赖文件会保留在解压后的原生库同级目录中，与 Manager 行为一致。用 `--no-default-features` 构建独立运行器可省去 Manager 界面；Manager 的界面截图命令是 `headless-ui`。
 
+两个命令和独立版 MCP 都使用 Manager 的内置识别规则，在指定包内按相同顺序选择逻辑核心，不读取游戏库中保存的选择。目录无法识别时返回 `SHINKI_EMU_GAME_ENGINE_UNRECOGNIZED`。已识别游戏但指定包内没有匹配实现时返回 `SHINKI_EMU_FAMILY_BINDING_MISMATCH`。
+
 运行器先把整个游戏复制到独立临时目录，再把副本路径交给核心。游戏目录内的存档与配置写入只影响副本，原存档目录不会被作为可写路径传给核心。大游戏需要足够的临时空间；符号链接和特殊文件会被拒绝。核心是本机可执行代码，该隔离用于保护常规存储，不是针对不可信代码的操作系统沙箱；配置中明确指向游戏目录外的路径应改为临时路径。
 
 核心在单独子进程中启动，HOME、AppData、XDG、缓存与 TEMP 均指向临时位置，原生线程启动后不再修改进程环境。核心声明字符串 `save_root` 时，运行器始终把它绑定到独立临时存档目录，覆盖传入值。输出目录不能位于源游戏内，也不能与基线目录相同。

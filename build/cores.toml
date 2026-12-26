@@ -531,7 +531,6 @@ logical_cores = [
     { id = "crysirror-tyranoscript", family_id = "tyranoscript", family_name = "TyranoScript" },
     { id = "crysirror-unity", family_id = "unity", family_name = "Unity" },
     { id = "crysirror-flash", family_id = "flash", family_name = "Flash" },
-    { id = "crysirror-naughty-dog", family_id = "naughty-dog", family_name = "Naughty Dog (Uncharted 2)" },
 ]
 [cores.attribution]
 adapter_branch = "Shinki"

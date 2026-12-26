@@ -1,6 +1,6 @@
 ---
 title: CrySirror
-description: 多引擎核心 CrySirror 的多核心架构、33 个逻辑子核心清单、配置项与使用说明。
+description: 多引擎核心 CrySirror 的多核心架构、Manager 识别的逻辑子核心清单、配置项与使用说明。
 ---
 
 # CrySirror
@@ -29,7 +29,7 @@ CrySirror 通过 C ABI 的 `shinki.emu.multi_core` v1 扩展，以**单个动态
 - **填写兼容性报告的核心 ID**：向社区提交兼容性报告或排障信息时，核心 ID 必须填写实际运行的**精确逻辑核心 ID**（例如 `crysirror-qlie`、`crysirror-ethornell`），**不要填写包名 `CrySirror`**。
 - **与其他核心并存**：当某个引擎家族同时存在专用核心（如 `rfvp`、`siglus_rs`、`ethornell-rs`、`shinki.emu.cmvs` 等）与 CrySirror 逻辑子核心时，两者完全独立，用户可在游戏设置中自由切换实现。
 
-## 33 个逻辑子核心清单
+## Manager 识别的 32 个逻辑子核心
 
 下表与 [`build/cores.toml`](../../../build/cores.toml) 声明保持一致：
 
@@ -67,7 +67,6 @@ CrySirror 通过 C ABI 的 `shinki.emu.multi_core` v1 扩展，以**单个动态
 | `crysirror-tyranoscript` | `tyranoscript` | TyranoScript |
 | `crysirror-unity` | `unity` | Unity |
 | `crysirror-flash` | `flash` | Flash |
-| `crysirror-naughty-dog` | `naughty-dog` | Naughty Dog (Uncharted 2) |
 
 Manager 通过有界的文件头、目录布局和启动配置识别上述引擎家族（详见[核心 ABI — 目录识别](../core-abi.md#目录识别)）。逻辑核心列入清单仅代表核心包提供了对应前端与运行时入口，不表示该引擎家族的所有商业作品、加密变体或功能均已完成兼容验证。
 

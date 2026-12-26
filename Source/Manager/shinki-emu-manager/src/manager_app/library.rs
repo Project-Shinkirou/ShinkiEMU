@@ -1,6 +1,6 @@
 use super::*;
 use shinki_emu_manager_core::{LibraryError};
-use shinki_emu_probe::{detection::EngineDetection, engine_families};
+use shinki_emu_probe::detection::EngineDetection;
 use shinki_emu_manager_ui_slint::tr;
 
 #[cfg(target_os = "android")]
@@ -745,8 +745,7 @@ fn detections_for(library: &Library, game_id: &str) -> Result<Vec<EngineDetectio
         .app_state::<Vec<EngineDetection>>(&format!("recognition:{game_id}"))
         .map_err(|error| error.to_string())?
         .unwrap_or_default();
-    detections
-        .retain(|hit| hit.declared.is_none() && engine_families::label(&hit.family_id).is_some());
+    detections.retain(EngineDetection::is_builtin_family);
     Ok(detections)
 }
 fn binding(

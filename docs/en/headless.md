@@ -45,6 +45,8 @@ cargo clippy --locked -p shinki-emu-headless --all-targets -- -D warnings
 
 Both the standalone runner and desktop `shinki-emu-manager headless` accept a core ZIP, unpacked core directory, or dynamic library path in `--core`. ZIP dependencies stay beside the extracted native library, matching Manager's layout. Build the standalone runner with `--no-default-features` to omit the Manager UI; Manager exposes UI screenshots through `headless-ui`.
 
+Both commands and standalone MCP use Manager’s built-in game recognition and candidate ranking within the supplied package. They do not consult a saved library selection. An unrecognized directory returns `SHINKI_EMU_GAME_ENGINE_UNRECOGNIZED`. A recognized game with no matching implementation returns `SHINKI_EMU_FAMILY_BINDING_MISMATCH`.
+
 ## Core acceptance and captures
 
 ```powershell

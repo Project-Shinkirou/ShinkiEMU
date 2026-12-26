@@ -67,55 +67,22 @@ pub fn latest_releases<'a>(
     }
     latest
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Candidate {
-    pub plugin_id: String,
-    pub family_id: String,
-}
+pub use shinki_emu_probe::detection::Candidate;
 
 pub fn choices<'a>(
     implementations: impl Iterator<Item = (&'a RuntimeDescriptor, &'a CoreImplementation)>,
     detections: &[EngineDetection],
 ) -> Vec<Candidate> {
-    let mut choices: Vec<_> = implementations
-        .filter_map(|(runtime, entry)| {
-            let id = &entry.plugin_id;
-            let candidate_only = detections
-                .iter()
-                .filter(|hit| hit.declared.is_none() && hit.family_id == entry.family_id)
-                .map(EngineDetection::is_candidate)
-                .min()?;
+    shinki_emu_probe::detection::ranked_candidates(
+        implementations.map(|(runtime, entry)| {
             let multi_family = runtime
                 .implementations
                 .iter()
                 .any(|implementation| implementation.family_id != entry.family_id);
-            Some((
-                (candidate_only, multi_family, id),
-                Candidate {
-                    plugin_id: id.clone(),
-                    family_id: entry.family_id.clone(),
-                },
-            ))
-        })
-        .collect();
-    // Validated evidence outranks candidate-only evidence. When evidence is
-    // equal, prefer a dedicated core and use the plugin ID as a stable fallback.
-    choices.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
-    let mut ranked: Vec<_> = choices
-        .into_iter()
-        .map(|(_, candidate)| candidate)
-        .collect();
-    // The linked startup list narrows a generic TCD match. Keep both choices
-    // available and leave explicit bindings to lifecycle::select_candidate.
-    if detections.iter().any(|hit| {
-        hit.declared.is_none() && hit.family_id == "topcat-tcd3" && hit.format == "topcat.tsd-tcd3"
-    }) && let Some(generic) = ranked.iter().position(|c| c.family_id == "topcat-engine")
-        && let Some(specific) = ranked.iter().position(|c| c.family_id == "topcat-tcd3")
-        && generic < specific
-    {
-        ranked[generic..=specific].rotate_right(1);
-    }
-    ranked
+            (entry.plugin_id.as_str(), entry.family_id.as_str(), multi_family)
+        }),
+        detections,
+    )
 }
 
 #[test]

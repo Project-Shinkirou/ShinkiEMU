@@ -12,6 +12,14 @@ pub(super) fn recognize<T: DetectionTree>(
             .iter()
             .find(|p| p.file_name().is_some_and(|s| s.eq_ignore_ascii_case(name)))
     };
+    if let Some(script) = find("script.dat") {
+        scan.count_file()?;
+        if let Some(mut source) = scan.open(&root.join(script), 0)? {
+            if sc3_matches(scan, &mut source)? {
+                scan.matched("kid-sc3", "kid-sc3.lnk")?;
+            }
+        }
+    }
     let Some(list) = find("file.dir") else {
         return Ok(());
     };
@@ -54,7 +62,49 @@ pub(super) fn recognize<T: DetectionTree>(
             return Ok(());
         }
     }
-    scan.matched("kid-engine", "kid-engine.bip")
+    scan.matched("kid-bip", "kid-bip.bip")
+}
+
+fn sc3_matches<T: DetectionTree>(
+    scan: &mut Scan<'_, T>,
+    source: &mut Source,
+) -> DetectionResult<bool> {
+    if source.length < 48 {
+        return Ok(false);
+    }
+    let header = scan.bytes(source, 0, 16)?;
+    let word = |b: &[u8]| u64::from(u32::from_le_bytes(b[..4].try_into().unwrap()));
+    let count = word(&header[4..]);
+    let end = 16 + count * 32;
+    if !header.starts_with(b"LNK\0") || !(1..=4096).contains(&count) || end > source.length {
+        return Ok(false);
+    }
+    let rows = scan.bytes(source, 16, (end - 16) as usize)?;
+    for row in rows.chunks_exact(32) {
+        let name = row[8..].split(|&b| b == 0).next().unwrap();
+        if !name.eq_ignore_ascii_case(b"startup_.scr") && !name.eq_ignore_ascii_case(b"startup.scr")
+        {
+            continue;
+        }
+        let offset = end + word(row);
+        let encoded = word(&row[4..]);
+        let size = encoded >> 1;
+        if size < 16 || offset + size > source.length {
+            return Ok(false);
+        }
+        let data = scan.bytes(source, offset, size.min(21) as usize)?;
+        if data.starts_with(b"SC3\0") {
+            return Ok(true);
+        }
+        // LND starts with a literal run. Its first three bytes identify SC3.
+        return Ok(encoded & 1 != 0
+            && data.starts_with(b"lnd\0")
+            && word(&data[8..]) >= 16
+            && data.len() >= 20
+            && (2..=31).contains(&data[16])
+            && &data[17..20] == b"SC3");
+    }
+    Ok(false)
 }
 
 fn archive_matches<T: DetectionTree>(
@@ -125,6 +175,35 @@ mod tests {
     }
 
     #[test]
+    fn kid_sc3_requires_a_bounded_startup_script() {
+        let root = tempfile::tempdir().unwrap();
+        let detected = |data: &[u8]| {
+            fs::write(root.path().join("script.dat"), data).unwrap();
+            detect_game_directory(root.path(), &NativeCancellation::new(1))
+                .unwrap()
+                .iter()
+                .any(|d| d.family_id == "kid-sc3" && d.format == "kid-sc3.lnk")
+        };
+        let mut data = [0u8; 80];
+        data[..4].copy_from_slice(b"LNK\0");
+        data[4] = 1;
+        data[20] = 64;
+        data[24..36].copy_from_slice(b"Startup_.scr");
+        assert!(!detected(&data));
+        data[48..52].copy_from_slice(b"SC3\0");
+        assert!(detected(&data));
+        assert!(!detected(&data[..79]));
+        data[48..52].copy_from_slice(b"lnd\0");
+        data[56] = 64;
+        data[64..68].copy_from_slice(b"\x02SC3");
+        assert!(!detected(&data));
+        data[20] |= 1;
+        assert!(detected(&data));
+        data[65] = b'X';
+        assert!(!detected(&data));
+    }
+
+    #[test]
     fn kid_psp_requires_manifest_and_valid_pair() {
         for layout in ["", "USRDIR", "PSP_GAME/USRDIR"] {
             let root = tempfile::tempdir().unwrap();
@@ -134,7 +213,7 @@ mod tests {
                 detect_game_directory(root.path(), &NativeCancellation::new(1))
                     .unwrap()
                     .iter()
-                    .any(|d| d.family_id == "kid-engine" && d.format == "kid-engine.bip")
+                    .any(|d| d.family_id == "kid-bip" && d.format == "kid-bip.bip")
             };
             let manifest =
                 "mac.afs\r\netc.afs\r\nchr.afs\r\nbg.afs\r\nev.afs\r\nse.afs\r\nvoice.afs\r\n";

@@ -1,6 +1,6 @@
 ---
 title: CrySirror
-description: Multi-core architecture, all 33 logical sub-cores, configuration options, and usage notes for the CrySirror multi-engine core.
+description: Multi-core architecture, logical sub-cores recognized by Manager, configuration options, and usage notes for the CrySirror multi-engine core.
 ---
 
 # CrySirror
@@ -29,7 +29,7 @@ Through the C ABI `shinki.emu.multi_core` v1 extension, CrySirror exposes **33 l
 - **Core ID for compatibility reports**: When filing a compatibility report or troubleshooting note, always report the exact **logical core ID** that ran (for example `crysirror-qlie` or `crysirror-ethornell`), **not the package name `CrySirror`**.
 - **Coexistence with dedicated cores**: When an engine family has both a dedicated core (such as `rfvp`, `siglus_rs`, `ethornell-rs`, or `shinki.emu.cmvs`) and a CrySirror logical sub-core, both remain independent and can be switched freely in game settings.
 
-## All 33 logical sub-cores
+## 32 logical sub-cores recognized by Manager
 
 The table below matches the declarations in [`build/cores.toml`](../../../build/cores.toml):
 
@@ -67,7 +67,6 @@ The table below matches the declarations in [`build/cores.toml`](../../../build/
 | `crysirror-tyranoscript` | `tyranoscript` | TyranoScript |
 | `crysirror-unity` | `unity` | Unity |
 | `crysirror-flash` | `flash` | Flash |
-| `crysirror-naughty-dog` | `naughty-dog` | Naughty Dog (Uncharted 2) |
 
 Manager recognizes these engine families through bounded file headers, directory layouts, and startup configuration (see [Core ABI — Directory recognition](../core-abi.md#directory-recognition)). Listing a logical core here indicates that the package supplies a frontend and runtime entry point for that family; it does not establish compatibility across every commercial title, encryption variant, or feature in that engine family.
 

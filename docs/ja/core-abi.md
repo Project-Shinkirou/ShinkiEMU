@@ -74,7 +74,7 @@ CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有し
 | Majiro、SugarPot、codeX RScript、N-System、N2System、WillPlus | リソースパック索引境界、起動用リソースパック、エンジン固有マーカー |
 | System-NNN、Malie | インストールディレクトリ内の起動ファイル、またはエンジン設定と暗号化リソースパック。コールバック ABI とリソースパック構成は選択したコアが確認 |
 | CM3D2、COM3D2、AmanatsuLocation、Unity | プレイヤーデータディレクトリ、シリアライズ済み設定、スクリプトリソースパック、Mono または IL2CPP 構成 |
-| Cocos2d-x、TyranoScript、Flash、Naughty Dog | Lua または JavaScript の入口、KAG スクリプト、単独 SWF、または PS3 ゲームリソースパックとマニフェスト |
+| Cocos2d-x、TyranoScript、Flash | Lua または JavaScript の入口、KAG スクリプト、単独 SWF |
 
 スキャンは読み込み上限付きのファイル署名、構造、宣言パスのみを使用し、エンジン専用フォーマットライブラリや作品名での照合には依存しません。ゲームライブラリとコア一覧は識別結果、メタデータのみの `core_catalog`、および検証済み `core.json` だけで構成し、この目的でネイティブコアに query しません。候補の根拠だけではコアを自動紐付けしません。
 

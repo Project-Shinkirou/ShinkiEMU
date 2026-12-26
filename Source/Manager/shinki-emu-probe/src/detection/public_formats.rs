@@ -421,16 +421,6 @@ fn fixed_header(path: &Path, h: &Header<'_>) -> Option<Format> {
             "ism.isa",
             h.has(4, b"ARCHIVED") && h.index(0x10, h.le16(0x0c), 0x10),
         ),
-        b"LNK\0" => (
-            "kid-engine",
-            "kid-engine.lnk",
-            h.index(16, h.le32(4), 32)
-                && h.payload(
-                    16 + 32 * h.le32(4) + h.le32(16),
-                    16 + 32 * h.le32(4),
-                    h.le32(20),
-                ),
-        ),
         b"vff\0" => (
             "livemaker",
             "livemaker.vf",

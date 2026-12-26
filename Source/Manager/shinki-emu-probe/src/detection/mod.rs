@@ -41,7 +41,7 @@ mod siglus;
 mod softpal;
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 18;
+pub const CACHE_VERSION: u32 = 20;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
@@ -57,11 +57,63 @@ pub struct EngineDetection {
 }
 
 impl EngineDetection {
+    pub fn is_builtin_family(&self) -> bool {
+        self.declared.is_none() && crate::engine_families::label(&self.family_id).is_some()
+    }
+
+
     /// Recognition evidence supports a candidate. A validated XP3 is sufficient
     /// to identify KiriKiri even if its startup archive needs explicit selection.
     pub fn is_candidate(&self) -> bool {
         self.declared.is_some() || self.family_id != "krkr" || self.format != "xp3"
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub plugin_id: String,
+    pub family_id: String,
+}
+
+/// Rank (plugin ID, family ID, multi-family package) using built-in evidence.
+pub fn ranked_candidates<'a>(
+    implementations: impl Iterator<Item = (&'a str, &'a str, bool)>,
+    detections: &[EngineDetection],
+) -> Vec<Candidate> {
+    let mut choices: Vec<_> = implementations
+        .filter_map(|(id, family, multi_family)| {
+            let candidate_only = detections
+                .iter()
+                .filter(|hit| hit.declared.is_none() && hit.family_id == family)
+                .map(EngineDetection::is_candidate)
+                .min()?;
+            Some((
+                (candidate_only, multi_family, id),
+                Candidate {
+                    plugin_id: id.to_owned(),
+                    family_id: family.to_owned(),
+                },
+            ))
+        })
+        .collect();
+    // Validated evidence outranks candidate-only evidence. When evidence is
+    // equal, prefer a dedicated core and use the plugin ID as a stable fallback.
+    choices.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    let mut ranked: Vec<_> = choices
+        .into_iter()
+        .map(|(_, candidate)| candidate)
+        .collect();
+    // The linked startup list narrows a generic TCD match. Keep both choices
+    // available and leave explicit bindings to lifecycle::select_candidate.
+    if detections.iter().any(|hit| {
+        hit.declared.is_none() && hit.family_id == "topcat-tcd3" && hit.format == "topcat.tsd-tcd3"
+    }) && let Some(generic) = ranked.iter().position(|c| c.family_id == "topcat-engine")
+        && let Some(specific) = ranked.iter().position(|c| c.family_id == "topcat-tcd3")
+        && generic < specific
+    {
+        ranked[generic..=specific].rotate_right(1);
+    }
+    ranked
 }
 
 #[derive(Debug, Error)]

@@ -19,12 +19,6 @@ impl<T: DetectionTree> Project<'_, '_, T> {
         if self.tyrano()? {
             self.scan.matched("tyranoscript", "tyranoscript.kag")?;
         }
-        const PAK: &str = "PS3_GAME/USRDIR/build/main/pak22";
-        if self.read(&format!("{PAK}.psarc"), 4)? == b"PSAR"
-            && !self.read(&format!("{PAK}.txt"), 1)?.is_empty()
-        {
-            self.scan.matched("naughty-dog", "naughty-dog.psarc")?;
-        }
         if self.scan.matches.is_empty() {
             self.flash()?;
         }
