@@ -75,7 +75,7 @@ def package_core(repo, descriptor, pkg, out, base):
         display_name=spec["display_name"],
         target=spec.get("target", TARGET),
         android_context="optional",
-        implementations=[
+        implementations=spec["implementations"] if "implementations" in spec else [
             dict(plugin_id=spec["plugin_id"], family_id=spec["family_id"])
         ],
     )
