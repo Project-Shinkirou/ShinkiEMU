@@ -178,6 +178,33 @@ fn session_menu_is_copied_from_core_extension() {
 }
 
 #[test]
+fn optional_render_and_configuration_features_require_explicit_support() {
+    use shinki_emu_abi as abi;
+    let mut registry = FamilyProviderRegistry::new();
+    let mut enhanced = Fixture::new("enhanced", "fvp", "fvp.hcb");
+    enhanced.behavior = Some(abi::behaviors!(
+        abi::CAP_CPU_SURFACE => 1,
+        abi::ASSET_UPSCALE_SERVICE => 1,
+        abi::CAP_LIVE_CONFIGURATION => 1,
+        abi::CAP_DIRECT_SURFACE => 1,
+    ));
+    for (slot, fixture) in [Fixture::new("base", "fvp", "fvp.hcb"), enhanced]
+        .into_iter()
+        .enumerate()
+    {
+        registry.register_provider(test_native::install(slot, fixture)).unwrap();
+    }
+    for feature in [
+        crate::FamilyCapability::AssetUpscale,
+        crate::FamilyCapability::LiveConfiguration,
+        crate::FamilyCapability::DirectSurface,
+    ] {
+        assert!(!registry.descriptor("base").unwrap().has_capability(feature));
+        assert!(registry.descriptor("enhanced").unwrap().has_capability(feature));
+    }
+}
+
+#[test]
 fn descriptor_names_are_decoded_from_the_core() {
     let mut registry = FamilyProviderRegistry::new();
     registry

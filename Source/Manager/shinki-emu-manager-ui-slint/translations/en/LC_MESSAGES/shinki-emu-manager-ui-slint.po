@@ -3751,3 +3751,21 @@ msgstr "Right mouse button"
 
 msgid "鼠标中键"
 msgstr "Middle mouse button"
+
+msgid "加载时超分"
+msgstr "Load-time upscaling"
+
+msgid "实时配置"
+msgstr "Live configuration"
+
+msgid "直接画面输出"
+msgstr "Direct surface output"
+
+msgid "能力和扩展尚未确认"
+msgstr "Capabilities and extensions not yet verified"
+
+msgid "发行版本 · 已指定 {}"
+msgstr "Release · {} pinned"
+
+msgid "选择发行版本以匹配兼容性记录，再次点击已选版本可取消。"
+msgstr "Choose a release to match compatibility records. Select it again to clear it."

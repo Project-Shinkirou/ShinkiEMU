@@ -257,6 +257,9 @@ impl InstallSlots {
 
 fn capability_label(capability: FamilyCapability) -> &'static str {
     match capability {
+        FamilyCapability::AssetUpscale => tr!("加载时超分"),
+        FamilyCapability::LiveConfiguration => tr!("实时配置"),
+        FamilyCapability::DirectSurface => tr!("直接画面输出"),
         FamilyCapability::CpuFrame => tr!("CPU 帧输出"),
         FamilyCapability::RenderExtent => tr!("可调渲染分辨率"),
         FamilyCapability::TextReplacement => tr!("实时翻译"),

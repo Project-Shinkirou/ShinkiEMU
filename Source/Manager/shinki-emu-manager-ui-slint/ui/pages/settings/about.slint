@@ -325,6 +325,16 @@ export component CreditsSection inherits PageScroll {
     }
 }
 
+component LicenseUnavailable inherits SettingGroup {
+    MaterialText {
+        color: MaterialPalette.on-surface-variant;
+        style: MaterialTypography.body-medium;
+        text: @tr("无法读取随包许可证。");
+        wrap: word-wrap;
+        overflow: clip;
+    }
+}
+
 export component LicenseIndex inherits PageScroll {
     for file[index] in App.about-license-files : VerticalLayout {
         LinkRow {
@@ -337,15 +347,14 @@ export component LicenseIndex inherits PageScroll {
         }
         HorizontalDivider { }
     }
-    if App.about-license-files.length == 0 : MaterialText {
-        text: @tr("无法读取随包许可证。");
-        wrap: word-wrap;
-        overflow: clip;
-    }
+    if App.about-license-files.length == 0 : LicenseUnavailable { }
 }
 
 export component LicenseReader {
-    TextEdit {
+    if App.about-license-text == "" : PageScroll {
+        LicenseUnavailable { }
+    }
+    if App.about-license-text != "" : TextEdit {
         x: 16px;
         y: 8px;
         width: root.width - 32px;
@@ -353,6 +362,6 @@ export component LicenseReader {
         read-only: true;
         wrap: char-wrap;
         accessible-label: @tr("许可证正文");
-        text: App.about-license-text != "" ? App.about-license-text : @tr("无法读取随包许可证。");
+        text: App.about-license-text;
     }
 }

@@ -1,38 +1,6 @@
 import { MaterialPalette, MaterialText, MaterialTypography, Icon, ScrollView } from "@material";
 import { Icons } from "../../icons.slint";
-
-component Row {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-
-    height: 48px;
-    accessible-role: list-item;
-    accessible-label: root.text;
-    accessible-item-selectable: true;
-    accessible-item-selected: root.selected;
-    accessible-action-default => { root.clicked(); }
-
-    Rectangle {
-        background: root.selected ? MaterialPalette.secondary-container : touch.has-hover ? MaterialPalette.on-surface.with-alpha(MaterialPalette.state-layer-opacity-hover) : transparent;
-    }
-
-    MaterialText {
-        x: 12px;
-        y: 0px;
-        width: root.width - 24px;
-        height: root.height;
-        text: root.text;
-        style: MaterialTypography.body-large;
-        color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
+import { MenuRow } from "../../components/select.slint";
 
 // Select over a plain string list plus one trailing extra entry (e.g. “手动输入…”).
 export component ListSelect {
@@ -171,7 +139,7 @@ export component ListSelect {
                 VerticalLayout {
                     padding-top: 8px;
                     padding-bottom: 8px;
-                    for item in root.items : Row {
+                    for item in root.items : MenuRow {
                         text: item;
                         selected: !root.extra-active && item == root.value;
                         clicked => {
@@ -179,7 +147,7 @@ export component ListSelect {
                             root.selected(item);
                         }
                     }
-                    if root.extra-label != "" : Row {
+                    if root.extra-label != "" : MenuRow {
                         text: root.extra-label;
                         selected: root.extra-active;
                         clicked => {

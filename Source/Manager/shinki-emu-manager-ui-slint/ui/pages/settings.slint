@@ -1,3 +1,4 @@
+import { PageScroll, SettingGroup } from "./settings/common.slint";
 import { MaterialPalette, MaterialText, MaterialTypography, SmallAppBar, Icon, ScrollView } from "@material";
 import { App } from "../globals.slint";
 import { Icons } from "../icons.slint";
@@ -162,18 +163,15 @@ component SectionHost {
     in property <bool> show-title;
     property <string> category: App.settings-category == "" ? "appearance" : App.settings-category;
 
-    if root.category == "browser" : ScrollView {
+    if root.category == "browser" : PageScroll {
         width: root.width;
         height: root.height;
-        VerticalLayout {
-            width: root.width - 32px;
-            padding: 16px;
-            spacing: 20px;
-            alignment: start;
-            if root.show-title : MaterialText { text: @tr("浏览器功能"); style: MaterialTypography.title-large; }
-            MaterialText { text: @tr("只读导入的存档保存在浏览器中。清除网站数据前，请在游戏设置中导出存档。"); wrap: word-wrap; }
-            MaterialText { text: @tr("商店登录和本地翻译进程需要桌面版。跨域下载需要来源网站允许。"); wrap: word-wrap; }
-            MaterialText { text: @tr("联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。"); wrap: word-wrap; }
+        title: @tr("浏览器功能");
+        show-title: root.show-title;
+        SettingGroup {
+            MaterialText { text: @tr("只读导入的存档保存在浏览器中。清除网站数据前，请在游戏设置中导出存档。"); wrap: word-wrap; overflow: clip; }
+            MaterialText { text: @tr("商店登录和本地翻译进程需要桌面版。跨域下载需要来源网站允许。"); wrap: word-wrap; overflow: clip; }
+            MaterialText { text: @tr("联网匹配会向资料源发送游戏标题。游戏文件和存档保留在本地。部分滤镜和文件补丁仍需桌面版。"); wrap: word-wrap; overflow: clip; }
         }
     }
     if root.category == "appearance" : AppearanceSection {

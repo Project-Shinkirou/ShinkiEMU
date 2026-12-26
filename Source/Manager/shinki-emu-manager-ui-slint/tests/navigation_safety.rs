@@ -3,7 +3,8 @@ mod common;
 use std::{cell::Cell, rc::Rc};
 
 use shinki_emu_manager_ui_slint::{
-    App, CoreViewModel, Cores, ManagerViewModel, Session, SlintManagerAdapter, i18n,
+    App, CoreEngineViewModel, CoreImplementationViewModel, CoreViewModel, Cores, ManagerViewModel,
+    Session, SlintManagerAdapter, i18n,
 };
 use slint::{ComponentHandle, platform::Key};
 
@@ -17,6 +18,7 @@ fn core_selection_and_session_exit_require_explicit_actions() {
     let window = adapter.window();
     let mut model = ManagerViewModel::default();
     model.cores.local_install = true;
+    model.cores.online_downloads = true;
     model.library.games = ["first", "second"]
         .into_iter()
         .map(|id| shinki_emu_manager_ui_slint::GameCardViewModel {
@@ -38,7 +40,18 @@ fn core_selection_and_session_exit_require_explicit_actions() {
             stem: id.into(),
             state: "installed".into(),
             removable: true,
-            version: format!("version-{id}"),
+            version: format!("version-{id}-{}", "a".repeat(64)),
+            // Maintenance must be reachable without scrolling past every engine.
+            engines: (0..33)
+                .map(|index| CoreEngineViewModel {
+                    family_id: format!("engine-{index}"),
+                    name: format!("Engine {index}"),
+                    implementations: vec![CoreImplementationViewModel {
+                        id: format!("{id}-implementation-{index}"),
+                        ..Default::default()
+                    }],
+                })
+                .collect(),
             ..Default::default()
         });
     }
@@ -54,16 +67,89 @@ fn core_selection_and_session_exit_require_explicit_actions() {
         observed.set(true);
     });
     let draw = || common::render_rgb(&surface, 1280, 800, false);
+    let draw_phone = || common::render_rgb(&surface, 390, 844, false);
+    common::resize(&surface, 1280, 800, false);
+    draw();
+    let refreshes = Rc::new(Cell::new(0));
+    let count = refreshes.clone();
+    cores.on_refresh_sources(move || count.set(count.get() + 1));
+    let pull = |distance: f32| {
+        use slint::{
+            LogicalPosition,
+            platform::{PointerEventButton, WindowEvent},
+        };
+        let start = LogicalPosition::new(200., 420.);
+        let button = PointerEventButton::Left;
+        surface.dispatch_event(WindowEvent::PointerMoved { position: start });
+        surface.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button,
+        });
+        for step in 1..=5 {
+            surface.dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(start.x, start.y + distance * step as f32 / 5.),
+            });
+        }
+        surface.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(start.x, start.y + distance),
+            button,
+        });
+        draw_phone();
+    };
+    common::resize(&surface, 390, 844, false);
+    draw_phone();
+    common::click_label(&surface, "刷新");
+    draw_phone();
+    assert_eq!(refreshes.get(), 1);
+    pull(30.);
+    assert_eq!(refreshes.get(), 1);
+    pull(110.);
+    assert_eq!(refreshes.get(), 2);
+    cores.set_sources_syncing(true);
+    draw_phone();
+    pull(110.);
+    assert_eq!(refreshes.get(), 2);
+    cores.set_sources_syncing(false);
+    draw_phone();
+    common::click_label(&surface, "软件源");
+    draw_phone();
+    assert!(cores.get_sources_open());
+    pull(110.);
+    assert_eq!(refreshes.get(), 3);
+    common::press_key(&surface, Key::Escape);
+    draw_phone();
+    assert!(!cores.get_sources_open());
     common::resize(&surface, 1280, 800, false);
     draw();
     for id in ["Alpha", "Beta"] {
         common::click_label(&surface, id);
         draw();
         assert!(cores.get_detail_open());
+        let full = format!("version-{id}-{}", "a".repeat(64));
         assert!(common::has_label_containing(
             &surface,
             &format!("version-{id}")
         ));
+        assert!(!common::has_label_containing(&surface, &full));
+        common::click_label(&surface, "当前版本");
+        draw();
+        assert!(common::has_label_containing(&surface, &full));
+        common::click_label(&surface, "当前版本");
+        draw();
+        assert!(!common::has_label_containing(&surface, &full));
+
+        let chip_center = |name: &str| {
+            let item = common::matching_label(&surface, |label, _| label == name).unwrap();
+            item.map_to_native_window(item.geometry().center())
+        };
+        let first = chip_center("Engine 0");
+        let second = chip_center("Engine 1");
+        assert!(first.x < second.x && (first.y - second.y).abs() < 1.0);
+        let implementation = format!("{id}-implementation-0");
+        assert!(!common::has_label(&surface, &implementation));
+        common::click_label(&surface, "Engine 0");
+        draw();
+        assert!(common::has_label(&surface, &implementation));
     }
     common::click_label(&surface, "维护");
     draw();

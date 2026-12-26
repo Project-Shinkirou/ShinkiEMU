@@ -33,6 +33,9 @@ pub enum FamilyCapability {
     NativeEmbeddedText,
     NativeNameResources,
     AuthoredGalleryClip,
+    AssetUpscale,
+    LiveConfiguration,
+    DirectSurface,
 }
 
 /// Optional C ABI v4 extensions negotiated via `CoreApi::extension`.

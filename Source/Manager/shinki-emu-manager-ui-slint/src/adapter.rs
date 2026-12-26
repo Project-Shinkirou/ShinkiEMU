@@ -1066,6 +1066,15 @@ fn render_state(value: &RenderViewModel, options: ModelRc<Choice>) -> RenderStat
     }
 }
 
+// Keep the original release identity for inspection and installation.
+fn version_summary(version: &str) -> SharedString {
+    if version.chars().count() <= 24 {
+        return version.into();
+    }
+    let prefix: String = version.chars().take(20).collect();
+    format!("{prefix}…").into()
+}
+
 fn core_info(value: &CoreViewModel) -> CoreInfo {
     let download = &value.download;
     let transferring = download.phase == "downloading";
@@ -1140,6 +1149,7 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         engine_match: engine_match.into(),
         engine: value.engine.as_str().into(),
         version: value.version.as_str().into(),
+        version_summary: version_summary(&value.version),
         state: value.state.as_str().into(),
         source: value.source.as_str().into(),
         origin_kind: value.origin_kind.as_str().into(),
@@ -1170,6 +1180,7 @@ fn core_info(value: &CoreViewModel) -> CoreInfo {
         removable: value.removable,
         replace_action: value.replace_action,
         update_version: value.update_version.as_str().into(),
+        update_summary: version_summary(&value.update_version),
         download_phase: download.phase.as_str().into(),
         download_progress: if transferring && download.total > 0 {
             (download.received as f64 / download.total as f64).clamp(0.0, 1.0) as f32

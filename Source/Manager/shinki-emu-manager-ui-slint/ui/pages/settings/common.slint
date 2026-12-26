@@ -6,6 +6,7 @@ export component PageScroll {
     in property <string> title;
     in property <bool> show-title;
     in property <length> gap: 24px;
+    out property <bool> at-top: sv.content-y >= 0px;
     property <length> pad: root.width < 600px ? 16px : 24px;
 
     sv := ScrollView {

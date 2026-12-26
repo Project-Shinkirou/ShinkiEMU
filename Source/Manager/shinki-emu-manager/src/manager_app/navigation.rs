@@ -175,7 +175,8 @@ impl ShinkiEmuManagerController {
             .family_configuration(&candidate.plugin_id, case_id, &schema)
             .map_err(|error| error.to_string())?;
         let retired_path_reported = self.report_retired_configuration(&configuration.retired);
-        let configuration = configuration.values;
+        let mut configuration = configuration.values;
+        family_config::reset_headless_audio(&schema, &mut configuration);
         let window = self
             .window_state
             .ok_or("SHINKI_EMU_WINDOW_STATE_REQUIRED")?;

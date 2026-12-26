@@ -1,4 +1,5 @@
 import { MaterialPalette, MaterialText, MaterialTypography, ListTile } from "@material";
+import { SelectionMark } from "../../components/select.slint";
 import { Theme } from "../../theme.slint";
 
 export component SectionTitle {
@@ -79,6 +80,7 @@ export component SelectableTile {
     in property <string> supporting-text;
     in property <bool> wrap-text;
     in property <bool> selected;
+    in property <bool> show-selection;
     in property <bool> enabled: true;
     in property <length> radius: 12px;
     callback clicked();
@@ -105,6 +107,10 @@ export component SelectableTile {
             wrap-text: root.wrap-text;
             enabled: root.enabled;
             clicked => { root.clicked(); }
+            if root.show-selection : VerticalLayout {
+                alignment: center;
+                SelectionMark { selected: root.selected; }
+            }
             @children
         }
     }

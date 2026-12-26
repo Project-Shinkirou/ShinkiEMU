@@ -1,6 +1,7 @@
 import { MaterialPalette, MaterialText, MaterialTypography, TextButton, CheckBox, CheckState, Icon, CircularProgressIndicator } from "@material";
 import { Store, StoreGame, StoreDepot, StoreTransfer } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
+import { SelectionMark } from "../../components/select.slint";
 import { Theme } from "../../theme.slint";
 import { StatusChip } from "../settings/common.slint";
 import { PrepareProgress } from "../../components/library-scan.slint";
@@ -185,39 +186,40 @@ export component StoreGameRow {
             : transparent;
     }
 
-    l := HorizontalLayout {
+    // Keep the badges below the title so the selection mark never crowds them.
+    l := VerticalLayout {
+        width: root.width;
         padding-left: 16px;
         padding-right: 12px;
         padding-top: 8px;
         padding-bottom: 8px;
-        spacing: 12px;
-
-        // Badges sit under the title: beside it, two badges left a phone row ~60px for the name.
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
             MaterialText {
+                horizontal-stretch: 1;
                 text: root.game.name;
                 style: MaterialTypography.title-medium;
                 color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
                 overflow: elide;
             }
-            HorizontalLayout {
-                spacing: 8px;
-                if root.detail-line != "" : MaterialText {
-                    horizontal-stretch: 1;
-                    text: root.detail-line;
-                    style: MaterialTypography.body-medium;
-                    color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface-variant;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 0;
-                    GameBadges { game: root.game; }
-                }
+            if root.selected : SelectionMark { selected: true; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if root.detail-line != "" : MaterialText {
+                horizontal-stretch: 1;
+                text: root.detail-line;
+                style: MaterialTypography.body-medium;
+                color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface-variant;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                GameBadges { game: root.game; }
             }
         }
     }

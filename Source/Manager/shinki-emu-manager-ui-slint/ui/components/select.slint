@@ -139,7 +139,26 @@ component SelectFrame {
     }
 }
 
-component MenuRow {
+// The row owns activation. This indicator only reflects the committed value.
+export component SelectionMark inherits Rectangle {
+    in property <bool> selected;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.selected ? MaterialPalette.primary : transparent;
+    border-color: MaterialPalette.outline;
+    border-width: root.selected ? 0px : 1.5px;
+    if root.selected : Icon {
+        x: 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        source: Icons.check;
+        colorize: MaterialPalette.on-primary;
+    }
+}
+
+export component MenuRow {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
@@ -160,13 +179,22 @@ component MenuRow {
     MaterialText {
         x: 12px;
         y: 0px;
-        width: parent.width - 24px;
+        width: max(0px, parent.width - (root.selected ? 52px : 24px));
         height: parent.height;
         text: root.text;
         style: MaterialTypography.body-large;
         color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    if root.selected : Icon {
+        x: root.width - 32px;
+        y: (root.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        source: Icons.check;
+        colorize: MaterialPalette.primary;
     }
 
     touch := TouchArea {

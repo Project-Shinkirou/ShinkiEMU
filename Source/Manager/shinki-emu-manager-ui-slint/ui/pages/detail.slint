@@ -210,8 +210,10 @@ export component DetailPanel {
                                         wrap: word-wrap;
                                         overflow: clip;
                                     }
-                                    if Selection.game.release-title != "" : MaterialText {
-                                        text: Selection.game.release-title;
+                                    if Selection.pinned-release != "" || Selection.game.release-title != "" : MaterialText {
+                                        text: Selection.pinned-release == "" ? Selection.game.release-title
+                                            : @tr("发行版本 {}", Selection.pinned-release)
+                                                + (Selection.game.release-title != "" ? " · " + Selection.game.release-title : "");
                                         style: MaterialTypography.body-small;
                                         color: MaterialPalette.on-surface-variant;
                                         wrap: word-wrap;
@@ -511,14 +513,23 @@ export component DetailPanel {
 
                         Card {
                             SectionTitle { text: "Bangumi"; }
-                            // Five segments do not fit a narrow panel; scroll them horizontally there.
+                            // Allow short translations to fit without clipping the final segment.
+                            // Measure the widest label with the same typography as Segments.
                             status-flick := Flickable {
                                 height: Theme.control-height;
                                 content-width: max(self.width, status-seg.min-width);
                                 content-height: Theme.control-height;
                                 interactive: status-seg.min-width > self.width;
 
+                                labels := VerticalLayout {
+                                    visible: false;
+                                    for label in status-seg.items : MaterialText {
+                                        text: label;
+                                        style: MaterialTypography.label-large;
+                                    }
+                                }
                                 status-seg := Segments {
+                                    min-width: self.items.length * max(48px, labels.preferred-width + 16px);
                                     x: 0px;
                                     y: 0px;
                                     width: max(self.min-width, min(status-flick.width, self.preferred-width));

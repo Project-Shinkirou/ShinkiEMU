@@ -248,6 +248,41 @@ fn global_path_picking_accepts_absolute_paths_and_requires_a_game_for_relative_f
 }
 
 #[test]
+fn headless_audio_is_private_to_the_runner() {
+    let audio = ConfigField {
+        id: "headless_audio_device".into(),
+        group: "Diagnostics".into(),
+        kind: ConfigKind::Enum {
+            choices: vec!["native".into(), "nullaudiodevice".into()],
+        },
+        default: ConfigValue::Enum("native".into()),
+        choice_labels: vec![],
+        ..nls_field()
+    };
+    let schema = [audio, nls_field()];
+    let saved = [
+        ConfigEntry {
+            id: schema[0].id.clone(),
+            value: ConfigValue::Enum("nullaudiodevice".into()),
+        },
+        ConfigEntry {
+            id: schema[1].id.clone(),
+            value: ConfigValue::Enum("gbk".into()),
+        },
+    ];
+    let fields = config_field_views(&schema, &saved, &saved);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].key, "nls");
+    assert_eq!(fields[0].value, "gbk");
+    assert!(fields[0].overridden);
+    let mut session = saved.clone();
+    reset_headless_audio(&schema, &mut session);
+    assert_eq!(session[0].value, schema[0].default);
+    assert_eq!(session[1], saved[1]);
+    assert_eq!(saved[0].value, ConfigValue::Enum("nullaudiodevice".into()));
+}
+
+#[test]
 fn config_labels_translate_known_fields_and_preserve_producer_fallbacks() {
     let known = nls_field();
     let unknown = ConfigField {

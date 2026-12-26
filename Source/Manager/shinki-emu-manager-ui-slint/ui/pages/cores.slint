@@ -1,4 +1,4 @@
-import { MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, TextField, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator, Switch, HorizontalDivider } from "@material";
+import { IconButton, ActionChip, MaterialPalette, MaterialText, MaterialTypography, TextButton, FilledButton, OutlineButton, TonalButton, TextField, Icon, SmallAppBar, ListTile, LinearProgressIndicator, CircularProgressIndicator, Switch, HorizontalDivider } from "@material";
 import { App, Cores, CoreInfo, CoreSource, CoreEngineInfo, Selection } from "../globals.slint";
 import { Icons } from "../icons.slint";
 import { ConfigFieldList } from "../components/config-field.slint";
@@ -185,33 +185,6 @@ component CoreListRow inherits Rectangle {
     }
 }
 
-component CoreDetailCard inherits Rectangle {
-    in property <string> title;
-
-    min-width: 0px;
-    min-height: content.min-height;
-    preferred-height: content.preferred-height;
-    background: MaterialPalette.surface-container-lowest;
-    border-width: 1px;
-    border-color: MaterialPalette.outline-variant;
-    border-radius: 8px;
-
-    content := VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-        if root.title != "" : MaterialText {
-            text: root.title;
-            style: MaterialTypography.title-small;
-            color: MaterialPalette.on-surface;
-            wrap: word-wrap;
-            overflow: clip;
-            accessible-role: AccessibleRole.text;
-            accessible-label: self.text;
-        }
-        @children
-    }
-}
-
 // Measure the wrapped text at its assigned width so the enclosing row reserves
 // enough height for long core names, release tags and catalog URLs.
 component CoreDetailText inherits Rectangle {
@@ -242,51 +215,41 @@ component CoreDetailText inherits Rectangle {
     }
 }
 
-component EngineRow inherits VerticalLayout {
-    in property <CoreEngineInfo> engine;
-    in property <bool> single;
-    property <bool> expanded: root.single;
-    spacing: 4px;
-    accessible-role: button;
-    accessible-label: root.engine.name;
-    accessible-expandable: true;
-    accessible-expanded: root.expanded;
-    accessible-action-default => { root.expanded = !root.expanded; }
-
-    HorizontalDivider { }
-    ListTile {
-        text: root.engine.name;
-        clicked => { root.expanded = !root.expanded; }
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                width: 20px;
-                height: 20px;
-                source: root.expanded ? Icons.expand-less : Icons.expand-more;
-                colorize: MaterialPalette.on-surface-variant;
-            }
-        }
+component FeatureList inherits VerticalLayout {
+    in property <string> title;
+    in property <[string]> items;
+    spacing: 6px;
+    MaterialText {
+        text: root.title;
+        style: MaterialTypography.label-medium;
+        color: MaterialPalette.on-surface-variant;
     }
-    if root.expanded : VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-bottom: 12px;
+    FlexboxLayout {
+        spacing: 6px;
+        for item in root.items : StatusChip { text: item; }
+    }
+}
+
+component EngineDetails inherits SettingGroup {
+    in property <CoreEngineInfo> engine;
+    title: root.engine.name;
+    VerticalLayout {
         spacing: 12px;
         for implementation in root.engine.implementations : VerticalLayout {
             spacing: 6px;
             CoreDetailText { text: implementation.id; foreground: MaterialPalette.on-surface-variant; }
-            if implementation.capabilities.length > 0 : FlexboxLayout {
-                spacing: 6px;
-                for capability in implementation.capabilities : StatusChip {
-                    text: capability;
-                    background: MaterialPalette.secondary-container;
-                    foreground: MaterialPalette.on-secondary-container;
-                }
+            if implementation.capabilities.length > 0 : FeatureList {
+                title: @tr("能力");
+                items: implementation.capabilities;
             }
-            if !implementation.confirmed || implementation.extensions.length > 0 : CoreDetailText {
-                text: !implementation.confirmed ? @tr("扩展尚未确认") : @tr("扩展");
+            if implementation.extensions.length > 0 : FeatureList {
+                title: @tr("扩展");
+                items: implementation.extensions;
             }
-            for extension in implementation.extensions : CoreDetailText { text: extension; }
+            if !implementation.confirmed : CoreDetailText {
+                text: @tr("能力和扩展尚未确认");
+                foreground: MaterialPalette.on-surface-variant;
+            }
         }
     }
 }
@@ -464,6 +427,10 @@ component CoreDetails {
     in property <bool> wide;
 
     property <bool> manage;
+    property <bool> versions-open;
+    property <bool> abbreviated: root.core.version-summary != root.core.version
+        || (root.update && root.core.update-summary != root.core.update-version);
+    property <int> engine-index: root.core.engines.length == 1 ? 0 : -1;
     property <bool> confirm-remove;
     property <string> chosen-impl;
     property <string> default-impl: root.core.implementations.length > 0 ? root.core.implementations[0].id : root.core.id;
@@ -494,7 +461,6 @@ component CoreDetails {
     property <string> version-value: root.core.version != "" ? root.core.version : @tr("版本未知");
     property <string> kind: CoreText.origin-kind(root.core);
     property <string> source-text: CoreText.origin-label(root.core);
-    property <string> meta-line: root.source-text;
     property <string> primary-action: root.downloading ? ""
         : root.can-restart ? @tr("立即重启")
         : root.update || root.can-install ? (root.download-failed ? @tr("重试") : root.update ? @tr("更新核心")
@@ -513,20 +479,48 @@ component CoreDetails {
             min-height: root.wide ? max(identity.height, action.height) : identity.height + self.gap + action.height;
             preferred-height: self.min-height;
 
-            identity := VerticalLayout {
+            identity := HorizontalLayout {
                 x: 0px;
                 y: root.wide ? (header.height - self.height) / 2 : 0px;
                 width: root.wide ? header.width - header.gap - action.width : header.width;
                 height: self.preferred-height;
-                spacing: 4px;
-                CoreDetailText {
-                    text: CoreText.name(root.core);
-                    text-size: MaterialTypography.headline-small.font-size;
-                    text-weight: MaterialTypography.headline-small.font-weight;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 16px;
+                        background: MaterialPalette.primary-container;
+                        Icon {
+                            width: 30px;
+                            height: 30px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.memory;
+                            colorize: MaterialPalette.on-primary-container;
+                        }
+                    }
                 }
-                if root.meta-line != "" : CoreDetailText {
-                    text: root.meta-line;
-                    foreground: MaterialPalette.on-surface-variant;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    CoreDetailText {
+                        text: CoreText.name(root.core);
+                        text-size: MaterialTypography.headline-small.font-size;
+                        text-weight: 600;
+                        wrapping: char-wrap;
+                    }
+                    FlexboxLayout {
+                        spacing: 8px;
+                        CoreStateBadge { core: root.core; show-release-status: false; }
+                        if root.downloading || root.download-failed : CoreStateBadge { core: root.core; }
+                        if root.kind != "third-party" && root.source-text != "" : StatusChip {
+                            text: root.source-text;
+                            background: MaterialPalette.surface-container-highest;
+                            foreground: MaterialPalette.on-surface-variant;
+                        }
+                    }
                 }
             }
 
@@ -551,28 +545,43 @@ component CoreDetails {
 
         VerticalLayout {
             spacing: 8px;
-            HorizontalLayout {
-                spacing: 12px;
-                CoreStateBadge {
-                    core: root.core;
-                    show-release-status: false;
-                }
-                if root.downloading || root.download-failed : CoreStateBadge {
-                    core: root.core;
-                }
-                if root.has-version : VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    CoreDetailText {
-                        text: root.version-label + "  " + root.version-value
-                            + (root.update ? "   →   " + root.core.update-version : "");
+            if root.has-version : VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        CoreDetailText {
+                            foreground: MaterialPalette.on-surface-variant;
+                            text: root.version-label + "   " + (root.versions-open || root.core.version == ""
+                                ? root.version-value : root.core.version-summary);
+                            wrapping: char-wrap;
+                        }
+                        if root.update : CoreDetailText {
+                            foreground: MaterialPalette.primary;
+                            text: @tr("可用版本") + "   " + (root.versions-open ? root.core.update-version : root.core.update-summary);
+                            wrapping: char-wrap;
+                        }
+                    }
+                    if root.abbreviated : VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: root.versions-open ? Icons.expand-less : Icons.expand-more;
+                            accessible-label: root.version-label;
+                            accessible-expandable: true;
+                            accessible-expanded: root.versions-open;
+                            clicked => { root.versions-open = !root.versions-open; }
+                        }
                     }
                 }
             }
 
-            if root.kind == "third-party" && root.core.origin-id != "" && root.core.origin-id != root.source-text : CoreDetailFact {
+            if root.kind == "third-party" : CoreDetailFact {
                 label: @tr("软件源");
-                value: root.core.origin-id;
+                value: root.source-text + (root.core.origin-id != "" && root.core.origin-id != root.source-text
+                    ? " · " + root.core.origin-id : "");
             }
 
             if (root.kind == "local" || root.kind == "user" || root.unavailable) && root.core.stem != "" && root.core.stem != root.core.name : CoreDetailFact {
@@ -647,56 +656,20 @@ component CoreDetails {
                         }
                     }
                 }
-                HorizontalLayout {
-                    alignment: start;
-                    TextButton {
+            }
+            if root.can-edit || root.has-maintenance || root.core.upstream-repo != "" : VerticalLayout {
+                spacing: 12px;
+                FlexboxLayout {
+                    spacing: 8px;
+                    if root.can-edit : TonalButton {
                         text: @tr("默认设置");
                         accessible-label: root.editing ? @tr("收起默认设置") : self.text;
-                        icon: root.editing ? Icons.expand-less : Icons.expand-more;
+                        icon: root.editing ? Icons.expand-less : Icons.tune;
                         accessible-expandable: true;
                         accessible-expanded: root.editing;
                         enabled: !root.defaults-loading;
                         clicked => { Cores.select-defaults(root.editing ? "" : root.active-impl); }
                     }
-                }
-                if root.editing : DefaultsEditor { }
-            }
-            if root.core.engines.length > 0 : VerticalLayout {
-                spacing: 8px;
-                MaterialText {
-                    text: @tr("支持的引擎") + "  ·  " + root.core.engines.length;
-                    style: MaterialTypography.title-medium;
-                    color: MaterialPalette.on-surface;
-                }
-                for engine in root.core.engines : EngineRow {
-                    engine: engine;
-                    single: root.core.engines.length == 1;
-                }
-            }
-            if root.core.ignored-families.length > 0 : CoreDetailCard {
-                VerticalLayout {
-                    spacing: 6px;
-                    MaterialText {
-                        text: @tr("已忽略的未知引擎");
-                        style: MaterialTypography.label-medium;
-                        color: MaterialPalette.on-surface-variant;
-                        wrap: word-wrap;
-                    }
-                    FlexboxLayout {
-                        spacing: 6px;
-                        for fam in root.core.ignored-families : StatusChip {
-                            text: fam;
-                            background: MaterialPalette.surface-container-highest;
-                            foreground: MaterialPalette.on-surface-variant;
-                        }
-                    }
-                }
-            }
-            if root.has-maintenance || root.core.upstream-repo != "" : VerticalLayout {
-                spacing: 8px;
-                HorizontalDivider { }
-                FlexboxLayout {
-                    spacing: 8px;
                     if root.can-diagnose : TextButton {
                         text: @tr("诊断");
                         icon: Icons.error;
@@ -716,11 +689,14 @@ component CoreDetails {
                         clicked => { Platform.open-url(root.core.upstream-commit-url); }
                     }
                     if root.core.removable : TextButton {
+                        accessible-expandable: true;
+                        accessible-expanded: root.manage;
                         text: @tr("维护");
                         icon: root.manage ? Icons.expand-less : Icons.expand-more;
                         clicked => { root.manage = !root.manage; root.confirm-remove = false; }
                     }
                 }
+                if root.can-edit && root.editing : DefaultsEditor { }
                 if root.manage && root.core.removable : VerticalLayout {
                     spacing: 8px;
                     if root.confirm-remove : CoreDetailText {
@@ -747,6 +723,52 @@ component CoreDetails {
                                     root.confirm-remove = true;
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if root.core.engines.length > 0 : VerticalLayout {
+                spacing: 12px;
+                HorizontalDivider { }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    MaterialText {
+                        text: @tr("支持的引擎");
+                        style: MaterialTypography.title-medium;
+                        color: MaterialPalette.on-surface;
+                    }
+                    StatusChip { text: root.core.engines.length; }
+                }
+                if root.engine-index >= 0 && root.engine-index < root.core.engines.length : EngineDetails {
+                    engine: root.core.engines[root.engine-index];
+                }
+                if root.core.engines.length > 1 : FlexboxLayout {
+                    spacing: 6px;
+                    for engine[index] in root.core.engines : ActionChip {
+                        text: engine.name;
+                        icon: root.engine-index == index ? Icons.check : @image-url("");
+                        accessible-expandable: true;
+                        accessible-expanded: root.engine-index == index;
+                        clicked => { root.engine-index = root.engine-index == index ? -1 : index; }
+                    }
+                }
+            }
+            if root.core.ignored-families.length > 0 : SettingGroup {
+                VerticalLayout {
+                    spacing: 6px;
+                    MaterialText {
+                        text: @tr("已忽略的未知引擎");
+                        style: MaterialTypography.label-medium;
+                        color: MaterialPalette.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                    FlexboxLayout {
+                        spacing: 6px;
+                        for fam in root.core.ignored-families : StatusChip {
+                            text: fam;
+                            background: MaterialPalette.surface-container-highest;
+                            foreground: MaterialPalette.on-surface-variant;
                         }
                     }
                 }
@@ -781,31 +803,38 @@ component CoreStats {
     }
 }
 
-component HeaderActions {
-    callback open-sources();
-    property <bool> can-update-all: Cores.online-downloads && Cores.update-all-count > 0 && Cores.batch.state != "running";
-
-    min-width: f.min-width;
-    preferred-width: f.preferred-width;
-    min-height: f.min-height;
-    preferred-height: f.preferred-height;
-
-    f := FlexboxLayout {
-        spacing: 8px;
-        if root.can-update-all : FilledButton {
-            text: @tr("全部更新（{}）", Cores.update-all-count);
-            icon: Icons.download;
-            clicked => { Cores.update-all(); }
+// Use the library gesture thresholds without intercepting a scroll back to the top.
+component CoreScroll {
+    in property <length> gap: 24px;
+    in property <bool> active: true;
+    pull := SwipeGestureHandler {
+        width: root.width;
+        height: root.height;
+        enabled: root.active && Cores.online-downloads && !Cores.sources-syncing && page.at-top;
+        handle-swipe-down: true;
+        property <length> dy: self.current-position.y - self.pressed-position.y;
+        property <length> dx: abs(self.current-position.x - self.pressed-position.x);
+        property <bool> armed: self.dy >= 64px && self.dy > self.dx * 1.25;
+        changed enabled => { if !self.enabled { self.cancel(); } }
+        swiped => { if self.enabled && self.armed { Cores.refresh-sources(); } }
+        page := PageScroll {
+            width: root.width;
+            height: root.height;
+            gap: root.gap;
+            @children
         }
-        if Cores.online-downloads : OutlineButton {
-            text: @tr("软件源");
-            icon: Icons.public;
-            clicked => { root.open-sources(); }
-        }
-        if Cores.local-install : OutlineButton {
-            text: @tr("从本地安装…");
-            icon: Icons.upload-file;
-            clicked => { Cores.install-local(); }
+        if pull.swiping : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 32px;
+            background: MaterialPalette.surface-container-high;
+            MaterialText {
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                style: MaterialTypography.label-large;
+                text: pull.armed ? @tr("松开刷新") : @tr("下拉刷新");
+            }
         }
     }
 }
@@ -961,7 +990,8 @@ component CoreSourcesPanel {
             leading-button-clicked => { root.close(); }
         }
 
-        PageScroll {
+        CoreScroll {
+            active: Cores.sources-open;
             x: 0px;
             y: root.bar-height;
             width: panel.width;
@@ -1145,8 +1175,14 @@ export component CoresPage inherits FocusScope {
     property <bool> split: root.width >= 1000px;
     property <length> list-width: root.split ? min(600px, root.width * 0.44) : root.width;
     property <bool> narrow: root.list-width < 680px;
-    property <bool> tools-open;
-    changed split => { root.tools-open = false; }
+    property <bool> can-refresh: Cores.online-downloads && !Cores.sources-syncing;
+    key-pressed(event) => {
+        if event.text == Key.F5 && root.can-refresh {
+            Cores.refresh-sources();
+            return accept;
+        }
+        reject
+    }
     property <bool> has-tools: Cores.online-downloads || Cores.local-install;
     property <int> status-tab: 0;
     property <string> detail-id;
@@ -1195,17 +1231,48 @@ export component CoresPage inherits FocusScope {
     SmallAppBar {
         x: 0px;
         y: 0px;
-        width: root.list-width;
+        width: max(0px, root.list-width - actions.width);
         height: root.bar-height;
         title: @tr("核心");
-        trailing-buttons: root.has-tools && (!root.split || Cores.detail-open)
-            ? [{ icon: root.tools-open ? Icons.close : Icons.more-vert, tooltip: @tr("核心管理"), enabled: true }] : [];
-        trailing-button-clicked(index) => { root.tools-open = !root.tools-open; }
         leading-button: root.compact || Cores.return-page != "" ? { icon: Icons.arrow-back, tooltip: @tr("返回"), enabled: true } : { };
         leading-button-clicked => { App.page = Cores.return-page != "" ? Cores.return-page : "library"; }
     }
+    actions := HorizontalLayout {
+        x: root.list-width - self.width;
+        y: (root.bar-height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        padding-right: 8px;
+        if Cores.online-downloads : IconButton {
+            tooltip: @tr("软件源");
+            icon: Icons.public;
+            clicked => { root.open-sources(); }
+        }
+        if Cores.online-downloads && !Cores.sources-syncing : IconButton {
+            tooltip: @tr("刷新");
+            icon: Icons.refresh;
+            clicked => { Cores.refresh-sources(); }
+        }
+        if Cores.online-downloads && Cores.sources-syncing : VerticalLayout {
+            alignment: center;
+            padding-left: 12px;
+            padding-right: 12px;
+            CircularProgressIndicator {
+                width: 20px;
+                height: 20px;
+                indeterminate: true;
+                accessible-label: @tr("刷新");
+            }
+        }
+        if Cores.local-install : IconButton {
+            tooltip: @tr("从本地安装…");
+            icon: Icons.upload-file;
+            clicked => { Cores.install-local(); }
+        }
+    }
 
-    PageScroll {
+    CoreScroll {
+        active: !Cores.sources-open && (root.split || !Cores.detail-open);
         gap: 12px;
         x: 0px;
         y: root.bar-height;
@@ -1274,11 +1341,12 @@ export component CoresPage inherits FocusScope {
 
         if Cores.online-downloads && Cores.batch.state != "" : BatchCard { }
 
-        if root.has-tools && (root.tools-open || Cores.items.length == 0) && (!root.split || Cores.detail-open) : HeaderActions {
-            open-sources => { root.open-sources(); }
+        if Cores.online-downloads && Cores.update-all-count > 0 && Cores.batch.state != "running" : FilledButton {
+            text: @tr("全部更新（{}）", Cores.update-all-count);
+            icon: Icons.download;
+            clicked => { Cores.update-all(); }
         }
-
-        if root.has-tools && (root.tools-open || Cores.items.length == 0) && (!root.split || Cores.detail-open) : NativePrivilegeNote { }
+        if root.has-tools && !root.split && Cores.items.length == 0 : NativePrivilegeNote { }
 
         // Search box + status tabs + engine family selector.
         if Cores.items.length > 0 : TextField {
@@ -1420,7 +1488,6 @@ export component CoresPage inherits FocusScope {
             text: @tr("选择左侧的核心，查看支持的引擎、版本和默认设置。");
             foreground: MaterialPalette.on-surface-variant;
         }
-        if root.has-tools : HeaderActions { open-sources => { root.open-sources(); } }
         if root.has-tools : NativePrivilegeNote { }
         if Cores.online-downloads && Cores.update-all-count > 0 : SettingGroup {
             title: @tr("可更新");
@@ -1428,7 +1495,7 @@ export component CoresPage inherits FocusScope {
             for item in Cores.items : VerticalLayout {
                 if CoreText.has-update(item) : ListTile {
                     text: CoreText.name(item);
-                    supporting-text: item.version + "   →   " + item.update-version;
+                    supporting-text: item.version-summary + "   →   " + item.update-summary;
                     clicked => { root.show-detail(item); }
                     VerticalLayout {
                         alignment: center;

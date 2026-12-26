@@ -4,6 +4,7 @@ import {
 } from "@material";
 import { App, Library, Patch, PatchGame, PatchDownload, PatchCheck } from "../globals.slint";
 import { Icons } from "../icons.slint";
+import { SelectionMark } from "../components/select.slint";
 import { Theme } from "../theme.slint";
 import { BrowserPoster, CoverDemand } from "../components/cover-card.slint";
 import { SectionTitle, Panel, Pill, SelectableTile } from "./game-settings/parts.slint";
@@ -273,7 +274,8 @@ component PatchGameRow {
                 color: root.selected ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
             }
             MaterialText {
-                text: root.narrow ? root.game.subtitle + " · " + root.link-text : root.game.subtitle;
+                text: !root.narrow ? root.game.subtitle : root.game.subtitle == ""
+                    ? root.link-text : root.game.subtitle + " · " + root.link-text;
                 style: MaterialTypography.body-small;
                 color: MaterialPalette.on-surface-variant;
             }
@@ -282,6 +284,10 @@ component PatchGameRow {
         if !root.narrow : VerticalLayout {
             alignment: center;
             LinkPill { linked: root.game.linked; }
+        }
+        if root.selected : VerticalLayout {
+            alignment: center;
+            SelectionMark { selected: true; }
         }
     }
 
@@ -348,6 +354,10 @@ component RecipeTile {
         if root.recommended : VerticalLayout {
             alignment: center;
             Pill { text: @tr("推荐"); }
+        }
+        if root.selected : VerticalLayout {
+            alignment: center;
+            SelectionMark { selected: true; }
         }
     }
 
@@ -1032,14 +1042,18 @@ export component PatchPage {
                 HorizontalLayout {
                     spacing: Theme.space-sm;
                     SelectableTile {
+                        wrap-text: true;
                         text: @tr("新目录");
                         selected: !Patch.state.in-place;
                         clicked => { Patch.set-mode(false); }
+                        show-selection: true;
                     }
                     SelectableTile {
+                        wrap-text: true;
                         text: @tr("原位覆盖");
                         selected: Patch.state.in-place;
                         clicked => { Patch.set-mode(true); }
+                        show-selection: true;
                     }
                 }
                 if Patch.state.in-place : InPlaceNotice { has-backup: Patch.state.has-backup; }

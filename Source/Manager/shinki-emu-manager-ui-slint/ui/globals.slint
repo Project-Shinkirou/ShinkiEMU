@@ -656,6 +656,7 @@ export struct CoreInfo {
     engine-match: string,
     engine: string,
     version: string,
+    version-summary: string,
     // loaded | installed | loading | failed | unavailable | pending-install | pending-update | pending-removal | available
     state: string,
     // Legacy/general source kind: bundled | user | local | official | third-party | online.
@@ -681,6 +682,7 @@ export struct CoreInfo {
     // Available online core whose package ID is already installed from another origin.
     replace-action: bool,
     update-version: string,
+    update-summary: string,
     // Online install or update: "" | queued | downloading | verifying | installing | failed.
     download-phase: string,
     // 0..1 while downloading; -1 while the size is unknown.

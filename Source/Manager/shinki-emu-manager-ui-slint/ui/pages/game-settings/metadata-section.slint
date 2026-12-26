@@ -1,5 +1,5 @@
 import {
-    TextField, FilledButton, TonalButton, TextButton, OutlineButton, IconButton, LinearProgressIndicator,
+    TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
     HorizontalDivider, MaterialPalette, MaterialText, MaterialTypography,
 } from "@material";
 import { Selection } from "../../globals.slint";
@@ -140,9 +140,11 @@ export component MetadataSection {
 
         Panel {
             SectionTitle {
-                text: @tr("发行版本");
+                text: Selection.pinned-release == "" ? @tr("发行版本")
+                    : @tr("发行版本 · 已指定 {}", Selection.pinned-release);
                 description: Selection.vndb-id == "" ? @tr("先关联 VNDB 作品") : Selection.releases.length == 0 && !Selection.releases-busy
-                    ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。") : "";
+                    ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。")
+                    : Selection.releases.length > 0 ? @tr("选择发行版本以匹配兼容性记录，再次点击已选版本可取消。") : "";
             }
             HorizontalLayout {
                 alignment: start;
@@ -167,26 +169,18 @@ export component MetadataSection {
                 spacing: 0px;
                 for release[index] in Selection.releases : VerticalLayout {
                     if index > 0 : HorizontalDivider { }
-                    row := SelectableTile {
+                    SelectableTile {
+                        show-selection: true;
                         radius: 0px;
                         wrap-text: true;
                         text: release.title == "" ? @tr("标题未知") : release.title;
                         supporting-text: @tr("发行版本 {}", release.id)
                             + " · " + (release.platforms == "" ? @tr("平台未知") : release.platforms)
-                            + " · " + (release.released == "" ? @tr("发售日未知") : release.released);
+                            + (release.released == "" ? "" : " · " + release.released);
                         selected: Selection.pinned-release == release.id;
+                        accessible-description: self.selected ? @tr("取消指定版本") : @tr("指定此版本");
                         enabled: !Selection.metadata-busy;
                         clicked => { root.toggle-release(release.id); }
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                icon: Icons.check;
-                                checked: row.selected;
-                                tooltip: row.selected ? @tr("取消指定版本") : @tr("指定此版本");
-                                enabled: row.enabled;
-                                clicked => { root.toggle-release(release.id); }
-                            }
-                        }
                     }
                 }
             }

@@ -2,6 +2,18 @@ use super::*;
 use shinki_emu_manager_core::model::{ConfigEntry, ConfigField, ConfigKind, ConfigValue};
 use shinki_emu_manager_ui_slint::tr;
 
+const HEADLESS_AUDIO_DEVICE: &str = "headless_audio_device";
+
+// Older Manager versions persisted this runner-only option. Keep the full
+// schema and stored values intact, but use the core default for GUI sessions.
+pub(super) fn reset_headless_audio(schema: &[ConfigField], entries: &mut [ConfigEntry]) {
+    if let Some(field) = schema.iter().find(|field| field.id == HEADLESS_AUDIO_DEVICE)
+        && let Some(entry) = entries.iter_mut().find(|entry| entry.id == HEADLESS_AUDIO_DEVICE)
+    {
+        entry.value.clone_from(&field.default);
+    }
+}
+
 struct ConfigPathTarget {
     plugin_id: String,
     game_id: String,
@@ -482,6 +494,7 @@ pub(super) fn config_field_views(
     schema
         .iter()
         .zip(entries)
+        .filter(|(field, _)| field.id != HEADLESS_AUDIO_DEVICE)
         .map(|(field, entry)| {
             let (kind, min, max, option_values) = match &field.kind {
                 ConfigKind::Bool => ("bool", 0.0, 0.0, Vec::new()),
@@ -541,7 +554,6 @@ fn known_config_field_label(id: &str) -> Option<&'static str> {
         "font_locale" => tr!("字体语言"),
         "mixed_resource_names" => tr!("混合编码资源名称"),
         "launch_arguments" => tr!("启动参数"),
-        "headless_audio_device" => tr!("无界面音频设备"),
         "headless_steps_per_frame" => tr!("无界面模式每帧步数"),
         _ => return None,
     })
@@ -577,7 +589,6 @@ fn choice_label(field: &ConfigField, index: usize) -> &str {
         "default" => tr!("默认"),
         "zh-Hans" => tr!("简体中文"),
         "native" => tr!("原生"),
-        "nullaudiodevice" => tr!("空音频设备"),
         _ => fallback,
     }
 }

@@ -243,6 +243,17 @@ pub(super) unsafe fn descriptor(
     if supports(abi::CAP_AUTHORED_GALLERY_CLIP)? {
         capabilities.push(FamilyCapability::AuthoredGalleryClip);
     }
+    // Only the producer can declare consumption of the optional host service.
+    // Offering the service or supporting render extents alone implies nothing.
+    if supports(abi::ASSET_UPSCALE_SERVICE)? {
+        capabilities.push(FamilyCapability::AssetUpscale);
+    }
+    if supports(abi::CAP_LIVE_CONFIGURATION)? {
+        capabilities.push(FamilyCapability::LiveConfiguration);
+    }
+    if supports(abi::CAP_DIRECT_SURFACE)? {
+        capabilities.push(FamilyCapability::DirectSurface);
+    }
     let descriptor = FamilyPluginDescriptor {
         family_id: unsafe { text(raw.family_id, 256) }?,
         plugin_id: unsafe { text(raw.plugin_id, 256) }?,
