@@ -1,47 +1,25 @@
 ---
 title: Core ABI and SDK
-description: C ABI v3 lifecycle, capability bits, negotiated extensions, GPU scene services, directory recognition, and core packages.
+description: CoreKit ABI v4 entry point, capability negotiation, detection and packaging.
 ---
 
 # Core ABI and SDK
 
-This page specifies ShinkiEMU's native core boundary contract, C ABI v3 lifecycle, directory recognition rules, and core package format. See [Architecture](architecture.md) for overall module layering and the [Core Development Guide](core-development.md) for adapting an existing engine or writing a new core.
+This page specifies ShinkiEMU's native core boundary contract, C ABI v4 lifecycle, directory recognition rules, and core package format. See [Architecture](architecture.md) for overall module layering and the [Core Development Guide](core-development.md) for adapting an existing engine or writing a new core.
 
 ## Architecture & Lifecycle Overview
 
-```mermaid
-sequenceDiagram
-  participant Host as Manager / Headless (Host Owner Thread)
-  participant Core as Native Core (Core Owner Thread)
-  Host->>Core: query() → CoreApi v3 table
-  Host->>Core: initialize() / describe()
-  Host->>Core: open(config, host_services) → session handle
-  loop Active Session
-    Host->>Core: input() / control() (owned events queued)
-    Core-->>Host: state() / frame() (published state & immutable CPU frame lease)
-    Host->>Core: release_frame(lease) (returned once after upload)
-  end
-  Host->>Core: cancel() (concurrent wakeup of blocking native calls)
-  Host->>Core: close() (joins workers & consumes handle)
+The library exports `shinki_emu_query`. The host requests ABI 4 and checks the header, required callbacks and `CoreApi.layout == 0x53484b4900040002` before calling `describe`. Rebuild older layouts with matching CoreKit sources.
+
+Query capabilities by name and version through `Descriptor.behavior`. Provide at least one of `CAP_CPU_SURFACE` and `CAP_DIRECT_SURFACE`. Async text also requires `CAP_TEXT_HOOK`.
+
+```text
+shinki_emu_query(4, &api) → validate → describe → open → input / state → cancel → close
 ```
-
-Manager maps the following nine capability bits from `Descriptor.capabilities` when loading a core descriptor:
-
-| Capability (`Descriptor.capabilities`) | Bit | Meaning |
-|---|---|---|
-| `CAP_CPU_SURFACE` | `1` | Required capability; publishes frames through immutable CPU frame leases |
-| `CAP_TEXT_HOOK` | `4` | Supports host text replacement; alone selects the synchronous replacement path |
-| `CAP_RENDER_EXTENT` | `16` | Supports custom render dimensions; requires valid bounds (`1..=16384`) in `Descriptor.render` |
-| `CAP_ASYNC_TEXT` | `32` | Non-blocking asynchronous text replacement (`async-v1`); requires `CAP_TEXT_HOOK` and never falls back to synchronous callbacks |
-| `CAP_NATIVE_SCRIPT_IDENTITY` | `64` | Validates converted script hash and isolates saves and read state |
-| `CAP_CONFIGURED_FONT_PRIORITY` | `128` | Prefers configured font over script or restored primary font choices, including ruby and UI text |
-| `CAP_NATIVE_EMBEDDED_TEXT` | `256` | Native SC display operands decode offline-embedded Unicode text (Musica recipes) |
-| `CAP_NATIVE_NAME_RESOURCES` | `512` | Reads name constants from native SC under original live/history rules with read-only EXE fallback |
-| `CAP_AUTHORED_GALLERY_CLIP` | `1024` | Clips authored gallery layout layers to their logical `clip` rectangles |
 
 ## Protocol and entry point
 
-The native protocol is `shinki.emu.native.c.v3`, with numeric ABI version **3**. Dynamic cores export `shinki_emu_query`; static integration registers the same query function signature. The public [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) repository owns the Rust contract in `Source/FamilyApi/shinki-emu-abi` and its generated C/C++ header [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h). Use the header from the CoreKit revision pinned by your consumer. After changing Rust types, install cbindgen 0.29.2 and regenerate the header from the CoreKit repository root:
+The native protocol is `shinki.emu.native.c.v4`, with numeric ABI version **4**. Dynamic cores export `shinki_emu_query`; static integration registers the same query function signature. The public [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) repository owns the Rust contract in `Source/FamilyApi/shinki-emu-abi` and its generated C/C++ header [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h). Use the header from the CoreKit revision pinned by your consumer. After changing Rust types, install cbindgen 0.29.2 and regenerate the header from the CoreKit repository root:
 
 ```sh
 cargo install --locked cbindgen@0.29.2
@@ -55,17 +33,17 @@ Commit the regenerated header alongside the Rust changes in CoreKit. [CoreKit CI
 
 Only C-layout values cross the boundary: versioned headers, bounded borrowed spans, opaque handles, status codes, and function pointers. Rust-owned containers and unwinding never cross the ABI. Libraries and immutable descriptor storage remain resident. `query` accepts a version and an output table pointer, leaving the output null for unsupported versions. `query` performs no I/O, starts no workers, and installs no logger.
 
-Manager negotiates `shinki.emu.input_pointer_cancel` v1 (returning an ABI v3 `Header`) before sending `INPUT_POINTER_CANCEL`. This event withdraws a held button without triggering a click, reusing the last accepted pointer position when no frame is current, with both `pressed` and `repeat` set to `0`. A normal click release still sends `INPUT_POINTER_BUTTON`; older cores without the extension continue receiving legacy release events.
+Manager negotiates `shinki.emu.input_pointer_cancel` v1 (returning an ABI v4 `Header`) before sending `INPUT_POINTER_CANCEL`. This event withdraws a held button without triggering a click, reusing the last accepted pointer position when no frame is current, with both `pressed` and `repeat` set to `0`. A normal click release still sends `INPUT_POINTER_BUTTON`; older cores without the extension continue receiving legacy release events.
 
 ## Directory recognition
 
 Read-only directory recognition lives in the standalone `shinki-emu-probe` crate (`Source/Manager/shinki-emu-probe/src/detection/`). `shinki_emu_probe::detection::detect_game_directory(&Path, &NativeCancellation)` returns `Result<Vec<EngineDetection>, DetectionError>`. The same module also exposes `detect_game_tree` over the read-only `DetectionTree` trait so platform file providers such as Android SAF reuse the exact same format rules and read budgets. Results carry only `family_id` and `format` (plus optional declarative match metadata); they are independent of installed plugins and native `FamilyProbeCandidate` reports. At most one entry per family is returned, sorted by `family_id`. Multiple matches require caller selection, and an empty vector means unrecognized. Family recognition, implementation compatibility, and successful execution are evaluated separately.
 
-Recognition scans the game root and `Data`, `GameData`, `Data/pack`, `StartData`, `game`, and `USRDIR`, matching directory names case-insensitively. It skips links and special files, limits enumeration to **4,096** entries and **1,024** files, and caps physical reads at **32 MiB** total and **16 MiB** cumulative per opened file handle; reopened parsing stages share the total budget. Cancellation is checked between read and parse stages; blocked filesystem calls cannot be interrupted. True I/O, cancellation, and read-limit failures return errors—never partial candidates or cacheable no-match entries. Malformed or truncated candidates fail to match while other files remain eligible. Increment `detection::CACHE_VERSION` (currently **`13`**) when recognition rules change; caches also track directory-content changes.
+Recognition scans the game root and `Data`, `GameData`, `Data/pack`, `StartData`, `game`, and `USRDIR`, matching directory names case-insensitively. It skips links and special files, limits enumeration to **4,096** entries and **1,024** files, and caps physical reads at **32 MiB** total and **16 MiB** cumulative per opened file handle; reopened parsing stages share the total budget. Cancellation is checked between read and parse stages; blocked filesystem calls cannot be interrupted. True I/O, cancellation, and read-limit failures return errors—never partial candidates or cacheable no-match entries. Malformed or truncated candidates fail to match while other files remain eligible. Increment `detection::CACHE_VERSION` (currently **`18`**) when recognition rules change; caches also track directory-content changes.
 
 Recognition also resolves `Select.ini`'s first valid tab-separated append entry while rejecting out-of-root and symlink paths. Validated Musica keys enable bounded archive-alias discovery, including nested aliases; patch receipts supply confined profile, archive, and loose-script paths. Consecutive PAZ `A`–`Z` volumes are read as one logical stream under the same budget. Format rules target specific structural layouts rather than exhaustively identifying every input an engine could accept without execution.
 
-Manager maintains **84** recognized engine families in [`build/engine-families.toml`](../../build/engine-families.toml). The primary families referenced by `build/cores.toml` use these checks:
+Manager maintains **100** recognized engine families in [`build/engine-families.toml`](../../build/engine-families.toml). The primary families referenced by `build/cores.toml` use these checks:
 
 | Family ID | Resource checks | Coverage limits |
 | --- | --- | --- |
@@ -85,7 +63,7 @@ Manager maintains **84** recognized engine families in [`build/engine-families.t
 | `renpy` | RPA2/3, RPC2, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized `renpy.ast` object | Inspects raw bytes without importing, constructing, or executing pickle; generic zlib/pickle, RPA1, and source-only layouts remain unknown |
 | `onscripter` | Checks the root in priority order for `0.txt`, `00.txt`, `nscr_sec.dat`, or `nscript.dat` (reading numbered script volumes as needed to verify `*define` → `game` → `*start`), plus optional `arc.nsa`/`arc.sar` archive index checks; runnable via `crysirror-onscripter` | `nscript.___` requiring an external key table remains unknown; script compatibility is verified by the core |
 
-Manager also identifies classic formats such as YU-RIS YPF, Yuka System YKC, Shiina Rio WARC, LiveMaker VF, EntisGLS CSX, and LC-Script Engine companion archives and indexes, covering all 84 families in `build/engine-families.toml`. Checks verify signatures, index bounds, or companion files independently of installed cores; display names follow the [VNDB engine table](https://dl.vndb.org/dump/). Format references include [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), and [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts).
+Manager also identifies classic formats such as YU-RIS YPF, Yuka System YKC, Shiina Rio WARC, LiveMaker VF, EntisGLS CSX, and LC-Script Engine companion archives and indexes, covering all 100 families in `build/engine-families.toml`. Checks verify signatures, index bounds, or companion files independently of installed cores; display names follow the [VNDB engine table](https://dl.vndb.org/dump/). Format references include [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), and [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts).
 
 CrySirror's 33 logical cores share one dynamic library. Beyond families such as `qlie` and `onscripter` covered in the table above, Manager identifies the remaining titles using the installation layouts below, sharing the same directory scan budget:
 
@@ -113,26 +91,26 @@ When a scan fails while the owner remains healthy, recognition can be retried in
 ## Lifecycle
 
 1. **query** retrieves the immutable `CoreApi` table and validates its version, size, and required function pointers.
-2. **initialize** attaches diagnostics before ordinary core activity.
-3. **describe** returns family/plugin identity, version, formats, typed configuration, and capabilities. CPU surfaces are required; a nonzero render extent is legal only when declared and bounded by the descriptor.
-4. **probe** inspects a game directory; `NO_MATCH` is normal. Returned strings borrow module storage until the next ordinary call, so the host copies required metadata first.
+2. `DiagnosticsSinkV1.initialize` attaches diagnostics before ordinary core activity.
+3. **describe** — Query capabilities by name and version through `Descriptor.behavior`. Provide at least one of `CAP_CPU_SURFACE` and `CAP_DIRECT_SURFACE`. Async text also requires `CAP_TEXT_HOOK`.
+4. `shinki.emu.probe` inspects a game directory; `NO_MATCH` is normal. Returned strings borrow module storage until the next ordinary call, so the host copies required metadata first.
 5. **open** validates configuration and creates a native session. Failed opens clean up and return a null handle; successful opens return session/context/output identities and surface metadata.
-6. **input** copies and enqueues owned, ordered events; **control** requests pause, resume, or retained retry-safe operations. Pointer coordinates refer to the displayed frame's raster pixels and identity.
-7. **state** and **frame** read published state and surfaces without advancing the VM. Failed sessions carry typed errors; the host offers retry only when the core declares it safe.
+6. **input** copies and enqueues owned, ordered events; `shinki.emu.session_control` requests pause, resume, or retained retry-safe operations. Pointer coordinates refer to the displayed frame's raster pixels and identity.
+7. **state** and `shinki.emu.cpu_frame` read published state and surfaces without advancing the VM. Failed sessions carry typed errors; the host offers retry only when the core declares it safe.
 8. **cancel** may run concurrently and must wake blocked native services without queuing behind the operation being cancelled.
 9. **close** consumes the handle on every outcome and joins workers and callbacks before returning. The host blocks new cancellations and waits for in-flight cancellations to finish before calling `close`.
 10. **extension** negotiates named, versioned C tables. Unsupported extensions return `UNSUPPORTED` with a null output pointer.
 
 ### Optional negotiated extensions (`CoreApi.extension`)
 
-The host negotiates the following 10 ABI v3 extensions on demand through `CoreApi.extension(name, version, &out)`. Every extension table remains immutable for the lifetime of the loaded library:
+Negotiate diagnostics, probing, session control and CPU frames separately via `CoreApi.extension`. The table lists selected extensions.
 
 | Extension name | Version | C table / primary callbacks | Purpose |
 | --- | --- | --- | --- |
 | `shinki.emu.multi_core` | `1` | `MultiCoreV1` (`size`, `select_game`, `select_plugin`) | Selects a logical core's `CoreApi` inside a shared dynamic library by game directory or logical `plugin_id` |
-| `shinki.emu.android_context` | `1` | `AndroidContextV1` (`initialize`) | Binds a process-scoped `JavaVM*` and Application JNI global reference before `initialize` on Android dynamic cores |
+| `shinki.emu.android_context` | `1` | `AndroidContextV1` (`initialize`) | Binds a process-scoped `JavaVM*` and Application JNI global reference before `open` on Android dynamic cores |
 | `shinki.emu.config_paths` | `1` | `ConfigPathsV1` (`fields`, `count`) | Supplies file-extension filters and read-only native path validation for path configuration fields |
-| `shinki.emu.input_pointer_cancel` | `1` | `Header` (ABI v3) | Declares support for `INPUT_POINTER_CANCEL` to withdraw a held pointer without triggering a click |
+| `shinki.emu.input_pointer_cancel` | `1` | `Header` (ABI v4) | Declares support for `INPUT_POINTER_CANCEL` to withdraw a held pointer without triggering a click |
 | `shinki.module_owner` | `1` | `ModuleOwnerApi` (`create`, `destroy`) | Manages explicit owner lifecycle for genuine cross-session module resources (such as a shared graphics instance) |
 | `shinki.emu.patch_transform` | `1` | `PatchTransformV1` (`transform`) | Runs pure in-memory resource transformations on the native owner thread for patch `ctx.transform(...)` without file handles |
 | `shinki.emu.session_menu` | `1` | `SessionMenuApi` (`items`, `count`, max 16 items) | Declares core-specific in-game menu items invoked via `control >= CONTROL_CORE_BASE` (`0x1000`) |
@@ -144,9 +122,9 @@ The host negotiates the following 10 ABI v3 extensions on demand through `CoreAp
 
 The module owner thread creates `shinki.module_owner` after diagnostic initialization and destroys it after all sessions end. Cores without genuine cross-session resources should return `UNSUPPORTED` instead of creating a no-op owner.
 
-`shinki.emu.config_paths` v1 adds file-type filters and read-only validation to existing path fields. The host copies bounded metadata during activation and passes absolute native paths returned by the platform picker to the core for validation on the owner thread; rejected selections leave the saved setting unchanged. Cores without this extension keep an unfiltered picker and validate at session open. ABI v3 descriptor and configuration field layouts are unchanged.
+`shinki.emu.config_paths` v1 adds file-type filters and read-only validation to existing path fields. The host copies bounded metadata during activation and passes absolute native paths returned by the platform picker to the core for validation on the owner thread; rejected selections leave the saved setting unchanged. Cores without this extension keep an unfiltered picker and validate at session open. ABI v4 descriptor and configuration field layouts are unchanged.
 
-When explicitly activating an Android dynamic core, the host negotiates `shinki.emu.android_context` v1 (`AndroidContextV1`, ABI v3 header) before `initialize`, supplying `JavaVM*` and a process-lifetime Application JNI global reference. Never pass an Activity or thread-local `JNIEnv*`. Rebinding with the same arguments is safe. Discovery and core installation never call this extension.
+When explicitly activating an Android dynamic core, the host negotiates `shinki.emu.android_context` v1 (`AndroidContextV1`, ABI v4 header) before `open`, supplying `JavaVM*` and a process-lifetime Application JNI global reference. Never pass an Activity or thread-local `JNIEnv*`. Rebinding with the same arguments is safe. Discovery and core installation never call this extension.
 
 The OpenHarmony host passes the Ability's `cacheDir` and `filesDir` in `OpenRequestDirectoriesV1`. The structure preserves the `OpenRequestGpuV1` prefix; cores check the request size before reading directory fields, and an empty byte span indicates an omitted path. Paths are absolute UTF-8 strings valid only during the `open` call, so cores copy any path they retain. Place temporary files such as movie decoding buffers in `cacheDir` and remove them on close; place persistent data in `filesDir`, scoped by core and game subdirectories.
 
@@ -158,13 +136,13 @@ The shared Rust diagnostic bridge forwards each original event once. Nested trac
 
 The optional `shinki.emu.multi_core` v1 extension returns a library-lifetime immutable C table containing `uint32_t size` followed by two callbacks with signature `Status(Bytes selector, const CoreApi **out, Error *error)`: `select_game` accepts an installed game directory, and `select_plugin` accepts a logical `plugin_id`.
 
-Both callbacks return an ordinary ABI v3 `CoreApi` table for the chosen logical core, or return `NO_MATCH` with a null output pointer when the selector is unrecognized. Selection may inspect game resources read-only, runs before `initialize`, and creates no session.
+Both callbacks return an ordinary ABI v4 `CoreApi` table for the chosen logical core, or return `NO_MATCH` with a null output pointer when the selector is unrecognized. Selection may inspect game resources read-only, runs before `open`, and creates no session.
 
-The returned `CoreApi` table owns its own descriptor, extension negotiation, initialization, and session operations. The headless runner selects a logical core by game directory via `select_game`; Manager selects by catalog logical `plugin_id` via `select_plugin` during activation and verifies that the returned descriptor matches both `plugin_id` and `family_id`. Libraries without this extension use the normal ABI v3 entry point.
+The returned `CoreApi` table owns its own descriptor, extension negotiation, initialization, and session operations. The headless runner selects a logical core by game directory via `select_game`; Manager selects by catalog logical `plugin_id` via `select_plugin` during activation and verifies that the returned descriptor matches both `plugin_id` and `family_id`. Libraries without this extension use the normal ABI v4 entry point.
 
 ## Optional GPU scene service
 
-`OpenRequestGpuV1` preserves the full `OpenRequestTextV1` prefix and appends a pointer to `GpuSceneServiceV1`. A core checks the request size first, then validates the service table's version, size, and callbacks. When the host omits the service or `create` returns `UNSUPPORTED`, the core selects standard CPU frame leases at open. Cores must continue supporting older hosts and headless execution. ABI v3 and the core entry point remain unchanged.
+`OpenRequestGpuV1` preserves the full `OpenRequestTextV1` prefix and appends a pointer to `GpuSceneServiceV1`. A core checks the request size first, then validates the service table's version, size, and callbacks. When the host omits the service or `create` returns `UNSUPPORTED`, the core selects standard CPU frame leases at open. Cores must continue supporting older hosts and headless execution. ABI v4 and the core entry point remain unchanged.
 
 Manager owns the WGPU device and queue. The core receives an opaque session-scoped target ID and submits ordered C-layout draw commands. The SDK borrows commands during the call and lets the host retain and release immutable textures and glyphs. Manager renders into its own texture and either samples it directly or passes it through active filters. Ordinary frame presentation transfers no GPU device, Rust object, or framebuffer pixels across the ABI. The host assigns frame generations, preserves the sequence across target replacement, and rejects submissions after close.
 
@@ -183,7 +161,7 @@ Older hosts, headless runs, and environments without an available GPU stage (suc
 
 ## Converted-game compatibility
 
-`Descriptor.capabilities` carries optional semantic bits without changing ABI version 3, C layout, or fingerprint:
+The numbers below are patch receipt flags. The host queries the corresponding named capabilities through `Descriptor.behavior`.
 
 - `CAP_NATIVE_SCRIPT_IDENTITY` (64): validates an explicit converted-script hash and isolates saves and read state for that script; markerless games retain their original namespace.
 - `CAP_CONFIGURED_FONT_PRIORITY` (128): configured font takes priority over script or restored primary font hints, including ruby and UI text.
@@ -195,9 +173,9 @@ A Luau recipe can declare `required_capabilities = 192` alongside `plugin_id` an
 
 ## Text replacement levels
 
-Descriptor capability bits are the single source of truth: no `CAP_TEXT_HOOK` means **none**; `CAP_TEXT_HOOK` alone means **synchronous**; `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` means **async-v1**. Declaring `CAP_ASYNC_TEXT` alone is invalid. Third-party cores may choose synchronous replacement and keep their own scheduling model. Musica and the first-party CMVS core are maintained in independent repositories; Artemis uses SDK audio and remains a third-party core.
+Query `Descriptor.behavior` for text support. No `CAP_TEXT_HOOK` means **none**; `CAP_TEXT_HOOK` alone means **synchronous**; `CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` means **async-v1**. Declaring `CAP_ASYNC_TEXT` alone is invalid. Third-party cores may choose synchronous replacement and keep their own scheduling model. Musica and the first-party CMVS core are maintained in independent repositories; Artemis uses SDK audio and remains a third-party core.
 
-ABI version stays **3**. `OpenRequestTextV1` embeds the full base `OpenRequest` and appends an `AsyncTextServiceV1` pointer whose service table carries version `1` and an explicit size. The host sets the base header size to cover the extended structure. Cores check whether that size covers the extension before validating service version, size, and callbacks; a null pointer disables replacement. Existing external binaries keep using the unchanged synchronous `HostServices.text` callbacks. An async-v1 core never falls back to the synchronous path.
+ABI version stays **4**. `OpenRequestTextV1` embeds the full base `OpenRequest` and appends an `AsyncTextServiceV1` pointer whose service table carries version `1` and an explicit size. The host sets the base header size to cover the extended structure. Cores check whether that size covers the extension before validating service version, size, and callbacks; a null pointer disables replacement. Existing external binaries keep using the unchanged synchronous `HostServices.text` callbacks. An async-v1 core never falls back to the synchronous path.
 
 `submit` copies bounded text items before returning; `poll` returns `PENDING` immediately until completion. Only text advancement waits—rendering, animations, input, and audio keep running. Results preserve replacement semantics, item IDs, and `(session_epoch, context_epoch, request_id)` identity, with strictly increasing request IDs within a context. Resubmitting an unacknowledged request is idempotent. `CAPACITY` reports required caller buffer sizes without rerunning the provider or extensions; completed output stays available until `acknowledge`. `cancel` retires only the specified request, whereas `invalidate` advances the context and discards stale requests, source context, and provider cache. Callbacks must never wait for network or script execution.
 
@@ -228,7 +206,7 @@ licenses/
 <native dependency files>
 ```
 
-`core.json` uses `shinki.emu.core_package.v2` and records the package `plugin_id`, `library`, `version`, `abi`, and per-file paths and SHA-256 digests. `runtime` declares `display_name`, the exact Rust `target`, `android_context` (`required` or `optional`), and a sorted list of `implementations` (`plugin_id` and `family_id`). Loading still uses ABI v3 and `shinki_emu_query`. A package ID identifies an installation and is selectable only when explicitly listed in `implementations`.
+`core.json` uses `shinki.emu.core_package.v2` and records the package `plugin_id`, `library`, `version`, `abi`, and per-file paths and SHA-256 digests. `runtime` declares `display_name`, the exact Rust `target`, `android_context` (`required` or `optional`), and a sorted list of `implementations` (`plugin_id` and `family_id`). Loading still uses ABI v4 and `shinki_emu_query`. A package ID identifies an installation and is selectable only when explicitly listed in `implementations`.
 
 Manager reads manifests without executing core code. Only implementations belonging to [known engine families](../../build/engine-families.toml) are exposed; packages with none are rejected. Local ZIP import requires no catalog entry. Catalog downloads additionally verify archive size, SHA-256, and release metadata against the chosen source. A local ZIP cannot claim official provenance merely by using an official ID. Legacy v1 packages require a v2 release to run in current Manager builds.
 

@@ -5,7 +5,7 @@ description: Windowless core acceptance, input replay, baseline comparisons, and
 
 # Headless execution and Manager screenshots
 
-`shinki-emu-headless` drives automated core acceptance and documentation/portal UI screenshots using Manager's C ABI v3 loader, native session owner, and immutable CPU frame leases. Input scripts directly use `roukaku.user_input_sequence.v1` from `roukaku-headless-protocol` at the workspace's pinned RoukakuEngine revision without introducing a second input protocol.
+`shinki-emu-headless` drives automated core acceptance and documentation/portal UI screenshots using Manager's C ABI v4 loader, native session owner, and immutable CPU frame leases. Input scripts directly use `roukaku.user_input_sequence.v1` from `roukaku-headless-protocol` at the workspace's pinned RoukakuEngine revision without introducing a second input protocol.
 
 | Use case | Standalone runner | Manager subcommand |
 |---|---|---|
@@ -121,7 +121,7 @@ Manager applies Chinese font settings automatically when reading the patch outpu
 
 ## Timing, replay, and baselines
 
-Under C ABI v3, the core owns its game clock and producer thread without exposing a deterministic single-step API. After the first complete CPU frame, the runner samples presented frames on a `16,666,667 ns` (60 Hz) host timeline: `--frames N` specifies N host presentation samples rather than exactly N native VM ticks, and `--duration-ms` specifies a minimum timeline duration (the greater of the two governs run length). `acquired_frames` in the report counts distinct completed frame leases actually obtained; a static title screen may validly repeat across multiple sample points. Exact cross-run reproducibility depends on the core's timing and deterministic state, so PNG tolerance comparison is available when needed.
+Under C ABI v4, the core owns its game clock and producer thread without exposing a deterministic single-step API. After the first complete CPU frame, the runner samples presented frames on a `16,666,667 ns` (60 Hz) host timeline: `--frames N` specifies N host presentation samples rather than exactly N native VM ticks, and `--duration-ms` specifies a minimum timeline duration (the greater of the two governs run length). `acquired_frames` in the report counts distinct completed frame leases actually obtained; a static title screen may validly repeat across multiple sample points. Exact cross-run reproducibility depends on the core's timing and deterministic state, so PNG tolerance comparison is available when needed.
 
 `--capture-frame 1,60,180` captures 1-based sample numbers; `--capture-ms 2500` rounds upward to the next host sample. The final sample is always exported. `--baseline <dir>` compares same-named PNGs, and `--baseline-hash sha256:<64 hex>` asserts the final frame's canonical pixel hash.
 

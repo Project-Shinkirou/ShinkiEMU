@@ -7,7 +7,7 @@ description: CIRCUS ADV32 自研核心的平台支持、格式行为、存档布
 
 `plugin_id: shinki.emu.adv32` · 引擎家族：ADV32（`adv32`）
 
-这是 ShinkiEMU 团队在独立仓库维护的自研核心，源码见 [Project-Shinkirou/shinki-emu-adv32](https://github.com/Project-Shinkirou/shinki-emu-adv32)。它从游戏目录的 `AdvData` 读取 MES 指令、CRX 图像、CRM/PCK 资源包和原生音频，通过 C ABI v3 输出画面。
+这是 ShinkiEMU 团队在独立仓库维护的自研核心，源码见 [Project-Shinkirou/shinki-emu-adv32](https://github.com/Project-Shinkirou/shinki-emu-adv32)。它从游戏目录的 `AdvData` 读取 MES 指令、CRX 图像、CRM/PCK 资源包和原生音频，通过 C ABI 输出画面。
 
 ## 信息总览
 
@@ -25,7 +25,7 @@ description: CIRCUS ADV32 自研核心的平台支持、格式行为、存档布
 
 核心通过 `AdvData/MES/start.mes` 识别并解析 MES 方言，接受 `0x9e97`、`0x9f9a`、`0xa6b9`、`0xaab6` 和 `0xabb6`；其余脚本必须与引导脚本的方言一致。能识别目录不代表该作品的剧情路线、菜单、影片或启动授权路径已全部覆盖；遇到未支持的指令时，核心会报告脚本名和字节偏移。请自行提供正版游戏文件并保留原版可执行文件，核心会从中读取存档默认设置、槽位文件名前缀、音乐列表和已支持的鉴赏数据。
 
-默认使用 CPU 合成。在 Windows、Linux、macOS 和 Android 上，开启 `hardware_compositing` 后可由 GPU 合成图层和文字，持续动画期间最多有一帧正在合成（在支持宿主 GPU 场景服务 v2 的宿主上保留原生光栅回退，C ABI v3 离屏路径仍需回读 CPU 内存）。影片解码和逐像素遮罩均在 CPU 上执行。OpenHarmony 使用 CPU 合成与 OHAudio。
+默认使用 CPU 合成。在 Windows、Linux、macOS 和 Android 上，开启 `hardware_compositing` 后可由 GPU 合成图层和文字，持续动画期间最多有一帧正在合成（在支持宿主 GPU 场景服务 v2 的宿主上保留原生光栅回退，C ABI 离屏路径仍需回读 CPU 内存）。影片解码和逐像素遮罩均在 CPU 上执行。OpenHarmony 使用 CPU 合成与 OHAudio。
 
 如果系统已安装原版可执行文件指定的字体，核心会优先使用该字体；也可通过 `font_file` 指定游戏目录内的字体文件（例如翻译补丁附带的字体）。
 

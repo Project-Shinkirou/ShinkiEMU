@@ -11,7 +11,7 @@ Build and test locally using [Build from Source](build-and-release.md). This run
 
 ## Package and release
 
-Manager's `package` command builds and packages only the host without building cores. Each core builds in its own repository CI, producing standalone v2 core packages per target (`core.json`, ABI v3 native library, and per-file SHA-256 digests). License, corresponding-source, and relinking obligations apply to the binaries actually shipped. Install [`cargo-about`](build-and-release.md#inputs-and-prerequisites) before packaging.
+Manager's `package` command builds and packages only the host without building cores. Each core builds in its own repository CI, producing standalone v2 core packages per target (`core.json`, ABI v4 native library, and per-file SHA-256 digests). License, corresponding-source, and relinking obligations apply to the binaries actually shipped. Install [`cargo-about`](build-and-release.md#inputs-and-prerequisites) before packaging.
 
 ```sh
 cargo xtask package --target x86_64-pc-windows-msvc --manager --version 0.1.0-qa.1 --out .work/manager-package

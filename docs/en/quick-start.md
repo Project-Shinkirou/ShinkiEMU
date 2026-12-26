@@ -7,6 +7,8 @@ description: A 3-minute beginner's guide for visual novel players — download S
 
 New to ShinkiEMU? This guide walks visual novel (VN / galgame) players step by step through installing Manager, adding your library, installing a native engine core, and launching your first title.
 
+Open [Web Manager](https://project-shinkirou.github.io/shinkiemu/manager/stable/) in desktop Chrome or Edge. In **Cores**, install a compatible Web core, then select the game folder in **Library**. The browser starts without cores and cannot load desktop libraries.
+
 > [!IMPORTANT]
 > **Free & Open Source**: ShinkiEMU is completely free, open-source software. Download it only from the [official portal](https://project-shinkirou.github.io/en/shinkiemu/#download) or [GitHub Releases](https://github.com/Project-Shinkirou/ShinkiEMU/releases). If you paid anyone for it, request a refund and report the reseller.
 
@@ -14,7 +16,7 @@ New to ShinkiEMU? This guide walks visual novel (VN / galgame) players step by s
 
 1. **ShinkiEMU does not include games**: You need your own legally obtained PC game folder (from Steam, DLsite, a physical disc, or an official digital installer).
 2. **No system locale change or Locale Emulator needed**: Japanese PC visual novels traditionally required changing Windows system locale or running Locale Emulator (LE). ShinkiEMU's native engine cores decode Shift-JIS (CP932) and other encodings directly—**no locale hacks required**.
-3. **No need to guess the engine**: ShinkiEMU includes built-in auto-detection for **84 visual novel engine families**. Add your game folder and Manager automatically identifies the engine and tells you which core to install.
+3. **No need to guess the engine**: ShinkiEMU includes built-in auto-detection for **100 visual novel engine families**. Add your game folder and Manager automatically identifies the engine and tells you which core to install.
 4. **"Engine recognized" is not a full-playthrough guarantee**: Actual playability varies by script extensions, encryption, and video formats. Check the [Compatibility Catalog](https://project-shinkirou.github.io/en/shinkiemu/compatibility/) before you dive in.
 
 ## Step 1: Download & Install Manager for Your Platform

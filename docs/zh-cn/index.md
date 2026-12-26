@@ -5,7 +5,9 @@ description: 面向视觉小说玩家、社区贡献者、补丁作者与开发�
 
 # ShinkiEMU 文档
 
-ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎核心**组成，用于让视觉小说（Visual Novel / Galgame）在现代电脑与手机上原生运行。Manager 负责游戏库管理、84 个引擎家族自动识别、核心安装、元数据同步、正版商店下载、AI 实时翻译、纯 WGSL 画质超分与沙箱 Luau 补丁；每个核心独立保留原引擎的虚拟机、渲染、音频、游戏菜单与存档行为。底层共享库来自姊妹项目 [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine)。
+ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎核心**组成，用于让视觉小说（Visual Novel / Galgame）在现代电脑与手机上原生运行。Manager 负责游戏库管理、100 个引擎家族自动识别、核心安装、元数据同步、正版商店下载、AI 实时翻译、纯 WGSL 画质超分与沙箱 Luau 补丁；每个核心独立保留原引擎的虚拟机、渲染、音频、游戏菜单与存档行为。底层共享库来自姊妹项目 [RoukakuEngine](https://github.com/Project-Shinkirou/RoukakuEngine)。
+
+在桌面版 Chrome 或 Edge 打开 [Web Manager](https://project-shinkirou.github.io/shinkiemu/manager/stable/)，进入「核心」安装匹配的 Web 核心，再到「游戏库」选择游戏文件夹。网页版不预装核心，不能直接加载桌面版动态库。
 
 ## 新玩家从这里开始
 
@@ -18,7 +20,7 @@ ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎�
 
 - [玩家社区参与指南](community-guide.md)：**零代码、零 Git 门槛！** 1 分钟许愿游戏、通过 Manager 一键提交兼容性报告、准确评级、反馈 Bug 与网页协作翻译。
 - [贡献指南](contributing.md)：AI 辅助参与、四级贡献阶梯、界面翻译（`.po`）、跨仓库 PR 路由、署名规则与许可合规红线。
-- [元数据与补丁贡献](metadata.md)：兼容性报告规范、Luau 补丁投稿流程、维护者 Intake 审查与 `v1`/`v2` 快照架构。
+- [元数据与补丁贡献](metadata.md)：兼容性报告规范、Luau 补丁投稿流程、维护者 Intake 审查与 `v1`/`v2`/`v3` 快照架构。
 - [社区讨论（GitHub Discussions）](https://github.com/Project-Shinkirou/ShinkiEMU/discussions)：提问求助、分享滤镜与翻译配置、交流游玩体验。
 
 ## 补丁作者与开发者
@@ -27,7 +29,7 @@ ShinkiEMU 由跨平台游戏库管理器 **Manager** 与模块化**原生引擎�
 - [从源码构建](build-and-release.md)：Cargo 本地构建、固定工具链、vcpkg/CoreKit 依赖与各平台（Windows / Linux / macOS / Android / iOS / OpenHarmony）前置条件。
 - [核心开发与引擎移植指南](core-development.md)：使用 ShinkiEMU CoreKit 从零开发新核心（基于 `tilefix` 示例）或适配/移植现有开源引擎，以及官方验收清单。
 - [共享运行时选型与接入](shared-runtime.md) 帮助新核心选择纹理、缓存、异步文本和命令循环接口。
-- [核心 ABI 与 SDK](core-abi.md)：C ABI v3 生命周期、9 个能力位、10 个可选扩展（含 `SessionPauseV1` 与 `multi_core`）、`GpuSceneServiceV1/V2/V3`、异步文本替换与 CPU 帧租约。
+- [核心 ABI 与 SDK](core-abi.md) · CoreKit ABI v4 · 能力协商、会话与核心包
 - [Luau 补丁编写与沙箱 API 指南](patch-authoring.md)：面向汉化组与脚本作者的完整 `ctx.*` 沙箱 API 参考、能力校验、QLIE 示例剖析与本地测试流程。
 - [无窗口运行与界面截图](headless.md)：`shinki-emu-headless` 出帧验收、输入回放、空音频、像素基线比对与 Manager 深浅主题三语界面截图。
 - [命令行工具与环境变量参考](cli-reference.md)：`shinki-emu-manager`、`shinki-emu-headless`、`shinki-pack`、`cargo xtask` 全部子命令、环境变量与六平台数据目录速查。

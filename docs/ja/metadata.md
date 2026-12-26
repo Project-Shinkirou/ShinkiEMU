@@ -1,6 +1,6 @@
 ---
 title: メタデータとパッチ投稿
-description: ゲーム互換性レポートや Luau パッチレシピの投稿手順、メンテナー審査・Intake ワークフロー、および v1/v2 スナップショット仕様を解説します。
+description: ゲーム互換性レポートや Luau パッチレシピの投稿手順、メンテナー審査・Intake ワークフロー、および v1/v2/v3 スナップショット仕様を解説します。
 ---
 
 # メタデータとパッチ投稿
@@ -8,7 +8,7 @@ description: ゲーム互換性レポートや Luau パッチレシピの投稿�
 [`Project-Shinkirou/shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata) は、公式ポータルと ShinkiEMU Manager が共有する単一のメタデータソースであり、以下で公開されています。
 
 - 互換性・パッチ・プリセットのスナップショット（v1）：`https://project-shinkirou.github.io/data/shinkiemu/v1/`
-- 公式コア配布カタログ（v2）：`https://project-shinkirou.github.io/data/shinkiemu/v2/`
+- 公式コア配布カタログ（v3）：`https://project-shinkirou.github.io/data/shinkiemu/v3/`
 
 コミュニティの方は、`shinki-metadata` リポジトリの Issue フォームから互換性レポートや Luau パッチを安全に投稿できます。
 
@@ -60,11 +60,11 @@ Manager の作品詳細画面にある **互換性** タブから **互換性を
 
 ### コア配布カタログの自動化
 
-各コアがリリースされると、自動化ワークフローが対象プラットフォーム向けに `shinki-metadata` へ `engines/cores/<plugin_id>/<platform>/<version>.json` を生成して PR を作成します。信頼済みの検証ワークフローを通過すると自動マージされ、ポータルサイトのビルドが最新スナップショットと v2 ランタイムコアインデックスを公開します。
+独立コアのリリース後、`shinki-metadata` の提供元とランタイムの記録をレビューし、公開後に対象別の項目を確認します。
 
 ### スナップショット形式とバージョン互換
 
-- **コアカタログ**：`v2/cores/index.json`（`shinki.emu.core_repository.v2`）は `xtask metadata build-runtime` によって生成され、新しい Manager および `assemble-mobile` ワークフロー専用として使用されます（旧パッケージを除外）。v1 パス配下の `cores-v3.json` は独立リポジトリからのリリースエントリを収録し、`cores-v2.json`（サードパーティ `identity` 対応）と `cores.json`（v1）は後方互換のため維持されています。公開順序は [shinki-metadata README](https://github.com/Project-Shinkirou/shinki-metadata/blob/main/README.md) を参照してください。
+- 公式[コアカタログ](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)は v3 です。ネイティブ ZIP のマニフェストは引き続き `shinki.emu.core_package.v2` です。読み込みには対象プラットフォームと CoreKit ABI v4 の一致も必要です。
 - **互換性インデックス**：`compatibility-v5.json` のコアバージョン欄は最大 88 バイト、Manager バージョン欄は 64 バイトです。旧 `compatibility.json`（v4）にはコアバージョンが 64 バイト以内のレコードのみ収録され、ソースエントリ自体は変更されません。
 - **パッチカタログ**：`patches-v2.json`（`shinki.emu.patches.v2`）が `patches/entries/<id>.json` と審査済み `.luau` スクリプトを集約します。旧 Manager は引き続き `legacy/` から生成される v1 の `patches.json` と `patches/catalog.json` を読み込みます。
 - **決定論的スナップショットと上限**：`index.json` に全インデックスファイルの SHA-256、サイズ、および `shinki-metadata` のソースコミットハッシュを記録します（1 ファイル 8 MiB 以下、合計 64 MiB 以下、最大 4096 ファイル）。
@@ -78,7 +78,7 @@ cargo xtask metadata schema --out ../shinki-metadata/schema
 cargo xtask metadata validate --root ../shinki-metadata
 cargo xtask metadata build --root ../shinki-metadata --out .work/metadata-snapshot
 cargo xtask metadata build-runtime --root ../shinki-metadata --out .work/metadata-runtime-v2
-cargo xtask metadata resolve-core --root ../shinki-metadata --plugin-id rfvp --platform windows-x86_64 --abi shinki.emu.native.c.v3
+cargo xtask metadata resolve-core --root ../shinki-metadata --plugin-id rfvp --platform windows-x86_64 --abi shinki.emu.native.c.v4
 cargo xtask metadata intake --kind compatibility --event event.json --out .work/compat-candidate
 cargo xtask metadata intake --kind patch --event event.json --out .work/patch-candidate
 ```

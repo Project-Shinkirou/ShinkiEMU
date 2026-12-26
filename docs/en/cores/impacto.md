@@ -50,7 +50,7 @@ The current *CHAOS;CHILD* profile sets `SaveDataType` to `None` and has no nativ
 
 ## Native behavior and limits
 
-The adapter exposes C ABI v3 and CPU frame ownership rather than reimplementing MAGES scripts in Manager. The fork retains ownership fixes for concurrent DDS reads and movie-audio release. Steam font resources are read from the user's actual game DDS files and are never distributed as replacement assets.
+The adapter exposes C ABI and CPU frame ownership rather than reimplementing MAGES scripts in Manager. The fork retains ownership fixes for concurrent DDS reads and movie-audio release. Steam font resources are read from the user's actual game DDS files and are never distributed as replacement assets.
 
 The open-source dependency path does not bundle or load Bink DLLs. Game-specific system-data errors and unexercised routes must still be tracked separately; a successful query does not establish that a title's system page, movies, or saves work. The core as a whole is released under `GPL-2.0-only` and retains the Tyranor-Next-MAGES GPL-2.0 attribution notice, `vendor/libbink2/LICENSE`, and component notices; binary distribution requires a complete review of native dependencies and corresponding source.
 

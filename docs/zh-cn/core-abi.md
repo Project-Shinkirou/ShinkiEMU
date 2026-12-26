@@ -1,47 +1,25 @@
 ---
 title: 核心 ABI 与 SDK
-description: C ABI v3 生命周期、能力位、协商扩展、GPU 场景服务、目录识别与核心包格式。
+description: CoreKit ABI v4 的入口、能力协商、目录识别和核心包。
 ---
 
 # 核心 ABI 与 SDK
 
-本页说明 ShinkiEMU 的原生核心边界契约、C ABI v3 生命周期、目录识别规则与核心包结构。整体模块分层见[架构说明](architecture.md)，适配现有引擎或编写新核心的实战步骤见[核心开发指南](core-development.md)。
+本页说明 ShinkiEMU 的原生核心边界契约、C ABI v4 生命周期、目录识别规则与核心包结构。整体模块分层见[架构说明](architecture.md)，适配现有引擎或编写新核心的实战步骤见[核心开发指南](core-development.md)。
 
 ## 架构与调用总览
 
-```mermaid
-sequenceDiagram
-  participant Host as Manager / Headless (宿主 owner 线程)
-  participant Core as Native Core (原生核心 owner 线程)
-  Host->>Core: query() → CoreApi v3 表
-  Host->>Core: initialize() / describe()
-  Host->>Core: open(config, host_services) → session handle
-  loop 活跃会话
-    Host->>Core: input() / control() (入队拥有型事件)
-    Core-->>Host: state() / frame() (只读已发布状态与不可变 CPU 帧租约)
-    Host->>Core: release_frame(lease) (上传完成后归还一次)
-  end
-  Host->>Core: cancel() (可并发唤醒阻塞调用)
-  Host->>Core: close() (等待 worker 退出并释放句柄)
+动态库导出 `shinki_emu_query`。宿主请求 ABI 4，并在调用 `describe` 前检查表头、必需回调与 `CoreApi.layout == 0x53484b4900040002`。旧布局的核心须用匹配的 CoreKit 重新构建。
+
+通过 `Descriptor.behavior` 按名称和版本查询能力。至少提供 `CAP_CPU_SURFACE` 或 `CAP_DIRECT_SURFACE` 之一，异步文本还要求 `CAP_TEXT_HOOK`。
+
+```text
+shinki_emu_query(4, &api) → validate → describe → open → input / state → cancel → close
 ```
-
-Manager 在加载核心描述符时映射以下 9 个能力位（`Descriptor.capabilities`）：
-
-| 能力位（`Descriptor.capabilities`） | 数值 | 含义 |
-|---|---|---|
-| `CAP_CPU_SURFACE` | `1` | 必需能力；支持通过不可变 CPU 帧租约发布画面 |
-| `CAP_TEXT_HOOK` | `4` | 支持宿主文本替换；单独声明时走同步替换路径 |
-| `CAP_RENDER_EXTENT` | `16` | 支持自定义渲染尺寸；须配合 `Descriptor.render` 声明合法范围（`1..=16384`） |
-| `CAP_ASYNC_TEXT` | `32` | 非阻塞异步文本替换（`async-v1`）；须同时声明 `CAP_TEXT_HOOK`，不回退到同步回调 |
-| `CAP_NATIVE_SCRIPT_IDENTITY` | `64` | 校验转换脚本 hash，隔离对应存档与既读命名空间 |
-| `CAP_CONFIGURED_FONT_PRIORITY` | `128` | 配置字体优先于脚本或恢复状态中的首选字体，包括 ruby 和 UI 文字 |
-| `CAP_NATIVE_EMBEDDED_TEXT` | `256` | 原生 SC 显示操作数支持离线嵌入 Unicode 译文（Musica 配方） |
-| `CAP_NATIVE_NAME_RESOURCES` | `512` | 从原生 SC 读取姓名常量并遵循原版实时/历史姓名规则，资源缺失时只读回退 EXE |
-| `CAP_AUTHORED_GALLERY_CLIP` | `1024` | 按逻辑 `clip` 矩形裁剪鉴赏布局图层 |
 
 ## 协议与入口
 
-原生协议为 `shinki.emu.native.c.v3`，ABI 数值版本为 **3**。动态核心导出 `shinki_emu_query`，静态集成注册同一签名的 Query 函数。Rust 契约由公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 仓库维护在 `Source/FamilyApi/shinki-emu-abi`，C 与 C++ 使用同一提交中生成的 [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h)。请选用消费方所固定 CoreKit 版本对应的头文件。修改 Rust 类型定义后，安装 cbindgen 0.29.2 并在 CoreKit 仓库根目录重新生成头文件：
+原生协议为 `shinki.emu.native.c.v4`，ABI 数值版本为 **4**。动态核心导出 `shinki_emu_query`，静态集成注册同一签名的 Query 函数。Rust 契约由公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 仓库维护在 `Source/FamilyApi/shinki-emu-abi`，C 与 C++ 使用同一提交中生成的 [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h)。请选用消费方所固定 CoreKit 版本对应的头文件。修改 Rust 类型定义后，安装 cbindgen 0.29.2 并在 CoreKit 仓库根目录重新生成头文件：
 
 ```sh
 cargo install --locked cbindgen@0.29.2
@@ -55,17 +33,17 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 
 边界只传 C 布局值，包括版本头、有界借用字节、不透明句柄、状态码和函数指针；Rust 拥有型容器与异常展开不跨 ABI。动态库及不可变 descriptor 存储保持驻留。`query` 接收版本号和函数表输出指针；不支持的版本将输出置空。`query` 不执行 I/O、不启动 worker，也不安装 logger。
 
-Manager 在发送 `INPUT_POINTER_CANCEL` 前会先协商 `shinki.emu.input_pointer_cancel` v1（返回 ABI v3 的 `Header`）。该事件用于撤回按住的按键而不触发点击，在当前无有效帧时沿用最近一次接受的指针位置，且 `pressed` 与 `repeat` 均为 0。正常点击抬起仍发送 `INPUT_POINTER_BUTTON`；未提供该扩展的旧核心继续接收原有释放事件。
+Manager 在发送 `INPUT_POINTER_CANCEL` 前会先协商 `shinki.emu.input_pointer_cancel` v1（返回 ABI v4 的 `Header`）。该事件用于撤回按住的按键而不触发点击，在当前无有效帧时沿用最近一次接受的指针位置，且 `pressed` 与 `repeat` 均为 0。正常点击抬起仍发送 `INPUT_POINTER_BUTTON`；未提供该扩展的旧核心继续接收原有释放事件。
 
 ## 目录识别
 
 只读目录识别由独立 crate `shinki-emu-probe`（`Source/Manager/shinki-emu-probe/src/detection/`）实现。`shinki_emu_probe::detection::detect_game_directory(&Path, &NativeCancellation)` 返回 `Result<Vec<EngineDetection>, DetectionError>`；同模块还提供基于抽象只读文件树 trait `DetectionTree` 的 `detect_game_tree`，供 Android SAF 等平台文件提供方复用相同的格式规则与读取预算。匹配结果只含 `family_id` 与 `format`（及可选的声明式匹配信息），不依赖已安装插件，也不使用原生 `FamilyProbeCandidate` 报告。每个家族最多返回一项，按 `family_id` 排序；出现多个家族时交由调用方选择，空数组表示未识别。家族识别、核心实现兼容性与实际运行成功分开判断。
 
-识别范围涵盖游戏根目录及 `Data`、`GameData`、`Data/pack`、`StartData`、`game`、`USRDIR`，目录名不区分大小写。扫描跳过链接和特殊文件，最多枚举 **4,096** 个条目、读取 **1,024** 个文件，总物理读取上限为 **32 MiB**，单个打开的文件句柄累计读取上限为 **16 MiB**；重新打开的解析阶段共用总额度。读取和解析阶段之间会检查取消标志，阻塞中的文件系统调用不会被强行中断。真实 I/O 失败、取消和读取超限返回错误，不返回部分候选，也不能写入未匹配缓存。坏格式和截断候选不命中，但继续检查其他文件。规则变更时递增 `detection::CACHE_VERSION`（当前为 **`13`**），缓存同时跟踪目录内容变化。
+识别范围涵盖游戏根目录及 `Data`、`GameData`、`Data/pack`、`StartData`、`game`、`USRDIR`，目录名不区分大小写。扫描跳过链接和特殊文件，最多枚举 **4,096** 个条目、读取 **1,024** 个文件，总物理读取上限为 **32 MiB**，单个打开的文件句柄累计读取上限为 **16 MiB**；重新打开的解析阶段共用总额度。读取和解析阶段之间会检查取消标志，阻塞中的文件系统调用不会被强行中断。真实 I/O 失败、取消和读取超限返回错误，不返回部分候选，也不能写入未匹配缓存。坏格式和截断候选不命中，但继续检查其他文件。规则变更时递增 `detection::CACHE_VERSION`（当前为 **`18`**），缓存同时跟踪目录内容变化。
 
 识别流程还会解析 `Select.ini` 首条合法 TAB 分隔记录的活动 append 目录，拒绝越界和链接路径。验证过的 Musica 密钥可用于有界发现归档别名及嵌套别名；补丁回执提供受限的 profile/archive/loose-script 路径。PAZ 的连续 `A`–`Z` 分卷按同一逻辑流读取，沿用上述预算。各项规则覆盖特定格式结构，不代表在不执行程序的条件下能够穷举引擎接受的全部输入。
 
-Manager 在 [`build/engine-families.toml`](../../build/engine-families.toml) 中共维护 **84** 个已识别引擎家族。`build/cores.toml` 涉及的主要家族识别依据如下：
+Manager 在 [`build/engine-families.toml`](../../build/engine-families.toml) 中共维护 **100** 个已识别引擎家族。`build/cores.toml` 涉及的主要家族识别依据如下：
 
 | Family ID | 检查内容 | 覆盖边界 |
 | --- | --- | --- |
@@ -85,7 +63,7 @@ Manager 在 [`build/engine-families.toml`](../../build/engine-families.toml) 中
 | `renpy` | RPA2/3、RPC2，或旧 zlib-RPYC 中完整 pickle opcode 流声明的序列化 `renpy.ast` 对象 | 只检查字节，不导入、构造或执行 pickle；通用 zlib/pickle、RPA1、纯源码保持未知 |
 | `onscripter` | 根目录按优先级检查 `0.txt`、`00.txt`、`nscr_sec.dat`、`nscript.dat`（文本脚本按需续读编号分卷，校验 `*define` → `game` → `*start`），并可选校验 `arc.nsa`/`arc.sar` 归档索引；可由 `crysirror-onscripter` 执行 | 需外部密钥表的 `nscript.___` 保持未知；具体脚本兼容性留给核心验证 |
 
-Manager 同时识别 YU-RIS 的 YPF、Yuka System 的 YKC、Shiina Rio 的 WARC、LiveMaker 的 VF、EntisGLS 的 CSX、LC-Script Engine 的配套归档和索引等经典格式，覆盖 `build/engine-families.toml` 中的全部 84 个家族。识别检查签名、索引范围或配套文件，显示名称取自 [VNDB 引擎表](https://dl.vndb.org/dump/)。格式依据参考 [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9) 和 [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts)。
+Manager 同时识别 YU-RIS 的 YPF、Yuka System 的 YKC、Shiina Rio 的 WARC、LiveMaker 的 VF、EntisGLS 的 CSX、LC-Script Engine 的配套归档和索引等经典格式，覆盖 `build/engine-families.toml` 中的全部 100 个家族。识别检查签名、索引范围或配套文件，显示名称取自 [VNDB 引擎表](https://dl.vndb.org/dump/)。格式依据参考 [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9) 和 [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts)。
 
 CrySirror 的 33 个逻辑核心共用一个动态库。除上表已覆盖的 `qlie`、`onscripter` 等家族外，Manager 按下列安装布局识别其余作品，所有规则共用目录扫描预算：
 
@@ -113,26 +91,26 @@ CrySirror 的 33 个逻辑核心共用一个动态库。除上表已覆盖的 `q
 ## 生命周期
 
 1. **query** 取得不可变 `CoreApi` 表，检查版本、大小和必需函数指针。
-2. **initialize** 在普通核心操作之前接入诊断。
-3. **describe** 返回 family/plugin 标识、版本、格式、类型化配置和能力。CPU surface 是必需能力；非零渲染尺寸须由 descriptor 声明并落在范围内。
-4. **probe** 检查游戏目录，`NO_MATCH` 属于正常结果。返回字符串借用模块存储，到下一次普通调用前有效，宿主先复制所需元数据。
+2. `DiagnosticsSinkV1.initialize` 在普通核心操作之前接入诊断。
+3. **describe** — 通过 `Descriptor.behavior` 按名称和版本查询能力。至少提供 `CAP_CPU_SURFACE` 或 `CAP_DIRECT_SURFACE` 之一，异步文本还要求 `CAP_TEXT_HOOK`。
+4. `shinki.emu.probe` 检查游戏目录，`NO_MATCH` 属于正常结果。返回字符串借用模块存储，到下一次普通调用前有效，宿主先复制所需元数据。
 5. **open** 校验配置并创建原生会话。失败时清理资源并返回空句柄；成功返回 session/context/output 身份和 surface 元数据。
-6. **input** 将输入复制为有序拥有型事件并入队；**control** 请求暂停、恢复或已保留且可安全重试的操作。指针坐标对应当前显示帧的光栅像素及身份。
-7. **state**、**frame** 读取已发布状态和画面，不推进 VM。失败会话携带类型化错误；只有核心声明安全时，宿主才提供重试。
+6. **input** 将输入复制为有序拥有型事件并入队；`shinki.emu.session_control` 请求暂停、恢复或已保留且可安全重试的操作。指针坐标对应当前显示帧的光栅像素及身份。
+7. **state**、`shinki.emu.cpu_frame` 读取已发布状态和画面，不推进 VM。失败会话携带类型化错误；只有核心声明安全时，宿主才提供重试。
 8. **cancel** 可以并发调用，必须唤醒阻塞中的原生服务，不能排在被取消操作后面等待。
 9. **close** 无论返回何种结果都消耗句柄；返回前等待 worker 和回调结束。宿主先阻止新 cancel，再等已有 cancel 返回，最后 close。
 10. **extension** 协商具名、带版本的 C 表。不支持时返回 `UNSUPPORTED` 和空输出。
 
 ### 可选协商扩展（`CoreApi.extension`）
 
-宿主通过 `CoreApi.extension(name, version, &out)` 按需协商以下 10 项 ABI v3 扩展；所有扩展表在库生命周期内保持不可变：
+通过 `CoreApi.extension` 分别协商诊断、探测、会话控制与 CPU 帧接口。以下列出部分扩展。
 
 | 扩展名 | 版本 | C 表 / 主要回调 | 用途 |
 | --- | --- | --- | --- |
 | `shinki.emu.multi_core` | `1` | `MultiCoreV1`（`size`、`select_game`、`select_plugin`） | 在单动态库内按游戏目录或逻辑 `plugin_id` 选择对应逻辑核心的 `CoreApi` |
-| `shinki.emu.android_context` | `1` | `AndroidContextV1`（`initialize`） | Android 动态核心在 `initialize` 前绑定进程级 `JavaVM*` 与 Application JNI 全局引用 |
+| `shinki.emu.android_context` | `1` | `AndroidContextV1`（`initialize`） | Android 动态核心在 `open` 前绑定进程级 `JavaVM*` 与 Application JNI 全局引用 |
 | `shinki.emu.config_paths` | `1` | `ConfigPathsV1`（`fields`、`count`） | 为路径配置字段提供文件后缀筛选与只读原生路径校验 |
-| `shinki.emu.input_pointer_cancel` | `1` | `Header`（ABI v3） | 声明支持 `INPUT_POINTER_CANCEL` 指针取消事件，撤回按下状态而不产生点击 |
+| `shinki.emu.input_pointer_cancel` | `1` | `Header`（ABI v4） | 声明支持 `INPUT_POINTER_CANCEL` 指针取消事件，撤回按下状态而不产生点击 |
 | `shinki.module_owner` | `1` | `ModuleOwnerApi`（`create`、`destroy`） | 为真实跨会话模块资源（如共享图形实例）提供显式 owner 生命周期管理 |
 | `shinki.emu.patch_transform` | `1` | `PatchTransformV1`（`transform`） | 在原生 owner 线程上为补丁 `ctx.transform(...)` 提供无文件句柄的纯内存资源转换 |
 | `shinki.emu.session_menu` | `1` | `SessionMenuApi`（`items`、`count`，上限 16 项） | 声明核心自定义游戏内菜单项，宿主通过 `control >= CONTROL_CORE_BASE`（`0x1000`）调用 |
@@ -144,9 +122,9 @@ CrySirror 的 33 个逻辑核心共用一个动态库。除上表已覆盖的 `q
 
 `shinki.module_owner` 由模块 owner 线程在诊断初始化后创建，在全部会话结束后销毁。其他无需跨会话资源的核心应返回 `UNSUPPORTED`，无需构造空壳 owner。
 
-`shinki.emu.config_paths` v1 为已有路径字段补充文件类型筛选和只读校验。宿主在激活核心时复制有长度上限的元数据，并在 owner 线程上将文件选择器返回的绝对路径交给核心校验；校验失败时保留原有设置。未提供扩展的核心仍使用不筛选文件类型的选择器，并在打开会话时校验。ABI v3 描述符和配置字段的布局不变。
+`shinki.emu.config_paths` v1 为已有路径字段补充文件类型筛选和只读校验。宿主在激活核心时复制有长度上限的元数据，并在 owner 线程上将文件选择器返回的绝对路径交给核心校验；校验失败时保留原有设置。未提供扩展的核心仍使用不筛选文件类型的选择器，并在打开会话时校验。ABI v4 描述符和配置字段的布局不变。
 
-显式激活 Android 动态核心时，宿主在 `initialize` 前协商 `shinki.emu.android_context` v1（`AndroidContextV1`，表头沿用 ABI v3），传入 `JavaVM*` 和进程生命周期内有效的 Application JNI 全局引用。不能传入 Activity 或线程局部的 `JNIEnv*`。同一组参数可重复绑定。发现和安装核心时不调用此扩展。
+显式激活 Android 动态核心时，宿主在 `open` 前协商 `shinki.emu.android_context` v1（`AndroidContextV1`，表头沿用 ABI v4），传入 `JavaVM*` 和进程生命周期内有效的 Application JNI 全局引用。不能传入 Activity 或线程局部的 `JNIEnv*`。同一组参数可重复绑定。发现和安装核心时不调用此扩展。
 
 OpenHarmony 的宿主在 `OpenRequestDirectoriesV1` 中附带 Ability 的 `cacheDir` 和 `filesDir`。该结构保留 `OpenRequestGpuV1` 前缀，核心读取目录字段前检查请求大小；空字节串表示未提供。路径是绝对 UTF-8 字符串，仅在 `open` 调用期间有效，核心若要在会话中保留必须自行复制。电影解码等临时文件放入 `cacheDir`，关闭后删除；持久文件放入 `filesDir`，由核心按核心和游戏区分子目录。
 
@@ -158,13 +136,13 @@ OpenHarmony 的宿主在 `OpenRequestDirectoriesV1` 中附带 Ability 的 `cache
 
 可选的 `shinki.emu.multi_core` v1 扩展返回一个库生命周期内不可变的 C 表。其字段依次为 `uint32_t size` 以及两个签名为 `Status(Bytes selector, const CoreApi **out, Error *error)` 的回调：`select_game` 接收已安装游戏目录，`select_plugin` 接收逻辑 `plugin_id`。
 
-两个回调均返回所选逻辑核心的普通 ABI v3 `CoreApi` 表；无法识别选择器时返回 `NO_MATCH` 并将输出置空。选择过程可以只读方式检查游戏资源，但发生在 `initialize` 之前，且不创建会话。
+两个回调均返回所选逻辑核心的普通 ABI v4 `CoreApi` 表；无法识别选择器时返回 `NO_MATCH` 并将输出置空。选择过程可以只读方式检查游戏资源，但发生在 `open` 之前，且不创建会话。
 
-选中返回的 `CoreApi` 表独立负责自身的 descriptor、扩展协商、初始化与会话操作。Headless 运行器通过游戏目录调用 `select_game` 选择逻辑核心；Manager 在激活阶段按目录记录的逻辑 `plugin_id` 调用 `select_plugin`，并核对返回 descriptor 的 `plugin_id` 与 `family_id` 是否一致。未提供该扩展的库沿用普通的 ABI v3 入口。
+选中返回的 `CoreApi` 表独立负责自身的 descriptor、扩展协商、初始化与会话操作。Headless 运行器通过游戏目录调用 `select_game` 选择逻辑核心；Manager 在激活阶段按目录记录的逻辑 `plugin_id` 调用 `select_plugin`，并核对返回 descriptor 的 `plugin_id` 与 `family_id` 是否一致。未提供该扩展的库沿用普通的 ABI v4 入口。
 
 ## 可选 GPU 场景服务
 
-`OpenRequestGpuV1` 保留完整的 `OpenRequestTextV1` 前缀，末尾新增 `GpuSceneServiceV1` 指针。核心先检查请求大小，再检查服务表的版本、大小和回调。宿主未提供服务，或 `create` 返回 `UNSUPPORTED`，就在开局时选用原有 CPU 帧。核心仍须支持旧宿主和 headless。ABI v3 和核心入口不变。
+`OpenRequestGpuV1` 保留完整的 `OpenRequestTextV1` 前缀，末尾新增 `GpuSceneServiceV1` 指针。核心先检查请求大小，再检查服务表的版本、大小和回调。宿主未提供服务，或 `create` 返回 `UNSUPPORTED`，就在开局时选用原有 CPU 帧。核心仍须支持旧宿主和 headless。ABI v4 和核心入口不变。
 
 Manager 持有 WGPU 设备和队列。核心只拿到当前会话内有效的目标 ID，通过 C 布局提交有序绘制命令。SDK 在调用期间借出命令；宿主可通过 retain/release 保留不可变的贴图和字形。Manager 在自己的纹理上绘制，直接采样，或把纹理交给滤镜。普通出帧不跨 ABI 传设备、Rust 对象或帧缓冲像素。帧代次由宿主分配；换目标不重置代次，关闭后的提交会被拒绝。
 
@@ -183,7 +161,7 @@ Manager 持有 WGPU 设备和队列。核心只拿到当前会话内有效的目
 
 ## 转换结果兼容性
 
-`Descriptor.capabilities` 掩码提供可选语义位，ABI 版本 3、C 布局和 fingerprint 均不变：
+下列数值是补丁回执中的能力掩码。宿主通过 `Descriptor.behavior` 查询对应的具名能力。
 
 - `CAP_NATIVE_SCRIPT_IDENTITY`（64）：校验显式声明的转换脚本 hash，隔离该脚本的存档与既读；没有 marker 的游戏保留原命名空间。
 - `CAP_CONFIGURED_FONT_PRIORITY`（128）：配置的字体优先于脚本或恢复状态中的首选字体，包括 ruby 和 UI 文字。
@@ -195,9 +173,9 @@ Luau recipe 在输出 profile 的 `plugin_id`、`configuration` 旁声明 `requi
 
 ## 文本替换等级
 
-descriptor 能力位是唯一依据：不带 `CAP_TEXT_HOOK` 为 **none**；仅带 `CAP_TEXT_HOOK` 为 **synchronous**；同时带 `CAP_TEXT_HOOK | CAP_ASYNC_TEXT` 为 **async-v1**。单独声明 `CAP_ASYNC_TEXT` 无效。第三方核心可以选择同步替换，保留自己的调度方式。Musica 和自研 CMVS 各自在独立仓库维护；Artemis 使用 SDK 音频，仍是第三方核心。
+通过 `Descriptor.behavior` 查询文本能力。未声明 `CAP_TEXT_HOOK` 为 **none**；仅带 `CAP_TEXT_HOOK` 为 **synchronous**；同时带 `CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` 为 **async-v1**。单独声明 `CAP_ASYNC_TEXT` 无效。第三方核心可以选择同步替换，保留自己的调度方式。Musica 和自研 CMVS 各自在独立仓库维护；Artemis 使用 SDK 音频，仍是第三方核心。
 
-ABI 版本保持 **3**。`OpenRequestTextV1` 保留完整的基础 `OpenRequest`，只在末尾追加 `AsyncTextServiceV1` 指针；服务表自带版本 1 和大小。宿主将基础 header 的 size 设为扩展结构大小。核心先检查 size 是否覆盖扩展，再校验服务版本、大小和回调；空指针表示关闭替换。已有外部二进制继续使用布局不变的 `HostServices.text` 同步回调。async-v1 核心不回退到同步路径。
+ABI 版本保持 **4**。`OpenRequestTextV1` 保留完整的基础 `OpenRequest`，只在末尾追加 `AsyncTextServiceV1` 指针；服务表自带版本 1 和大小。宿主将基础 header 的 size 设为扩展结构大小。核心先检查 size 是否覆盖扩展，再校验服务版本、大小和回调；空指针表示关闭替换。已有外部二进制继续使用布局不变的 `HostServices.text` 同步回调。async-v1 核心不回退到同步路径。
 
 `submit` 在返回前复制有界文本项；完成前，`poll` 立即返回 `PENDING`。只有文字推进等待，画面、动画、输入和音频继续运行。结果保留替换语义、文本项 ID 和 `(session_epoch, context_epoch, request_id)` 身份；同一 context 内 request ID 递增。重复提交尚未确认的同一请求不会重复执行。`CAPACITY` 返回调用方缓冲区所需容量，不重复执行 provider 或扩展；完成结果保留到 `acknowledge`。`cancel` 只废弃指定请求；`invalidate` 推进 context，丢弃旧请求、上下文和 provider 缓存。回调不能等待网络或脚本执行完成。
 
@@ -228,7 +206,7 @@ licenses/
 <原生依赖文件>
 ```
 
-`core.json` 使用 `shinki.emu.core_package.v2`，记录包的 `plugin_id`、`library`、`version`、`abi` 以及各文件的路径和 SHA-256。`runtime` 声明 `display_name`、准确的 Rust `target`、`android_context`（`required` 或 `optional`），以及按 ID 排序的 `implementations`（每项包含 `plugin_id` 和 `family_id`）。加载接口仍为 ABI v3 和 `shinki_emu_query`。包 ID 标识一次安装，只有显式列入实现列表时才可选用。
+`core.json` 使用 `shinki.emu.core_package.v2`，记录包的 `plugin_id`、`library`、`version`、`abi` 以及各文件的路径和 SHA-256。`runtime` 声明 `display_name`、准确的 Rust `target`、`android_context`（`required` 或 `optional`），以及按 ID 排序的 `implementations`（每项包含 `plugin_id` 和 `family_id`）。加载接口仍为 ABI v4 和 `shinki_emu_query`。包 ID 标识一次安装，只有显式列入实现列表时才可选用。
 
 Manager 读取清单时不执行核心代码。只有属于[已知引擎族](../../build/engine-families.toml)的实现会显示；如果一个都没有，则拒绝安装。导入本地 ZIP 不要求目录收录；从目录下载还会按所选来源核对归档大小、SHA-256 和发行信息。本地包不能靠使用官方 ID 获得官方来源。旧 v1 包需要换成 v2 版才能在新版 Manager 中运行。
 

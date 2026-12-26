@@ -43,7 +43,7 @@ description: 外部 CMVS/CVNS 核心的上游覆盖范围、平台支持、配�
 
 ## 宿主 ABI 限制
 
-C ABI v3 没有自定义光标位图、显示器枚举/选择或画面比例/滤镜策略字段。纯外观光标请求保留 Host 默认光标，并输出一次诊断；其他无法表达的请求返回 `UNSUPPORTED`，错误说明缺失能力。对话框走宿主窗口服务并支持取消；headless 宿主不会编造用户选择。核心不创建原生游戏窗口。
+C ABI 没有自定义光标位图、显示器枚举/选择或画面比例/滤镜策略字段。纯外观光标请求保留 Host 默认光标，并输出一次诊断；其他无法表达的请求返回 `UNSUPPORTED`，错误说明缺失能力。对话框走宿主窗口服务并支持取消；headless 宿主不会编造用户选择。核心不创建原生游戏窗口。
 
 适配包保留上游存档格式和许可声明。[`build/core-producers.toml`](../../../build/core-producers.toml) 固定适配器提交，[适配器锁文件](https://github.com/Project-Shinkirou/cmvs-rs/blob/shinki/Cargo.lock)固定引擎源码。
 

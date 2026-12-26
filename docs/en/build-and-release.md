@@ -39,7 +39,7 @@ Android universal APK packaging still stages the reviewed KiriKiri Java host inp
 | Platform | Packaging stage & inputs | What Manager / `shinki-pack` verifies |
 | --- | --- | --- |
 | Android | `xtask package` consumes `android-host/<core>/host.json` | Java, AIDL, JAR, and license files for `kirikiroid2-web` and `krkr2`; verifies repository, `host_commit`, Activity adapter, and per-file hashes before Gradle runs |
-| iOS, OpenHarmony | `xtask package --bundled-cores none` produces the base bundle; `shinki-pack assemble` consumes matching-target v2 core ZIPs | Target architecture, ABI v3, `core.json` manifest and per-file SHA-256 digests, signing receipt, and embedded native library integrity |
+| iOS, OpenHarmony | `xtask package --bundled-cores none` produces the base bundle; `shinki-pack assemble` consumes matching-target v2 core ZIPs | Target architecture, ABI v4, `core.json` manifest and per-file SHA-256 digests, signing receipt, and embedded native library integrity |
 
 ### Windows x64
 
@@ -94,7 +94,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS base package and core assembly
 
-Select `aarch64-apple-ios` for physical devices and `aarch64-apple-ios-sim` or `x86_64-apple-ios` for simulators. `cargo xtask package` defaults to `--bundled-cores none` and generates a signed 0-core base package; Manager loads only ABI v3 Frameworks listed in the bundle's signed receipt and never downloads iOS cores at runtime.
+Select `aarch64-apple-ios` for physical devices and `aarch64-apple-ios-sim` or `x86_64-apple-ios` for simulators. `cargo xtask package` defaults to `--bundled-cores none` and generates a signed 0-core base package; Manager loads only ABI v4 Frameworks listed in the bundle's signed receipt and never downloads iOS cores at runtime.
 
 Install `cargo-about` first. Both device and simulator base packages are ad hoc signed without reading Apple signing credentials or bundling a provisioning profile:
 
@@ -119,7 +119,7 @@ cargo build --locked --release -p shinki-emu-pack
 
 Re-sign the app and all embedded Frameworks with your own signing identity and matching provisioning profile before sideloading onto a device. `ios.json` records hashes for the delivered archive, so verify the original IPA before re-signing.
 
-For runtime acceptance, confirm that launching Manager and scanning games do not load core code. For each bundled core, open a playable title to verify ABI v3 selection and first-frame rendering, then close and reopen it in the same process. Check logs for dyld errors or duplicate Objective-C class names.
+For runtime acceptance, confirm that launching Manager and scanning games do not load core code. For each bundled core, open a playable title to verify ABI v4 selection and first-frame rendering, then close and reopen it in the same process. Check logs for dyld errors or duplicate Objective-C class names.
 
 ### OpenHarmony Manager
 
@@ -136,7 +136,7 @@ Starting with Manager `0.4.0`, the OpenHarmony host uses **`wgpu 30.0.1`** (EGL/
 - `shinki.emu.adv32` (`libshinki_emu_core_adv32.so`, `arm64-v8a` only)
 - `shinki.emu.lucifen` (`libshinki_emu_core_lucifen.so`, `arm64-v8a` only)
 
-Manager resolves receipt-listed ABI v3 cores from the OS-installed library directory or the same signed HAP; writable resources cannot supply executable paths. The [OpenHarmony musl loader](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) requires directly loaded HAP entries to be uncompressed and page-aligned, resolving `DT_NEEDED` shared dependencies within the app linker namespace.
+Manager resolves receipt-listed ABI v4 cores from the OS-installed library directory or the same signed HAP; writable resources cannot supply executable paths. The [OpenHarmony musl loader](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c) requires directly loaded HAP entries to be uncompressed and page-aligned, resolving `DT_NEEDED` shared dependencies within the app linker namespace.
 
 Assembly and packaging verify the signing certificate and profile, bundle version, source commit, ABI, ELF entry points, and SHA-256 digests of every library and resource. Identical shared dependencies with matching basenames and contents are packaged once; conflicting files with the same basename are rejected. `ohos.json` and release records track each core's provenance in `bundled_cores`, list archive paths and SHA-256 digests for Manager, cores, and shared dependencies in `native_libraries`, and bind them to the signed HAP digest.
 
@@ -163,7 +163,7 @@ hdc -t $device shell aa start -D -a EntryAbility -b org.shinkirou.shinkiemu
 The walkthrough below uses Musica as an example (other assembled OHOS cores follow the same lazy-loading and frame verification flow):
 
 1. Attach the DevEco native debugger at startup. Run LLDB `image list -f` before resuming and again after opening the core list and scanning a lawfully owned Musica game. Neither list should show `libshinki_emu_core_musica.so`, and the current run log in `filesDir/ShinkiEMU/diagnostics` should contain no `shinki.emu.ohos.core_open`.
-2. If manually selecting Musica, avoid opening core settings first. Launch the game with original PAZ/SC files and a valid private `key.toml`. Expect one `shinki.emu.ohos.core_open` followed by `shinki.emu.ohos.core_abi_ready` confirming `shinki.emu.musica` (ABI 3) loaded from the installed path; `image list -f` should now list the library.
+2. If manually selecting Musica, avoid opening core settings first. Launch the game with original PAZ/SC files and a valid private `key.toml`. Expect one `shinki.emu.ohos.core_open` followed by `shinki.emu.ohos.core_abi_ready` confirming `shinki.emu.musica` (ABI 4) loaded from the installed path; `image list -f` should now list the library.
 3. Advance to a recognizable game frame, confirm music or voice output against `shinki.emu.ohos.audio_started`, and close and reopen the game within the same Manager process to confirm playback resumes without reloading the module. Record the device, OS build, and results without sharing keys or game data.
 
 #### Private x86_64 simulator QA

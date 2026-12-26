@@ -11,7 +11,7 @@ description: Cargo 打包、签名、两阶段移动端发布流程、发布条�
 
 ## 打包与发布
 
-Manager 的 `package` 构建并打包宿主，不构建核心。各核心由所属仓库的 CI 构建，按目标生成独立的 v2 核心包（含 `core.json`、ABI v3 原生库与逐文件 SHA-256）。许可、对应源码和重链接要求仍适用于实际交付的二进制文件。打包前先安装 `cargo-about`。
+Manager 的 `package` 构建并打包宿主，不构建核心。各核心由所属仓库的 CI 构建，按目标生成独立的 v2 核心包（含 `core.json`、ABI v4 原生库与逐文件 SHA-256）。许可、对应源码和重链接要求仍适用于实际交付的二进制文件。打包前先安装 `cargo-about`。
 
 ```sh
 cargo xtask package --target x86_64-pc-windows-msvc --manager --version 0.1.0-qa.1 --out .work/manager-package

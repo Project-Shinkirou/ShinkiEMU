@@ -39,7 +39,7 @@ Android 通用 APK 仍需在私有构建环境中暂存经审查的 KiriKiri Jav
 | 平台 | 打包阶段与输入 | Manager / `shinki-pack` 校验内容 |
 | --- | --- | --- |
 | Android | `xtask package` 消费 `android-host/<core>/host.json` | `kirikiroid2-web` 和 `krkr2` 的 Java、AIDL、JAR 和许可文件；运行 Gradle 前核对仓库、`host_commit`、Activity 适配器与逐文件哈希 |
-| iOS、OpenHarmony | `xtask package --bundled-cores none` 生成基础包；`shinki-pack assemble` 消费同目标 v2 核心 ZIP | 核对目标架构、ABI v3、`core.json` 清单与逐文件 SHA-256，以及签名凭据与包内原生库完整性 |
+| iOS、OpenHarmony | `xtask package --bundled-cores none` 生成基础包；`shinki-pack assemble` 消费同目标 v2 核心 ZIP | 核对目标架构、ABI v4、`core.json` 清单与逐文件 SHA-256，以及签名凭据与包内原生库完整性 |
 
 ### Windows x64
 
@@ -94,7 +94,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS 基础包与核心装配
 
-真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。`cargo xtask package` 默认采用 `--bundled-cores none`，生成签名的 0 核心基础包；Manager 只加载应用包内签名凭据列出的 ABI v3 Framework，不在运行时下载 iOS 核心。
+真机选 `aarch64-apple-ios`，模拟器选 `aarch64-apple-ios-sim` 或 `x86_64-apple-ios`。`cargo xtask package` 默认采用 `--bundled-cores none`，生成签名的 0 核心基础包；Manager 只加载应用包内签名凭据列出的 ABI v4 Framework，不在运行时下载 iOS 核心。
 
 先按上文安装 `cargo-about`。真机和模拟器基础包都对应用做 ad hoc 签名，打包不读取 Apple 签名凭据，也不内置描述文件：
 
@@ -119,7 +119,7 @@ cargo build --locked --release -p shinki-emu-pack
 
 侧载前请使用自己的签名身份和匹配的描述文件重签应用及所有内置 Framework。`ios.json` 中的哈希对应交付原件，请在重签前验证原始 IPA。
 
-验收时，先确认打开 Manager 或扫描游戏不会加载核心。再用各核心已有的可玩样本验证 ABI v3 和首帧，在同一进程内关闭并重开游戏。查看日志中是否有 dyld 错误或 Objective-C 类名冲突。
+验收时，先确认打开 Manager 或扫描游戏不会加载核心。再用各核心已有的可玩样本验证 ABI v4 和首帧，在同一进程内关闭并重开游戏。查看日志中是否有 dyld 错误或 Objective-C 类名冲突。
 
 ### OpenHarmony Manager
 
@@ -136,7 +136,7 @@ cargo build --locked --release -p shinki-emu-pack
 - `shinki.emu.adv32`（`libshinki_emu_core_adv32.so`，限定 `arm64-v8a`）
 - `shinki.emu.lucifen`（`libshinki_emu_core_lucifen.so`，限定 `arm64-v8a`）
 
-Manager 按包内签名凭据从系统安装的同目录或同一 HAP 解析 ABI v3 核心；可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)要求直接加载的 HAP 成员不压缩、按页对齐；应用链接器命名空间按 `DT_NEEDED` 解析共享依赖。
+Manager 按包内签名凭据从系统安装的同目录或同一 HAP 解析 ABI v4 核心；可写资源不能指定可执行路径。[OpenHarmony musl 加载器](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)要求直接加载的 HAP 成员不压缩、按页对齐；应用链接器命名空间按 `DT_NEEDED` 解析共享依赖。
 
 装配和打包时核对签名证书、签名配置、版本、源码提交、ABI、ELF 入口及全部随包库和资源的哈希。同名且内容一致的共享依赖只打包一次，同名但内容不同则拒绝装配。`ohos.json` 和发布记录通过 `bundled_cores` 数组记载各核心的来源，通过 `native_libraries` 列出 Manager、核心和共享依赖的路径及 SHA-256，并记录签名 HAP 的哈希。
 
@@ -163,7 +163,7 @@ hdc -t $device shell aa start -D -a EntryAbility -b org.shinkirou.shinkiemu
 以下以 Musica 核心为例说明真机验收步骤（其他已装配的 OHOS 核心遵循相同的延迟加载与出帧验证逻辑）：
 
 1. 启动时附加 DevEco 原生调试器。先在恢复进程前运行一次 LLDB 的 `image list -f`，再打开核心列表、扫描合法持有的 Musica 游戏后运行一次。两次都不应出现 `libshinki_emu_core_musica.so`，`filesDir/ShinkiEMU/diagnostics` 中本次运行的日志也不应有 `shinki.emu.ohos.core_open`。
-2. 如需手动选择 Musica，不要先打开核心设置。用原版 PAZ/SC 文件和有效的私有 `key.toml` 启动游戏。应先出现一次 `shinki.emu.ohos.core_open`，再出现 `shinki.emu.ohos.core_abi_ready`，标明从安装路径加载 `shinki.emu.musica`、ABI 3。此时 `image list -f` 应列出该库。
+2. 如需手动选择 Musica，不要先打开核心设置。用原版 PAZ/SC 文件和有效的私有 `key.toml` 启动游戏。应先出现一次 `shinki.emu.ohos.core_open`，再出现 `shinki.emu.ohos.core_abi_ready`，标明从安装路径加载 `shinki.emu.musica`、ABI 4。此时 `image list -f` 应列出该库。
 3. 推进到可辨认的游戏画面，确认听到音乐或语音，并对照 `shinki.emu.ohos.audio_started`。在同一 Manager 进程内关闭并重开游戏，确认恢复播放且未再次加载模块。记录设备、系统版本和结果，不分享密钥或游戏数据。
 
 #### x86_64 模拟器本地验收

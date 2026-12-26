@@ -29,7 +29,7 @@ Full decryption of the encrypted index, the `gameinit.sob` entry script, and the
 
 ## Native behavior and headless execution
 
-The core runs over C ABI v3: native rendering draws into a mutable CPU canvas and publishes immutable frame snapshots to the host via `shinki_emu_sdk::native::lease_cpu`, without submitting GPU scene commands to the host (the host GPU scene service is not used).
+The core runs over C ABI: native rendering draws into a mutable CPU canvas and publishes immutable frame snapshots to the host via `shinki_emu_sdk::native::lease_cpu`, without submitting GPU scene commands to the host (the host GPU scene service is not used).
 
 For offline testing or frame acceptance with `shinki-emu-headless` on Windows, pass `--audio-device nullaudiodevice` to switch to the SDK clock-driven null audio output so sessions advance reliably without a physical audio device.
 

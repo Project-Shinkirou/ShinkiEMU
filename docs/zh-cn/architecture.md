@@ -5,7 +5,7 @@ description: ShinkiEMU 跨仓库生态架构、21 个 Cargo Workspace Crate 分�
 
 # 系统架构与源码导览
 
-ShinkiEMU 将跨平台游戏库管理器（**Manager**）与各个**原生引擎核心（Core）**彻底解耦：Manager 负责游戏发现、核心分发、元数据同步、画质滤镜、商店下载、实时翻译与补丁事务；各个引擎核心在独立仓库中构建和发布，通过稳定的 **C ABI v3**（`shinki.emu.native.c.v3`）接入宿主，各自保留原引擎的脚本虚拟机、媒体调度与原生存档语义。
+ShinkiEMU 将跨平台游戏库管理器（**Manager**）与各个**原生引擎核心（Core）**彻底解耦：Manager 负责游戏发现、核心分发、元数据同步、画质滤镜、商店下载、实时翻译与补丁事务；各个引擎核心在独立仓库中构建和发布，通过稳定的 **C ABI v4**（`shinki.emu.native.c.v4`）接入宿主，各自保留原引擎的脚本虚拟机、媒体调度与原生存档语义。
 
 本文面向希望参与 Manager 或生态工具开发的工程师，提供全局仓库边界、工作区结构与五大核心子系统的代码导航。
 
@@ -17,7 +17,7 @@ ShinkiEMU 将跨平台游戏库管理器（**Manager**）与各个**原生引擎
 flowchart TB
   subgraph Base["底层共享层"]
     Roukaku["RoukakuEngine<br/>byte-source · media-core · platform · headless-protocol"]
-    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v3) · shinki-emu-sdk · shinki-emu-build · core-ci"]
+    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v4) · shinki-emu-sdk · shinki-emu-build · core-ci"]
     Roukaku --> CoreKit
   end
 
@@ -39,8 +39,8 @@ flowchart TB
   CoreKit --> FirstParty
   CoreKit --> ThirdParty
 
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| FirstParty
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| ThirdParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| FirstParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| ThirdParty
   Meta -. "HTTPS ETag + SHA-256 快照同步" .-> Manager
   FirstParty -. "发布 v2 核心 ZIP + 核心索引 PR" .-> Meta
   ThirdParty -. "发布 v2 核心 ZIP + 核心索引 PR" .-> Meta
@@ -67,10 +67,10 @@ flowchart TB
 | `shinki-emu-manager-ui-slint` | `Source/Manager/shinki-emu-manager-ui-slint` | 基于 Slint Material 1.1.0 的跨平台界面（`ui/`）、ViewModel 适配器（`adapter.rs`）以及 `zh-CN` → `en`/`ja` 编译期 `.po` 国际化表。 |
 | `shinki-emu-render` | `Source/Manager/shinki-emu-render` | `ManagerStageRenderer` 舞台渲染器、`FrameMailbox` 帧交换、主机共享 WGPU 场景服务（`GpuSceneServiceV1/V2/V3`）、GPU 资产缓存与 OHOS 软件呈递。 |
 | `shinki-emu-filter` | `Source/Manager/shinki-emu-filter` | 纯 WGSL 超分/缩放/去色带滤镜管线、Real-ESRGAN SRVGG 推理、Magpie Format 4 HLSL 编译桥与 GPU 时间戳性能采样。 |
-| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v3 动态/静态核心加载器、多核路由（`shinki.emu.multi_core`）、`NativeSession` 会话包装、模块 owner 生命周期与共享诊断转发桥。 |
+| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 动态/静态核心加载器、多核路由（`shinki.emu.multi_core`）、`NativeSession` 会话包装、模块 owner 生命周期与共享诊断转发桥。 |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 核心包（`core.json`）校验、在线下载任务管理以及 `cores/.pending/.promotion` 原子安装/卸载事务日志。 |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager 自身 GitHub Releases 版本检查、校验下载与可信发布 URL 白名单。 |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 84 个引擎家族的只读目录识别管道、`DetectionTree` 抽象与 `ProbeCache` v2 缓存。 |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 100 个引擎家族的只读目录识别管道、`DetectionTree` 抽象与 `ProbeCache` v2 缓存。 |
 
 ### 外部服务与数据 Providers（7 个）
 
@@ -91,7 +91,7 @@ flowchart TB
 | `shinki-emu-headless` | `Source/Programs/shinki-emu-headless` | 独立无窗口核心验收工具（`run`）、规范像素基线比对（`compare`）与 Manager 三语界面离屏截图（`ui`）。 |
 | `shinki-emu-patch` | `Source/Tools/shinki-emu-patch` | 沙箱 Luau 离线文件补丁执行引擎、回执读写、受控 HTTPS 哈希下载、原生核心转换桥与原位备份还原。 |
 | `shinki-emu-pack` | `Source/Tools/shinki-emu-pack` | 二进制名 `shinki-pack`，用于将独立核心包（Mach-O dylib / ELF `.so`）装配进 iOS 基础 IPA 或 OpenHarmony 基础 HAP 并执行重签与校验。 |
-| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | 最小可运行 C ABI v3 教学示例核心（`TILE v1` 棋盘格格式），用于展示 CoreKit 开发模式，不注册到生产核心清单。 |
+| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | 最小可运行 C ABI v4 教学示例核心（`TILE v1` 棋盘格格式），用于展示 CoreKit 开发模式，不注册到生产核心清单。 |
 | `xtask` | `xtask` | `cargo xtask` 工作流编排器：目标矩阵、桌面与移动端打包、发布计划与验证、`shinki-metadata` 运维工具、CI 报告及 Apple 交叉构建镜像制作。 |
 
 ### 非 Crate 关键顶层目录
@@ -159,10 +159,10 @@ cargo run --locked -p shinki-emu-manager -- headless-ui \
   - 累计物理读取总量上限 **`32 MiB`**（`MAX_READ_BYTES`），单文件累计读取上限 **`16 MiB`**（`MAX_FILE_READ_BYTES`）；
   - 每个读取/解析检查点都响应 `NativeCancellation`；真实 I/O 失败、取消或超限会返回 `DetectionError`，绝不返回残缺结果或写入无匹配缓存。
 
-#### 84 个引擎家族、缓存与候选排序
+#### 100 个引擎家族、缓存与候选排序
 
-- **权威家族表**：[`build/engine-families.toml`](../../build/engine-families.toml)（schema `shinki.emu.engine_families.v1`）定义了全部 **84 个已知引擎家族**的 ID 与对齐 VNDB 的显示名称。核心包中未落入此表的实现不会在 Manager 中显示。
-- **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：持久化格式 `VERSION = 2`，与规则版本常量 `detection::CACHE_VERSION = 13` 绑定。缓存按游戏根目录两层以内的文件大小、修改/创建时间戳生成指纹（跳过 `.shinki` 和 `.shinki-musica`），规则升级或目录结构变化时自动失效。
+- **权威家族表**：[`build/engine-families.toml`](../../build/engine-families.toml)（schema `shinki.emu.engine_families.v1`）定义了全部 **100 个已知引擎家族**的 ID 与对齐 VNDB 的显示名称。核心包中未落入此表的实现不会在 Manager 中显示。
+- **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：持久化格式 `VERSION = 2`，与规则版本常量 `detection::CACHE_VERSION = 18` 绑定。缓存按游戏根目录两层以内的文件大小、修改/创建时间戳生成指纹（跳过 `.shinki` 和 `.shinki-musica`），规则升级或目录结构变化时自动失效。
 - **候选核心排序**（[`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs) `choices()`）：识别产出按 `family_id` 排序的 `Vec<EngineDetection>` 后，Manager 将其与已安装的核心清单匹配并按三级优先级排序：
   1. **完整结构验证证据优先于仅候选证据**（例如验证了 `XP3` 之外启动引用的条目，高于仅作候选标记的条目）；
   2. **专用单家族核心优先于多家族合集核心**（例如同时装有专用 `rfvp` 与合集 `CrySirror` 时优先推荐专用核心）；
@@ -227,14 +227,14 @@ flowchart LR
 #### 元数据与快照同步（`shinki-emu-metadata`）
 
 - `MetadataSyncClient`（[`sync.rs`](../../Source/Providers/shinki-emu-metadata/src/sync.rs)）默认从 `https://project-shinkirou.github.io/data/shinkiemu/v1/` 使用 `If-None-Match` / `ETag` 增量拉取 `index.json` 及其声明的索引文件，并对每个文件核验字节大小上限（单文件 ≤ 8 MiB）与 SHA-256。
-- 核心目录 v2（`v2/cores/index.json`，schema `shinki.emu.core_repository.v2`）由独立解析器 `core_repository.rs` 处理，支持官方源与经规范化的第三方 HTTPS 核心源。
+- 官方[核心目录](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)采用 v3。原生 ZIP 的清单仍为 `shinki.emu.core_package.v2`，加载时还要匹配目标平台和 CoreKit ABI v4。
 - 作品识别后，可通过 VNDB / Bangumi / NextMoe 客户端检索标题、发行版与封面并写入本地缓存。
 
 #### 实时 LLM 翻译与 Luau 文本扩展（`shinki-emu-translation` & `text_service.rs`）
 
 - `shinki-emu-translation` 实现 **OpenAI**（支持 Chat Completions 等协议）、**Anthropic** 与 **Google Gemini** 三种 HTTP 接口；URL 校验强制要求 `https://`，明文 `http://` 仅放行本机回环地址（`localhost`、`127.0.0.1`、`[::1]`），单次响应上限 1 MiB。
 - `TranslationSessionCache`（[`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)）是**纯内存、按单次游玩会话隔离的 FIFO 缓存**（默认上限 128 条 / 256,000 字符），不落盘也不跨会话持久化，游戏关闭或上下文失效（读档/回溯）时自动丢弃。
-- Manager 侧 [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) 中的 `TextReplacementBridge` 在独立命名线程 `shinki-extensions-luau`（1 线程 Tokio 运行时 + 64 MiB 内存限制的 Luau VM）上顺序执行用户启用的本地 Luau 文本扩展与 `AsyncTranslationService`，对外同时向核心暴露 ABI v3 的同步 `HostServices.text` 回调与非阻塞 `AsyncTextServiceV1` 服务表。
+- Manager 侧 [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) 中的 `TextReplacementBridge` 在独立命名线程 `shinki-extensions-luau`（1 线程 Tokio 运行时 + 64 MiB 内存限制的 Luau VM）上顺序执行用户启用的本地 Luau 文本扩展与 `AsyncTranslationService`，对外同时向核心暴露 ABI v4 的同步 `HostServices.text` 回调与非阻塞 `AsyncTextServiceV1` 服务表。
 
 ---
 

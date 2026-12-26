@@ -1,6 +1,6 @@
 ---
 title: 元数据与补丁贡献
-description: 如何提交游戏兼容性报告与 Luau 补丁配方，以及维护者审核、Intake 工作流与 v1/v2 快照架构说明。
+description: 如何提交游戏兼容性报告与 Luau 补丁配方，以及维护者审核、Intake 工作流与 v1/v2/v3 快照架构说明。
 ---
 
 # 元数据与补丁贡献
@@ -8,7 +8,7 @@ description: 如何提交游戏兼容性报告与 Luau 补丁配方，以及维�
 [`Project-Shinkirou/shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata) 是官方门户与 ShinkiEMU Manager 共享的唯一元数据数据源，统一托管在：
 
 - 兼容性、补丁与预设快照（v1）：`https://project-shinkirou.github.io/data/shinkiemu/v1/`
-- 官方核心分发目录（v2）：`https://project-shinkirou.github.io/data/shinkiemu/v2/`
+- 官方核心分发目录（v3）：`https://project-shinkirou.github.io/data/shinkiemu/v3/`
 
 社区可以通过 `shinki-metadata` 仓库的 Issue 表单安全贡献兼容性报告与 Luau 补丁。
 
@@ -60,11 +60,11 @@ description: 如何提交游戏兼容性报告与 Luau 补丁配方，以及维�
 
 ### 核心发行目录自动化
 
-每次核心发布后，自动化工作流会为对应平台在 `shinki-metadata` 生成 `engines/cores/<plugin_id>/<platform>/<version>.json` 并提交 PR；受信任的校验工作流验证通过后自动合并，门户站构建随后发布最新快照与 v2 运行时核心索引。
+独立核心发布后，在 `shinki-metadata` 审核生产者与运行时记录，发布后核对目标平台的目录条目。
 
 ### 快照格式与版本兼容
 
-- **核心目录**：`v2/cores/index.json`（`shinki.emu.core_repository.v2`）由 `xtask metadata build-runtime` 生成，专供新版 Manager 与 `assemble-mobile` 工作流使用（排除旧版包）。v1 路径下的 `cores-v3.json` 收录独立仓库发行条目；`cores-v2.json`（支持第三方 `identity`）和 `cores.json`（v1）保留历史兼容。发布顺序见 [shinki-metadata README](https://github.com/Project-Shinkirou/shinki-metadata/blob/main/README.md)。
+- 官方[核心目录](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)采用 v3。原生 ZIP 的清单仍为 `shinki.emu.core_package.v2`，加载时还要匹配目标平台和 CoreKit ABI v4。
 - **兼容性索引**：`compatibility-v5.json` 的核心版本字段最长 88 字节，Manager 版本仍为 64 字节。旧 `compatibility.json`（v4）仅包含核心版本不超过 64 字节的记录，源条目保持不变。
 - **补丁目录**：`patches-v2.json`（`shinki.emu.patches.v2`）汇总 `patches/entries/<id>.json` 与已审查 `.luau` 脚本；旧 Manager 继续读取从 `legacy/` 生成的 v1 `patches.json` 与 `patches/catalog.json`。
 - **确定性快照与限额**：`index.json` 记录全部索引文件的 SHA-256、大小与 `shinki-metadata` 源提交哈希（单文件 ≤ 8 MiB、总计 ≤ 64 MiB、≤ 4096 个文件）。
@@ -78,7 +78,7 @@ cargo xtask metadata schema --out ../shinki-metadata/schema
 cargo xtask metadata validate --root ../shinki-metadata
 cargo xtask metadata build --root ../shinki-metadata --out .work/metadata-snapshot
 cargo xtask metadata build-runtime --root ../shinki-metadata --out .work/metadata-runtime-v2
-cargo xtask metadata resolve-core --root ../shinki-metadata --plugin-id rfvp --platform windows-x86_64 --abi shinki.emu.native.c.v3
+cargo xtask metadata resolve-core --root ../shinki-metadata --plugin-id rfvp --platform windows-x86_64 --abi shinki.emu.native.c.v4
 cargo xtask metadata intake --kind compatibility --event event.json --out .work/compat-candidate
 cargo xtask metadata intake --kind patch --event event.json --out .work/patch-candidate
 ```

@@ -25,7 +25,7 @@ description: 涵盖游戏识别、核心安装、缺字乱码、画质滤镜、A
 
 “识别到引擎家族”和“已安装可运行的核心”是两回事：
 
-- Manager 内置 **84 个视觉小说引擎家族**的识别能力，目前提供 **17 个原生核心包**（其中 `CrySirror` 单包涵盖 33 个逻辑子引擎）。
+- Manager 的家族表收录了 100 个引擎家族。请在[核心页](https://project-shinkirou.github.io/zh-cn/shinkiemu/cores/)按平台确认是否有可安装的包，再查看具体作品的兼容性记录。
 - 点击详情页的**前往核心**，安装该引擎对应的核心并按提示重启 Manager。
 - 如果是 **NScripter / ONScripter** 作品，目前可通过 `CrySirror` 包内的 `crysirror-onscripter` 逻辑子核心尝试运行。
 - 如果该引擎尚无对应核心，可以在[兼容性列表](https://project-shinkirou.github.io/zh-cn/shinkiemu/compatibility/)查看进展，或在 [GitHub Issues](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml) 许愿。

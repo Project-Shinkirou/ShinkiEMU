@@ -25,7 +25,7 @@ SoftPAL interprets `SCRIPT.SRC` bytecode alongside `POINT.DAT` branch/call targe
 
 ## Native behavior and limits
 
-The fork owns the SoftPAL VM, wait semantics, native rendering/audio, and saves. A successful native load must keep subsequent saving enabled. The adapter exposes `text_language=jp/cn/tc`; multilingual field selection preserves the original single-field Japanese behavior. Fonts come from native game paths or explicit native configuration, and render extent is requested through ABI v3.
+The fork owns the SoftPAL VM, wait semantics, native rendering/audio, and saves. A successful native load must keep subsequent saving enabled. The adapter exposes `text_language=jp/cn/tc`; multilingual field selection preserves the original single-field Japanese behavior. Fonts come from native game paths or explicit native configuration, and render extent is requested through ABI.
 
 At launch, the core verifies that the game contains native startup assets and a valid `Sv20` entry point without relying on title or executable names. Passing probing does not establish compatibility for all SoftPAL titles; unknown external calls and indirect-memory paths still need verification during actual execution.
 

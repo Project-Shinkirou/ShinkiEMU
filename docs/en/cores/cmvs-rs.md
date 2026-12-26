@@ -43,7 +43,7 @@ The worker thread reuses the upstream runtime, CPU compositor, and native audio.
 
 ## Host ABI limits
 
-C ABI v3 has no custom cursor bitmap, monitor enumeration/selection, or aspect/filter policy fields. Cosmetic cursor shape requests keep the Host default cursor and emit one diagnostic; other unavailable requests return `UNSUPPORTED` with the missing capability in the error. Dialogs use the host window service and can be cancelled; a headless host never invents a user choice. The core creates no native game window.
+C ABI has no custom cursor bitmap, monitor enumeration/selection, or aspect/filter policy fields. Cosmetic cursor shape requests keep the Host default cursor and emit one diagnostic; other unavailable requests return `UNSUPPORTED` with the missing capability in the error. Dialogs use the host window service and can be cancelled; a headless host never invents a user choice. The core creates no native game window.
 
 The adapter preserves upstream save formats and licensing notices. [`build/core-producers.toml`](../../../build/core-producers.toml) pins the adapter commit, and the [adapter lockfile](https://github.com/Project-Shinkirou/cmvs-rs/blob/shinki/Cargo.lock) pins the engine sources.
 

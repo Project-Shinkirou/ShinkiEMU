@@ -60,7 +60,7 @@ When a newer version is found, Manager displays its version number, release note
 
 ### Adding Local Games, Scan Depth & Refreshing
 
-- Click **Add folder** in the Library header to add a game directory. Manager scans in place, **never copies or modifies your game files or original saves**, and recognizes **84 visual novel engine families** even offline and before any cores are installed.
+- Click **Add folder** in the Library header to add a game directory. Manager scans in place, **never copies or modifies your game files or original saves**, and recognizes **100 visual novel engine families** even offline and before any cores are installed.
 - **Scan depth**: Recursively scans **5 levels** deep by default; adjust from `0` (root directory only) to `16` under **Settings → Library folders** (takes effect on the next scan).
 - **Refresh & partial-scan warnings**: Press **`F5`** or click refresh on desktop, or pull down and release on touchscreens. If a scan encounters unreadable folders, directories deeper than the nesting limit, or import warnings, Manager skips the problematic entries, finishes scanning everything else, and surfaces explicit partial-scan warnings in the banner and under **Settings → Library folders** rather than hiding missed games silently.
 - **Removing a library folder**: Removing a root under **Settings → Library folders** stops future scans of that directory while keeping already-imported titles in your library.
@@ -165,7 +165,7 @@ Click **Download** in the Library header to open Store downloads. Sign-in creden
 
 - **Metadata & core catalog endpoints**:
   - Compatibility, patches, and presets (v1): `https://project-shinkirou.github.io/data/shinkiemu/v1/`
-  - Official core catalog (v2): `https://project-shinkirou.github.io/data/shinkiemu/v2/`
+  - Official core catalog (v3): `https://project-shinkirou.github.io/data/shinkiemu/v3/`
   - Manager automatically syncs verified snapshots at startup (a corrupted snapshot never replaces a valid local cache), and you can refresh manually under **Settings → Network & metadata → Sync now**.
 - **Primary metadata source (NextMoe / VNDB)**: Under **Settings → Network & metadata**, pick **Auto** (default: **NextMoe** for Chinese UI, **VNDB** for English and Japanese UIs), **NextMoe**, or **VNDB**. You can also toggle **Download sensitive covers** here (off by default).
 - **Manual work & release linking**: Open **Game settings → Metadata**, enter a VNDB `vID` (such as `v4`) or search by title to link the work, then choose your exact edition (`rID`) under **Release** so compatibility ratings and recommended core presets match accurately.

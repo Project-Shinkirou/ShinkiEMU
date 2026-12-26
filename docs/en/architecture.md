@@ -5,7 +5,7 @@ description: ShinkiEMU's multi-repository ecosystem architecture, 21-crate Cargo
 
 # Architecture & Source Tour
 
-ShinkiEMU strictly decouples its cross-platform game library **Manager** from every **native engine core**: Manager handles game discovery, core distribution, metadata sync, picture filters, store downloads, live translation, and patch transactions, while each engine core builds and ships from its own repository and connects to the host over the stable **C ABI v3** (`shinki.emu.native.c.v3`), preserving the original engine's script VM, media scheduling, and native save semantics.
+ShinkiEMU strictly decouples its cross-platform game library **Manager** from every **native engine core**: Manager handles game discovery, core distribution, metadata sync, picture filters, store downloads, live translation, and patch transactions, while each engine core builds and ships from its own repository and connects to the host over the stable **C ABI v4** (`shinki.emu.native.c.v4`), preserving the original engine's script VM, media scheduling, and native save semantics.
 
 This guide gives engineers working on Manager or ecosystem tooling a complete map of repository boundaries, the Cargo workspace layout, and Manager's five core subsystems.
 
@@ -17,7 +17,7 @@ This guide gives engineers working on Manager or ecosystem tooling a complete ma
 flowchart TB
   subgraph Base["Shared Foundation"]
     Roukaku["RoukakuEngine<br/>byte-source · media-core · platform · headless-protocol"]
-    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v3) · shinki-emu-sdk · shinki-emu-build · core-ci"]
+    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v4) · shinki-emu-sdk · shinki-emu-build · core-ci"]
     Roukaku --> CoreKit
   end
 
@@ -39,8 +39,8 @@ flowchart TB
   CoreKit --> FirstParty
   CoreKit --> ThirdParty
 
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| FirstParty
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| ThirdParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| FirstParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| ThirdParty
   Meta -. "HTTPS ETag + SHA-256 snapshot sync" .-> Manager
   FirstParty -. "Publish v2 core ZIP + core catalog PR" .-> Meta
   ThirdParty -. "Publish v2 core ZIP + core catalog PR" .-> Meta
@@ -67,10 +67,10 @@ This repository targets Rust `edition = "2024"`, `resolver = "3"`, and `rust-ver
 | `shinki-emu-manager-ui-slint` | `Source/Manager/shinki-emu-manager-ui-slint` | Cross-platform Slint Material 1.1.0 UI (`ui/`), ViewModel adapter (`adapter.rs`), and compile-time `zh-CN` → `en`/`ja` `.po` localization tables. |
 | `shinki-emu-render` | `Source/Manager/shinki-emu-render` | `ManagerStageRenderer`, `FrameMailbox` frame handoff, host-shared WGPU scene services (`GpuSceneServiceV1/V2/V3`), GPU asset cache, and OpenHarmony software presentation. |
 | `shinki-emu-filter` | `Source/Manager/shinki-emu-filter` | Pure WGSL upscaling/scaling/debanding filter pipeline, Real-ESRGAN SRVGG inference, Magpie Format 4 HLSL compilation bridge, and GPU timestamp profiling. |
-| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v3 dynamic/static core loader, multi-core routing (`shinki.emu.multi_core`), `NativeSession` wrapper, module owner lifecycle, and shared diagnostic forwarding bridge. |
+| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 dynamic/static core loader, multi-core routing (`shinki.emu.multi_core`), `NativeSession` wrapper, module owner lifecycle, and shared diagnostic forwarding bridge. |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 core package (`core.json`) verification, online download task management, and the `cores/.pending/.promotion` atomic install/uninstall journal. |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager GitHub Releases update checks, verified downloads, and trusted release URL allowlisting. |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | Read-only directory detection pipeline for 84 engine families, the `DetectionTree` abstraction, and `ProbeCache` v2. |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | Read-only directory detection pipeline for 100 engine families, the `DetectionTree` abstraction, and `ProbeCache` v2. |
 
 ### External Services & Data Providers (7)
 
@@ -91,7 +91,7 @@ This repository targets Rust `edition = "2024"`, `resolver = "3"`, and `rust-ver
 | `shinki-emu-headless` | `Source/Programs/shinki-emu-headless` | Standalone windowless core acceptance runner (`run`), canonical pixel baseline comparator (`compare`), and Manager trilingual UI offscreen renderer (`ui`). |
 | `shinki-emu-patch` | `Source/Tools/shinki-emu-patch` | Sandboxed Luau offline file patch engine, receipt I/O, controlled hash-verified HTTPS downloads, native core transform bridge, and in-place backup/restore. |
 | `shinki-emu-pack` | `Source/Tools/shinki-emu-pack` | Binary `shinki-pack`; assembles standalone core packages (Mach-O dylib / ELF `.so`) into a base iOS IPA or OpenHarmony HAP, with re-signing and integrity verification. |
-| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | Minimal runnable C ABI v3 educational core (`TILE v1` checkerboard format) demonstrating CoreKit patterns; never registered in the production core inventory. |
+| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | Minimal runnable C ABI v4 educational core (`TILE v1` checkerboard format) demonstrating CoreKit patterns; never registered in the production core inventory. |
 | `xtask` | `xtask` | `cargo xtask` workflow orchestrator: target matrix, desktop/mobile packaging, release planning & verification, `shinki-metadata` maintenance tools, CI reports, and Apple cross-compilation images. |
 
 ### Key Non-Crate Top-Level Directories
@@ -159,10 +159,10 @@ Every detection rule runs against the `DetectionTree` trait instead of calling `
   - Cumulative physical read cap of **`32 MiB`** (`MAX_READ_BYTES`) and per-file read cap of **`16 MiB`** (`MAX_FILE_READ_BYTES`);
   - Every read and parser checkpoint polls `NativeCancellation`; real I/O errors, cancellations, or budget overruns return `DetectionError` and never emit partial candidates or cacheable no-match entries.
 
-#### 84 Engine Families, Caching & Candidate Ranking
+#### 100 Engine Families, Caching & Candidate Ranking
 
-- **Authoritative family table**: [`build/engine-families.toml`](../../build/engine-families.toml) (schema `shinki.emu.engine_families.v1`) defines the IDs and VNDB-aligned display names of all **84 known engine families**. Core implementations whose `family_id` is not listed in this table are not surfaced in Manager.
-- **`ProbeCache` v2** ([`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)): On-disk format `VERSION = 2`, tied to rule constant `detection::CACHE_VERSION = 13`. Fingerprints file sizes and modification/creation timestamps up to two levels beneath the game root (skipping `.shinki` and `.shinki-musica`), invalidating automatically whenever rules bump or directory contents change.
+- **Authoritative family table**: [`build/engine-families.toml`](../../build/engine-families.toml) (schema `shinki.emu.engine_families.v1`) defines the IDs and VNDB-aligned display names of all **100 known engine families**. Core implementations whose `family_id` is not listed in this table are not surfaced in Manager.
+- **`ProbeCache` v2** ([`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)): On-disk format `VERSION = 2`, tied to rule constant `detection::CACHE_VERSION = 18`. Fingerprints file sizes and modification/creation timestamps up to two levels beneath the game root (skipping `.shinki` and `.shinki-musica`), invalidating automatically whenever rules bump or directory contents change.
 - **Candidate core ranking** (`choices()` in [`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs)): Once recognition returns a `Vec<EngineDetection>` sorted by `family_id`, Manager matches installed core manifests and ranks candidates using a three-tier tie-breaker:
   1. **Full structural evidence over candidate-only evidence** (e.g., an entry validating startup references beyond `XP3` outranks a candidate-only mark);
   2. **Dedicated single-family cores over multi-family bundle cores** (e.g., dedicated `rfvp` is preferred over multi-engine `CrySirror` when both are installed);
@@ -227,14 +227,14 @@ flowchart LR
 #### Metadata & Snapshot Sync (`shinki-emu-metadata`)
 
 - `MetadataSyncClient` ([`sync.rs`](../../Source/Providers/shinki-emu-metadata/src/sync.rs)) incrementally fetches `index.json` and its declared index files from `https://project-shinkirou.github.io/data/shinkiemu/v1/` using `If-None-Match` / `ETag`, verifying every file's byte limit (≤ 8 MiB per file) and SHA-256.
-- The v2 core catalog (`v2/cores/index.json`, schema `shinki.emu.core_repository.v2`) is parsed by `core_repository.rs`, supporting both the official feed and normalized third-party HTTPS core feeds.
+- The official [core catalog](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json) uses v3. Native ZIPs still use the `shinki.emu.core_package.v2` manifest. Loading requires a matching target and CoreKit ABI v4.
 - After directory recognition, VNDB / Bangumi / NextMoe clients query titles, releases, and cover art and cache them locally.
 
 #### Live LLM Translation & Luau Text Extensions (`shinki-emu-translation` & `text_service.rs`)
 
 - `shinki-emu-translation` implements HTTP clients for **OpenAI** (Chat Completions and compatible endpoints), **Anthropic**, and **Google Gemini**. Endpoint validation enforces `https://`, permitting plaintext `http://` exclusively for loopback hosts (`localhost`, `127.0.0.1`, `[::1]`), with a 1 MiB response cap.
 - `TranslationSessionCache` ([`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)) is an **in-memory, single-session FIFO cache** (default cap: 128 entries / 256,000 characters). It never writes to disk or persists across sessions, and clears automatically on session close or context invalidation (load/rollback).
-- `TextReplacementBridge` in Manager's [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) runs enabled local Luau text extensions and `AsyncTranslationService` sequentially on a dedicated `shinki-extensions-luau` thread (single-threaded Tokio runtime + 64 MiB-bounded Luau VM), exposing both the synchronous `HostServices.text` ABI v3 callback and the non-blocking `AsyncTextServiceV1` table to native cores.
+- `TextReplacementBridge` in Manager's [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) runs enabled local Luau text extensions and `AsyncTranslationService` sequentially on a dedicated `shinki-extensions-luau` thread (single-threaded Tokio runtime + 64 MiB-bounded Luau VM), exposing both the synchronous `HostServices.text` ABI v4 callback and the non-blocking `AsyncTextServiceV1` table to native cores.
 
 ---
 

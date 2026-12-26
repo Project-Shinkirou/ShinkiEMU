@@ -42,11 +42,11 @@ AI 会按需调用仓库内置技能并准备所需工具。请务必亲自核�
 
 ```mermaid
 flowchart LR
-  UI["Source/Manager<br/>Slint 界面 · 游戏库 · 滤镜 · 核心宿主"] --> Probe["shinki-emu-probe<br/>84 家族只读引擎识别"]
+  UI["Source/Manager<br/>Slint 界面 · 游戏库 · 滤镜 · 核心宿主"] --> Probe["shinki-emu-probe<br/>100 家族只读引擎识别"]
   UI --> Prov["Source/Providers<br/>Metadata · Steam · DLsite · 实时翻译"]
   UI --> Tools["Source/Tools & Programs<br/>Patch · Pack · Headless"]
-  UI <-->|"C ABI v3 (shinki_emu_query)"| Cores["独立引擎核心仓库<br/>shinki-emu-* 与第三方适配 Fork"]
-  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"] --> UI
+  UI <-->|"C ABI v4 (shinki_emu_query)"| Cores["独立引擎核心仓库<br/>shinki-emu-* 与第三方适配 Fork"]
+  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v4 · Rust SDK · Core CI"] --> UI
   CoreKit --> Cores
   Meta["shinki-metadata"] -. "v1/v2 快照同步" .-> UI
 ```

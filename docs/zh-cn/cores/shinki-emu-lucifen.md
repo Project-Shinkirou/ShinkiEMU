@@ -29,7 +29,7 @@ Manager 扫描游戏目录时，检查根目录直属的 `SCRIPT.LPK`（文件�
 
 ## 原生行为与无窗口运行
 
-核心通过 C ABI v3 运行并输出画面：原生渲染绘制到可变 CPU 画布，再通过 `shinki_emu_sdk::native::lease_cpu` 发布不可变帧快照交给宿主呈现，不向宿主提交 GPU 场景命令（不使用宿主 GPU 场景服务）。
+核心通过 C ABI 运行并输出画面：原生渲染绘制到可变 CPU 画布，再通过 `shinki_emu_sdk::native::lease_cpu` 发布不可变帧快照交给宿主呈现，不向宿主提交 GPU 场景命令（不使用宿主 GPU 场景服务）。
 
 在 Windows 上使用 `shinki-emu-headless` 进行离线测试或出帧验收时，核心支持通过 `--audio-device nullaudiodevice` 切换至 SDK 时钟驱动的空音频输出，无需物理音频设备即可稳定推进会话。
 

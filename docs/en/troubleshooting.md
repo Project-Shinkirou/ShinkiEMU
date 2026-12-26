@@ -25,7 +25,7 @@ Check these five common causes in order:
 
 Recognizing an engine family and having an installed core are separate steps:
 
-- Manager detects **84 visual novel engine families** out of the box and currently offers **17 native core packages** (with `CrySirror` alone covering 33 logical sub-engines).
+- Manager lists 100 engine families. Check the [cores page](https://project-shinkirou.github.io/en/shinkiemu/cores/) for a package for your platform, then check compatibility for your edition of the game.
 - Click **Open Cores** on the game's details page, install the matching core, and restart Manager if prompted.
 - For **NScripter / ONScripter** titles, you can try the `crysirror-onscripter` logical sub-core bundled in the `CrySirror` package.
 - If no core exists for that engine yet, check progress in the [Compatibility Catalog](https://project-shinkirou.github.io/en/shinkiemu/compatibility/) or request support in [GitHub Issues](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml).

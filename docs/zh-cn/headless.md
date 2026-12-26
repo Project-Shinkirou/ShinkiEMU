@@ -5,7 +5,7 @@ description: 核心出帧验收、输入回放、截图基线比较和 Manager �
 
 # 无窗口运行与界面截图
 
-`shinki-emu-headless` 面向自动化核心验收与文档/门户 UI 截图，复用 Manager 的 C ABI v3 loader、原生会话和 CPU 帧租约。输入脚本直接使用工作区已固定 RoukakuEngine 版本的 `roukaku-headless-protocol` 中的 `roukaku.user_input_sequence.v1`，不引入第二套输入协议。
+`shinki-emu-headless` 面向自动化核心验收与文档/门户 UI 截图，复用 Manager 的 C ABI v4 loader、原生会话和 CPU 帧租约。输入脚本直接使用工作区已固定 RoukakuEngine 版本的 `roukaku-headless-protocol` 中的 `roukaku.user_input_sequence.v1`，不引入第二套输入协议。
 
 | 场景 | 独立运行器命令 | Manager 内置入口 |
 |---|---|---|
@@ -116,7 +116,7 @@ Manager 读取补丁结果时会应用中文字体设置。将补丁输出交给
 
 ## 时间、回放与基线
 
-C ABI v3 由核心持有游戏时钟与生产线程，没有确定性单步接口。运行器在首个完整 CPU 帧之后按 `16,666,667 ns`（60 Hz）的宿主时间线采样呈现帧：`--frames N` 指 N 个宿主呈现采样点，不代表精确推进 N 个原生 VM 帧；`--duration-ms` 指最短时间线长度，两者取较大值。报告中的 `acquired_frames` 是实际取得的不同完整帧租约数，静态标题画面可以在多个采样点重复。精确跨次重放取决于核心本身的时序与确定性状态，必要时可启用 PNG 容差比较。
+C ABI v4 由核心持有游戏时钟与生产线程，没有确定性单步接口。运行器在首个完整 CPU 帧之后按 `16,666,667 ns`（60 Hz）的宿主时间线采样呈现帧：`--frames N` 指 N 个宿主呈现采样点，不代表精确推进 N 个原生 VM 帧；`--duration-ms` 指最短时间线长度，两者取较大值。报告中的 `acquired_frames` 是实际取得的不同完整帧租约数，静态标题画面可以在多个采样点重复。精确跨次重放取决于核心本身的时序与确定性状态，必要时可启用 PNG 容差比较。
 
 `--capture-frame 1,60,180` 按从 1 开始的采样号截图；`--capture-ms 2500` 按毫秒时间点向上取整到下一个宿主采样点截图。末帧始终导出。`--baseline <目录>` 比较同名 PNG；`--baseline-hash sha256:<64位十六进制>` 断言末帧的规范像素 hash。
 

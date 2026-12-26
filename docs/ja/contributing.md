@@ -42,11 +42,11 @@ AI が必要に応じてリポジトリ内蔵のスキルを呼び出し、ツ�
 
 ```mermaid
 flowchart LR
-  UI["Source/Manager<br/>Slint UI · ライブラリ · フィルター · コアホスト"] --> Probe["shinki-emu-probe<br/>84 系統の読み取り専用エンジン識別"]
+  UI["Source/Manager<br/>Slint UI · ライブラリ · フィルター · コアホスト"] --> Probe["shinki-emu-probe<br/>100 系統の読み取り専用エンジン識別"]
   UI --> Prov["Source/Providers<br/>Metadata · Steam · DLsite · リアルタイム翻訳"]
   UI --> Tools["Source/Tools & Programs<br/>Patch · Pack · Headless"]
-  UI <-->|"C ABI v3 (shinki_emu_query)"| Cores["独立したエンジンコアリポジトリ<br/>shinki-emu-* および外部移植 Fork"]
-  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"] --> UI
+  UI <-->|"C ABI v4 (shinki_emu_query)"| Cores["独立したエンジンコアリポジトリ<br/>shinki-emu-* および外部移植 Fork"]
+  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v4 · Rust SDK · Core CI"] --> UI
   CoreKit --> Cores
   Meta["shinki-metadata"] -. "v1/v2 スナップショット同期" .-> UI
 ```

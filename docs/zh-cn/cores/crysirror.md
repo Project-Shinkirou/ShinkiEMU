@@ -23,7 +23,7 @@ description: 多引擎核心 CrySirror 的多核心架构、33 个逻辑子核�
 
 ## 多核心架构与配置说明
 
-CrySirror 通过 C ABI v3 的 `shinki.emu.multi_core` v1 扩展，以**单个动态库**向 Manager 暴露 **33 个逻辑核心**。安装、升级或卸载均以 `CrySirror` 核心包为单位，而游戏绑定与引擎设置则精细到具体的逻辑子核心：
+CrySirror 通过 C ABI 的 `shinki.emu.multi_core` v1 扩展，以**单个动态库**向 Manager 暴露 **33 个逻辑核心**。安装、升级或卸载均以 `CrySirror` 核心包为单位，而游戏绑定与引擎设置则精细到具体的逻辑子核心：
 
 - **按子核心配置全局默认值（Manager 0.4.1+）**：在 Manager 的**核心**页展开 `CrySirror` 核心包后，可以为每个逻辑子核心单独配置和重置全局默认参数；若逻辑核心声明了路径类型筛选扩展（`shinki.emu.config_paths`），Manager 会在选择文件或目录时实时校验路径。
 - **填写兼容性报告的核心 ID**：向社区提交兼容性报告或排障信息时，核心 ID 必须填写实际运行的**精确逻辑核心 ID**（例如 `crysirror-qlie`、`crysirror-ethornell`），**不要填写包名 `CrySirror`**。

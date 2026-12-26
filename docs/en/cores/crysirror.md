@@ -23,7 +23,7 @@ This external core is based on [xmoezzz/CrySirror](https://github.com/xmoezzz/Cr
 
 ## Multi-core architecture and configuration
 
-Through the C ABI v3 `shinki.emu.multi_core` v1 extension, CrySirror exposes **33 logical cores** to Manager from a **single dynamic library**. Installing, updating, and uninstalling operate on the `CrySirror` core package as a whole, while game bindings and engine settings target each specific logical sub-core:
+Through the C ABI `shinki.emu.multi_core` v1 extension, CrySirror exposes **33 logical cores** to Manager from a **single dynamic library**. Installing, updating, and uninstalling operate on the `CrySirror` core package as a whole, while game bindings and engine settings target each specific logical sub-core:
 
 - **Per-sub-core global defaults (Manager 0.4.1+)**: Expand the `CrySirror` package on Manager's **Cores** page to configure or reset global default parameters for each logical sub-core individually. When a logical core declares path-type filtering (`shinki.emu.config_paths`), Manager validates selected files or directories immediately.
 - **Core ID for compatibility reports**: When filing a compatibility report or troubleshooting note, always report the exact **logical core ID** that ran (for example `crysirror-qlie` or `crysirror-ethornell`), **not the package name `CrySirror`**.

@@ -25,7 +25,7 @@ description: ゲーム認識、コア導入、文字化け・豆腐表示、映�
 
 「エンジン系統を認識できること」と「実行可能なコアが導入されていること」は別の仕組みです。
 
-- Manager は **84 のビジュアルノベルエンジン系統**の自動識別に対応しており、現在 **17 個のネイティブコアパッケージ**を提供しています（うち `CrySirror` には 33 個の論理サブエンジンが含まれます）。
+- Manager の一覧には 100 系統のエンジンがあります。[コア一覧](https://project-shinkirou.github.io/ja/shinkiemu/cores/)で対象プラットフォームのパッケージを確認し、ゲームの版ごとに互換性を調べてください。
 - 作品詳細画面の **コアを開く** をクリックし、該当エンジンのコアをインストールして案内に従い Manager を再起動してください。
 - **NScripter / ONScripter** 作品については、現在 `CrySirror` パッケージ内の `crysirror-onscripter` 論理サブコアで動作を試せます。
 - 該当エンジン向けのコアがまだ公開されていない場合は、[互換性一覧](https://project-shinkirou.github.io/ja/shinkiemu/compatibility/)で状況を確認するか、[GitHub Issues](https://github.com/Project-Shinkirou/ShinkiEMU/issues/new?template=feature_request.yml) からリクエストしてください。

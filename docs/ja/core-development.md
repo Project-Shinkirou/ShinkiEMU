@@ -1,16 +1,16 @@
 ---
 title: コア開発・エンジン移植ガイド
-description: ShinkiEMU CoreKit を用いて独立 C ABI v3 コアをゼロから実装する方法、および既存のオープンソース・ビジュアルノベルエンジンを ShinkiEMU エコシステムへ統合・公開するための完全エンジニアリングガイド。
+description: ShinkiEMU CoreKit を用いて独立 C ABI v4 コアをゼロから実装する方法、および既存のオープンソース・ビジュアルノベルエンジンを ShinkiEMU エコシステムへ統合・公開するための完全エンジニアリングガイド。
 ---
 
 # コア開発・エンジン移植ガイド
 
-ShinkiEMU のエンジンコアはすべて独立したリポジトリで開発・テスト・パッケージングされ、公開されている [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) が提供する **C ABI v3**（`shinki.emu.native.c.v3`）経由で Manager に接続します。Manager のコードを変更しなくても、デスクトップ版と Android 版ではローカル ZIP の読み込みやオンラインカタログを通じてそのまま動作させられます。
+ShinkiEMU のエンジンコアはすべて独立したリポジトリで開発・テスト・パッケージングされ、公開されている [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) が提供する **C ABI v4**（`shinki.emu.native.c.v4`）経由で Manager に接続します。Manager のコードを変更しなくても、デスクトップ版と Android 版ではローカル ZIP の読み込みやオンラインカタログを通じてそのまま動作させられます。
 
 着手する前に、目的が次のどちらのパスに該当するか確認してください。
 
 - **パス A（自社／新規コアのゼロからの開発）**：既存のクロスプラットフォームなオープンソース実装が存在しないエンジン向けに、独立コアをゼロから実装する場合（Rust + `shinki-emu-sdk` を推奨）。対応するワークフロースキルは [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md) です。
-- **パス B（既存オープンソースエンジンの移植・統合）**：コミュニティにすでに存在する Rust / C / C++ / Python 等のオープンソースエンジンを C ABI v3 へ適合させる場合。対応するワークフロースキルは [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) および [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md) です。
+- **パス B（既存オープンソースエンジンの移植・統合）**：コミュニティにすでに存在する Rust / C / C++ / Python 等のオープンソースエンジンを C ABI v4 へ適合させる場合。対応するワークフロースキルは [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) および [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md) です。
 
 ABI の詳細なセマンティクスとメモリ所有権規約については、[コア ABI と SDK](core-abi.md)もあわせて参照してください。
 
@@ -58,7 +58,7 @@ shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreK
 ポイント：
 
 - `rlib`（単体テストや静的統合用）と `cdylib`（`.dll`/`.so`/`.dylib` の動的コア生成用）の両方を宣言します。
-- `shinki-emu-abi`、`shinki-emu-sdk`、`shinki-emu-build` は **CoreKit の同一コミット**に固定し、対象 Manager の CoreKit バージョンと ABI v3 互換性を保ちます。
+- `shinki-emu-abi`、`shinki-emu-sdk`、`shinki-emu-build` は **CoreKit の同一コミット**に固定し、対象 Manager の CoreKit バージョンと ABI v4 互換性を保ちます。
 - グローバル C シンボル `shinki_emu_query` のエクスポート有無を `dynamic-plugin-export` feature で切り替え、将来複数のコアを静的リンクした際にシンボル衝突が起きないようにします。
 
 ### 2. `build.rs` でビルドマニフェストを出力する
@@ -92,11 +92,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `write_core_build_manifest` はビルド時に対象アーキテクチャ、ライブラリ種別、同梱リソース、ライセンスファイルを記録し、CoreKit の `core-ci` パッケージングツールがそのまま v2 コア ZIP を組み立てられるようにします。
 
-### 3. `src/lib.rs` で C ABI v3 エントリーポイントと FFI 境界を実装する
+### 3. `src/lib.rs` で C ABI v4 エントリーポイントと FFI 境界を実装する
 
 [`Source/Examples/shinki-emu-tilefix/src/lib.rs`](../../Source/Examples/shinki-emu-tilefix/src/lib.rs) を参考に、コアのエントリーポイントでは次の契約を厳守します。
 
-1. **`shinki_emu_query` のエクスポート**：`output` が非 null であることを確認したうえで先に `null` を書き込み、`version == abi::ABI_VERSION`（現行は **`3`**）を検証します。バージョン不一致なら `abi::UNSUPPORTED` を返し、一致すれば静的 `abi::CoreApi` テーブルへのポインターを書き込みます。**`query` 内でファイル I/O、スレッド起動、グローバル logger の登録を行ってはいけません。**
+1. **`shinki_emu_query` のエクスポート**：`output` が非 null であることを確認したうえで先に `null` を書き込み、`version == abi::ABI_VERSION`（現行は **`4`**）を検証します。バージョン不一致なら `abi::UNSUPPORTED` を返し、一致すれば静的 `abi::CoreApi` テーブルへのポインターを書き込みます。**`query` 内でファイル I/O、スレッド起動、グローバル logger の登録を行ってはいけません。**
 
 ```rust
 #[cfg(feature = "dynamic-plugin-export")]
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 ```
 
 2. **`catch_unwind` による FFI 境界保護**：すべてのコールバックを共通ラッパー関数 `boundary(error, || ...)` で囲んで `catch_unwind(AssertUnwindSafe(run))` を実行し、panic を `abi::PANICKED` ステータスコードと構造化 `abi::Error` に変換します。Rust のスタック巻き戻しが C ABI を越えてはなりません。
-3. **`describe` で不変の静的メタデータを返す**：`family_id`、`plugin_id`、`version`、`formats`、`capabilities`（最低限 `abi::CAP_CPU_SURFACE` を含む）、`display_name`、`family_name`、設定フィールド定義テーブル、および `RenderExtentSupport` を埋めます。
+3. **`describe`** — `Descriptor.behavior` で機能名とバージョンを照会します。`CAP_CPU_SURFACE` または `CAP_DIRECT_SURFACE` のいずれかが必須です。非同期テキストには `CAP_TEXT_HOOK` も必要です。
 4. **`probe` の借用ストレージ戦略**：ゲームの構造が見つからない場合は `abi::NO_MATCH` を返します（正常な結果であり、診断エラーは書き込まない）。動的に生成する `game_id` は `thread_local! { static GAME_ID: RefCell<String> }` に保持でき、ホストは次の通常呼び出しの前にコピーを完了することを保証します。
 5. **`open` のリーク防止**：引数検証より先に `(*output).session = null_mut()` を実行します。`request.header.accepts::<abi::OpenRequest>()`、`request.host.header.accepts::<abi::HostServices>()`、`session_epoch != 0`、および設定項目を検証してからワーカースレッドを起動します。起動直後にキャンセル済みと判明した場合は直ちにスレッドを停止して `abi::CANCELLED` を返します。
 6. **`cancel` と `close`**：`cancel` はホストから並行呼び出しされるため、ロックフリーまたは短時間ロックでフラグを立ててブロック中のワーカースレッドを起床させる必要があります。`close` は成否にかかわらずセッションハンドルを消費・解放し、戻る前にワーカースレッドの完全終了を待機します。
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 
 [`Source/Examples/shinki-emu-tilefix/src/session.rs`](../../Source/Examples/shinki-emu-tilefix/src/session.rs) を参考にしてください。
 
-- **独立エンジンスレッドモデル**：C ABI v3 にはホスト駆動の `advance` コールバックがありません。コアは `open` 時に自前のワーカースレッドを起動して VM、クロック、描画、音声を管理します。ホストスレッドからの `input()` / `control()` は所有型コマンドを有界チャネル（例：`sync_channel(32)`）へ投入するだけで、VM を進めるのはワーカースレッドのみです。`state()` / `frame()` も公開済みスナップショットを読むだけに留めます。
+- **独立エンジンスレッドモデル**：C ABI v4 にはホスト駆動の `advance` コールバックがありません。コアは `open` 時に自前のワーカースレッドを起動して VM、クロック、描画、音声を管理します。ホストスレッドからの `input()` / `control()` は所有型コマンドを有界チャネル（例：`sync_channel(32)`）へ投入するだけで、VM を進めるのはワーカースレッドのみです。`state()` / `frame()` も公開済みスナップショットを読むだけに留めます。
 - **不変 CPU フレームリース**：ワーカースレッドは 1 フレーム描画し終えるごとに不変の `Arc<Vec<u8>>` にまとめ、`generation` をインクリメントします。ホストが `frame(previous)` を呼び出した際の規約は次のとおりです。
   - 常に完全な `FrameIdentity { session_epoch, output_epoch, generation }` を設定します（`FRAME_PENDING` であっても実際の `session_epoch` と非ゼロの `output_epoch` が必須です。欠けているとホスト側の `FrameSurface::validate_cpu` が `STALE_CONTEXT` または `INVALID_ARGUMENT` で拒否します）。
   - `identity == previous` のときはリースを発行せず `FRAME_UNCHANGED` を返します。
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 |---|---|---|
 | **`SessionPauseV1`** | `extension("shinki.emu.session_pause", 1)` | Manager メニュー表示時やモバイルでのバックグラウンド遷移に伴う一時停止・再開に応答します。`tilefix` に完全な実装例があります（`paused <= 1` を検証すること）。 |
 | **`GpuSceneServiceV1/V2/V3`** | `OpenRequest.header.size` が `OpenRequestGpuV1` を含むか確認 | ホストの WGPU デバイスを借りて `SceneCommand` を送信します（`shinki_emu_sdk::gpu_scene::SceneOutput` を利用）。旧ホストや headless 環境では自動的に CPU フレームリースへフォールバックします。 |
-| **`AsyncTextServiceV1`** | `capabilities` に `CAP_TEXT_HOOK \| CAP_ASYNC_TEXT` を宣言＋`OpenRequestTextV1` | 非ブロッキングのリアルタイム翻訳および Luau テキスト拡張を統合します。翻訳応答待ちの間もアニメーションや音声を止めません。 |
+| **`AsyncTextServiceV1`** | `Descriptor.behavior` に `CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` を宣言＋`OpenRequestTextV1` | 非ブロッキングのリアルタイム翻訳および Luau テキスト拡張を統合します。翻訳応答待ちの間もアニメーションや音声を止めません。 |
 | **`PatchTransformV1`** | `extension("shinki.emu.patch_transform", 1)` | サンドボックス化 Luau パッチの `ctx.transform(op, buf, args)` にエンジン固有のネイティブ変換を提供します。受け渡すのはバイト列と JSON のみで、ファイルパスには触れません。 |
 | **`ConfigPathsV1`** | `extension("shinki.emu.config_paths", 1)` | コアの文字列パス設定項目に拡張子フィルターを宣言し、ユーザーが選択したファイルを owner スレッド上で読み取り専用検証します。 |
 | **`AndroidContextV1`** | `extension("shinki.emu.android_context", 1)` | Android 動的コア専用。`initialize` より前に `JavaVM*` とプロセス生存期間中有効な Application の JNI グローバル参照を受け取ります（`Activity` やスレッド固有の `JNIEnv*` は渡されません）。 |
@@ -200,7 +200,7 @@ licenses/<plugin_id>/...         # 完全なライセンスおよびサードパ
   "plugin_id": "community.example.mycore",
   "library": "shinki_emu_mycore.dll",
   "version": "0.1.0",
-  "abi": "shinki.emu.native.c.v3",
+  "abi": "shinki.emu.native.c.v4",
   "runtime": {
     "display_name": "My Example Core",
     "target": "x86_64-pc-windows-msvc",
@@ -244,8 +244,8 @@ Manager を起動し、**コア → ファイルからインストール…** �
 |---|---|---|
 | 汎用的なスクリプト解釈、リソース展開、描画不具合、原版セーブの修正 | **上流オリジナルプロジェクト** | まず単独の上流バイナリで再現確認を行い、上流の不具合であれば上流への還元を優先します。上流での議論を経ずに破壊的リファクタリングを行わないでください。 |
 | CoreKit グルー、ホスト音声／フレーム／一時停止の適応、クロスプラットフォーム依存関係、v2 パッケージング | **独立コア供給元リポジトリ** | 各リポジトリ URL は [`build/core-producers.toml`](../../build/core-producers.toml) を参照してください。 |
-| C ABI v3 プロトコル、拡張構造体、`shinki_emu.h`、共有 SDK／ビルダー | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | ABI 変更時は `cbindgen 0.29.2` で `shinki_emu.h` を同期再生成します。 |
-| 84 系統の読み取り専用識別、コア優先順位、Manager UI／フィルター／ストア／パッチホスト | **`ShinkiEMU`（本リポジトリ）** | エンジンコアのランタイムコードは一切含みません。 |
+| C ABI v4 プロトコル、拡張構造体、`shinki_emu.h`、共有 SDK／ビルダー | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | ABI 変更時は `cbindgen 0.29.2` で `shinki_emu.h` を同期再生成します。 |
+| 100 系統の読み取り専用識別、コア優先順位、Manager UI／フィルター／ストア／パッチホスト | **`ShinkiEMU`（本リポジトリ）** | エンジンコアのランタイムコードは一切含みません。 |
 | 作品別設定プリセット、互換性レポート、Luau パッチレシピ、コア公開インデックス | [`shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata) | リリース指紋ごとに厳密に紐付けます。作品固有の特例判定を汎用エンジンスキャンロジックへハードコードしてはいけません。 |
 
 ### 3. セーブデータのセマンティクス・ライセンス順守・クレジット表記
@@ -277,49 +277,9 @@ typedef struct MultiCoreV1 {
 
 ## 3. 公式マニフェスト登録とリリース受け入れチェックリスト
 
-コミュニティ製コアはローカル ZIP やサードパーティーコアソースでそのまま配布でき、**Manager リポジトリを変更する必要はありません**。Project-Shinkirou の公式ビルドマトリクスやモバイル向け署名組み込みフローに組み込む場合に限り、メンテナーが以下の 2 つのマニフェストを更新します。
+既知のエンジン系統の独立 v2 コアは提供元のリポジトリでビルド、テストします。公式配布には `shinki-metadata` の `engines/producers` と `engines/runtime-cores` のレビューが必要です。Manager はカタログとマニフェストからコアを検出します。個別登録は不要です。`build/core-producers.toml` の固定バージョンは該当するビルド手順にのみ適用されます。
 
-### 1. `build/cores.toml`（`shinki.emu.build_cores.v2`）
-
-[`build/cores.toml`](../../build/cores.toml) は、公式コアの対応ターゲット範囲とモバイルパッケージング方針を定義する単一マニフェストです。主なフィールドは次のとおりです。
-
-```toml
-[[cores]]
-id = "rfvp"                              # 外側コアパッケージ ID（大文字・小文字を区別）
-family_id = "fvp"                        # build/engine-families.toml のエンジン系統 ID
-display_name = "RFVP"
-family_name = "FVP"
-license = "MPL-2.0"                      # SPDX ライセンス式
-resources = []
-licenses = []                            # ShinkiEMU リポジトリルートからのライセンス相対パス
-adapter_licenses = ["LICENSE", "crates/shinki-emu-rfvp/MODIFICATIONS.md"] # コアリポジトリルートからのライセンス相対パス
-supported_targets = [                    # 独立コア ZIP が対応する Rust ターゲット一覧
-  "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin", "x86_64-apple-darwin",
-  "aarch64-linux-android", "x86_64-linux-android"
-]
-ios_framework = true                     # 署名済み iOS Framework としての組み込み可否（任意で ios_resource_subdir）
-# ohos_hap = { library = "libshinki_emu_core_musica.so", abis = ["arm64-v8a"] } # 任意：OHOS HAP 内蔵ライブラリ宣言
-android_dynamic = { minimum_release = 4, requires_context = true } # Android 動的読み込みの下限リリース番号と AndroidContextV1 要否
-
-# マルチエンジンコアは logical_cores に全論理サブコアを宣言（例：CrySirror）
-# logical_cores = [{ id = "crysirror-qlie", family_id = "qlie", family_name = "QLIE" }, ...]
-
-[cores.attribution]                      # サードパーティー適応 Fork では必須、自社コアでは省略
-adapter_branch = "fix/sakura-font"       # 帰属表示に用いる適応ブランチ名
-release_sequence = 4                     # 公式リリース連番
-upstream_identity = { repo = "https://github.com/xmoezzz/rfvp", ref_kind = "tag", ref_name = "0.7.0", commit = "99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1" }
-
-[[cores.blocked]]                        # supported_targets に含めないマトリクスターゲットは実際のブロッカー理由を明記
-target = "aarch64-unknown-linux-ohos"
-reason = "..."
-```
-
-### 2. `build/core-producers.toml`
-
-[`build/core-producers.toml`](../../build/core-producers.toml) は、各公式外部コアリポジトリの URL と審査済み公開コミット（さらに `kirikiroid2-web` / `krkr2` に必要な Android ホストブリッジコミット `host_commit`）を記録します。帰属表示とモバイル署名入力の検証にのみ使用され、**Manager の Cargo 依存グラフへコアを追加することはありません**。
-
-### 3. コアリリース受け入れチェックリスト
+### コアリリース受け入れチェックリスト
 
 ビルド通過やディレクトリ識別の成功は、リリース基準の達成を意味しません。コアを公開する前、あるいは公式コアインデックス PR を提出する前に、対応を宣言した各ターゲットプラットフォームで以下の全項目を確認してください。
 

@@ -5,7 +5,7 @@ description: ShinkiEMU のクロスリポジトリ構成、全 21 個の Cargo �
 
 # システムアーキテクチャとソースコードガイド
 
-ShinkiEMU は、クロスプラットフォーム対応のゲームライブラリマネージャー（**Manager**）と各**ネイティブエンジンコア（Core）**を完全に分離しています。Manager はゲームの発見、コアの配布、メタデータ同期、映像フィルター、ストアダウンロード、リアルタイム翻訳、パッチのトランザクション管理を担当します。一方、各エンジンコアは独立したリポジトリでビルド・公開され、安定した **C ABI v3**（`shinki.emu.native.c.v3`）を通じてホストに接続し、元のエンジンのスクリプト VM、メディアスケジューリング、原版セーブデータのセマンティクスをそのまま維持します。
+ShinkiEMU は、クロスプラットフォーム対応のゲームライブラリマネージャー（**Manager**）と各**ネイティブエンジンコア（Core）**を完全に分離しています。Manager はゲームの発見、コアの配布、メタデータ同期、映像フィルター、ストアダウンロード、リアルタイム翻訳、パッチのトランザクション管理を担当します。一方、各エンジンコアは独立したリポジトリでビルド・公開され、安定した **C ABI v4**（`shinki.emu.native.c.v4`）を通じてホストに接続し、元のエンジンのスクリプト VM、メディアスケジューリング、原版セーブデータのセマンティクスをそのまま維持します。
 
 本ガイドは、Manager やエコシステムツールの開発に参加するエンジニア向けに、リポジトリ間の境界、ワークスペース構成、および主要 5 サブシステムのコードナビゲーションを提供します。
 
@@ -17,7 +17,7 @@ ShinkiEMU は、クロスプラットフォーム対応のゲームライブラ�
 flowchart TB
   subgraph Base["基盤共有層"]
     Roukaku["RoukakuEngine<br/>byte-source · media-core · platform · headless-protocol"]
-    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v3) · shinki-emu-sdk · shinki-emu-build · core-ci"]
+    CoreKit["ShinkiEMU-CoreKit<br/>shinki-emu-abi (C ABI v4) · shinki-emu-sdk · shinki-emu-build · core-ci"]
     Roukaku --> CoreKit
   end
 
@@ -39,8 +39,8 @@ flowchart TB
   CoreKit --> FirstParty
   CoreKit --> ThirdParty
 
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| FirstParty
-  Manager <-->|"C ABI v3 (shinki_emu_query)"| ThirdParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| FirstParty
+  Manager <-->|"C ABI v4 (shinki_emu_query)"| ThirdParty
   Meta -. "HTTPS ETag + SHA-256 スナップショット同期" .-> Manager
   FirstParty -. "v2 コア ZIP 公開 + コアインデックス PR" .-> Meta
   ThirdParty -. "v2 コア ZIP 公開 + コアインデックス PR" .-> Meta
@@ -67,10 +67,10 @@ flowchart TB
 | `shinki-emu-manager-ui-slint` | `Source/Manager/shinki-emu-manager-ui-slint` | Slint Material 1.1.0 ベースのクロスプラットフォーム UI（`ui/`）、ViewModel アダプター（`adapter.rs`）、および `zh-CN` → `en`/`ja` のコンパイル時 `.po` 国際化テーブル。 |
 | `shinki-emu-render` | `Source/Manager/shinki-emu-render` | `ManagerStageRenderer` ステージレンダラー、`FrameMailbox` フレーム交換、ホスト共有 WGPU シーンサービス（`GpuSceneServiceV1/V2/V3`）、GPU アセットキャッシュ、および OHOS ソフトウェア表示。 |
 | `shinki-emu-filter` | `Source/Manager/shinki-emu-filter` | 純 WGSL による超解像／拡大縮小／バンディング除去フィルターパイプライン、Real-ESRGAN SRVGG 推論、Magpie Format 4 HLSL コンパイルブリッジ、および GPU タイムスタンプ性能計測。 |
-| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v3 動的／静的コアローダー、マルチコアルーティング（`shinki.emu.multi_core`）、`NativeSession` セッションラッパー、モジュール owner ライフサイクル、および共有診断転送ブリッジ。 |
+| `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 動的／静的コアローダー、マルチコアルーティング（`shinki.emu.multi_core`）、`NativeSession` セッションラッパー、モジュール owner ライフサイクル、および共有診断転送ブリッジ。 |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 コアパッケージ（`core.json`）検証、オンラインダウンロードタスク管理、および `cores/.pending/.promotion` のアトミックなインストール／アンインストールトランザクションログ。 |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager 自身の GitHub Releases バージョン確認、検証付きダウンロード、および信頼済み公開 URL 許可リスト。 |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 84 エンジン系統の読み取り専用ディレクトリ識別パイプライン、`DetectionTree` 抽象化、および `ProbeCache` v2 キャッシュ。 |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 100 エンジン系統の読み取り専用ディレクトリ識別パイプライン、`DetectionTree` 抽象化、および `ProbeCache` v2 キャッシュ。 |
 
 ### 外部サービスおよびデータプロバイダー（7 個）
 
@@ -91,7 +91,7 @@ flowchart TB
 | `shinki-emu-headless` | `Source/Programs/shinki-emu-headless` | 独立ヘッドレスコア検証ツール（`run`）、正規化ピクセルベースライン比較（`compare`）、および Manager 3 言語 UI オフスクリーン撮影（`ui`）。 |
 | `shinki-emu-patch` | `Source/Tools/shinki-emu-patch` | サンドボックス化 Luau オフラインファイルパッチ実行エンジン、レシート読み書き、制約付き HTTPS ハッシュ検証ダウンロード、ネイティブコア変換ブリッジ、およびその場で上書き時のバックアップ復元。 |
 | `shinki-emu-pack` | `Source/Tools/shinki-emu-pack` | バイナリ名 `shinki-pack`。独立コアパッケージ（Mach-O dylib / ELF `.so`）を iOS ベース IPA または OpenHarmony ベース HAP に組み込み、再署名と検証を実施。 |
-| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | 最小構成の実行可能な C ABI v3 学習用サンプルコア（`TILE v1` 市松模様形式）。CoreKit の開発パターンを示すためのもので、本番コア一覧には登録しません。 |
+| `shinki-emu-tilefix` | `Source/Examples/shinki-emu-tilefix` | 最小構成の実行可能な C ABI v4 学習用サンプルコア（`TILE v1` 市松模様形式）。CoreKit の開発パターンを示すためのもので、本番コア一覧には登録しません。 |
 | `xtask` | `xtask` | `cargo xtask` ワークフローオーケストレーター。ターゲットマトリクス、デスクトップおよびモバイルパッケージング、リリース計画と検証、`shinki-metadata` 運用ツール、CI レポート、および Apple クロスビルドイメージ生成。 |
 
 ### クレート以外の主要トップレベルディレクトリ
@@ -159,10 +159,10 @@ cargo run --locked -p shinki-emu-manager -- headless-ui \
   - 累計物理読み取り量の上限は **`32 MiB`**（`MAX_READ_BYTES`）、単一ファイルの累計読み取り上限は **`16 MiB`**（`MAX_FILE_READ_BYTES`）
   - 各読み取り／解析チェックポイントで `NativeCancellation` を監視します。実 I/O エラー、キャンセル、または上限超過が発生した場合は `DetectionError` を返し、不完全な結果の返却や未一致キャッシュへの書き込みは一切行いません。
 
-#### 84 エンジン系統・キャッシュ・候補コアの優先順位
+#### 100 エンジン系統・キャッシュ・候補コアの優先順位
 
-- **正規のエンジン系統一覧**：[`build/engine-families.toml`](../../build/engine-families.toml)（スキーマ `shinki.emu.engine_families.v1`）に全 **84 種の既知エンジン系統**の ID と VNDB に揃えた表示名を定義しています。コアパッケージ内の実装がこの一覧に存在しない場合、Manager には表示されません。
-- **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：永続化形式 `VERSION = 2` はルールバージョン定数 `detection::CACHE_VERSION = 13` と紐付きます。キャッシュはゲームルートから 2 階層以内のファイルサイズおよび更新／作成タイムスタンプから指紋を生成し（`.shinki` と `.shinki-musica` は除外）、ルール更新やディレクトリ構成の変化時に自動失効します。
+- **正規のエンジン系統一覧**：[`build/engine-families.toml`](../../build/engine-families.toml)（スキーマ `shinki.emu.engine_families.v1`）に全 **100 種の既知エンジン系統**の ID と VNDB に揃えた表示名を定義しています。コアパッケージ内の実装がこの一覧に存在しない場合、Manager には表示されません。
+- **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：永続化形式 `VERSION = 2` はルールバージョン定数 `detection::CACHE_VERSION = 18` と紐付きます。キャッシュはゲームルートから 2 階層以内のファイルサイズおよび更新／作成タイムスタンプから指紋を生成し（`.shinki` と `.shinki-musica` は除外）、ルール更新やディレクトリ構成の変化時に自動失効します。
 - **候補コアの並べ替え**（[`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs) の `choices()`）：識別結果として `family_id` 順に並んだ `Vec<EngineDetection>` を得たあと、Manager はインストール済みコアマニフェストと照合し、次の 3 段階の優先度で並べ替えます。
   1. **完全な構造検証に基づく証拠を候補のみの証拠より優先**（たとえば `XP3` 以外の起動参照まで検証できた項目を、候補マークのみの項目より上位に配置）
   2. **単一系統専用のコアをマルチ系統統合コアより優先**（たとえば専用の `rfvp` と統合コア `CrySirror` が両方導入されている場合、専用コアを優先推奨）
@@ -227,14 +227,14 @@ flowchart LR
 #### メタデータとスナップショット同期（`shinki-emu-metadata`）
 
 - `MetadataSyncClient`（[`sync.rs`](../../Source/Providers/shinki-emu-metadata/src/sync.rs)）は既定で `https://project-shinkirou.github.io/data/shinkiemu/v1/` から `If-None-Match` / `ETag` を用いて `index.json` および宣言済みインデックスファイルを差分取得し、各ファイルのサイズ上限（1 ファイル ≤ 8 MiB）と SHA-256 を検証します。
-- コアカタログ v2（`v2/cores/index.json`、スキーマ `shinki.emu.core_repository.v2`）は独立パーサー `core_repository.rs` が処理し、公式カタログに加えて正規化済みのサードパーティー HTTPS コアソースにも対応します。
+- 公式[コアカタログ](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)は v3 です。ネイティブ ZIP のマニフェストは引き続き `shinki.emu.core_package.v2` です。読み込みには対象プラットフォームと CoreKit ABI v4 の一致も必要です。
 - 作品を識別したあとは、VNDB / Bangumi / NextMoe クライアント経由でタイトル、リリース情報、カバー画像を取得し、ローカルキャッシュに保存できます。
 
 #### リアルタイム LLM 翻訳と Luau テキスト拡張（`shinki-emu-translation` & `text_service.rs`）
 
 - `shinki-emu-translation` は **OpenAI**（Chat Completions 等のプロトコルに対応）、**Anthropic**、**Google Gemini** の 3 種の HTTP API を実装します。URL 検証では原則として `https://` を必須とし、平文の `http://` はローカルループバックアドレス（`localhost`、`127.0.0.1`、`[::1]`）のみ許可します。1 回のレスポンス上限は 1 MiB です。
 - `TranslationSessionCache`（[`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)）は**純メモリ上で動作し、1 回のプレイセッションごとに隔離された FIFO キャッシュ**（既定上限 128 件 / 256,000 文字）です。ディスクへの永続化やセッションをまたいだ引き継ぎは行わず、ゲーム終了時やコンテキスト無効化（ロード／巻き戻し）時に自動破棄されます。
-- Manager 側の [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) にある `TextReplacementBridge` は、専用の名前付きスレッド `shinki-extensions-luau`（1 スレッド Tokio ランタイム＋64 MiB メモリ上限の Luau VM）上で、ユーザーが有効化したローカル Luau テキスト拡張と `AsyncTranslationService` を順次実行します。コア側には ABI v3 の同期 `HostServices.text` コールバックと非ブロッキング `AsyncTextServiceV1` サービステーブルの双方を公開します。
+- Manager 側の [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) にある `TextReplacementBridge` は、専用の名前付きスレッド `shinki-extensions-luau`（1 スレッド Tokio ランタイム＋64 MiB メモリ上限の Luau VM）上で、ユーザーが有効化したローカル Luau テキスト拡張と `AsyncTranslationService` を順次実行します。コア側には ABI v4 の同期 `HostServices.text` コールバックと非ブロッキング `AsyncTextServiceV1` サービステーブルの双方を公開します。
 
 ---
 

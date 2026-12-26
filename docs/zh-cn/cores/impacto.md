@@ -50,7 +50,7 @@ Impacto 在会话线程上用 SDL 离屏事件队列和 EGL pbuffer。Android Ac
 
 ## 原生行为与限制
 
-适配层提供 C ABI v3 和 CPU 帧所有权，不在 Manager 重写 MAGES 脚本。fork 保留 DDS 并发读取状态与影片音频释放的所有权修复。Steam 字库从用户实际游戏的 DDS 读取，不作为替代资源分发。
+适配层提供 C ABI 和 CPU 帧所有权，不在 Manager 重写 MAGES 脚本。fork 保留 DDS 并发读取状态与影片音频释放的所有权修复。Steam 字库从用户实际游戏的 DDS 读取，不作为替代资源分发。
 
 开源依赖路径不打包或加载 Bink DLL。游戏系统数据错误和未运行路线仍须分别记录，query 成功不能证明系统页、影片或存档可用。核心整体以 `GPL-2.0-only` 发布，随包保留 Tyranor-Next-MAGES GPL-2.0 归属声明、`vendor/libbink2/LICENSE` 及各组件许可，二进制分发须核齐原生依赖与对应源码。
 

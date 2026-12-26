@@ -1,16 +1,16 @@
 ---
 title: Core Development & Engine Porting Guide
-description: End-to-end engineering guide for building an independent C ABI v3 core with ShinkiEMU CoreKit or adapting an existing open-source visual novel engine for the ShinkiEMU ecosystem.
+description: End-to-end engineering guide for building an independent C ABI v4 core with ShinkiEMU CoreKit or adapting an existing open-source visual novel engine for the ShinkiEMU ecosystem.
 ---
 
 # Core Development & Engine Porting Guide
 
-Every ShinkiEMU engine core is developed, tested, and packaged in its own standalone repository and connects to Manager through **C ABI v3** (`shinki.emu.native.c.v3`), provided by the public [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit). Cores run on desktop and Android via local ZIP import or online catalogs without modifying Manager source code.
+Every ShinkiEMU engine core is developed, tested, and packaged in its own standalone repository and connects to Manager through **C ABI v4** (`shinki.emu.native.c.v4`), provided by the public [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit). Cores run on desktop and Android via local ZIP import or online catalogs without modifying Manager source code.
 
 Before starting, identify which path fits your project:
 
 - **Path A (New first-party or community core)**: Implement a standalone core from scratch for an engine with no existing cross-platform open-source runtime (Rust + `shinki-emu-sdk` recommended); see the companion skill [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md).
-- **Path B (Porting / adapting an existing open-source engine)**: Wrap an existing community Rust, C, C++, or Python visual novel engine behind C ABI v3; see [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) and [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md).
+- **Path B (Porting / adapting an existing open-source engine)**: Wrap an existing community Rust, C, C++, or Python visual novel engine behind C ABI v4; see [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) and [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md).
 
 Pair this guide with [Core ABI and SDK](core-abi.md) for the full ABI contract and memory-ownership semantics.
 
@@ -58,7 +58,7 @@ shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreK
 Key requirements:
 
 - Declare both `rlib` (for unit tests and static linking) and `cdylib` (for `.dll`/`.so`/`.dylib` dynamic core libraries).
-- Pin `shinki-emu-abi`, `shinki-emu-sdk`, and `shinki-emu-build` to the **exact same CoreKit commit**, staying ABI v3-compatible with your target Manager release.
+- Pin `shinki-emu-abi`, `shinki-emu-sdk`, and `shinki-emu-build` to the **exact same CoreKit commit**, staying ABI v4-compatible with your target Manager release.
 - Gate the global C export `shinki_emu_query` behind `dynamic-plugin-export` so multiple cores can be statically linked without symbol collisions.
 
 ### 2. Write `build.rs` to Emit the Build Manifest
@@ -92,11 +92,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `write_core_build_manifest` records the target triple, library kind, bundled assets, and license files at build time so CoreKit's `core-ci` packager can assemble a v2 core ZIP directly.
 
-### 3. Implement the C ABI v3 Entry Point and FFI Boundary in `src/lib.rs`
+### 3. Implement the C ABI v4 Entry Point and FFI Boundary in `src/lib.rs`
 
 Based on [`Source/Examples/shinki-emu-tilefix/src/lib.rs`](../../Source/Examples/shinki-emu-tilefix/src/lib.rs), every core entry point must satisfy six rules:
 
-1. **Export `shinki_emu_query`**: Check that `output` is non-null, immediately write `null`, and validate `version == abi::ABI_VERSION` (currently **`3`**). Return `abi::UNSUPPORTED` on mismatch, or write a pointer to the static `abi::CoreApi` table on match. **Never perform file I/O, spawn threads, or install a global logger inside `query`.**
+1. **Export `shinki_emu_query`**: Check that `output` is non-null, immediately write `null`, and validate `version == abi::ABI_VERSION` (currently **`4`**). Return `abi::UNSUPPORTED` on mismatch, or write a pointer to the static `abi::CoreApi` table on match. **Never perform file I/O, spawn threads, or install a global logger inside `query`.**
 
 ```rust
 #[cfg(feature = "dynamic-plugin-export")]
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 ```
 
 2. **Enforce a `catch_unwind` FFI boundary**: Wrap every callback in a shared `boundary(error, || ...)` helper using `catch_unwind(AssertUnwindSafe(run))`, converting panics into `abi::PANICKED` and a structured `abi::Error`. Rust unwinding must never cross the C ABI.
-3. **Return immutable static metadata from `describe`**: Populate `family_id`, `plugin_id`, `version`, `formats`, `capabilities` (including at least `abi::CAP_CPU_SURFACE`), `display_name`, `family_name`, typed configuration fields, and `RenderExtentSupport`.
+3. **`describe`** — Query capabilities by name and version through `Descriptor.behavior`. Provide at least one of `CAP_CPU_SURFACE` and `CAP_DIRECT_SURFACE`. Async text also requires `CAP_TEXT_HOOK`.
 4. **Use module-owned borrowed storage in `probe`**: Return `abi::NO_MATCH` without recording an error when no supported game layout is found. Dynamically computed `game_id` strings can live in `thread_local! { static GAME_ID: RefCell<String> }`; the host copies any borrowed strings before making the next ordinary call.
 5. **Prevent leaks in `open`**: Zero `(*output).session = null_mut()` before validating inputs; verify `request.header.accepts::<abi::OpenRequest>()`, `request.host.header.accepts::<abi::HostServices>()`, `session_epoch != 0`, and configuration entries before spawning workers. If cancellation is observed after startup, stop the worker immediately and return `abi::CANCELLED`.
 6. **Handle `cancel` and `close` safely**: The host may invoke `cancel` concurrently, so it must set the cancellation flag lock-free (or under a short lock) and wake any blocked worker. `close` must consume and free the session handle on every outcome and join the worker thread before returning.
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 
 Based on [`Source/Examples/shinki-emu-tilefix/src/session.rs`](../../Source/Examples/shinki-emu-tilefix/src/session.rs):
 
-- **Independent engine thread model**: C ABI v3 has no host-driven `advance` callback. The core spawns its own worker thread during `open` to drive the VM, clocks, rendering, and audio. `input()` and `control()` enqueue owned commands onto a bounded channel (e.g. `sync_channel(32)`), while `state()` and `frame()` only read published snapshots without advancing the VM.
+- **Independent engine thread model**: C ABI v4 has no host-driven `advance` callback. The core spawns its own worker thread during `open` to drive the VM, clocks, rendering, and audio. `input()` and `control()` enqueue owned commands onto a bounded channel (e.g. `sync_channel(32)`), while `state()` and `frame()` only read published snapshots without advancing the VM.
 - **Immutable CPU frame leases**: Each completed frame is published as an immutable `Arc<Vec<u8>>` with an incrementing `generation`. When the host calls `frame(previous)`:
   - Always populate a complete `FrameIdentity { session_epoch, output_epoch, generation }`—even `FRAME_PENDING` must carry the real `session_epoch` and a nonzero `output_epoch`, otherwise `FrameSurface::validate_cpu` rejects it with `STALE_CONTEXT` or `INVALID_ARGUMENT`.
   - If `identity == previous`, return `FRAME_UNCHANGED` without creating a lease.
@@ -140,7 +140,7 @@ Based on [`Source/Examples/shinki-emu-tilefix/src/session.rs`](../../Source/Exam
 |---|---|---|
 | **`SessionPauseV1`** | `extension("shinki.emu.session_pause", 1)` | Handles pause/resume when Manager's overlay menu opens or mobile apps background; demonstrated in `tilefix` (must validate `paused <= 1`). |
 | **`GpuSceneServiceV1/V2/V3`** | Check `OpenRequest.header.size` covers `OpenRequestGpuV1` | Submits `SceneCommand` streams to the host WGPU device via `shinki_emu_sdk::gpu_scene::SceneOutput`; falls back automatically to CPU leases on older hosts or headless runs. |
-| **`AsyncTextServiceV1`** | Declare `CAP_TEXT_HOOK \| CAP_ASYNC_TEXT` in `capabilities` + `OpenRequestTextV1` | Non-blocking live translation and Luau text extensions; animations and audio keep running while translation is in flight. |
+| **`AsyncTextServiceV1`** | Declare `CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` in `Descriptor.behavior` + `OpenRequestTextV1` | Non-blocking live translation and Luau text extensions; animations and audio keep running while translation is in flight. |
 | **`PatchTransformV1`** | `extension("shinki.emu.patch_transform", 1)` | Exposes engine-specific native transforms to `ctx.transform(op, buf, args)` in sandboxed Luau patches; receives only raw bytes and JSON, never filesystem paths. |
 | **`ConfigPathsV1`** | `extension("shinki.emu.config_paths", 1)` | Declares file-extension filters for string path config fields and performs read-only validation on the owner thread when the user picks a file. |
 | **`AndroidContextV1`** | `extension("shinki.emu.android_context", 1)` | Android dynamic cores only: receives `JavaVM*` and a process-lifetime Application JNI global reference before `initialize` (never an `Activity` or thread-local `JNIEnv*`). |
@@ -200,7 +200,7 @@ Minimal `core.json` (`shinki.emu.core_package.v2`) example:
   "plugin_id": "community.example.mycore",
   "library": "shinki_emu_mycore.dll",
   "version": "0.1.0",
-  "abi": "shinki.emu.native.c.v3",
+  "abi": "shinki.emu.native.c.v4",
   "runtime": {
     "display_name": "My Example Core",
     "target": "x86_64-pc-windows-msvc",
@@ -244,8 +244,8 @@ Following [`.agents/skills/shinkiemu-upstream/SKILL.md`](../../.agents/skills/sh
 |---|---|---|
 | Portable engine script VM, archive unpacking, rendering, or native save fixes | **Upstream project** | Reproduce in standalone upstream first and send general fixes upstream; never skip upstream discussion for breaking refactors. |
 | CoreKit glue, host audio/frame/pause adaptation, cross-platform dependencies, v2 packaging | **Independent core producer repository** | Repository URLs are listed in [`build/core-producers.toml`](../../build/core-producers.toml). |
-| C ABI v3 protocol, extension structs, `shinki_emu.h`, shared SDK/build helpers | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | Regenerate `shinki_emu.h` with `cbindgen 0.29.2` after any ABI change. |
-| Read-only 84-family detection, core ranking, Manager UI/filters/stores/patch host | **`ShinkiEMU` (this repository)** | Contains zero engine core runtime code. |
+| C ABI v4 protocol, extension structs, `shinki_emu.h`, shared SDK/build helpers | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | Regenerate `shinki_emu.h` with `cbindgen 0.29.2` after any ABI change. |
+| Read-only 100-family detection, core ranking, Manager UI/filters/stores/patch host | **`ShinkiEMU` (this repository)** | Contains zero engine core runtime code. |
 | Per-title presets, compatibility reports, Luau patch recipes, core release catalog | [`shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata) | Bound strictly by release fingerprints; never hardcode title special cases into generic scanners. |
 
 ### 3. Save Semantics, License Compliance & Attribution
@@ -277,49 +277,9 @@ typedef struct MultiCoreV1 {
 
 ## 3. Official Inventory Registration & Release Acceptance Checklist
 
-Community cores can be distributed directly via local ZIPs or third-party core feeds with **no changes to the Manager repository**. Maintainers update the two manifests below only when bringing a core into Project-Shinkirou's official build matrix or signed mobile assembly pipelines.
+Build and test a standalone v2 core for a known family in its producer repository. Official distribution uses reviewed `engines/producers` and `engines/runtime-cores` records in `shinki-metadata`. Manager discovers cores through the catalog and package manifests without per-core registration. Existing `build/core-producers.toml` pins apply only to their build recipes.
 
-### 1. `build/cores.toml` (`shinki.emu.build_cores.v2`)
-
-[`build/cores.toml`](../../build/cores.toml) is the single manifest for official target coverage and mobile bundling policy:
-
-```toml
-[[cores]]
-id = "rfvp"                              # Outer package ID (case-sensitive)
-family_id = "fvp"                        # Must match an entry in build/engine-families.toml
-display_name = "RFVP"
-family_name = "FVP"
-license = "MPL-2.0"                      # SPDX expression
-resources = []
-licenses = []                            # License paths relative to the ShinkiEMU repo root
-adapter_licenses = ["LICENSE", "crates/shinki-emu-rfvp/MODIFICATIONS.md"] # Paths relative to the core repo root
-supported_targets = [                    # Rust targets shipped as standalone core ZIPs
-  "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin", "x86_64-apple-darwin",
-  "aarch64-linux-android", "x86_64-linux-android"
-]
-ios_framework = true                     # Eligible for signed iOS Framework assembly (optional ios_resource_subdir)
-# ohos_hap = { library = "libshinki_emu_core_musica.so", abis = ["arm64-v8a"] } # Optional: OHOS HAP library declaration
-android_dynamic = { minimum_release = 4, requires_context = true } # Minimum Android dynamic release and AndroidContextV1 requirement
-
-# Multi-engine cores declare all logical sub-cores via logical_cores (e.g. CrySirror):
-# logical_cores = [{ id = "crysirror-qlie", family_id = "qlie", family_name = "QLIE" }, ...]
-
-[cores.attribution]                      # Required for third-party adaptation forks; omit for first-party cores
-adapter_branch = "fix/sakura-font"       # Adapter branch shown for provenance
-release_sequence = 4                     # Official release sequence number
-upstream_identity = { repo = "https://github.com/xmoezzz/rfvp", ref_kind = "tag", ref_name = "0.7.0", commit = "99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1" }
-
-[[cores.blocked]]                        # Every matrix target omitted from supported_targets must state its actual blocker
-target = "aarch64-unknown-linux-ohos"
-reason = "..."
-```
-
-### 2. `build/core-producers.toml`
-
-[`build/core-producers.toml`](../../build/core-producers.toml) records each official external core repository URL and reviewed release commit (plus `host_commit` for Android host bridges required by `kirikiroid2-web` and `krkr2`). It drives identity reporting and signed mobile input verification without adding any core to Manager's Cargo dependency graph.
-
-### 3. Core Release Acceptance Checklist
+### Core Release Acceptance Checklist
 
 Compiling cleanly or recognizing a directory does **not** meet release criteria. Before cutting a core release or opening an official core catalog PR, verify every item below on each declared target platform:
 

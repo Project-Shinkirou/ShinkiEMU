@@ -1,47 +1,25 @@
 ---
 title: コア ABI と SDK
-description: C ABI v3 のライフサイクル、機能ビット、ネゴシエート拡張、GPU シーンサービス、ディレクトリ識別、コアパッケージ仕様。
+description: CoreKit ABI v4 のエントリー、機能交渉、識別とパッケージ。
 ---
 
 # コア ABI と SDK
 
-このページでは、ShinkiEMU のネイティブコア境界契約、C ABI v3 のライフサイクル、ディレクトリ識別ルール、およびコアパッケージ構造を説明します。システム全体のモジュール構成は[システムアーキテクチャ](architecture.md)、既存エンジンの移植や新規コア開発の実践手順は[コア開発ガイド](core-development.md)を参照してください。
+このページでは、ShinkiEMU のネイティブコア境界契約、C ABI v4 のライフサイクル、ディレクトリ識別ルール、およびコアパッケージ構造を説明します。システム全体のモジュール構成は[システムアーキテクチャ](architecture.md)、既存エンジンの移植や新規コア開発の実践手順は[コア開発ガイド](core-development.md)を参照してください。
 
 ## アーキテクチャと呼び出し概要
 
-```mermaid
-sequenceDiagram
-  participant Host as Manager / Headless（ホスト owner スレッド）
-  participant Core as Native Core（コア owner スレッド）
-  Host->>Core: query() → CoreApi v3 テーブル
-  Host->>Core: initialize() / describe()
-  Host->>Core: open(config, host_services) → セッションハンドル
-  loop アクティブセッション
-    Host->>Core: input() / control()（所有イベントをキュー投入）
-    Core-->>Host: state() / frame()（公開済み状態と不変 CPU フレームリース）
-    Host->>Core: release_frame(lease)（アップロード完了後に 1 回返却）
-  end
-  Host->>Core: cancel()（ブロック中呼び出しを並行起床）
-  Host->>Core: close()（ワーカー終了待機とハンドル消費）
+動的ライブラリは `shinki_emu_query` を公開します。ホストは ABI 4 を要求し、`describe` の前にヘッダー、必須コールバック、`CoreApi.layout == 0x53484b4900040002` を検証します。旧レイアウトのコアは対応する CoreKit で再ビルドしてください。
+
+`Descriptor.behavior` で機能名とバージョンを照会します。`CAP_CPU_SURFACE` または `CAP_DIRECT_SURFACE` のいずれかが必須です。非同期テキストには `CAP_TEXT_HOOK` も必要です。
+
+```text
+shinki_emu_query(4, &api) → validate → describe → open → input / state → cancel → close
 ```
-
-Manager はコア記述子（descriptor）の読み込み時に、次の 9 個の機能ビット（`Descriptor.capabilities`）をマッピングします。
-
-| 機能ビット（`Descriptor.capabilities`） | 値 | 内容 |
-|---|---|---|
-| `CAP_CPU_SURFACE` | `1` | 必須機能。不変 CPU フレームリースによる画面公開に対応 |
-| `CAP_TEXT_HOOK` | `4` | ホストによるテキスト置換に対応。単独宣言時は同期置換経路を使用 |
-| `CAP_RENDER_EXTENT` | `16` | カスタム描画サイズに対応。`Descriptor.render` で有効範囲（`1..=16384`）を宣言する必要あり |
-| `CAP_ASYNC_TEXT` | `32` | 非ブロッキング非同期テキスト置換（`async-v1`）。`CAP_TEXT_HOOK` との同時宣言が必須で、同期コールバックへはフォールバックしない |
-| `CAP_NATIVE_SCRIPT_IDENTITY` | `64` | 変換済みスクリプトのハッシュを検証し、対応するセーブ・既読の名前空間を分離 |
-| `CAP_CONFIGURED_FONT_PRIORITY` | `128` | スクリプトや復元状態の優先フォントより設定フォントを優先（ルビと UI テキストを含む） |
-| `CAP_NATIVE_EMBEDDED_TEXT` | `256` | ネイティブ SC の表示オペランドでオフライン埋め込み Unicode 訳文に対応（Musica レシピ） |
-| `CAP_NATIVE_NAME_RESOURCES` | `512` | ネイティブ SC から名前定数を読み取り、原作のリアルタイム／履歴表示規則に従う。リソース欠落時のみ EXE を読み取り専用でフォールバック |
-| `CAP_AUTHORED_GALLERY_CLIP` | `1024` | 鑑賞レイアウトのレイヤーを論理 `clip` 矩形で切り抜く |
 
 ## プロトコルとエントリーポイント
 
-ネイティブプロトコルは `shinki.emu.native.c.v3` で、ABI の数値バージョンは **3** です。動的コアは `shinki_emu_query` をエクスポートし、静的統合では同じシグネチャの Query 関数を登録します。Rust の契約は公開の [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) リポジトリの `Source/FamilyApi/shinki-emu-abi` で保守されており、C と C++ では同一コミットから生成された [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h) を使用します。利用側（コンシューマー）が固定している CoreKit リビジョンに対応するヘッダーを選んでください。Rust の型定義を変更した場合は、cbindgen 0.29.2 をインストールし、CoreKit リポジトリのルートでヘッダーを再生成します。
+ネイティブプロトコルは `shinki.emu.native.c.v4` で、ABI の数値バージョンは **4** です。動的コアは `shinki_emu_query` をエクスポートし、静的統合では同じシグネチャの Query 関数を登録します。Rust の契約は公開の [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) リポジトリの `Source/FamilyApi/shinki-emu-abi` で保守されており、C と C++ では同一コミットから生成された [`shinki_emu.h`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/main/Source/FamilyApi/shinki-emu-abi/include/shinki_emu.h) を使用します。利用側（コンシューマー）が固定している CoreKit リビジョンに対応するヘッダーを選んでください。Rust の型定義を変更した場合は、cbindgen 0.29.2 をインストールし、CoreKit リポジトリのルートでヘッダーを再生成します。
 
 ```sh
 cargo install --locked cbindgen@0.29.2
@@ -55,17 +33,17 @@ cbindgen --config "$abi/cbindgen.toml" --crate shinki-emu-abi --metadata .work/m
 
 境界を越えるのは C レイアウトの値のみ（バージョン付きヘッダー、長さ上限のある借用バイト列、不透明ハンドル、ステータスコード、関数ポインター）であり、Rust 所有型コンテナや例外の巻き戻しは ABI を越えません。動的ライブラリと不変の descriptor ストレージは常駐したまま維持されます。`query` はバージョン番号と関数テーブルの出力ポインターを受け取り、未対応のバージョンでは出力を null にします。`query` は I/O を行わず、ワーカーを起動せず、ロガーもインストールしません。
 
-Manager は `INPUT_POINTER_CANCEL` を送信する前に `shinki.emu.input_pointer_cancel` v1（ABI v3 の `Header` を返却）をネゴシエートします。このイベントはクリックを発生させずに押下中のボタンを取り消すためのもので、現在有効なフレームがない場合は最後に受理されたポインター位置を再利用し、`pressed` と `repeat` はともに 0 とします。通常のクリック解放には引き続き `INPUT_POINTER_BUTTON` を送信し、この拡張を提供しない旧コアには従来の解放イベントを送信します。
+Manager は `INPUT_POINTER_CANCEL` を送信する前に `shinki.emu.input_pointer_cancel` v1（ABI v4 の `Header` を返却）をネゴシエートします。このイベントはクリックを発生させずに押下中のボタンを取り消すためのもので、現在有効なフレームがない場合は最後に受理されたポインター位置を再利用し、`pressed` と `repeat` はともに 0 とします。通常のクリック解放には引き続き `INPUT_POINTER_BUTTON` を送信し、この拡張を提供しない旧コアには従来の解放イベントを送信します。
 
 ## ディレクトリ識別
 
 読み取り専用のディレクトリ識別は独立クレート `shinki-emu-probe`（`Source/Manager/shinki-emu-probe/src/detection/`）で実装されています。`shinki_emu_probe::detection::detect_game_directory(&Path, &NativeCancellation)` は `Result<Vec<EngineDetection>, DetectionError>` を返します。同モジュールは抽象読み取り専用ファイルツリー trait `DetectionTree` に基づく `detect_game_tree` も提供しており、Android SAF などのプラットフォーム別ファイルプロバイダーも同じ形式ルールと読み込み上限を共有できます。一致結果には `family_id` と `format`（および任意の宣言的一致情報）のみが含まれ、インストール済みプラグインやネイティブの `FamilyProbeCandidate` レポートには依存しません。同じ系統（family）ごとに最大 1 件を `family_id` 順で返し、複数系統が検出された場合は呼び出し側が選択します。空配列は未識別を意味します。系統の識別、コア実装の互換性、実際の実行成功はそれぞれ切り離して判定します。
 
-識別対象はゲームルートおよび `Data`、`GameData`、`Data/pack`、`StartData`、`game`、`USRDIR` で、ディレクトリ名の大文字・小文字は区別しません。スキャンではリンクと特殊ファイルをスキップし、最大 **4,096** 項目の列挙と **1,024** ファイルの読み込みに制限します。物理読み込みの上限は合計 **32 MiB**、開いたファイルハンドル 1 つあたりの累計読み込み上限は **16 MiB** です。再オープンした解析段階も合計枠を共有します。読み込みと解析の各段階でキャンセルフラグを確認しますが、ブロック中のファイルシステム呼び出しは強制中断できません。実際の I/O 失敗、キャンセル、読み込み上限超過はエラーを返し、部分的な候補の返却や未一致キャッシュへの書き込みは行いません。破損・切り詰められた候補は除外しつつ、ほかのファイルの検査を継続します。ルール変更時には `detection::CACHE_VERSION`（現在は **`13`**）を更新し、キャッシュはディレクトリ内容の変更も追跡します。
+識別対象はゲームルートおよび `Data`、`GameData`、`Data/pack`、`StartData`、`game`、`USRDIR` で、ディレクトリ名の大文字・小文字は区別しません。スキャンではリンクと特殊ファイルをスキップし、最大 **4,096** 項目の列挙と **1,024** ファイルの読み込みに制限します。物理読み込みの上限は合計 **32 MiB**、開いたファイルハンドル 1 つあたりの累計読み込み上限は **16 MiB** です。再オープンした解析段階も合計枠を共有します。読み込みと解析の各段階でキャンセルフラグを確認しますが、ブロック中のファイルシステム呼び出しは強制中断できません。実際の I/O 失敗、キャンセル、読み込み上限超過はエラーを返し、部分的な候補の返却や未一致キャッシュへの書き込みは行いません。破損・切り詰められた候補は除外しつつ、ほかのファイルの検査を継続します。ルール変更時には `detection::CACHE_VERSION`（現在は **`18`**）を更新し、キャッシュはディレクトリ内容の変更も追跡します。
 
 識別処理では `Select.ini` 内の最初の有効な TAB 区切りレコードによるアクティブ append ディレクトリも解決し、範囲外パスやリンクを拒否します。検証済みの Musica 鍵を用いてアーカイブ別名や入れ子別名を有界探索し、パッチ受領書が宣言する制限付きの profile/archive/loose-script パスも解決します。PAZ の連続する `A`–`Z` ボリュームは同一の論理ストリームとして読み込み、上記の上限を共有します。これらのルールは特定のフォーマット構造を対象とするものであり、プログラムを実行せずにエンジンが受理する全入力を網羅できることを意味しません。
 
-Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に計 **84** の識別済みエンジン系統を管理しています。`build/cores.toml` に関連する主な系統の識別根拠は次のとおりです。
+Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に計 **100** の識別済みエンジン系統を管理しています。`build/cores.toml` に関連する主な系統の識別根拠は次のとおりです。
 
 | Family ID | 確認内容 | 対象範囲 |
 | --- | --- | --- |
@@ -85,7 +63,7 @@ Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC 内の完全な pickle opcode 列が宣言するシリアライズ済み `renpy.ast` オブジェクト | バイト列のみ検査し、pickle の import・構築・実行は行わない。汎用 zlib/pickle、RPA1、純ソース構成は未識別 |
 | `onscripter` | ルートで優先順に `0.txt`、`00.txt`、`nscr_sec.dat`、`nscript.dat` を検査（テキストスクリプトは必要に応じて番号付き分冊を継続読み込みし、`*define` → `game` → `*start` を検証）、任意で `arc.nsa`/`arc.sar` アーカイブ索引を検証。`crysirror-onscripter` で実行可能 | 外部鍵テーブルを要する `nscript.___` は未識別。具体的なスクリプト互換性はコア側の検証に委ねる |
 
-Manager は YU-RIS の YPF、Yuka System の YKC、Shiina Rio の WARC、LiveMaker の VF、EntisGLS の CSX、LC-Script Engine の関連アーカイブと索引といったクラシック形式も識別し、`build/engine-families.toml` の全 84 系統をカバーしています。シグネチャ、索引範囲、関連ファイルを検証し、表示名は [VNDB エンジン表](https://dl.vndb.org/dump/)に基づきます。フォーマット仕様は [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9)、[VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts) を参照しています。
+Manager は YU-RIS の YPF、Yuka System の YKC、Shiina Rio の WARC、LiveMaker の VF、EntisGLS の CSX、LC-Script Engine の関連アーカイブと索引といったクラシック形式も識別し、`build/engine-families.toml` の全 100 系統をカバーしています。シグネチャ、索引範囲、関連ファイルを検証し、表示名は [VNDB エンジン表](https://dl.vndb.org/dump/)に基づきます。フォーマット仕様は [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9)、[VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts) を参照しています。
 
 CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有します。上表で既に対応している `qlie` や `onscripter` 以外の系統について、Manager は以下のインストール構成から作品を識別します。すべてのルールでディレクトリ走査の上限を共有します。
 
@@ -113,26 +91,26 @@ CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有し
 ## ライフサイクル
 
 1. **query** 不変の `CoreApi` テーブルを取得し、バージョン、サイズ、必須の関数ポインターを検証します。
-2. **initialize** 通常のコア操作に先立ち、診断機能を接続します。
-3. **describe** family/plugin 識別子、バージョン、フォーマット、型付き設定、能力を返します。CPU surface は必須能力であり、0 以外の描画サイズは descriptor で宣言され範囲内にある場合のみ有効です。
-4. **probe** ゲームディレクトリを検査します。`NO_MATCH` は正常な結果です。返却文字列はモジュールストレージを借用し、次の通常呼び出しまで有効なため、ホストが必要なメタデータを先にコピーします。
+2. `DiagnosticsSinkV1.initialize` 通常のコア操作に先立ち、診断機能を接続します。
+3. **describe** — `Descriptor.behavior` で機能名とバージョンを照会します。`CAP_CPU_SURFACE` または `CAP_DIRECT_SURFACE` のいずれかが必須です。非同期テキストには `CAP_TEXT_HOOK` も必要です。
+4. `shinki.emu.probe` ゲームディレクトリを検査します。`NO_MATCH` は正常な結果です。返却文字列はモジュールストレージを借用し、次の通常呼び出しまで有効なため、ホストが必要なメタデータを先にコピーします。
 5. **open** 設定を検証してネイティブセッションを作成します。失敗時はリソースを解放して null ハンドルを返し、成功時は session/context/output の識別子と surface メタデータを返します。
-6. **input** 入力を順序付きの所有型イベントとしてコピーしキュー投入します。**control** は一時停止、再開、または保持済みで安全に再試行できる操作を要求します。ポインター座標は現在表示中フレームのラスターピクセルおよびその識別子に対応します。
-7. **state**、**frame** 公開済みの状態と画面を読み取るだけで VM は進めません。失敗セッションは型付きエラーを保持し、コアが安全と宣言した場合のみホストが再試行を提示します。
+6. **input** 入力を順序付きの所有型イベントとしてコピーしキュー投入します。`shinki.emu.session_control` は一時停止、再開、または保持済みで安全に再試行できる操作を要求します。ポインター座標は現在表示中フレームのラスターピクセルおよびその識別子に対応します。
+7. **state**、`shinki.emu.cpu_frame` 公開済みの状態と画面を読み取るだけで VM は進めません。失敗セッションは型付きエラーを保持し、コアが安全と宣言した場合のみホストが再試行を提示します。
 8. **cancel** 並行呼び出しが可能で、ブロック中のネイティブサービスを必ず起床させます。キャンセル対象操作の後ろに並んで待ってはなりません。
 9. **close** 結果にかかわらずハンドルを消費し、戻る前にワーカーとコールバックの終了を待機します。ホストは新規 cancel を遮断し、実行中の cancel が戻ってから close を呼びます。
 10. **extension** 名前とバージョンを持つ C テーブルをネゴシエートします。未対応の場合は `UNSUPPORTED` と空出力を返します。
 
 ### オプションのネゴシエート拡張（`CoreApi.extension`）
 
-ホストは `CoreApi.extension(name, version, &out)` を通じて以下の 10 項目の ABI v3 拡張を必要に応じてネゴシエートします。すべての拡張テーブルはライブラリのライフタイム全体で不変です。
+診断、判定、セッション制御、CPU フレームは `CoreApi.extension` で個別に取得します。以下は拡張の一例です。
 
 | 拡張名 | バージョン | C テーブル／主なコールバック | 用途 |
 | --- | --- | --- | --- |
 | `shinki.emu.multi_core` | `1` | `MultiCoreV1`（`size`、`select_game`、`select_plugin`） | 単一動的ライブラリ内で、ゲームディレクトリまたは論理 `plugin_id` に応じて対応する論理コアの `CoreApi` を選択 |
-| `shinki.emu.android_context` | `1` | `AndroidContextV1`（`initialize`） | Android 動的コアの `initialize` 前に、プロセス単位の `JavaVM*` と Application の JNI グローバル参照を紐付け |
+| `shinki.emu.android_context` | `1` | `AndroidContextV1`（`initialize`） | Android 動的コアの `open` 前に、プロセス単位の `JavaVM*` と Application の JNI グローバル参照を紐付け |
 | `shinki.emu.config_paths` | `1` | `ConfigPathsV1`（`fields`、`count`） | パス設定項目に拡張子フィルターと読み取り専用のネイティブパス検証を追加 |
-| `shinki.emu.input_pointer_cancel` | `1` | `Header`（ABI v3） | `INPUT_POINTER_CANCEL` ポインターキャンセルイベントへの対応を宣言し、クリックを発生させずに押下状態を取り消す |
+| `shinki.emu.input_pointer_cancel` | `1` | `Header`（ABI v4） | `INPUT_POINTER_CANCEL` ポインターキャンセルイベントへの対応を宣言し、クリックを発生させずに押下状態を取り消す |
 | `shinki.module_owner` | `1` | `ModuleOwnerApi`（`create`、`destroy`） | セッションをまたぐ実際のモジュールリソース（共有グラフィックスインスタンス等）に明示的な owner ライフサイクル管理を提供 |
 | `shinki.emu.patch_transform` | `1` | `PatchTransformV1`（`transform`） | ネイティブ owner スレッド上でパッチの `ctx.transform(...)` 向けにファイルハンドルなしの純メモリリソース変換を提供 |
 | `shinki.emu.session_menu` | `1` | `SessionMenuApi`（`items`、`count`、上限 16 項目） | コア独自のゲーム内メニュー項目を宣言し、ホストが `control >= CONTROL_CORE_BASE`（`0x1000`）で呼び出す |
@@ -144,9 +122,9 @@ CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有し
 
 `shinki.module_owner` はモジュール owner スレッド上で診断初期化の後に作成され、すべてのセッション終了後に破棄されます。セッションをまたぐリソースを持たないコアは空の owner を作らず、`UNSUPPORTED` を返してください。
 
-`shinki.emu.config_paths` v1 は既存のパス項目にファイル種別フィルターと読み取り専用検証を追加します。ホストはコア有効化時に長さ上限付きのメタデータをコピーし、ファイル選択ダイアログが返した絶対パスを owner スレッド上でコアに検証させます。検証失敗時は既存の設定値を保持します。この拡張を提供しないコアは従来どおり無フィルターの選択画面とセッション開始時検証を使用します。ABI v3 の記述子と設定項目のレイアウトは変更されません。
+`shinki.emu.config_paths` v1 は既存のパス項目にファイル種別フィルターと読み取り専用検証を追加します。ホストはコア有効化時に長さ上限付きのメタデータをコピーし、ファイル選択ダイアログが返した絶対パスを owner スレッド上でコアに検証させます。検証失敗時は既存の設定値を保持します。この拡張を提供しないコアは従来どおり無フィルターの選択画面とセッション開始時検証を使用します。ABI v4 の記述子と設定項目のレイアウトは変更されません。
 
-Android 動的コアを明示的に有効化する際、ホストは `initialize` の前に `shinki.emu.android_context` v1（`AndroidContextV1`、ヘッダーは ABI v3）をネゴシエートし、`JavaVM*` とプロセスの存続期間中ずっと有効な Application の JNI グローバル参照を渡します。Activity やスレッドローカルの `JNIEnv*` は渡せません。同一パラメーターでの再登録は安全です。コアの発見・インストール時にはこの拡張を呼び出しません。
+Android 動的コアを明示的に有効化する際、ホストは `open` の前に `shinki.emu.android_context` v1（`AndroidContextV1`、ヘッダーは ABI v4）をネゴシエートし、`JavaVM*` とプロセスの存続期間中ずっと有効な Application の JNI グローバル参照を渡します。Activity やスレッドローカルの `JNIEnv*` は渡せません。同一パラメーターでの再登録は安全です。コアの発見・インストール時にはこの拡張を呼び出しません。
 
 OpenHarmony ホストは `OpenRequestDirectoriesV1` で Ability の `cacheDir` と `filesDir` を渡します。先頭の `OpenRequestGpuV1` プレフィックスは維持されるため、コアはディレクトリ項目を読む前にリクエストサイズを確認します。空バイト列は未指定を示します。パスは絶対 UTF-8 文字列で `open` 呼び出し中のみ有効なため、セッション中で保持する場合はコア自身がコピーしてください。動画デコードなどの一時ファイルは `cacheDir` に置き終了時に削除します。永続ファイルは `filesDir` に置き、コア側でコア・ゲームごとにサブディレクトリを分けてください。
 
@@ -158,13 +136,13 @@ OpenHarmony ホストは `OpenRequestDirectoriesV1` で Ability の `cacheDir` �
 
 オプションの `shinki.emu.multi_core` v1 拡張は、ライブラリのライフタイム全体で不変な C テーブルを返します。フィールドは順に `uint32_t size` と、`Status(Bytes selector, const CoreApi **out, Error *error)` のシグネチャを持つ 2 つのコールバックです。`select_game` はインストール済みゲームディレクトリを、`select_plugin` は論理 `plugin_id` を受け取ります。
 
-どちらのコールバックも、選択された論理コアの通常の ABI v3 `CoreApi` テーブルを返します。セレクターを識別できない場合は `NO_MATCH` を返して出力を null にします。選択処理ではゲームリソースを読み取り専用で検査できますが、`initialize` より前に実行され、セッションは作成しません。
+どちらのコールバックも、選択された論理コアの通常の ABI v4 `CoreApi` テーブルを返します。セレクターを識別できない場合は `NO_MATCH` を返して出力を null にします。選択処理ではゲームリソースを読み取り専用で検査できますが、`open` より前に実行され、セッションは作成しません。
 
-返された `CoreApi` テーブルは自身の descriptor、拡張ネゴシエーション、初期化、セッション操作を独立して管理します。ヘッドレスランナーはゲームディレクトリで `select_game` を呼び出して論理コアを選びます。Manager は有効化時にカタログ記録の論理 `plugin_id` で `select_plugin` を呼び出し、返された descriptor の `plugin_id` と `family_id` が一致するかを照合します。この拡張を持たないライブラリは通常の ABI v3 エントリーポイントを使用します。
+返された `CoreApi` テーブルは自身の descriptor、拡張ネゴシエーション、初期化、セッション操作を独立して管理します。ヘッドレスランナーはゲームディレクトリで `select_game` を呼び出して論理コアを選びます。Manager は有効化時にカタログ記録の論理 `plugin_id` で `select_plugin` を呼び出し、返された descriptor の `plugin_id` と `family_id` が一致するかを照合します。この拡張を持たないライブラリは通常の ABI v4 エントリーポイントを使用します。
 
 ## オプションの GPU シーンサービス
 
-`OpenRequestGpuV1` は `OpenRequestTextV1` のプレフィックス全体を保持し、末尾に `GpuSceneServiceV1` ポインターを追加します。コアはリクエストサイズを確認してから、サービステーブルのバージョン、サイズ、コールバックを検証します。ホストがサービスを提供していない場合、または `create` が `UNSUPPORTED` を返した場合は、開始時に従来の CPU フレームを選択します。コアは引き続き旧ホストおよびヘッドレス実行をサポートする必要があります。ABI v3 とコアエントリーポイントは不変です。
+`OpenRequestGpuV1` は `OpenRequestTextV1` のプレフィックス全体を保持し、末尾に `GpuSceneServiceV1` ポインターを追加します。コアはリクエストサイズを確認してから、サービステーブルのバージョン、サイズ、コールバックを検証します。ホストがサービスを提供していない場合、または `create` が `UNSUPPORTED` を返した場合は、開始時に従来の CPU フレームを選択します。コアは引き続き旧ホストおよびヘッドレス実行をサポートする必要があります。ABI v4 とコアエントリーポイントは不変です。
 
 Manager が WGPU デバイスとキューを所有します。コアには現行セッション内でのみ有効なターゲット ID が渡され、C レイアウトで順序付きの描画コマンドを提出します。SDK は呼び出し中のみコマンドを貸し出し、ホストは retain/release で不変テクスチャやグリフを保持できます。Manager は自身のテクスチャに描画して直接サンプリングするか、フィルターへ入力します。通常の描画ではデバイス、Rust オブジェクト、フレームバッファー画素を ABI 越しに受け渡しません。フレーム世代はホストが採番し、ターゲット切替でも巻き戻らず、クローズ後の提出は拒否されます。
 
@@ -183,7 +161,7 @@ Manager が WGPU デバイスとキューを所有します。コアには現行
 
 ## 変換結果の互換性
 
-`Descriptor.capabilities` マスクは任意の意味ビットを提供し、ABI バージョン 3、C レイアウト、fingerprint はいずれも変更されません。
+下記の数値はパッチのレシート用ビットマスクです。ホストは `Descriptor.behavior` で対応する名前付き機能を照会します。
 
 - `CAP_NATIVE_SCRIPT_IDENTITY`（64）：明示宣言された変換済みスクリプトのハッシュを検証し、そのスクリプトのセーブ・既読を分離します。marker のないゲームは元の名前空間を維持します。
 - `CAP_CONFIGURED_FONT_PRIORITY`（128）：スクリプトや復元状態の優先フォントよりも設定フォントを優先します（ルビおよび UI テキストを含む）。
@@ -195,9 +173,9 @@ Luau レシピは出力プロファイルの `plugin_id`、`configuration` と�
 
 ## テキスト置換のレベル
 
-descriptor の機能ビットが唯一の判断基準です。`CAP_TEXT_HOOK` なしは **none**、`CAP_TEXT_HOOK` のみは **synchronous**、`CAP_TEXT_HOOK | CAP_ASYNC_TEXT` の両方は **async-v1** です。`CAP_ASYNC_TEXT` 単独の宣言は無効です。サードパーティー製コアは自身のスケジューリング方式を保ったまま同期置換を選択できます。Musica と自社 CMVS はそれぞれ独立リポジトリで保守されており、Artemis は SDK オーディオを利用するサードパーティー製コアです。
+`Descriptor.behavior` でテキスト機能を確認します。`CAP_TEXT_HOOK` なしは **none**、`CAP_TEXT_HOOK` のみは **synchronous**、`CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` の両方は **async-v1** です。`CAP_ASYNC_TEXT` 単独の宣言は無効です。サードパーティー製コアは自身のスケジューリング方式を保ったまま同期置換を選択できます。Musica と自社 CMVS はそれぞれ独立リポジトリで保守されており、Artemis は SDK オーディオを利用するサードパーティー製コアです。
 
-ABI バージョンは **3** のままです。`OpenRequestTextV1` は基本の `OpenRequest` 全体を保持し、末尾に `AsyncTextServiceV1` ポインターのみを追加します（サービステーブル自身がバージョン 1 とサイズを保持）。ホストは基本ヘッダーの size に拡張構造体のサイズを設定します。コアはまず size が拡張部を包含しているかを確認し、次にサービスのバージョン、サイズ、コールバックを検証します。null ポインターは置換無効を意味します。既存の外部バイナリはレイアウト不変の `HostServices.text` 同期コールバックを引き続き利用します。async-v1 コアは同期経路へフォールバックしません。
+ABI バージョンは **4** のままです。`OpenRequestTextV1` は基本の `OpenRequest` 全体を保持し、末尾に `AsyncTextServiceV1` ポインターのみを追加します（サービステーブル自身がバージョン 1 とサイズを保持）。ホストは基本ヘッダーの size に拡張構造体のサイズを設定します。コアはまず size が拡張部を包含しているかを確認し、次にサービスのバージョン、サイズ、コールバックを検証します。null ポインターは置換無効を意味します。既存の外部バイナリはレイアウト不変の `HostServices.text` 同期コールバックを引き続き利用します。async-v1 コアは同期経路へフォールバックしません。
 
 `submit` は戻る前に有界テキスト項目をコピーし、完了まで `poll` は即座に `PENDING` を返します。待機するのはテキスト進行だけで、画面、アニメーション、入力、音声は動き続けます。結果には置換セマンティクス、テキスト項目 ID、および `(session_epoch, context_epoch, request_id)` 識別子が保持され、同一 context 内で request ID は単調増加します。未確認の同一リクエストを再送しても二重実行されません。`CAPACITY` はプロバイダーや拡張を再実行せず、呼び出し側バッファーの必要容量を返します。完了結果は `acknowledge` まで保持されます。`cancel` は指定リクエストのみ破棄し、`invalidate` は context を進めて古いリクエスト、コンテキスト、プロバイダーキャッシュを破棄します。コールバック内でネットワークやスクリプトの完了を待ってはなりません。
 
@@ -228,7 +206,7 @@ licenses/
 <ネイティブ依存ファイル>
 ```
 
-`core.json` は `shinki.emu.core_package.v2` を使用し、パッケージの `plugin_id`、`library`、`version`、`abi`、および各ファイルのパスと SHA-256 を記録します。`runtime` には `display_name`、正確な Rust `target`、`android_context`（`required` または `optional`）、および ID 順に並べた `implementations`（各項目に `plugin_id` と `family_id` を含む）を宣言します。読み込みインターフェースは引き続き ABI v3 と `shinki_emu_query` です。パッケージ ID は 1 つのインストールを識別し、実装一覧へ明示的に記載されている場合のみ選択可能です。
+`core.json` は `shinki.emu.core_package.v2` を使用し、パッケージの `plugin_id`、`library`、`version`、`abi`、および各ファイルのパスと SHA-256 を記録します。`runtime` には `display_name`、正確な Rust `target`、`android_context`（`required` または `optional`）、および ID 順に並べた `implementations`（各項目に `plugin_id` と `family_id` を含む）を宣言します。読み込みインターフェースは引き続き ABI v4 と `shinki_emu_query` です。パッケージ ID は 1 つのインストールを識別し、実装一覧へ明示的に記載されている場合のみ選択可能です。
 
 Manager はマニフェスト読み取り時にコアコードを実行しません。[既知のエンジン系統](../../build/engine-families.toml)に属する実装のみ表示し、1 つも含まれない場合はインストールを拒否します。ローカル ZIP のインポートはカタログ掲載を要しません。カタログからのダウンロードでは、選択ソースに対してアーカイブサイズ、SHA-256、およびリリース情報も照合します。ローカルパッケージが公式 ID を名乗っても公式ソースとはみなされません。旧 v1 パッケージを新しい Manager で動作させるには v2 版への差し替えが必要です。
 

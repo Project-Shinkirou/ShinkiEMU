@@ -7,7 +7,7 @@ description: Platform support, format behavior, save layout, and local headless 
 
 `plugin_id: shinki.emu.adv32` · Engine family: ADV32 (`adv32`)
 
-This is a first-party core maintained by the ShinkiEMU team in a standalone repository: [Project-Shinkirou/shinki-emu-adv32](https://github.com/Project-Shinkirou/shinki-emu-adv32). It reads MES instructions, CRX graphics, CRM/PCK archives, and native audio from a game's `AdvData` directory and outputs frames through C ABI v3.
+This is a first-party core maintained by the ShinkiEMU team in a standalone repository: [Project-Shinkirou/shinki-emu-adv32](https://github.com/Project-Shinkirou/shinki-emu-adv32). It reads MES instructions, CRX graphics, CRM/PCK archives, and native audio from a game's `AdvData` directory and outputs frames through C ABI.
 
 ## Overview
 
@@ -25,7 +25,7 @@ This is a first-party core maintained by the ShinkiEMU team in a standalone repo
 
 The core recognizes and parses the MES dialect from `AdvData/MES/start.mes`, accepting `0x9e97`, `0x9f9a`, `0xa6b9`, `0xaab6`, and `0xabb6`; all other scripts must match the bootstrap dialect. Recognizing a directory does not establish VM coverage across its routes, menus, movies, or startup authorization paths; on encountering an unsupported instruction, the core reports the script name and byte offset. Supply your own legitimate game files and keep the original executable: the core reads save defaults, slot filename prefixes, music lists, and supported gallery data from it.
 
-CPU compositing is the default. On Windows, Linux, macOS, and Android, enabling `hardware_compositing` uses the GPU to compose layers and text, with at most one frame in flight during continuous animation (hosts supporting GPU scene service v2 retain a native raster fallback, while the C ABI v3 offscreen path still requires CPU readback). Video decoding and per-pixel masks run on the CPU. OpenHarmony uses CPU compositing and OHAudio.
+CPU compositing is the default. On Windows, Linux, macOS, and Android, enabling `hardware_compositing` uses the GPU to compose layers and text, with at most one frame in flight during continuous animation (hosts supporting GPU scene service v2 retain a native raster fallback, while the C ABI offscreen path still requires CPU readback). Video decoding and per-pixel masks run on the CPU. OpenHarmony uses CPU compositing and OHAudio.
 
 When the typeface requested by the original executable is installed on the system, the core prefers it; you can also set `font_file` to pick a font inside the game directory (such as one shipped with a translation patch).
 

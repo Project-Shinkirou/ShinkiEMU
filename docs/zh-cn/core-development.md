@@ -1,18 +1,18 @@
 ---
 title: 核心开发与引擎移植指南
-description: 使用 ShinkiEMU CoreKit 从零实现独立 C ABI v3 核心，或将现有开源视觉小说引擎适配并发布到 ShinkiEMU 生态的完整工程指南。
+description: 使用 ShinkiEMU CoreKit 从零实现独立 C ABI v4 核心，或将现有开源视觉小说引擎适配并发布到 ShinkiEMU 生态的完整工程指南。
 ---
 
 # 核心开发与引擎移植指南
 
 新核心可先阅读[共享运行时选型与接入](shared-runtime.md)，按需使用 CoreKit 的纹理驻留、资源缓存和异步文本接口。
 
-ShinkiEMU 的所有引擎核心均在各自独立仓库中开发、测试与打包，通过公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 提供的 **C ABI v3**（`shinki.emu.native.c.v3`）接入 Manager。核心不需要修改 Manager 代码即可在桌面端和 Android 上通过本地 ZIP 导入或在线目录直接运行。
+ShinkiEMU 的所有引擎核心均在各自独立仓库中开发、测试与打包，通过公开的 [ShinkiEMU CoreKit](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) 提供的 **C ABI v4**（`shinki.emu.native.c.v4`）接入 Manager。核心不需要修改 Manager 代码即可在桌面端和 Android 上通过本地 ZIP 导入或在线目录直接运行。
 
 在动手前，请先确认你的目标属于以下哪一条路径：
 
 - **路径 A（自研新核心）**：为尚无开源跨平台实现的引擎从零编写独立核心（推荐使用 Rust + `shinki-emu-sdk`），配套工作流见 [shinkiemu-new-core](../../.agents/skills/shinkiemu-new-core/SKILL.md)。
-- **路径 B（移植/适配现有开源引擎）**：将社区已有的 Rust / C / C++ / Python 等开源引擎接入 C ABI v3，配套工作流见 [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) 与 [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md)。
+- **路径 B（移植/适配现有开源引擎）**：将社区已有的 Rust / C / C++ / Python 等开源引擎接入 C ABI v4，配套工作流见 [shinkiemu-integrate-existing-core](../../.agents/skills/shinkiemu-integrate-existing-core/SKILL.md) 与 [shinkiemu-upstream](../../.agents/skills/shinkiemu-upstream/SKILL.md)。
 
 完整的 ABI 语义与内存所有权约定请配合阅读 [核心 ABI 与 SDK](core-abi.md)。
 
@@ -60,7 +60,7 @@ shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreK
 要点：
 
 - 同时声明 `rlib`（便于单元测试和静态集成）与 `cdylib`（产出 `.dll`/`.so`/`.dylib` 动态核心）。
-- 将 `shinki-emu-abi`、`shinki-emu-sdk`、`shinki-emu-build` 固定在 **CoreKit 的同一个提交**，并与当前目标 Manager 的 CoreKit 版本保持 ABI v3 兼容。
+- 将 `shinki-emu-abi`、`shinki-emu-sdk`、`shinki-emu-build` 固定在 **CoreKit 的同一个提交**，并与当前目标 Manager 的 CoreKit 版本保持 ABI v4 兼容。
 - 用 `dynamic-plugin-export` feature 控制是否导出全局 C 符号 `shinki_emu_query`，避免未来静态链接多个核心时发生符号冲突。
 
 ### 2. 编写 `build.rs` 输出构建清单
@@ -94,11 +94,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `write_core_build_manifest` 会在构建期记录目标架构、库类型、随包资源与许可证文件，供 CoreKit `core-ci` 打包工具直接组装 v2 核心 ZIP。
 
-### 3. 在 `src/lib.rs` 实现 C ABI v3 入口与 FFI 边界
+### 3. 在 `src/lib.rs` 实现 C ABI v4 入口与 FFI 边界
 
 参考 [`Source/Examples/shinki-emu-tilefix/src/lib.rs`](../../Source/Examples/shinki-emu-tilefix/src/lib.rs)，核心入口须严格遵守以下契约：
 
-1. **导出 `shinki_emu_query`**：检查 `output` 非空后先写入 `null`，再校验 `version == abi::ABI_VERSION`（当前为 **`3`**）；版本不匹配返回 `abi::UNSUPPORTED`，匹配则写入指向静态 `abi::CoreApi` 表的指针。**`query` 内严禁做文件 I/O、起线程或安装全局 logger。**
+1. **导出 `shinki_emu_query`**：检查 `output` 非空后先写入 `null`，再校验 `version == abi::ABI_VERSION`（当前为 **`4`**）；版本不匹配返回 `abi::UNSUPPORTED`，匹配则写入指向静态 `abi::CoreApi` 表的指针。**`query` 内严禁做文件 I/O、起线程或安装全局 logger。**
 
 ```rust
 #[cfg(feature = "dynamic-plugin-export")]
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 ```
 
 2. **强制 `catch_unwind` FFI 边界**：所有回调通过统一包装函数 `boundary(error, || ...)` 执行 `catch_unwind(AssertUnwindSafe(run))`，将 panic 转换为 `abi::PANICKED` 状态码与结构化 `abi::Error`，绝不允许 Rust 异常展开跨越 C ABI。
-3. **`describe` 返回不可变静态元数据**：填写 `family_id`、`plugin_id`、`version`、`formats`、`capabilities`（至少包含 `abi::CAP_CPU_SURFACE`）、`display_name`、`family_name`、配置字段表及 `RenderExtentSupport`。
+3. **`describe`** — 通过 `Descriptor.behavior` 按名称和版本查询能力。至少提供 `CAP_CPU_SURFACE` 或 `CAP_DIRECT_SURFACE` 之一，异步文本还要求 `CAP_TEXT_HOOK`。
 4. **`probe` 借用存储策略**：找不到游戏特征时返回 `abi::NO_MATCH`（正常结果，不写入诊断错误）。动态生成的 `game_id` 可存放在 `thread_local! { static GAME_ID: RefCell<String> }` 中，宿主保证在下一次普通调用前完成复制。
 5. **`open` 防泄漏**：在校验参数前先执行 `(*output).session = null_mut()`；校验 `request.header.accepts::<abi::OpenRequest>()`、`request.host.header.accepts::<abi::HostServices>()`、`session_epoch != 0` 与配置项后再启动工作线程；若启动后检测到已取消则立即停止线程并返回 `abi::CANCELLED`。
 6. **`cancel` 与 `close`**：`cancel` 会被宿主并发调用，必须无锁或短锁置位并唤醒阻塞中的工作线程；`close` 无论成功与否都必须消耗并释放会话句柄，且返回前等待工作线程彻底退出。
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 
 参考 [`Source/Examples/shinki-emu-tilefix/src/session.rs`](../../Source/Examples/shinki-emu-tilefix/src/session.rs)：
 
-- **独立引擎线程模型**：C ABI v3 没有宿主驱动的 `advance` 回调。核心在 `open` 时启动自己的工作线程维护 VM、时钟、渲染与音频，宿主线程的 `input()` / `control()` 仅将拥有型命令推入有界通道（例如 `sync_channel(32)`），`state()` / `frame()` 只读取已发布快照，不推进 VM。
+- **独立引擎线程模型**：C ABI v4 没有宿主驱动的 `advance` 回调。核心在 `open` 时启动自己的工作线程维护 VM、时钟、渲染与音频，宿主线程的 `input()` / `control()` 仅将拥有型命令推入有界通道（例如 `sync_channel(32)`），`state()` / `frame()` 只读取已发布快照，不推进 VM。
 - **不可变 CPU 帧租约**：工作线程每渲染完一帧，将其打包为不可变 `Arc<Vec<u8>>` 并递增 `generation`。宿主调用 `frame(previous)` 时：
   - 始终填写完整的 `FrameIdentity { session_epoch, output_epoch, generation }`（即使是 `FRAME_PENDING` 也必须带真实 `session_epoch` 与非零 `output_epoch`，否则宿主 `FrameSurface::validate_cpu` 会以 `STALE_CONTEXT` / `INVALID_ARGUMENT` 拒收）。
   - 若 `identity == previous`，返回 `FRAME_UNCHANGED` 且不创建租约。
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn shinki_emu_query(
 |---|---|---|
 | **`SessionPauseV1`** | `extension("shinki.emu.session_pause", 1)` | 响应 Manager 菜单打开/移动端切后台的暂停与恢复；`tilefix` 已完整示范（须校验 `paused <= 1`）。 |
 | **`GpuSceneServiceV1/V2/V3`** | 检查 `OpenRequest.header.size` 覆盖 `OpenRequestGpuV1` | 借用宿主 WGPU 设备提交 `SceneCommand`（通过 `shinki_emu_sdk::gpu_scene::SceneOutput`）；旧宿主或 headless 下自动回退至 CPU 帧租约。 |
-| **`AsyncTextServiceV1`** | `capabilities` 声明 `CAP_TEXT_HOOK \| CAP_ASYNC_TEXT` + `OpenRequestTextV1` | 非阻塞实时翻译与 Luau 文本扩展接入，等待翻译期间动画与音频继续运行。 |
+| **`AsyncTextServiceV1`** | `Descriptor.behavior` 声明 `CAP_TEXT_HOOK` + `CAP_ASYNC_TEXT` + `OpenRequestTextV1` | 非阻塞实时翻译与 Luau 文本扩展接入，等待翻译期间动画与音频继续运行。 |
 | **`PatchTransformV1`** | `extension("shinki.emu.patch_transform", 1)` | 为沙箱 Luau 补丁的 `ctx.transform(op, buf, args)` 提供引擎专用原生编解码转换；只收发字节与 JSON，不接触文件路径。 |
 | **`ConfigPathsV1`** | `extension("shinki.emu.config_paths", 1)` | 为核心字符串路径配置项声明文件后缀筛选器，并在 owner 线程上对用户选择的文件执行只读校验。 |
 | **`AndroidContextV1`** | `extension("shinki.emu.android_context", 1)` | 仅 Android 动态核心在 `initialize` 前接收 `JavaVM*` 与进程级 Application JNI 全局引用（绝非 `Activity` 或局部 `JNIEnv*`）。 |
@@ -202,7 +202,7 @@ licenses/<plugin_id>/...         # 完整许可证与第三方声明
   "plugin_id": "community.example.mycore",
   "library": "shinki_emu_mycore.dll",
   "version": "0.1.0",
-  "abi": "shinki.emu.native.c.v3",
+  "abi": "shinki.emu.native.c.v4",
   "runtime": {
     "display_name": "My Example Core",
     "target": "x86_64-pc-windows-msvc",
@@ -246,8 +246,8 @@ licenses/<plugin_id>/...         # 完整许可证与第三方声明
 |---|---|---|
 | 通用引擎脚本解释、资源解包、渲染缺陷、原生存档修复 | **上游原项目** | 先用独立上游程序对照复现，确属上游缺陷则优先回馈上游；不可跳过上游讨论做破坏性重构。 |
 | CoreKit 胶水、宿主音频/帧/暂停适配、跨平台依赖与 v2 打包 | **独立核心生产仓库** | 仓库地址见 [`build/core-producers.toml`](../../build/core-producers.toml)。 |
-| C ABI v3 协议、扩展结构、`shinki_emu.h`、共享 SDK/构建器 | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | 修改 ABI 后需用 `cbindgen 0.29.2` 同步重新生成 `shinki_emu.h`。 |
-| 84 家族只读识别、核心排序、Manager UI/滤镜/商店/补丁宿主 | **`ShinkiEMU`（本仓库）** | 不包含任何引擎核心运行时代码。 |
+| C ABI v4 协议、扩展结构、`shinki_emu.h`、共享 SDK/构建器 | [`ShinkiEMU-CoreKit`](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit) | 修改 ABI 后需用 `cbindgen 0.29.2` 同步重新生成 `shinki_emu.h`。 |
+| 100 家族只读识别、核心排序、Manager UI/滤镜/商店/补丁宿主 | **`ShinkiEMU`（本仓库）** | 不包含任何引擎核心运行时代码。 |
 | 作品级配置预设、兼容性报告、Luau 补丁配方、核心发布索引 | [`shinki-metadata`](https://github.com/Project-Shinkirou/shinki-metadata) | 按发行指纹精确绑定，严禁把硬编码作品特判塞进通用引擎扫描逻辑。 |
 
 ### 3. 存档语义、许可证合规与署名要求
@@ -279,49 +279,9 @@ typedef struct MultiCoreV1 {
 
 ## 三、官方清单登记与发布验收检查清单
 
-社区核心完全可以直接通过本地 ZIP 或第三方核心源分发，**不需要**修改 Manager 仓库。只有在将核心纳入 Project-Shinkirou 官方构建矩阵或移动端签名装配流时，维护者才需要更新以下两份清单：
+已有引擎家族的独立 v2 核心在生产者仓库构建和测试。官方分发需在 `shinki-metadata` 审核 `engines/producers` 与 `engines/runtime-cores`。Manager 从目录和包清单发现核心，无需逐个注册。已有的 `build/core-producers.toml` 固定版本只用于相应构建配方。
 
-### 1. `build/cores.toml`（`shinki.emu.build_cores.v2`）
-
-[`build/cores.toml`](../../build/cores.toml) 是官方核心目标覆盖与移动端打包策略的单一清单，主要字段说明如下：
-
-```toml
-[[cores]]
-id = "rfvp"                              # 外层核心包 ID（区分大小写）
-family_id = "fvp"                        # 对应 build/engine-families.toml 中的家族 ID
-display_name = "RFVP"
-family_name = "FVP"
-license = "MPL-2.0"                      # SPDX 表达式
-resources = []
-licenses = []                            # 相对于 ShinkiEMU 仓库根的许可路径
-adapter_licenses = ["LICENSE", "crates/shinki-emu-rfvp/MODIFICATIONS.md"] # 相对于核心仓根的许可路径
-supported_targets = [                    # 独立核心 ZIP 支持的 Rust target 列表
-  "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
-  "aarch64-apple-darwin", "x86_64-apple-darwin",
-  "aarch64-linux-android", "x86_64-linux-android"
-]
-ios_framework = true                     # 是否支持装配为签名 iOS Framework（可选 ios_resource_subdir）
-# ohos_hap = { library = "libshinki_emu_core_musica.so", abis = ["arm64-v8a"] } # 可选：OHOS HAP 内置库声明
-android_dynamic = { minimum_release = 4, requires_context = true } # Android 动态加载版本下限与 AndroidContextV1 需求
-
-# 多引擎核心通过 logical_cores 声明全部逻辑子核心（如 CrySirror）：
-# logical_cores = [{ id = "crysirror-qlie", family_id = "qlie", family_name = "QLIE" }, ...]
-
-[cores.attribution]                      # 第三方适配 Fork 必填；自研核心省略
-adapter_branch = "fix/sakura-font"       # 用于展示归属的适配分支名
-release_sequence = 4                     # 官方发布序号
-upstream_identity = { repo = "https://github.com/xmoezzz/rfvp", ref_kind = "tag", ref_name = "0.7.0", commit = "99435f22e94eaec27c0c1b9f22cc2a6b1910d7d1" }
-
-[[cores.blocked]]                        # 所有未列入 supported_targets 的矩阵目标均须显式记录真实阻塞原因
-target = "aarch64-unknown-linux-ohos"
-reason = "..."
-```
-
-### 2. `build/core-producers.toml`
-
-[`build/core-producers.toml`](../../build/core-producers.toml) 记录每个官方外部核心仓库的 URL 与经审查的发布提交（以及如 `kirikiroid2-web` / `krkr2` 所需的 Android 宿主桥接提交 `host_commit`）。它用于身份展示与移动端签名输入校验，**不会将核心加入 Manager 的 Cargo 依赖图**。
-
-### 3. 核心发布验收检查清单
+### 核心发布验收检查清单
 
 编译通过或目录识别成功**不等于**达到发布标准。在发布核心版本或提交官方核心索引 PR 前，须对每个声明支持的目标平台逐项核对：
 

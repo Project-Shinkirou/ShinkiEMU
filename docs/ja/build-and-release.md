@@ -39,7 +39,7 @@ Android ユニバーサル APK は引き続き、非公開ビルド環境で審�
 | プラットフォーム | パッケージング段階と入力 | Manager / `shinki-pack` の検証内容 |
 | --- | --- | --- |
 | Android | `xtask package` が `android-host/<core>/host.json` を消費 | `kirikiroid2-web` と `krkr2` の Java、AIDL、JAR、ライセンスファイル。Gradle 実行前にリポジトリ、`host_commit`、Activity アダプター、ファイル単位のハッシュを照合 |
-| iOS、OpenHarmony | `xtask package --bundled-cores none` でベースパッケージを生成し、`shinki-pack assemble` が同ターゲットの v2 コア ZIP を消費 | ターゲットアーキテクチャ、ABI v3、`core.json` マニフェストとファイル単位の SHA-256、さらに署名情報とバンドル内ネイティブライブラリの整合性を照合 |
+| iOS、OpenHarmony | `xtask package --bundled-cores none` でベースパッケージを生成し、`shinki-pack assemble` が同ターゲットの v2 コア ZIP を消費 | ターゲットアーキテクチャ、ABI v4、`core.json` マニフェストとファイル単位の SHA-256、さらに署名情報とバンドル内ネイティブライブラリの整合性を照合 |
 
 ### Windows x64
 
@@ -94,7 +94,7 @@ cross build --locked --release --target aarch64-apple-darwin -p shinki-emu-manag
 
 #### iOS ベースパッケージとコア組み込み
 
-実機は `aarch64-apple-ios`、シミュレーターは `aarch64-apple-ios-sim` または `x86_64-apple-ios` を指定します。`cargo xtask package` は既定で `--bundled-cores none` を使用し、署名済みの 0 コアベースパッケージを生成します。Manager はアプリバンドル内の署名済みマニフェストに記載された ABI v3 Framework のみを読み込み、実行時に iOS コアをダウンロードしません。
+実機は `aarch64-apple-ios`、シミュレーターは `aarch64-apple-ios-sim` または `x86_64-apple-ios` を指定します。`cargo xtask package` は既定で `--bundled-cores none` を使用し、署名済みの 0 コアベースパッケージを生成します。Manager はアプリバンドル内の署名済みマニフェストに記載された ABI v4 Framework のみを読み込み、実行時に iOS コアをダウンロードしません。
 
 まず前述の手順で `cargo-about` を導入します。実機用・シミュレーター用のベースパッケージはいずれも ad hoc 署名され、パッケージング時に Apple の署名資格情報は読み込まず、プロビジョニングプロファイルも内蔵しません。
 
@@ -119,7 +119,7 @@ cargo build --locked --release -p shinki-emu-pack
 
 サイドロード前に、ご自身の署名 ID と対応するプロビジョニングプロファイルでアプリ本体およびすべての内蔵 Framework を再署名してください。`ios.json` 内のハッシュは配布時の原本に対応するため、再署名前に元の IPA を検証してください。
 
-検証時は、まず Manager の起動やゲームスキャンでコアが読み込まれないことを確認します。次に各コアで動作確認済みのサンプルを用いて ABI v3 と初回フレームを確認し、同一プロセス内でゲームを閉じて再度開きます。ログに dyld エラーや Objective-C クラス名の衝突がないことも確認してください。
+検証時は、まず Manager の起動やゲームスキャンでコアが読み込まれないことを確認します。次に各コアで動作確認済みのサンプルを用いて ABI v4 と初回フレームを確認し、同一プロセス内でゲームを閉じて再度開きます。ログに dyld エラーや Objective-C クラス名の衝突がないことも確認してください。
 
 ### OpenHarmony Manager
 
@@ -136,7 +136,7 @@ Manager `0.4.0` 以降、OpenHarmony ホストは **`wgpu 30.0.1`**（EGL/GLES�
 - `shinki.emu.adv32`（`libshinki_emu_core_adv32.so`、`arm64-v8a` 限定）
 - `shinki.emu.lucifen`（`libshinki_emu_core_lucifen.so`、`arm64-v8a` 限定）
 
-Manager はバンドル内の署名済みマニフェストに従い、OS がインストールした同ディレクトリまたは同一 HAP から ABI v3 コアを解決します。書き込み可能なリソースから実行パスを指定することはできません。[OpenHarmony musl ローダー](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)は直接読み込む HAP エントリーに無圧縮かつページ境界整列を要求し、アプリのリンカー名前空間が `DT_NEEDED` に従って共有依存を解決します。
+Manager はバンドル内の署名済みマニフェストに従い、OS がインストールした同ディレクトリまたは同一 HAP から ABI v4 コアを解決します。書き込み可能なリソースから実行パスを指定することはできません。[OpenHarmony musl ローダー](https://github.com/openharmony/third_party_musl/blob/OpenHarmony-5.0.0-Release/ldso/linux/dynlink.c)は直接読み込む HAP エントリーに無圧縮かつページ境界整列を要求し、アプリのリンカー名前空間が `DT_NEEDED` に従って共有依存を解決します。
 
 組み込みおよびパッケージング時には、署名証明書、署名プロファイル、バージョン、ソースコミット、ABI、ELF エントリーポイント、および同梱ライブラリ・全リソースのハッシュを照合します。同名かつ同一内容の共有依存は 1 回だけ収録し、同名で内容が異なる場合は組み込みを拒否します。`ohos.json` とリリース記録は `bundled_cores` 配列に各コアの出自を、`native_libraries` に Manager・コア・共有依存のパスと SHA-256 を記載し、署名済み HAP のハッシュも記録します。
 
@@ -163,7 +163,7 @@ hdc -t $device shell aa start -D -a EntryAbility -b org.shinkirou.shinkiemu
 以下では Musica コアを例に実機検証手順を示します（他の組み込み OHOS コアも同様の遅延読み込みと描画検証フローに従います）。
 
 1. 起動時に DevEco ネイティブデバッガーをアタッチします。プロセス再開前に 1 回、コア一覧を開いて正規所有の Musica ゲームをスキャンした後に 1 回、それぞれ LLDB で `image list -f` を実行します。どちらにも `libshinki_emu_core_musica.so` が含まれず、`filesDir/ShinkiEMU/diagnostics` 内の今回ログにも `shinki.emu.ohos.core_open` が出ていないことを確認します。
-2. 手動で Musica を選ぶ場合は、先にコア設定を開かないでください。原版 PAZ/SC ファイルと有効な非公開 `key.toml` でゲームを起動します。`shinki.emu.ohos.core_open` が 1 回出力された後、インストール先パスから `shinki.emu.musica`・ABI 3 を読み込んだことを示す `shinki.emu.ohos.core_abi_ready` が出力され、この時点で `image list -f` に同ライブラリが現れます。
+2. 手動で Musica を選ぶ場合は、先にコア設定を開かないでください。原版 PAZ/SC ファイルと有効な非公開 `key.toml` でゲームを起動します。`shinki.emu.ohos.core_open` が 1 回出力された後、インストール先パスから `shinki.emu.musica`・ABI 4 を読み込んだことを示す `shinki.emu.ohos.core_abi_ready` が出力され、この時点で `image list -f` に同ライブラリが現れます。
 3. 判別可能なゲーム画面まで進め、BGM やボイスが再生されることと `shinki.emu.ohos.audio_started` を確認します。同一 Manager プロセス内でゲームを閉じて再度開き、モジュールを再読み込みせずに再生が復帰することを確認します。端末、OS バージョン、結果を記録し、鍵やゲームデータは共有しないでください。
 
 #### x86_64 シミュレーターでのローカル QA

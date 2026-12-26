@@ -42,11 +42,11 @@ The assistant invokes the repository's built-in skills and prepares tools as nee
 
 ```mermaid
 flowchart LR
-  UI["Source/Manager<br/>Slint UI · Library · Filters · Core Host"] --> Probe["shinki-emu-probe<br/>Read-Only 84-Family Detection"]
+  UI["Source/Manager<br/>Slint UI · Library · Filters · Core Host"] --> Probe["shinki-emu-probe<br/>Read-Only 100-Family Detection"]
   UI --> Prov["Source/Providers<br/>Metadata · Steam · DLsite · Live Translation"]
   UI --> Tools["Source/Tools & Programs<br/>Patch · Pack · Headless"]
-  UI <-->|"C ABI v3 (shinki_emu_query)"| Cores["Independent Core Repos<br/>shinki-emu-* & Third-Party Forks"]
-  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v3 · Rust SDK · Core CI"] --> UI
+  UI <-->|"C ABI v4 (shinki_emu_query)"| Cores["Independent Core Repos<br/>shinki-emu-* & Third-Party Forks"]
+  CoreKit["ShinkiEMU-CoreKit<br/>C ABI v4 · Rust SDK · Core CI"] --> UI
   CoreKit --> Cores
   Meta["shinki-metadata"] -. "v1/v2 Snapshot Sync" .-> UI
 ```

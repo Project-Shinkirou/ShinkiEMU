@@ -7,6 +7,8 @@ description: 面向视觉小说 / Galgame 玩家的 3 分钟入门指南：下�
 
 这份指南面向初次接触 ShinkiEMU 的视觉小说（Visual Novel / Galgame）玩家，带你从零开始完成安装、添加作品、安装核心并启动第一部游戏。
 
+在桌面版 Chrome 或 Edge 打开 [Web Manager](https://project-shinkirou.github.io/shinkiemu/manager/stable/)，进入「核心」安装匹配的 Web 核心，再到「游戏库」选择游戏文件夹。网页版不预装核心，不能直接加载桌面版动态库。
+
 > [!IMPORTANT]
 > **免费开源声明**：ShinkiEMU 是完全免费的开源软件，请仅从[官方门户](https://project-shinkirou.github.io/zh-cn/shinkiemu/#download)或 [GitHub Releases](https://github.com/Project-Shinkirou/ShinkiEMU/releases) 下载。如果你曾为此软件付费，请向卖家申请退款并举报倒卖行为。
 
@@ -14,7 +16,7 @@ description: 面向视觉小说 / Galgame 玩家的 3 分钟入门指南：下�
 
 1. **ShinkiEMU 不自带游戏**：你需要先拥有合法取得的 PC 版游戏文件夹（来自 Steam、DLsite、实体光盘或官方数字安装包）。
 2. **不需要改系统区或装转区软件**：原版日文 Galgame 在 Windows 上常需要 Locale Emulator（LE）或切换日文区域，但 ShinkiEMU 的原生引擎核心直接解析 Shift-JIS（CP932）等字符编码，**无需修改系统语言或使用转区工具**。
-3. **不用自己猜引擎**：ShinkiEMU 内置 **84 个视觉小说引擎家族**的自动识别规则。把游戏目录添加进来，Manager 会自动告诉你它属于哪个引擎、该装哪个核心。
+3. **不用自己猜引擎**：ShinkiEMU 内置 **100 个视觉小说引擎家族**的自动识别规则。把游戏目录添加进来，Manager 会自动告诉你它属于哪个引擎、该装哪个核心。
 4. **“识别到引擎”不等于“保证完整通关”**：部分作品因脚本扩展、加密或影片格式差异，实际游玩状态各不相同。启动前可以先查阅[兼容性列表](https://project-shinkirou.github.io/zh-cn/shinkiemu/compatibility/)。
 
 ## 第一步：按平台下载并安装 Manager
