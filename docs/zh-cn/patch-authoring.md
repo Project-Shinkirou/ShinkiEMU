@@ -239,7 +239,7 @@ local src = ctx.download(url, sha256, size)  -- 返回只读 Source 句柄
 | `CAP_NATIVE_NAME_RESOURCES` | `512` | 从原生 SC 读取姓名常量，缺失时只读回退原版 EXE |
 | `CAP_AUTHORED_GALLERY_CLIP` | `1024` | 支持按逻辑矩形裁剪鉴赏布局图层 |
 
-典型组合：RFVP 原生 GBK/统一字体配方声明 `64 | 128 = 192`；同时需要内嵌译文与姓名资源的 Musica 配方声明 `256 | 512 = 768`。缺少所需能力时 Manager 会明确提示用户更新核心；省略或传 `0` 表示无额外能力要求。
+Manager 加载补丁时会核对引擎家族和必需能力。 同时依赖嵌入文本和名称资源的 Musica 配方仍需 `256 | 512 = 768`。 《樱花，萌放》转换后使用原生 GBK 数据，同属 FVP 的核心可按自身支持的配置启动。此转换不强制要求 RFVP 的脚本身份识别和字体优先级能力（64 和 128）。
 
 ### 2. 输出回执（`shinki.emu.file_patch.v1`）
 
@@ -257,8 +257,7 @@ local src = ctx.download(url, sha256, size)  -- 返回只读 Source 句柄
   "outputs": [{ "path": "GameData/zz-shinki-translation.pack", "size": 123456, "sha256": "..." }],
   "profile": {
     "plugin_id": "crysirror-qlie",
-    "configuration": { "font_locale": "zh-Hans" },
-    "required_capabilities": 192
+    "configuration": { "font_locale": "zh-Hans" }
   }
 }
 ```

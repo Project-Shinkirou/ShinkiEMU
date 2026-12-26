@@ -43,7 +43,7 @@ Manager は `INPUT_POINTER_CANCEL` を送信する前に `shinki.emu.input_point
 
 識別処理では `Select.ini` 内の最初の有効な TAB 区切りレコードによるアクティブ append ディレクトリも解決し、範囲外パスやリンクを拒否します。検証済みの Musica 鍵を用いてアーカイブ別名や入れ子別名を有界探索し、パッチ受領書が宣言する制限付きの profile/archive/loose-script パスも解決します。PAZ の連続する `A`–`Z` ボリュームは同一の論理ストリームとして読み込み、上記の上限を共有します。これらのルールは特定のフォーマット構造を対象とするものであり、プログラムを実行せずにエンジンが受理する全入力を網羅できることを意味しません。
 
-Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に計 **100** の識別済みエンジン系統を管理しています。`build/cores.toml` に関連する主な系統の識別根拠は次のとおりです。
+Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に計 **101** の識別済みエンジン系統を管理しています。`build/cores.toml` に関連する主な系統の識別根拠は次のとおりです。
 
 | Family ID | 確認内容 | 対象範囲 |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に
 | `ethornell` | 候補ディレクトリ直下の BURIKO ARC20 索引、または `ipl._bp` を含む PackFile 索引とリソース範囲 | ブートスクリプトの展開は行わず、VM 互換性は保証しない |
 | `cmvs` | CPZ3/5/6/7 の固定ヘッダーと索引範囲、または PS2A セグメント範囲 | CPZ1/2 は未識別。暗号化索引、チェックサム、profile 互換性は起動時の検査に委ねる |
 | `lucifen` | ルートの `SCRIPT.LPK`（大文字・小文字を区別しない）、LPK1 ヘッダーと索引範囲 | 暗号化索引、`gameinit.sob`、起動リソースは選択したコアが起動時に検証 |
+| `aquaplus-sdat` | `Data/Game/<言語>/Script.sdat` の `Filename` と `Pack` の索引範囲、`.mes.bin` と `Script.flag` のエントリーを確認 | バイナリスクリプトの構成のみを識別し、各版のイベント処理や描画への対応は保証しない |
 | `flyingshine-dsf` | ルートの `script.pd`（大文字・小文字を区別しない）にある `PackOnly` / `PackPlus` ヘッダー、0 でないエントリー数、有界な `0x30` バイトのエントリー索引 | パック構造のみを確認する。暗号化バリアントや実際のスクリプト・リソース互換性は選択したコアが起動時に検証 |
 | `adv32` | ルートの `AdvData/MES/start.mes`（大文字・小文字を区別しない）、対応 MES バージョンマーカー、有効なエントリーオフセット表 | 命令と入口が命令境界上にあるかは選択したコアが起動時に検証 |
 | `leaf-lscr` | 候補ディレクトリ直下の KCAP または LAC アーカイブの索引が有効で、同名の空でない BNR/TXT シナリオ対を含むこと | EXE や作品名に依存しない。アーカイブ内容と起動リソースは選択したコアが検証 |
@@ -63,7 +64,7 @@ Manager は [`build/engine-families.toml`](../../build/engine-families.toml) に
 | `renpy` | RPA2/3、RPC2、または旧 zlib-RPYC 内の完全な pickle opcode 列が宣言するシリアライズ済み `renpy.ast` オブジェクト | バイト列のみ検査し、pickle の import・構築・実行は行わない。汎用 zlib/pickle、RPA1、純ソース構成は未識別 |
 | `onscripter` | ルートで優先順に `0.txt`、`00.txt`、`nscr_sec.dat`、`nscript.dat` を検査（テキストスクリプトは必要に応じて番号付き分冊を継続読み込みし、`*define` → `game` → `*start` を検証）、任意で `arc.nsa`/`arc.sar` アーカイブ索引を検証。`crysirror-onscripter` で実行可能 | 外部鍵テーブルを要する `nscript.___` は未識別。具体的なスクリプト互換性はコア側の検証に委ねる |
 
-Manager は YU-RIS の YPF、Yuka System の YKC、Shiina Rio の WARC、LiveMaker の VF、EntisGLS の CSX、LC-Script Engine の関連アーカイブと索引といったクラシック形式も識別し、`build/engine-families.toml` の全 100 系統をカバーしています。シグネチャ、索引範囲、関連ファイルを検証し、表示名は [VNDB エンジン表](https://dl.vndb.org/dump/)に基づきます。フォーマット仕様は [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9)、[VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts) を参照しています。
+Manager は YU-RIS の YPF、Yuka System の YKC、Shiina Rio の WARC、LiveMaker の VF、EntisGLS の CSX、LC-Script Engine の関連アーカイブと索引といったクラシック形式も識別し、`build/engine-families.toml` の全 101 系統をカバーしています。シグネチャ、索引範囲、関連ファイルを検証し、表示名は [VNDB エンジン表](https://dl.vndb.org/dump/)に基づきます。フォーマット仕様は [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats)、[FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9)、[VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts) を参照しています。
 
 CrySirror の 33 個の論理コアは 1 つの動的ライブラリを共有します。上表で既に対応している `qlie` や `onscripter` 以外の系統について、Manager は以下のインストール構成から作品を識別します。すべてのルールでディレクトリ走査の上限を共有します。
 
@@ -165,7 +166,7 @@ Manager が WGPU デバイスとキューを所有します。コアには現行
 
 - `CAP_NATIVE_SCRIPT_IDENTITY`（64）：明示宣言された変換済みスクリプトのハッシュを検証し、そのスクリプトのセーブ・既読を分離します。marker のないゲームは元の名前空間を維持します。
 - `CAP_CONFIGURED_FONT_PRIORITY`（128）：スクリプトや復元状態の優先フォントよりも設定フォントを優先します（ルビおよび UI テキストを含む）。
-- `CAP_NATIVE_EMBEDDED_TEXT`（256）：ネイティブ SC の表示オペランドが Unicode scalar リテラルエスケープに対応し、実行時翻訳テーブルなしでオフライン埋め込み訳文を表示します。Musica レシピは 256、RFVP のネイティブ GBK／統一フォントレシピは引き続き 192 を要求し、同一の descriptor/receipt 検証を共有します。
+- `CAP_NATIVE_EMBEDDED_TEXT`（256）：ネイティブ SC の表示オペランドが Unicode scalar リテラルエスケープに対応し、実行時翻訳テーブルなしでオフライン埋め込み訳文を表示します。Musica レシピは 256。
 - `CAP_NATIVE_NAME_RESOURCES`（512）：ネイティブ SC から名前定数を読み取り、原作のリアルタイム／履歴名前規則を再現します。リソース欠落時のみ EXE へ読み取り専用フォールバックします。Yorino は `256|512=768` を要求し、EXE は変更しません。
 - `CAP_AUTHORED_GALLERY_CLIP`（1024）：鑑賞レイアウトのレイヤーで論理 `clip` 矩形に対応します。鑑賞レイアウトを生成する Perseus レシピがこの能力を要求します。
 

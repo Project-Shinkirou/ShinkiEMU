@@ -590,16 +590,21 @@ impl ShinkiEmuManagerController {
             .peekable();
         compatible.peek()?;
         let directory = self.native_game_directory(game).ok()?;
-        // A patch can require one particular core even when the engine family matches.
         let profile = shinki_emu_patch::read_output_profile(
             directory,
             &std::sync::atomic::AtomicBool::new(false),
         )
         .ok()?;
-        match profile {
-            Some(profile) => compatible.find(|choice| choice.plugin_id == profile.plugin_id),
-            None => compatible.next(),
-        }
+        compatible.find(|c| {
+            profile.as_ref().is_none_or(|p| {
+                file_patch::matches_family(
+                    self.registry.installed(),
+                    &p.plugin_id,
+                    &c.plugin_id,
+                    &c.family_id,
+                )
+            })
+        })
     }
 
     pub(super) fn install_probe_choice(
@@ -824,19 +829,28 @@ pub(crate) fn mcp_launch(
     if game.family_id.as_deref() != Some(descriptor.family_id.as_str()) {
         return Err("SHINKI_EMU_FAMILY_BINDING_MISMATCH".into());
     }
-    if let Some(profile) = shinki_emu_patch::read_output_profile(
+    let patch_profile = shinki_emu_patch::read_output_profile(
         &directory,
         &std::sync::atomic::AtomicBool::new(false),
     )
-    .map_err(|e| e.to_string())?
-    {
-        file_patch::require_profile_capabilities(&profile, descriptor)?;
+    .map_err(|e| e.to_string())?;
+    if let Some(profile) = &patch_profile {
+        file_patch::require_profile_capabilities(&installed, profile, descriptor)?;
     }
     let schema = registry.configuration(&plugin).map_err(|e| e.to_string())?;
-    let configuration = library
+    let mut configuration = library
         .family_configuration(&plugin, &game.game_id, &schema)
         .map_err(|e| e.to_string())?
         .values;
+    file_patch::launch_profile(
+        &library,
+        &game.game_id,
+        &directory,
+        &plugin,
+        &schema,
+        patch_profile.as_ref(),
+        &mut configuration,
+    )?;
     Ok(shinki_emu_headless::mcp::Launch {
         directory,
         plugin,

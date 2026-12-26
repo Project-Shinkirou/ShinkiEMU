@@ -43,7 +43,7 @@ Recognition scans the game root and `Data`, `GameData`, `Data/pack`, `StartData`
 
 Recognition also resolves `Select.ini`'s first valid tab-separated append entry while rejecting out-of-root and symlink paths. Validated Musica keys enable bounded archive-alias discovery, including nested aliases; patch receipts supply confined profile, archive, and loose-script paths. Consecutive PAZ `A`–`Z` volumes are read as one logical stream under the same budget. Format rules target specific structural layouts rather than exhaustively identifying every input an engine could accept without execution.
 
-Manager maintains **100** recognized engine families in [`build/engine-families.toml`](../../build/engine-families.toml). The primary families referenced by `build/cores.toml` use these checks:
+Manager maintains **101** recognized engine families in [`build/engine-families.toml`](../../build/engine-families.toml). The primary families referenced by `build/cores.toml` use these checks:
 
 | Family ID | Resource checks | Coverage limits |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Manager maintains **100** recognized engine families in [`build/engine-families.
 | `ethornell` | Direct candidate-directory BURIKO ARC20 index, or PackFile index containing `ipl._bp`, plus resource ranges | Does not decompress bootstrap scripts or guarantee VM compatibility |
 | `cmvs` | CPZ3/5/6/7 fixed headers and index ranges, or PS2A segment ranges | CPZ1/2 remain unknown; encrypted indexes, checksums, and profile compatibility are checked at launch |
 | `lucifen` | Root `SCRIPT.LPK` (case-insensitive), LPK1 header, and index range | The selected core validates the encrypted index, `gameinit.sob`, and startup resources at launch |
+| `aquaplus-sdat` | `Data/Game/<locale>/Script.sdat` with bounded `Filename` and `Pack` indexes, a compiled `.mes.bin` entry and `Script.flag` | Detects the binary script layout, not the edition’s native event or rendering support |
 | `flyingshine-dsf` | Root `script.pd` (case-insensitive) with a `PackOnly` / `PackPlus` header, nonzero entry count, and bounded `0x30`-byte entry index | Confirms the pack container only; encryption variants and actual script/resource compatibility are validated by the selected core at launch |
 | `adv32` | Root `AdvData/MES/start.mes` (case-insensitive), supported MES version marker, and valid entry-offset table | The selected core validates instructions and entrypoint instruction boundaries at launch |
 | `leaf-lscr` | Direct candidate-directory KCAP or LAC archive with a valid index and a nonempty same-stem BNR/TXT scenario pair | Independent of EXE or title; archive contents and startup resources are validated by the selected core |
@@ -63,7 +64,7 @@ Manager maintains **100** recognized engine families in [`build/engine-families.
 | `renpy` | RPA2/3, RPC2, or bounded legacy zlib-RPYC with a complete pickle opcode stream declaring a serialized `renpy.ast` object | Inspects raw bytes without importing, constructing, or executing pickle; generic zlib/pickle, RPA1, and source-only layouts remain unknown |
 | `onscripter` | Checks the root in priority order for `0.txt`, `00.txt`, `nscr_sec.dat`, or `nscript.dat` (reading numbered script volumes as needed to verify `*define` → `game` → `*start`), plus optional `arc.nsa`/`arc.sar` archive index checks; runnable via `crysirror-onscripter` | `nscript.___` requiring an external key table remains unknown; script compatibility is verified by the core |
 
-Manager also identifies classic formats such as YU-RIS YPF, Yuka System YKC, Shiina Rio WARC, LiveMaker VF, EntisGLS CSX, and LC-Script Engine companion archives and indexes, covering all 100 families in `build/engine-families.toml`. Checks verify signatures, index bounds, or companion files independently of installed cores; display names follow the [VNDB engine table](https://dl.vndb.org/dump/). Format references include [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), and [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts).
+Manager also identifies classic formats such as YU-RIS YPF, Yuka System YKC, Shiina Rio WARC, LiveMaker VF, EntisGLS CSX, and LC-Script Engine companion archives and indexes, covering all 101 families in `build/engine-families.toml`. Checks verify signatures, index bounds, or companion files independently of installed cores; display names follow the [VNDB engine table](https://dl.vndb.org/dump/). Format references include [GARbro](https://github.com/morkt/GARbro/tree/b09ee4570ccb1daf6ac56710ee8934dc0b8baeb0/ArcFormats), [FuckGalEngine](https://github.com/Inori/FuckGalEngine/tree/c966c2bf82975d078beb3b9c0b53f7390d3618d9), and [VNTranslationTools](https://github.com/arcusmaximus/VNTranslationTools/tree/36fbe909d02f2e9bb187443e03e2df595f56bfec/VNTextPatch.Shared/Scripts).
 
 CrySirror's 33 logical cores share one dynamic library. Beyond families such as `qlie` and `onscripter` covered in the table above, Manager identifies the remaining titles using the installation layouts below, sharing the same directory scan budget:
 
@@ -165,7 +166,7 @@ The numbers below are patch receipt flags. The host queries the corresponding na
 
 - `CAP_NATIVE_SCRIPT_IDENTITY` (64): validates an explicit converted-script hash and isolates saves and read state for that script; markerless games retain their original namespace.
 - `CAP_CONFIGURED_FONT_PRIORITY` (128): configured font takes priority over script or restored primary font hints, including ruby and UI text.
-- `CAP_NATIVE_EMBEDDED_TEXT` (256): native SC display operands decode Unicode scalar literal escapes for offline-embedded translations without runtime translation tables. Musica recipes require 256; RFVP native GBK/unified-font recipes require 192, sharing the same descriptor and receipt check.
+- `CAP_NATIVE_EMBEDDED_TEXT` (256): native SC display operands decode Unicode scalar literal escapes for offline-embedded translations without runtime translation tables. Musica recipes require 256.
 - `CAP_NATIVE_NAME_RESOURCES` (512): reads name constants from native SC, reproduces original live and history naming rules, and falls back read-only to the EXE when resources are absent. Yorino requires `256|512=768` without modifying the EXE.
 - `CAP_AUTHORED_GALLERY_CLIP` (1024): supports logical `clip` rectangles on authored gallery layers. Perseus recipes that generate gallery layouts require this bit.
 

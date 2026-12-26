@@ -147,7 +147,7 @@ sudo apt-get install -y libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libglib
 
 ### 补丁提示“需要更新核心”或“缺少所需能力”
 
-部分原生转换配方需要特定核心能力（例如新 Musica 原生补丁要求能力位 `256` / `512`，RFVP 原生脚本补丁要求 `64 | 128`）：
+Manager 加载补丁时会核对引擎家族和必需能力。 同时依赖嵌入文本和名称资源的 Musica 配方仍需 `256 | 512 = 768`。
 
 1. 打开**核心**页刷新目录并更新对应核心；
 2. 如有运行中的游戏先关闭，按提示重启 Manager；

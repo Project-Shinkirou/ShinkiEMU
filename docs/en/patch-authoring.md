@@ -239,7 +239,7 @@ When a patch produces assets that rely on specific semantic behavior in the targ
 | `CAP_NATIVE_NAME_RESOURCES` | `512` | Reads name constants from native SC with read-only fallback to the original EXE |
 | `CAP_AUTHORED_GALLERY_CLIP` | `1024` | Supports logical clip rectangles on authored gallery layers |
 
-Common combinations: RFVP native GBK/font recipes declare `64 | 128 = 192`; Musica recipes requiring both embedded text and name resources declare `256 | 512 = 768`. If the installed core lacks a required bit, Manager prompts the user to update the core. Omitting the field or passing `0` requests no extra capabilities.
+Manager checks the engine family and required capabilities when loading a patch. Musica recipes that need both embedded text and name resources require `256 | 512 = 768`. The Sakura Moyu conversion produces native GBK data. Another FVP implementation can open it with its own supported settings. RFVP script identity and font priority (bits 64 and 128) are optional for this conversion.
 
 ### 2. Output Receipt (`shinki.emu.file_patch.v1`)
 
@@ -257,8 +257,7 @@ After publishing a patch cleanly, the host automatically writes a receipt:
   "outputs": [{ "path": "GameData/zz-shinki-translation.pack", "size": 123456, "sha256": "..." }],
   "profile": {
     "plugin_id": "crysirror-qlie",
-    "configuration": { "font_locale": "zh-Hans" },
-    "required_capabilities": 192
+    "configuration": { "font_locale": "zh-Hans" }
   }
 }
 ```

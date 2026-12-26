@@ -1067,7 +1067,11 @@ impl ShinkiEmuManagerController {
         let mut choices = Vec::new();
         let selected = if let Some(profile) = &profile {
             choices = recognition::choices(self.registry.installed(), &result.detections);
-            match self.select_import_profile(&choices, profile) {
+            match self.select_import_profile(
+                &choices,
+                profile,
+                automatic.map(|pending| pending.source_game_id.as_str()),
+            ) {
                 Err(error) if automatic.is_none() => {
                     warn_profile(&error);
                     None
@@ -1309,6 +1313,22 @@ mod scan_import_tests {
     }
 
     #[test]
+    fn automatic_patch_import_prefers_the_selected_family_implementation() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = controller(root.path());
+        app.registry.set_test_inventory(recognition::RuntimeInventory::test_package(
+            "fixture",
+            &[(AVAILABLE, "siglus"), ("other", "siglus")],
+        ));
+        let game = probe(root.path().join("output"), None);
+        let choices = recognition::choices(app.registry.installed(), &game.detections);
+        let preferred = choices.iter().find(|c| c.plugin_id == "other").unwrap();
+        app.candidates.insert("source".into(), preferred.clone());
+        let index = app.select_import_profile(&choices, &profile(AVAILABLE), Some("source")).unwrap();
+        assert_eq!(choices[index].plugin_id, "other");
+    }
+
+    #[test]
     fn automatic_patch_import_rejects_mismatched_receipt_even_with_fallback() {
         let root = tempfile::tempdir().unwrap();
         let mut app = controller(root.path());
@@ -1328,7 +1348,7 @@ mod scan_import_tests {
             .unwrap_err();
         assert_eq!(
             error,
-            "SHINKI_EMU_EMULATOR_SELECTION_INVALID: patch output is not recognized by its requested emulator"
+            "SHINKI_EMU_EMULATOR_SELECTION_INVALID: no compatible engine family for patch output"
         );
         assert!(app.library.list_games().unwrap().is_empty());
     }

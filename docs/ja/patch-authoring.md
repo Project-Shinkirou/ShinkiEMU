@@ -239,7 +239,7 @@ Ren'Py 等のバイナリ Pickle データ向け機能です（バイナリプ�
 | `CAP_NATIVE_NAME_RESOURCES` | `512` | ネイティブ SC からの話者名定数読み込みと読み取り専用 EXE フォールバック |
 | `CAP_AUTHORED_GALLERY_CLIP` | `1024` | ギャラリーレイアウトレイヤーの論理 `clip` 矩形描画 |
 
-代表例として、RFVP のネイティブ GBK/統一フォントレシピは `64 | 128 = 192`、埋め込み訳文と話者名リソースを要する Musica レシピは `256 | 512 = 768` を宣言します。必要な機能が不足している場合、Manager はコア更新を明示的に案内します。省略または `0` で追加要求なしとなります。
+Manager はパッチの読み込み時にエンジンファミリーと必須機能を確認します。 埋め込みテキストと名前リソースの両方を必要とする Musica レシピには `256 | 512 = 768` が必要です。 『さくら、もゆ。』の変換結果はネイティブ GBK データです。同じ FVP ファミリーのコアで対応する設定を使って起動できます。この変換では RFVP のスクリプト識別とフォント優先機能（64 と 128）は任意です。
 
 ### 2. 出力レシート（`shinki.emu.file_patch.v1`）
 
@@ -257,8 +257,7 @@ Ren'Py 等のバイナリ Pickle データ向け機能です（バイナリプ�
   "outputs": [{ "path": "GameData/zz-shinki-translation.pack", "size": 123456, "sha256": "..." }],
   "profile": {
     "plugin_id": "crysirror-qlie",
-    "configuration": { "font_locale": "zh-Hans" },
-    "required_capabilities": 192
+    "configuration": { "font_locale": "zh-Hans" }
   }
 }
 ```

@@ -447,7 +447,8 @@ pub(crate) fn execute(
             }
             let apply: Function = recipe.get("apply")?;
             let result: Value = apply.call(ctx)?;
-            let profile = profile(result)?;
+            let mut profile = profile(result)?;
+            crate::receipt::migrate_profile(&id, version, &mut profile);
             validate_profile(&profile).map_err(mlua::Error::external)?;
             files.close_outputs().map_err(mlua::Error::external)?;
             check_cancelled(&cancelled).map_err(mlua::Error::external)?;

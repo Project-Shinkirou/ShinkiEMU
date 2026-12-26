@@ -2222,8 +2222,11 @@ msgstr "Native name resources"
 msgid "鉴赏图层裁剪"
 msgstr "Gallery layer clipping"
 
-msgid "此转换结果需要更新所选核心"
-msgstr "This conversion result needs the selected core updated"
+msgid "所选核心缺少补丁要求的功能"
+msgstr "The selected core lacks a required patch feature"
+
+msgid "所选核心与补丁的引擎家族不匹配"
+msgstr "The selected core and patch use different engine families"
 
 msgid "平台未知"
 msgstr "Platform unknown"

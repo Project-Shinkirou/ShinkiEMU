@@ -27,7 +27,7 @@ FVP 使用 HCB 字节码。文件首个 little-endian u32 是系统描述区偏�
 
 fork 保留原 App、VM、GPU renderer、设备音频和存档。适配层用不可变 CPU 租约交付最终场景，Manager 不重写 syscall，也不通过宿主 tick 推进。译文直接写入 HCB，由普通脚本 reader 按明确编码读取；外挂翻译表及运行时替换已移除。`font_path` 为姓名、正文、注音和原生 UI 统一选择首选字体。movie/BGM ASS 映射保留明确字体和原媒体时钟。
 
-原生转换 profile 顶层声明 `required_capabilities:192`，要求真实核心具备 `CAP_NATIVE_SCRIPT_IDENTITY`（64）和 `CAP_CONFIGURED_FONT_PRIORITY`（128）。Manager 接受、启动此 profile 前核对实际加载核心的 descriptor；能力缺失时拒绝并要求更新核心，不以字体文件存在或配置键名猜测支持。未声明需求的旧配方保持原行为。
+Manager 加载补丁时会核对引擎家族和必需能力。 《樱花，萌放》转换后使用原生 GBK 数据，同属 FVP 的核心可按自身支持的配置启动。此转换不强制要求 RFVP 的脚本身份识别和字体优先级能力（64 和 128）。
 
 在 Android 端，RFVP 以独立动态核心包分发并在运行时加载（`android_dynamic` 要求发布序号 ≥ 4 且通过 `shinki.emu.android_context` 绑定应用上下文），不再静态链接进 Manager APK。原生 WMV 解码使用 Rust API，不启用可选的 `c-abi` 导出。
 

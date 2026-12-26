@@ -222,7 +222,13 @@ pub fn read_output_profile(
         "patch-result.json"
     };
     #[derive(Deserialize)]
+    struct RecipeIdentity {
+        id: String,
+        version: u64,
+    }
+    #[derive(Deserialize)]
     struct ImportMetadata {
+        recipe: Option<RecipeIdentity>,
         schema: String,
         profile: OutputProfile,
     }
@@ -256,5 +262,35 @@ pub fn read_output_profile(
             "unsupported output receipt schema",
         ));
     }
-    Ok(Some(metadata.profile))
+    let mut profile = metadata.profile;
+    if let Some(recipe) = metadata.recipe {
+        migrate_profile(&recipe.id, recipe.version, &mut profile);
+    }
+    Ok(Some(profile))
+}
+
+// This recipe emits ordinary GBK HCB and BIN files. Its v2 receipt classified
+// two RFVP enhancements as format requirements. Keep other receipts strict.
+pub(crate) fn migrate_profile(id: &str, version: u64, profile: &mut OutputProfile) {
+    if (id, version) == ("fvp-sakura-cn", 2)
+        && profile.plugin_id == "rfvp"
+        && profile.required_capabilities
+            == (crate::PROFILE_NATIVE_SCRIPT_IDENTITY | crate::PROFILE_CONFIGURED_FONT_PRIORITY)
+    {
+        profile.required_capabilities = 0;
+    }
+}
+
+#[test]
+fn patch_migration_only_applies_to_legacy_native_conversion() {
+    let mut p = OutputProfile {
+        plugin_id: "rfvp".into(),
+        configuration: Default::default(),
+        required_capabilities: 192,
+    };
+    migrate_profile("another", 2, &mut p);
+    migrate_profile("fvp-sakura-cn", 3, &mut p);
+    assert_eq!(p.required_capabilities, 192);
+    migrate_profile("fvp-sakura-cn", 2, &mut p);
+    assert_eq!(p.required_capabilities, 0);
 }

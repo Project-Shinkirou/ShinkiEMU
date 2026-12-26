@@ -44,9 +44,8 @@ fn required_capabilities<'de, D: serde::Deserializer<'de>>(
 }
 
 impl OutputProfile {
-    pub fn supported_by(&self, plugin_id: &str, supported: u64) -> bool {
-        self.required_capabilities == 0
-            || (self.plugin_id == plugin_id && self.required_capabilities & !supported == 0)
+    pub fn supported_by(&self, supported: u64) -> bool {
+        self.required_capabilities & !supported == 0
     }
 }
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

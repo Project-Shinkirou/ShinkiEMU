@@ -147,7 +147,7 @@ If an owned DLsite PC work fails to resolve a download plan, reproduce the downl
 
 ### Patch Prompts "Core Update Required" or Missing Capabilities
 
-Some native conversion recipes require specific core capability bits (for example, newer Musica native patches require capability bits `256` / `512`, and RFVP native-script patches require `64 | 128`):
+Manager checks the engine family and required capabilities when loading a patch. Musica recipes that need both embedded text and name resources require `256 | 512 = 768`.
 
 1. Open **Cores**, refresh the catalog, and update the required core.
 2. Close any active game and restart Manager when prompted.

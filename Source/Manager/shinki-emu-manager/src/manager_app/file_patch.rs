@@ -13,10 +13,129 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 
+use recognition::RuntimeInventory;
+use shinki_emu_manager_core::model::{ConfigEntry, ConfigField};
+
+// v1 receipts refer to the original producer, which may have been uninstalled.
+pub(super) fn matches_family(inv: &RuntimeInventory, id: &str, plugin: &str, family: &str) -> bool {
+    let target = match id {
+        "rfvp" => "fvp",
+        "ethornell-rs" => "ethornell",
+        "siglus_rs" => "siglus",
+        "shinki.emu.musica" => "musica",
+        "shinki.emu.lucifen" => "lucifen",
+        "crysirror-qlie" => "qlie",
+        _ => inv
+            .resolve(id)
+            .map_or(id, |(_, entry)| entry.family_id.as_str()),
+    };
+    id == plugin || target == family
+}
+
+fn profile_entries(
+    profile: &OutputProfile,
+    plugin: &str,
+    schema: &[ConfigField],
+) -> Result<Vec<ConfigEntry>, String> {
+    let mut entries = BTreeMap::new();
+    for (id, value) in &profile.configuration {
+        let target = schema.iter().find(|f| f.id == *id).or_else(|| {
+            if !matches!(id.as_str(), "script_encoding" | "text_encoding" | "nls") {
+                return None;
+            }
+            ["nls", "script_encoding", "text_encoding"]
+                .iter()
+                .find_map(|alias| schema.iter().find(|f| f.id == *alias))
+        });
+        let Some(field) = target else {
+            if plugin == profile.plugin_id {
+                return Err(format!("SHINKI_EMU_FAMILY_CONFIG: {id}: unknown field"));
+            }
+            continue;
+        };
+        if entries.insert(field.id.as_str(), value.as_str()).is_some() {
+            return Err(format!(
+                "SHINKI_EMU_FAMILY_CONFIG: {id}: conflicting fields"
+            ));
+        }
+    }
+    family_config::parse_config_entries(schema, entries)
+}
+
+fn patch_file(directory: &Path, raw: &str) -> Result<String, String> {
+    let invalid = || "SHINKI_EMU_PATCH_PATH: invalid game-relative file".to_owned();
+    let relative = Path::new(raw);
+    if !relative
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(invalid());
+    }
+    let root = directory.canonicalize().map_err(|_| invalid())?;
+    let path = root.join(relative).canonicalize().map_err(|_| invalid())?;
+    if !path.starts_with(root) || !path.is_file() {
+        return Err(invalid());
+    }
+    path.to_str().map(str::to_owned).ok_or_else(invalid)
+}
+
+pub(super) fn launch_profile(
+    library: &Library,
+    game: &str,
+    directory: &Path,
+    plugin: &str,
+    schema: &[ConfigField],
+    profile: Option<&OutputProfile>,
+    values: &mut [ConfigEntry],
+) -> Result<(), String> {
+    let Some(profile) = profile else {
+        return Ok(());
+    };
+    let overrides = library
+        .family_overrides(plugin, game)
+        .map_err(|e| e.to_string())?;
+    for mut entry in profile_entries(profile, plugin, schema)? {
+        if overrides
+            .iter()
+            .any(|v| v.id == entry.id && v.value != entry.value)
+        {
+            continue;
+        }
+        let Some(slot) = values.iter_mut().find(|v| v.id == entry.id) else {
+            continue;
+        };
+        // Keep the persisted receipt portable. Only expand paths at launch for
+        // adapters whose file picker expects an absolute file.
+        if schema
+            .iter()
+            .any(|f| f.id == entry.id && f.flags.file_path && !f.flags.game_relative)
+            && let shinki_emu_manager_core::model::ConfigValue::String(raw) = &mut entry.value
+            && !raw.is_empty()
+        {
+            *raw = patch_file(directory, raw)?;
+        }
+        *slot = entry;
+    }
+    Ok(())
+}
+
 pub(super) fn require_profile_capabilities(
+    inventory: &RuntimeInventory,
     profile: &OutputProfile,
     descriptor: &shinki_emu_probe::family::FamilyPluginDescriptor,
 ) -> Result<(), String> {
+    if !matches_family(
+        inventory,
+        &profile.plugin_id,
+        &descriptor.plugin_id,
+        &descriptor.family_id,
+    ) {
+        return Err(format!(
+            "SHINKI_EMU_PATCH_FAMILY_MISMATCH: {} ({})",
+            tr!("所选核心与补丁的引擎家族不匹配"),
+            descriptor.family_id
+        ));
+    }
     if profile.required_capabilities == 0 {
         return Ok(());
     }
@@ -37,10 +156,12 @@ pub(super) fn require_profile_capabilities(
     if descriptor.has_capability(shinki_emu_probe::family::FamilyCapability::AuthoredGalleryClip) {
         supported |= shinki_emu_patch::PROFILE_AUTHORED_GALLERY_CLIP;
     }
-    if !profile.supported_by(&descriptor.plugin_id, supported) {
+    if !profile.supported_by(supported) {
         return Err(format!(
-            "SHINKI_EMU_CORE_UPDATE_REQUIRED: {}",
-            tr!("此转换结果需要更新所选核心")
+            "SHINKI_EMU_PATCH_CAPABILITY_MISSING: {} ({}, 0x{:x})",
+            tr!("所选核心缺少补丁要求的功能"),
+            descriptor.plugin_id,
+            profile.required_capabilities & !supported
         ));
     }
     Ok(())
@@ -319,16 +440,7 @@ impl ShinkiEmuManagerController {
         let Some(catalog) = &self.metadata_catalog else {
             return Ok(Vec::new());
         };
-        let emulators: Vec<&str> = match self.candidates.get(game_id) {
-            Some(candidate) => vec![candidate.plugin_id.as_str()],
-            None => self
-                .probe_choices
-                .get(game_id)
-                .into_iter()
-                .flatten()
-                .map(|choice| choice.plugin_id.as_str())
-                .collect(),
-        };
+        let emulators = self.patch_emulators(game_id);
         let recommended = self
             .recommended_preset(game_id)?
             .and_then(|preset| preset.patch.as_deref());
@@ -341,16 +453,23 @@ impl ShinkiEmuManagerController {
     }
 
     fn patch_emulators(&self, game_id: &str) -> Vec<&str> {
-        match self.candidates.get(game_id) {
-            Some(chosen) => vec![chosen.plugin_id.as_str()],
-            None => self
-                .probe_choices
-                .get(game_id)
-                .into_iter()
-                .flatten()
-                .map(|choice| choice.plugin_id.as_str())
-                .collect(),
-        }
+        let choices = self
+            .candidates
+            .get(game_id)
+            .map(std::slice::from_ref)
+            .or_else(|| self.probe_choices.get(game_id).map(Vec::as_slice))
+            .unwrap_or_default();
+        self.metadata_catalog
+            .iter()
+            .flat_map(|catalog| &catalog.patches.entries)
+            .flat_map(|entry| &entry.emulators)
+            .map(String::as_str)
+            .filter(|id| {
+                choices.iter().any(|c| {
+                    matches_family(self.registry.installed(), id, &c.plugin_id, &c.family_id)
+                })
+            })
+            .collect()
     }
 
     /// Applicable recipes and the hint shown with them; a game without a VNDB
@@ -808,10 +927,17 @@ impl ShinkiEmuManagerController {
         &self,
         choices: &[Candidate],
         profile: &OutputProfile,
+        source: Option<&str>,
     ) -> Result<usize, String> {
-        let index = choices.iter().position(|candidate| candidate.plugin_id == profile.plugin_id)
-            .ok_or("SHINKI_EMU_EMULATOR_SELECTION_INVALID: patch output is not recognized by its requested emulator")?;
-        Ok(index)
+        let preferred = source.and_then(|id| self.candidates.get(id));
+        choices.iter().enumerate()
+            .filter(|(_, c)| matches_family(self.registry.installed(), &profile.plugin_id, &c.plugin_id, &c.family_id))
+            .min_by_key(|(_, c)| (
+                !preferred.is_some_and(|selected| selected.plugin_id == c.plugin_id),
+                c.plugin_id != profile.plugin_id,
+            ))
+            .map(|(index, _)| index)
+            .ok_or_else(|| "SHINKI_EMU_EMULATOR_SELECTION_INVALID: no compatible engine family for patch output".into())
     }
 
     pub(super) fn apply_import_profile(
@@ -826,7 +952,7 @@ impl ShinkiEmuManagerController {
             .defer_patch_configuration(
                 game_id,
                 &selected.family_id,
-                &profile.plugin_id,
+                &selected.plugin_id,
                 &profile.configuration,
             )
             .map_err(|error| error.to_string())?;
@@ -856,7 +982,7 @@ impl ShinkiEmuManagerController {
         )
         .map_err(|error| error.to_string())?
         .ok_or("SHINKI_EMU_PATCH_INTEGRITY: receipt missing")?;
-        if profile.plugin_id != plugin_id || profile.configuration != configuration {
+        if profile.configuration != configuration {
             return Err(
                 "SHINKI_EMU_PATCH_INTEGRITY: output receipt changed before configuration".into(),
             );
@@ -865,15 +991,10 @@ impl ShinkiEmuManagerController {
             .registry
             .descriptor(plugin_id)
             .ok_or("SHINKI_EMU_CORE_MISSING")?;
-        require_profile_capabilities(&profile, descriptor)?;
+        require_profile_capabilities(self.registry.installed(), &profile, descriptor)?;
         let family = descriptor.family_id.clone();
         let schema = self.registry.configuration(plugin_id)?;
-        let values = family_config::parse_config_entries(
-            &schema,
-            configuration
-                .iter()
-                .map(|(id, value)| (id.as_str(), value.as_str())),
-        )?;
+        let values = profile_entries(&profile, plugin_id, &schema)?;
         self.library
             .apply_patch_profile(game_id, &family, plugin_id, &schema, &values)
             .map_err(|error| error.to_string())
@@ -927,4 +1048,96 @@ fn copy_cover(data_dir: &Path, source_game_id: &str, game_id: &str) -> Result<()
     )
     .map(drop)
     .map_err(|_| "SHINKI_EMU_METADATA_COVER_WRITE".into())
+}
+
+#[cfg(test)]
+mod patch_compatibility {
+    use super::*;
+    use shinki_emu_manager_core::model::{ConfigKind, ConfigValue};
+    use shinki_emu_probe::family::{FamilyCapability, FamilyPluginDescriptor};
+
+    #[test]
+    fn patch_family_is_required_even_without_flags_and_capabilities_remain_mandatory() {
+        let inv = RuntimeInventory::default();
+        let mut profile = OutputProfile {
+            plugin_id: "rfvp".into(),
+            configuration: Default::default(),
+            required_capabilities: 0,
+        };
+        let mut desc = FamilyPluginDescriptor {
+            plugin_id: "alternate".into(),
+            family_id: "ethornell".into(),
+            abi_fingerprint: String::new(),
+            version: String::new(),
+            capabilities: vec![],
+            supported_formats: vec![],
+            display_name: String::new(),
+            family_name: String::new(),
+            render: None,
+        };
+        assert!(require_profile_capabilities(&inv, &profile, &desc).is_err());
+        desc.family_id = "fvp".into();
+        require_profile_capabilities(&inv, &profile, &desc).unwrap();
+        profile.required_capabilities = 192;
+        desc.capabilities
+            .push(FamilyCapability::NativeScriptIdentity);
+        assert!(require_profile_capabilities(&inv, &profile, &desc).is_err());
+        desc.capabilities
+            .push(FamilyCapability::ConfiguredFontPriority);
+        require_profile_capabilities(&inv, &profile, &desc).unwrap();
+    }
+
+    #[test]
+    fn patch_relative_files_stay_beneath_game_root() {
+        let root = tempfile::tempdir().unwrap();
+        let game = root.path().join("game");
+        std::fs::create_dir_all(game.join("font")).unwrap();
+        let font = game.join("font/custom.ttf");
+        std::fs::write(&font, b"test").unwrap();
+        assert!(patch_file(&game, "../font/custom.ttf").is_err());
+        assert!(patch_file(&game, "font").is_err());
+        assert!(patch_file(&game, "missing.ttf").is_err());
+        assert!(patch_file(&game, font.to_str().unwrap()).is_err());
+        assert_eq!(
+            Path::new(&patch_file(&game, "font/custom.ttf").unwrap()),
+            font.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn patch_maps_encoding_to_target_schema_and_validates_values() {
+        let schema = [ConfigField {
+            id: "nls".into(),
+            label: "Encoding".into(),
+            group: String::new(),
+            kind: ConfigKind::Enum {
+                choices: vec!["auto".into(), "gbk".into()],
+            },
+            default: ConfigValue::Enum("auto".into()),
+            description: String::new(),
+            choice_labels: vec![],
+            flags: Default::default(),
+            step: None,
+            unit: String::new(),
+        }];
+        for id in ["script_encoding", "text_encoding"] {
+            let mut p = OutputProfile {
+                plugin_id: "source".into(),
+                configuration: BTreeMap::from([
+                    (id.into(), "gbk".into()),
+                    ("subtitle_map".into(), "sub.json".into()),
+                ]),
+                required_capabilities: 0,
+            };
+            assert_eq!(
+                profile_entries(&p, "alternate", &schema).unwrap(),
+                vec![ConfigEntry {
+                    id: "nls".into(),
+                    value: ConfigValue::Enum("gbk".into())
+                }]
+            );
+            p.configuration.insert(id.into(), "invalid".into());
+            assert!(profile_entries(&p, "alternate", &schema).is_err());
+        }
+    }
 }

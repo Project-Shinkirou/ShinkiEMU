@@ -295,7 +295,7 @@ pub fn run() -> Result<Value, PatchError> {
     )?;
     // Web packages currently declare no native profile capabilities.
     // Refuse unsupported receipts before the host can publish any output.
-    if !result.profile.supported_by(&result.profile.plugin_id, 0) {
+    if !result.profile.supported_by(0) {
         return Err(invalid("SHINKI_EMU_PATCH_CAPABILITIES_REQUIRED"));
     }
     let root = AuthorizedRoot::from_dir(tx.open_staging()?);

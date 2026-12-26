@@ -129,13 +129,17 @@ impl ShinkiEmuManagerController {
             return Err("SHINKI_EMU_FAMILY_BINDING_MISMATCH".into());
         }
         self.apply_pending_profile(case_id, &candidate.plugin_id)?;
-        if let Some(profile) = shinki_emu_patch::read_output_profile(
+        let patch_profile = shinki_emu_patch::read_output_profile(
             Path::new(&game.location),
             &std::sync::atomic::AtomicBool::new(false),
         )
-        .map_err(|error| error.to_string())?
-        {
-            file_patch::require_profile_capabilities(&profile, &descriptor)?;
+        .map_err(|error| error.to_string())?;
+        if let Some(profile) = &patch_profile {
+            file_patch::require_profile_capabilities(
+                self.registry.installed(),
+                profile,
+                &descriptor,
+            )?;
         }
         let epoch = shinki_emu_manager_core::model::allocate_session_epoch()
             .map_err(|error| error.to_string())?;
@@ -176,6 +180,15 @@ impl ShinkiEmuManagerController {
             .map_err(|error| error.to_string())?;
         let retired_path_reported = self.report_retired_configuration(&configuration.retired);
         let mut configuration = configuration.values;
+        file_patch::launch_profile(
+            &self.library,
+            case_id,
+            Path::new(&game.location),
+            &candidate.plugin_id,
+            &schema,
+            patch_profile.as_ref(),
+            &mut configuration,
+        )?;
         family_config::reset_headless_audio(&schema, &mut configuration);
         let window = self
             .window_state
