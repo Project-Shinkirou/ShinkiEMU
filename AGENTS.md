@@ -37,3 +37,11 @@ Prefer event-driven updates. Keep scheduled fallback jobs infrequent and stagger
 Use a thin Rust producer package for native engines, including C/C++ libretro cores. Its build.rs invokes the engine's build system and reports the actual target library, resources and license notices in CoreKit's core-build.json format. Keep engine-specific build flags and dependency pins in the producer. Share platform setup, validation, staging and publication through CoreKit.
 
 Use the standard .shinki/core-ci.py entry point, locked Cargo build and reusable core-ci.yml workflow. Preserve the Cargo message log, dependency closure, tracked runtime descriptor and release identity. Use the common release verifier and publisher for standalone and signed-host ZIPs. Do not maintain a parallel per-engine packager or release workflow that bypasses those checks. Record compilation, assembly and device testing separately.
+
+## Core delivery and catalog consistency
+
+Before changing a producer, compare the active adapter SHA, the default branch's registered workflows, the expanded CI matrix and the current public catalog. Check the actual target triple in each job and staged manifest. Runner labels and job titles alone cannot establish the architecture. Verify both macOS slices independently and allow enough time for a cold build.
+
+For an integrated core without a package, provide a manual, read-only candidate build reachable on the fork's default branch. Check Actions availability and existing runs before dispatch. Keep the previous usable release and metadata until its replacement passes acceptance. Never publish a candidate as a verified release.
+
+Account separately for six desktop/Android targets, iOS and OpenHarmony assembly inputs, and Web. Web requires browser host integration and a verified browser artifact. Derive build and publication sets from the same reviewed inventory. Compare assets, Manager discovery and portal output after publication. Display logical cores and candidate status from structured records using shared rendering rules.
