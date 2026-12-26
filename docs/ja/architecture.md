@@ -70,7 +70,7 @@ flowchart TB
 | `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 動的／静的コアローダー、マルチコアルーティング（`shinki.emu.multi_core`）、`NativeSession` セッションラッパー、モジュール owner ライフサイクル、および共有診断転送ブリッジ。 |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 コアパッケージ（`core.json`）検証、オンラインダウンロードタスク管理、および `cores/.pending/.promotion` のアトミックなインストール／アンインストールトランザクションログ。 |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager 自身の GitHub Releases バージョン確認、検証付きダウンロード、および信頼済み公開 URL 許可リスト。 |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 100 エンジン系統の読み取り専用ディレクトリ識別パイプライン、`DetectionTree` 抽象化、および `ProbeCache` v2 キャッシュ。 |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 101 エンジン系統の読み取り専用ディレクトリ識別パイプライン、`DetectionTree` 抽象化、および `ProbeCache` v2 キャッシュ。 |
 
 ### 外部サービスおよびデータプロバイダー（7 個）
 
@@ -159,9 +159,9 @@ cargo run --locked -p shinki-emu-manager -- headless-ui \
   - 累計物理読み取り量の上限は **`32 MiB`**（`MAX_READ_BYTES`）、単一ファイルの累計読み取り上限は **`16 MiB`**（`MAX_FILE_READ_BYTES`）
   - 各読み取り／解析チェックポイントで `NativeCancellation` を監視します。実 I/O エラー、キャンセル、または上限超過が発生した場合は `DetectionError` を返し、不完全な結果の返却や未一致キャッシュへの書き込みは一切行いません。
 
-#### 100 エンジン系統・キャッシュ・候補コアの優先順位
+#### 101 エンジン系統・キャッシュ・候補コアの優先順位
 
-- **正規のエンジン系統一覧**：[`build/engine-families.toml`](../../build/engine-families.toml)（スキーマ `shinki.emu.engine_families.v1`）に全 **100 種の既知エンジン系統**の ID と VNDB に揃えた表示名を定義しています。コアパッケージ内の実装がこの一覧に存在しない場合、Manager には表示されません。
+- **正規のエンジン系統一覧**：[`build/engine-families.toml`](../../build/engine-families.toml)（スキーマ `shinki.emu.engine_families.v1`）に全 **101 種の既知エンジン系統**の ID と VNDB に揃えた表示名を定義しています。コアパッケージ内の実装がこの一覧に存在しない場合、Manager には表示されません。
 - **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：永続化形式 `VERSION = 2` はルールバージョン定数 `detection::CACHE_VERSION = 18` と紐付きます。キャッシュはゲームルートから 2 階層以内のファイルサイズおよび更新／作成タイムスタンプから指紋を生成し（`.shinki` と `.shinki-musica` は除外）、ルール更新やディレクトリ構成の変化時に自動失効します。
 - **候補コアの並べ替え**（[`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs) の `choices()`）：識別結果として `family_id` 順に並んだ `Vec<EngineDetection>` を得たあと、Manager はインストール済みコアマニフェストと照合し、次の 3 段階の優先度で並べ替えます。
   1. **完全な構造検証に基づく証拠を候補のみの証拠より優先**（たとえば `XP3` 以外の起動参照まで検証できた項目を、候補マークのみの項目より上位に配置）

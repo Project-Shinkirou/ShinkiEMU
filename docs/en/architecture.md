@@ -70,7 +70,7 @@ This repository targets Rust `edition = "2024"`, `resolver = "3"`, and `rust-ver
 | `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 dynamic/static core loader, multi-core routing (`shinki.emu.multi_core`), `NativeSession` wrapper, module owner lifecycle, and shared diagnostic forwarding bridge. |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 core package (`core.json`) verification, online download task management, and the `cores/.pending/.promotion` atomic install/uninstall journal. |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager GitHub Releases update checks, verified downloads, and trusted release URL allowlisting. |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | Read-only directory detection pipeline for 100 engine families, the `DetectionTree` abstraction, and `ProbeCache` v2. |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | Read-only directory detection pipeline for 101 engine families, the `DetectionTree` abstraction, and `ProbeCache` v2. |
 
 ### External Services & Data Providers (7)
 
@@ -159,9 +159,9 @@ Every detection rule runs against the `DetectionTree` trait instead of calling `
   - Cumulative physical read cap of **`32 MiB`** (`MAX_READ_BYTES`) and per-file read cap of **`16 MiB`** (`MAX_FILE_READ_BYTES`);
   - Every read and parser checkpoint polls `NativeCancellation`; real I/O errors, cancellations, or budget overruns return `DetectionError` and never emit partial candidates or cacheable no-match entries.
 
-#### 100 Engine Families, Caching & Candidate Ranking
+#### 101 Engine Families, Caching & Candidate Ranking
 
-- **Authoritative family table**: [`build/engine-families.toml`](../../build/engine-families.toml) (schema `shinki.emu.engine_families.v1`) defines the IDs and VNDB-aligned display names of all **100 known engine families**. Core implementations whose `family_id` is not listed in this table are not surfaced in Manager.
+- **Authoritative family table**: [`build/engine-families.toml`](../../build/engine-families.toml) (schema `shinki.emu.engine_families.v1`) defines the IDs and VNDB-aligned display names of all **101 known engine families**. Core implementations whose `family_id` is not listed in this table are not surfaced in Manager.
 - **`ProbeCache` v2** ([`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)): On-disk format `VERSION = 2`, tied to rule constant `detection::CACHE_VERSION = 18`. Fingerprints file sizes and modification/creation timestamps up to two levels beneath the game root (skipping `.shinki` and `.shinki-musica`), invalidating automatically whenever rules bump or directory contents change.
 - **Candidate core ranking** (`choices()` in [`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs)): Once recognition returns a `Vec<EngineDetection>` sorted by `family_id`, Manager matches installed core manifests and ranks candidates using a three-tier tie-breaker:
   1. **Full structural evidence over candidate-only evidence** (e.g., an entry validating startup references beyond `XP3` outranks a candidate-only mark);

@@ -70,7 +70,7 @@ flowchart TB
 | `shinki-emu-core-host` | `Source/Manager/shinki-emu-core-host` | C ABI v4 动态/静态核心加载器、多核路由（`shinki.emu.multi_core`）、`NativeSession` 会话包装、模块 owner 生命周期与共享诊断转发桥。 |
 | `shinki-emu-core-distribution` | `Source/Manager/shinki-emu-core-distribution` | v2 核心包（`core.json`）校验、在线下载任务管理以及 `cores/.pending/.promotion` 原子安装/卸载事务日志。 |
 | `shinki-emu-self-update` | `Source/Manager/shinki-emu-self-update` | Manager 自身 GitHub Releases 版本检查、校验下载与可信发布 URL 白名单。 |
-| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 100 个引擎家族的只读目录识别管道、`DetectionTree` 抽象与 `ProbeCache` v2 缓存。 |
+| `shinki-emu-probe` | `Source/Manager/shinki-emu-probe` | 101 个引擎家族的只读目录识别管道、`DetectionTree` 抽象与 `ProbeCache` v2 缓存。 |
 
 ### 外部服务与数据 Providers（7 个）
 
@@ -159,9 +159,9 @@ cargo run --locked -p shinki-emu-manager -- headless-ui \
   - 累计物理读取总量上限 **`32 MiB`**（`MAX_READ_BYTES`），单文件累计读取上限 **`16 MiB`**（`MAX_FILE_READ_BYTES`）；
   - 每个读取/解析检查点都响应 `NativeCancellation`；真实 I/O 失败、取消或超限会返回 `DetectionError`，绝不返回残缺结果或写入无匹配缓存。
 
-#### 100 个引擎家族、缓存与候选排序
+#### 101 个引擎家族、缓存与候选排序
 
-- **权威家族表**：[`build/engine-families.toml`](../../build/engine-families.toml)（schema `shinki.emu.engine_families.v1`）定义了全部 **100 个已知引擎家族**的 ID 与对齐 VNDB 的显示名称。核心包中未落入此表的实现不会在 Manager 中显示。
+- **权威家族表**：[`build/engine-families.toml`](../../build/engine-families.toml)（schema `shinki.emu.engine_families.v1`）定义了全部 **101 个已知引擎家族**的 ID 与对齐 VNDB 的显示名称。核心包中未落入此表的实现不会在 Manager 中显示。
 - **`ProbeCache` v2**（[`cache.rs`](../../Source/Manager/shinki-emu-probe/src/cache.rs)）：持久化格式 `VERSION = 2`，与规则版本常量 `detection::CACHE_VERSION = 18` 绑定。缓存按游戏根目录两层以内的文件大小、修改/创建时间戳生成指纹（跳过 `.shinki` 和 `.shinki-musica`），规则升级或目录结构变化时自动失效。
 - **候选核心排序**（[`manager_app/recognition.rs`](../../Source/Manager/shinki-emu-manager/src/manager_app/recognition.rs) `choices()`）：识别产出按 `family_id` 排序的 `Vec<EngineDetection>` 后，Manager 将其与已安装的核心清单匹配并按三级优先级排序：
   1. **完整结构验证证据优先于仅候选证据**（例如验证了 `XP3` 之外启动引用的条目，高于仅作候选标记的条目）；

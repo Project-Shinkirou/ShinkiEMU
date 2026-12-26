@@ -44,6 +44,36 @@ fn check(files: &[(&str, &[u8])], expected: &[&str]) {
 }
 
 #[test]
+fn aquaplus_compiled_script_index() {
+    let mut data = [0u8; 104];
+    data[..20].copy_from_slice(b"Filename            ");
+    put(&mut data, 20, 54);
+    put(&mut data, 24, 8);
+    put(&mut data, 28, 18);
+    data[32..54].copy_from_slice(b"a.mes.bin\0Script.flag\0");
+    data[56..76].copy_from_slice(b"Pack                ");
+    put(&mut data, 76, 44);
+    put(&mut data, 80, 2);
+    put(&mut data, 84, 100);
+    put(&mut data, 88, 2);
+    put(&mut data, 92, 102);
+    put(&mut data, 96, 2);
+    data[100] = 18;
+    let path = "Data/Game/ENG/Script.sdat";
+    check(&[(path, &data)], &["aquaplus-sdat"]);
+    check(&[(path, &data[..101])], &[]);
+    check(&[(path, &data[..103])], &[]);
+    check(&[(path, &data[..28])], &[]);
+    for index in [20, 24, 28, 76, 80, 84, 88, 92, 96] {
+        let mut corrupt = data;
+        put(&mut corrupt, index, u32::MAX);
+        check(&[(path, &corrupt)], &[]);
+    }
+    data[34] = b'x';
+    check(&[(path, &data)], &[]);
+}
+
+#[test]
 fn flyingshine_script_pack_header() {
     let mut pack = vec![0; 0x34 + 0x30];
     pack[..8].copy_from_slice(b"PackPlus");

@@ -155,6 +155,13 @@ fn inspect_directory<T: DetectionTree>(
     siglus: &SelectedRoot,
 ) -> DetectionResult<()> {
     let directory = Directory::read(scan, root, path, |_| {})?;
+    if path.as_os_str().eq_ignore_ascii_case("Data") {
+        for game in directory.children.iter().filter(|child| {
+            child.file_name().is_some_and(|name| name.eq_ignore_ascii_case("Game"))
+        }) {
+            scan.aquaplus(&root.join(game))?;
+        }
+    }
     directory.inspect_files(scan, root, siglus)?;
     directory.inspect_children(scan, root, siglus)
 }

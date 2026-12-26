@@ -16,6 +16,7 @@ use std::{
 use thiserror::Error;
 
 mod adv32;
+mod aquaplus;
 mod builtin;
 #[cfg(test)]
 mod bootstrap_tests;
@@ -41,7 +42,7 @@ mod siglus;
 mod softpal;
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 20;
+pub const CACHE_VERSION: u32 = 21;
 const MAX_ENTRIES: u32 = 4096;
 const MAX_FILES: u32 = 1024;
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
