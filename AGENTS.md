@@ -45,3 +45,5 @@ Before changing a producer, compare the active adapter SHA, the default branch's
 For an integrated core without a package, provide a manual, read-only candidate build reachable on the fork's default branch. Check Actions availability and existing runs before dispatch. Keep the previous usable release and metadata until its replacement passes acceptance. Never publish a candidate as a verified release.
 
 Account separately for six desktop/Android targets, iOS and OpenHarmony assembly inputs, and Web. Web requires browser host integration and a verified browser artifact. Derive build and publication sets from the same reviewed inventory. Compare assets, Manager discovery and portal output after publication. Display logical cores and candidate status from structured records using shared rendering rules.
+
+Keep dynamic loading optional and independent of static verification. For cross builds, select a host with the required SDK, verify target architecture and exports, and report skipped execution. Check the actual job labels after changing runner mappings.

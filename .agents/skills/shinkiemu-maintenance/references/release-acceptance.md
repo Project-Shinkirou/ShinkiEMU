@@ -32,7 +32,15 @@ Report each applicable stage as confirmed, failed, pending or unverified, with a
 | Built | Matching workflow run and required jobs for the release scope |
 | Published | Public release and expected assets accessible to recipients |
 | Download verified | Downloaded bytes match the recorded size and SHA-256. Check manifest, target and source identity. |
-| Catalog available | For cataloged cores verify the accepted metadata record and the live v2 snapshot including the exact target, version, URL, size and digest. A pending PR is insufficient. |
+| Catalog available | For cataloged cores verify the accepted metadata record and the live v3 catalog (v2 package manifest) including the exact target, version, URL, size and digest. A pending PR is insufficient. |
 | Usable in Manager | In an isolated profile verify discovery, installation, activation and real launch from the intended distribution path. For bundled platforms verify the assembled app on the target. |
 
 Distinguish a core ZIP that works locally from a verified catalog install. Record the failing stage when publication or propagation stalls. Never move a public tag, replace a published asset or create a diagnostic retry tag.
+
+
+## Cross builds and browser candidates
+
+- Before a manual run check `gh api repos/OWNER/REPO/actions/permissions --jq .enabled`, the workflow registered on the default branch, and runs at the adapter SHA. A dispatch URL can exist with zero jobs when repository Actions are disabled. Confirm the job list and labels.
+- On CoreKit revisions supporting `SHINKI_BUILD_RUNNERS`, map the original target triple to an available host with the required SDK. For example, an Intel Mac can build the ARM64 slice with `{"aarch64-apple-darwin":"macos-15-intel"}`. Check the staged Mach-O architecture and the actual job label. Preserve the target in the publication inventory. Record whether the override remains configured.
+- `verify-dynamic-load: false` disables native loading. Leave descriptor verification enabled where applicable. The shared workflow skips foreign execution with platform setup. Producer scripts must honor `SHINKI_VERIFY_DYNAMIC_LOAD` while retaining static checks. Record skipped loading as untested.
+- For threaded browser candidates, verify the pinned Manager packager, CoreKit revision, Emscripten release and Rust nightly with rebuilt std. Test the actual tracked descriptor location, every logical implementation and the complete ZIP through Manager's isolated worker. Check bounded file reads, shared-memory frame copies, input, clocked null PCM, save grants and shutdown. A successful open with only a black canvas is insufficient. Record visual changes and PCM consumption separately.
