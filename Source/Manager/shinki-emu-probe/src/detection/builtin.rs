@@ -58,7 +58,14 @@ pub(super) fn recognize<T: DetectionTree>(
     {
         scan.mages_pc(root)?;
     }
-    crysirror::recognize(scan, root, &directory.files, &directory.children)
+    crysirror::recognize(scan, root, &directory.files, &directory.children)?;
+    // The loose-project provider is currently Web-only. Never supersede
+    // another match or allow ambiguous case-insensitive entry points.
+    #[cfg(target_arch = "wasm32")]
+    if scan.matches.is_empty() {
+        recognize_loose_script(scan, root, &directory)?;
+    }
+    Ok(())
 }
 
 fn lookahead_child(parent: &Path, name: &OsStr) -> bool {
@@ -191,5 +198,155 @@ fn inspect_file<T: DetectionTree>(
     match scan.formats(path, &mut source, &head[..size], siglus) {
         Ok(()) | Err(formats::Rejected::NoMatch) => Ok(()),
         Err(formats::Rejected::Abort(error)) => Err(error),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn recognize_loose_script<T: DetectionTree>(
+    scan: &mut Scan<'_, T>,
+    root: &Path,
+    directory: &Directory,
+) -> DetectionResult<()> {
+    let mut roots = directory
+        .children
+        .iter()
+        .filter(|p| p.as_os_str().eq_ignore_ascii_case("scr"));
+    let (Some(dir), None) = (roots.next(), roots.next()) else {
+        return Ok(());
+    };
+    let scripts = Directory::read(scan, root, dir, |_| {})?;
+    let mut entries = scripts.files.iter().filter(|p| {
+        p.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("start.sc"))
+    });
+    let (Some(path), None) = (entries.next(), entries.next()) else {
+        return Ok(());
+    };
+    let Some(mut file) = scan.open(&root.join(path), 0)? else {
+        return Ok(());
+    };
+    if !(1..=16 * 1024 * 1024).contains(&file.length) {
+        return Ok(());
+    }
+    let mut bytes = vec![0; file.length.min(16384) as usize];
+    scan.read_at(&mut file, 0, &mut bytes)?;
+    if file.length > bytes.len() as u64 {
+        bytes.truncate(bytes.iter().rposition(|b| *b == 10).unwrap_or(0));
+    }
+    if loose_script(&bytes) {
+        scan.matched("musica", "musica.loose")?;
+    }
+    Ok(())
+}
+
+// Match structure, not dialogue text or path markers. Keep operands as bytes
+// so a Shift-JIS name need not round-trip through UTF-8 during detection.
+#[cfg(any(target_arch = "wasm32", test))]
+fn loose_script(bytes: &[u8]) -> bool {
+    fn bgm(word: &[u8]) -> bool {
+        let Some(at) = word.iter().position(|b| *b == b'[') else {
+            return false;
+        };
+        let (name, params) = (&word[..at], &word[at + 1..]);
+        let Some(params) = params.strip_suffix(b"]") else {
+            return false;
+        };
+        let mut args = params.split(|b| *b == b',');
+        let number = |s: &[u8]| {
+            std::str::from_utf8(s)
+                .ok()
+                .and_then(|s| s.parse::<i32>().ok())
+                .is_some()
+        };
+        name.len() > 4
+            && [b".ogg", b".wav", b".mp3"]
+                .iter()
+                .any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext))
+            && args.next().is_some_and(number)
+            && args.next().is_some_and(number)
+            && args.next().is_none()
+    }
+    if bytes.contains(&0) {
+        return false;
+    }
+    let mut message = false;
+    let mut targets = None;
+    let mut found = [false; 2];
+    let mut stage = false;
+    let mut music = false;
+    for line in bytes
+        .strip_prefix(&[239, 187, 191])
+        .unwrap_or(bytes)
+        .split(|b| *b == 10)
+    {
+        let mut words = line
+            .split(|b| b.is_ascii_whitespace())
+            .filter(|s| !s.is_empty());
+        match words.next() {
+            Some(b".message") => {
+                message |= words
+                    .next()
+                    .is_some_and(|id| id.len() <= 10 && id.iter().all(u8::is_ascii_digit))
+                    && words.next().is_some();
+            }
+            Some(b".select") if message && targets.is_none() => {
+                let target = |word: &[u8]| {
+                    word.iter()
+                        .position(|b| *b == b':')
+                        .filter(|i| *i > 0 && *i + 1 < word.len())
+                };
+                if let (Some(a), Some(b)) = (words.next(), words.next()) {
+                    if let (Some(i), Some(j)) = (target(a), target(b)) {
+                        let pair = (&a[i + 1..], &b[j + 1..]);
+                        if pair.0 != pair.1 {
+                            targets = Some(pair);
+                        }
+                    }
+                }
+            }
+            Some(b".label") => {
+                if let (Some((a, b)), Some(name)) = (targets, words.next()) {
+                    found[0] |= name == a;
+                    found[1] |= name == b;
+                }
+            }
+            Some(b".stage") => {
+                stage |= matches!(words.next(), Some(b"*"))
+                    && words.next().is_some_and(|n| {
+                        n.len() > 4 && n[n.len() - 4..].eq_ignore_ascii_case(b".png")
+                    })
+                    && (0..2).all(|_| {
+                        words
+                            .next()
+                            .is_some_and(|n| n.iter().all(u8::is_ascii_digit))
+                    })
+            }
+            Some(b".playBGM") => music |= words.next().is_some_and(bgm),
+            Some(b".end") if message && words.next().is_none() => {
+                if targets.map_or(stage && music, |_| found == [true, true]) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+#[test]
+fn loose_script_requires_matching_commands() {
+    assert!(loose_script(
+        b".message 7  Guide Hello\n.select A:a B:b\n.label a\n.end\n.label b\n.end"
+    ));
+    assert!(loose_script(
+        b".stage * town.png 0 0\n.playBGM music.ogg[50,-100]\n.message 2 Hello\n.end"
+    ));
+    for bytes in [
+        b".message 7 Plain\n.end".as_slice(),
+        b".message 7 Hello\n.select One:a Two:b\n.label a\n.end",
+        b".stage * town.png 0 0\n.playBGM bad[,]\n.message 7 Hello\n.end",
+        b".message x Hi\n.playBGM track\n.end",
+        b".message 7 Hello\n.select A:a B:b\n.label a\n.label b\n.end\0",
+    ] {
+        assert!(!loose_script(bytes))
     }
 }
