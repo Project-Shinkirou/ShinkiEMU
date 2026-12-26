@@ -38,6 +38,13 @@ Use a thin Rust producer package for native engines, including C/C++ libretro co
 
 Use the standard .shinki/core-ci.py entry point, locked Cargo build and reusable core-ci.yml workflow. Preserve the Cargo message log, dependency closure, tracked runtime descriptor and release identity. Use the common release verifier and publisher for standalone and signed-host ZIPs. Do not maintain a parallel per-engine packager or release workflow that bypasses those checks. Record compilation, assembly and device testing separately.
 
+## Core release versions
+
+- Tag external core releases `<upstream-version>-shinki-<revision>`. Before tagging, identify the nearest stable upstream release included in the exact upstream source used by the adapter. Verify ancestry with `git merge-base --is-ancestor <upstream-tag> <upstream-commit>` or document an equivalent import with auditable source and tree comparisons. Reject both an unrelated newer tag and a stale prefix carried over from a previous release.
+- Increment the Shinki revision for adapter or packaging changes. For rolling upstreams or projects without a stable tag, document the agreed base version and exact upstream commit. Never invent an upstream tag. First-party cores use independent SemVer.
+- Check that the release tag, package version, manifest, release notes and catalog describe the same release. Record the upstream tag when available, exact upstream commit and adapter revision. Preserve separate source-derived build identifiers where required by the package format.
+- Correct published version mistakes in a new release. Never move published tags or replace published assets.
+
 ## Core delivery and catalog consistency
 
 Before changing a producer, compare the active adapter SHA, the default branch's registered workflows, the expanded CI matrix and the current public catalog. Check the actual target triple in each job and staged manifest. Runner labels and job titles alone cannot establish the architecture. Verify both macOS slices independently and allow enough time for a cold build.

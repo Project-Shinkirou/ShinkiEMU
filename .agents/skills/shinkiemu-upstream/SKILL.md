@@ -29,6 +29,8 @@ Compare the current upstream base, proposed revision and downstream changes befo
 
 Check API, dependency, profile and save-format changes against the same inputs before and after synchronization. Test old saves on copies. Use the [adapter comparison](../shinkiemu-integrate-existing-core/references/adapter-audit.md) for divergent results. Coordinate organization fork writes and reviewed pin changes under [repository rules](../../../AGENTS.md).
 
+Before handing off a synced fork for release, follow [Core release versions](../../../AGENTS.md#core-release-versions). Record the nearest included stable tag and the ancestry or import evidence against the exact upstream commit. For a rolling source, record the agreed base and commit.
+
 ## Preserve credit
 
 Prefer submission by the contributor. Offer maintainer forwarding when requested. Prepare a draft in the target project's language with origin links, reproduction, checks and any required AI disclosure. Respect policies restricting AI work. If blocked, explain what can be shared instead.
