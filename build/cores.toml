@@ -473,7 +473,7 @@ adapter_licenses = ["LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.md", "MODIFICAT
 supported_targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-linux-android", "x86_64-linux-android"]
 [cores.attribution]
 adapter_branch = "shinki"
-release_sequence = 7
+release_sequence = 8
 upstream_identity = { repo = "https://github.com/dorakyuraduang/whitealbum2-Android", ref_kind = "branch", ref_name = "main", commit = "5a1cd00b99ae79a6c9533912d56fa2d4b4aab587" }
 [[cores.blocked]]
 target = "aarch64-apple-ios"
