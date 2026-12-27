@@ -250,7 +250,7 @@ reason = "Bundled as a signed OHOS Manager HAP library; standalone core packages
 
 [[cores]]
 id = "shinki.emu.luca"
-family_id = "luca"
+family_id = "luca-system"
 display_name = "LUCA System"
 family_name = "LUCA System"
 license = "MIT OR Apache-2.0"

@@ -74,7 +74,7 @@ impl<T: DetectionTree> Scan<'_, T> {
             let mut head = [0; HEADER_LEN];
             self.read_at(&mut source, 0, &mut head)?;
             if valid_header(&head, source.length) {
-                return self.matched("luca", "luca.pak");
+                return self.matched("luca-system", "luca-system.pak");
             }
         }
         Ok(())
@@ -149,8 +149,8 @@ mod tests {
             fs::write(directory.join("SCRIPT.PAK"), package()).unwrap();
             let detected = detect(root.path());
             assert_eq!(detected.len(), 1);
-            assert_eq!(detected[0].family_id, "luca");
-            assert_eq!(detected[0].format, "luca.pak");
+            assert_eq!(detected[0].family_id, "luca-system");
+            assert_eq!(detected[0].format, "luca-system.pak");
             assert!(detected[0].is_candidate());
         }
     }

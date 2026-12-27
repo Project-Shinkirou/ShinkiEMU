@@ -61,8 +61,8 @@ fn luca_pak_installation_requires_a_structurally_valid_header() {
     fs::write(files.join("SCRIPT.PAK"), &pak).unwrap();
     let hits = detect();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].family_id, "luca");
-    assert_eq!(hits[0].format, "luca.pak");
+    assert_eq!(hits[0].family_id, "luca-system");
+    assert_eq!(hits[0].format, "luca-system.pak");
     assert!(hits[0].is_candidate());
 }
 

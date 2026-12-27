@@ -5,7 +5,7 @@ description: Installing, configuring and using the LUCA System core in ShinkiEMU
 
 # LUCA System
 
-`plugin_id: shinki.emu.luca` · Engine family: `luca`
+`plugin_id: shinki.emu.luca` · Engine family: `luca-system`
 
 This core is maintained in the standalone
 [Project-Shinkirou/shinki-emu-luca](https://github.com/Project-Shinkirou/shinki-emu-luca)
