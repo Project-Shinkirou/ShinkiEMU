@@ -218,6 +218,18 @@ impl ActiveFamilySession {
             .is_some_and(NativeSession::take_back_fallback)
     }
     pub(super) fn input(&mut self, events: &[FamilyEvent]) -> Result<(), String> {
+        // Keep the native failure visible while the UI is still sending input.
+        let events = if self.failure.is_some() {
+            let Some(retry) = events.iter().find(|event| matches!(
+                event,
+                FamilyEvent::Control { command } if *command == shinki_emu_abi::CONTROL_RETRY
+            )) else {
+                return Ok(());
+            };
+            std::slice::from_ref(retry)
+        } else {
+            events
+        };
         for event in events {
             match event {
                 FamilyEvent::Control { command } if *command == shinki_emu_abi::CONTROL_RETRY => {

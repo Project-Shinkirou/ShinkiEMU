@@ -625,3 +625,34 @@ fn ps3_archive_and_manifest_do_not_identify_a_vn() {
     let hits = detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
     assert!(hits.is_empty(), "{hits:?}");
 }
+
+#[test]
+fn unity_requires_player_evidence_even_for_simulation_layouts() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |name: &str, data: &[u8]| {
+        let path = root.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    };
+    let detect = || detect_game_directory(root.path(), &NativeCancellation::new(1)).unwrap();
+    let mut header = [0u8; 24];
+    for (index, word) in [4u32, 24, 17, 24].into_iter().enumerate() {
+        header[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    write("GameData/script.arc", b"warc\xff\xaa\x45\xf1");
+    write("CM3D2x64_Data/mainData", &header);
+    write("COM3D2x64_Data/app.info", b"KISS\n");
+    write("COM3D2x64_Data/globalgamemanagers", &header);
+    write("AmanatsuLocation_Data/globalgamemanagers", &header);
+    write("GameAssembly.dll", b"");
+    write("lib/placeholder", b"");
+    assert!(detect().is_empty());
+
+    write("Story.exe", b"");
+    write("Story_Data/globalgamemanagers", &header);
+    write("Story_Data/level0", b"");
+    write("Story_Data/Managed/Assembly-CSharp.dll", b"");
+    let hits = detect();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].family_id, "unity");
+}

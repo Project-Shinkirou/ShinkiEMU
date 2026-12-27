@@ -1,5 +1,5 @@
-//! The UI and native owner share only host-owned WGPU resources. The core
-//! sees a C service and an integer target ID, never a Rust or backend handle.
+//! Scene commands use integer target IDs. The separate optional GPU interop
+//! service exchanges backend-specific native objects, never Rust handles.
 use super::frame::{FrameMailboxInner, GpuFrame, PendingScene};
 use super::gpu_assets::{AssetFilter, Assets};
 use roukaku_media_core::SceneCommand;
@@ -13,9 +13,14 @@ use std::{ffi::c_void, panic::AssertUnwindSafe, ptr, sync::Arc};
 // Latest mailbox frame, UI snapshot, displayed texture, old UI texture until
 // the replacement takes effect, and one writer. Idle slots are reused.
 const SLOT_COUNT: usize = 5;
+#[cfg(windows)]
+#[path = "shared_dx12.rs"]
+mod shared_dx12;
 
 pub(super) struct GpuStage {
     device: Option<(wgpu::Device, wgpu::Queue)>,
+    #[cfg(windows)]
+    shared: shared_dx12::Pool,
     next_id: u64,
     deferred: bool,
     pub(super) filter: AssetFilter,
@@ -52,6 +57,8 @@ impl Default for GpuStage {
     fn default() -> Self {
         Self {
             device: None,
+            #[cfg(windows)]
+            shared: Default::default(),
             next_id: 0,
             deferred: cfg!(any(target_os = "android", target_env = "ohos")),
             filter: AssetFilter::default(),
@@ -93,7 +100,37 @@ impl GpuStage {
                 *slot = None;
             }
         }
+        #[cfg(windows)]
+        {
+            self.shared = Default::default();
+        }
         self.device = None;
+    }
+
+    pub(super) fn offer_interop(
+        &self,
+        context: &Arc<FrameMailboxInner>,
+        services: &mut shinki_emu_manager_core::model::GpuServices,
+    ) {
+        #[cfg(windows)]
+        if let Some((device, _)) = &self.device
+            && device.adapter_info().backend == wgpu::Backend::Dx12
+        {
+            shared_dx12::offer(device, context, services);
+        }
+        let _ = (context, services);
+    }
+
+    pub(super) fn shared_service(
+        &self,
+        context: &Arc<FrameMailboxInner>,
+    ) -> Option<abi::SharedTextureV1> {
+        #[cfg(windows)]
+        if self.device.as_ref()?.0.adapter_info().backend == wgpu::Backend::Dx12 {
+            return Some(shared_dx12::service(context));
+        }
+        let _ = context;
+        None
     }
 
     pub(super) fn available(&self) -> bool {
@@ -188,6 +225,9 @@ pub(super) fn service(
     context: &Arc<FrameMailboxInner>,
 ) -> shinki_emu_manager_core::model::GpuServices {
     shinki_emu_manager_core::model::GpuServices {
+        interop: None,
+        interop_d3d12: None,
+        shared_texture: None,
         sprite_sampling: true,
         feedback: Some(abi::GpuPresentationFeedbackV1 {
             header: abi::GpuPresentationFeedbackV1::HEADER,
@@ -422,7 +462,7 @@ unsafe extern "C" fn submit(
                 .ok_or_else(|| Failure::status(abi::INVALID_STATE))?;
             let (texture, lease, filtered) = target.draw(device, queue, &gpu.filter, &scene)?;
             context
-                .publish_gpu((target.id, frame.sequence), target.epoch, info, texture, lease, filtered)
+                .publish_gpu((target.id, frame.sequence), target.epoch, info, texture, lease, filtered, None)
                 .map_err(Failure::status)?;
         }
         target.sequence = frame.sequence;

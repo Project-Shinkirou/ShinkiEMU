@@ -24,3 +24,9 @@ wgpu = { version = "30.0.1", features = ["static-dxc"] }
 
 [dev-dependencies]
 slint = { workspace = true, features = ["std", "compat-1-2", "unstable-wgpu-30"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D12","Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+gpu-interop = { package = "shinki-emu-wgpu-interop-30", git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f" }

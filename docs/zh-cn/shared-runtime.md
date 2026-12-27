@@ -33,7 +33,7 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 ## 在新核心中接入
 
 1. 按[核心开发指南](core-development.md)选择生产者仓库和 ABI。按 [CoreKit v4 构建与迁移指南](corekit-v4.md)核对 ABI 布局。CoreKit 与生产者必须解析到同一套 Roukaku 类型。
-2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/91fd68a72d7d2c2f30826a986572f6d21a23a401/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
+2. 打开 [CoreKit 共享运行时指南](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f/docs/shared-runtime.zh-CN.md)。那里维护 Cargo 配置、完整 API 示例、所有权与测试步骤。运行本页开头的示例，确认当前修订具备这些接口。
 3. 按需开启 SDK 的 `resources`、`runtime`、`image`、`gpu-render`。宿主异步文本与原生命令循环只需 runtime。不要为了复用 CPU 缓存引入 GPU。
 4. 先实现游戏识别、资源表、脚本推进和输入语义。其余能力按下表复用。完成后用[无界面测试指南](headless.md)验证实际产物。
 
@@ -46,9 +46,15 @@ cargo +stable run --locked -p shinki-emu-sdk --no-default-features --features ru
 | 异步文本服务 | AsyncTextClient::submit、poll、cancel | Musica native/text.rs、Lucifen host/translation.rs |
 | 原生输入与定时推进 | CommandPump::next_tick、reset_clock | CMVS、Musica native/worker.rs、ADV32 native.rs |
 
+## D3D12 纹理互操作与 Kira 空音频
+
+Windows Manager 在使用 D3D12 时提供可选的 GPU Interop v1 和帧身份服务。核心可直接绘制到宿主纹理，或提交核心自有纹理供宿主在 GPU 上复制。协商失败时保留 CPU 出帧路径。输入应引用实际显示帧的输出周期和代数。共享最终画面不代表支持分层场景、内部渲染分辨率调整或逐素材放大。
+
+RFVP 和 Sena 的原生适配器使用 CoreKit 的 Kira 输出后端。隔离测试须显式指定 `--audio-device nullaudiodevice`。后端以 48 kHz 双声道驱动混音器，每次拉取 480 帧。可通过退出日志中的 `frames` 和 `nonzero_samples` 检查混音进度。此测试无法验证实际设备播放。
+
 ## GPU 显示帧关联与逐条 Sprite 采样
 
-Manager 在支持 GPU Scene 时提供两项独立可选的 v1 服务。旧核心继续用原来的提交接口。Rust 生产者需统一 Roukaku 依赖修订，并在穷举匹配中处理新增的 `SceneCommand::SampledSprite`。详见 [SDK 示例](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/91fd68a72d7d2c2f30826a986572f6d21a23a401/docs/shared-runtime.zh-CN.md#按显示帧处理输入与图集采样)。
+Manager 在支持 GPU Scene 时提供两项独立可选的 v1 服务。旧核心继续用原来的提交接口。Rust 生产者需统一 Roukaku 依赖修订，并在穷举匹配中处理新增的 `SceneCommand::SampledSprite`。详见 [SDK 示例](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/blob/de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f/docs/shared-runtime.zh-CN.md#按显示帧处理输入与图集采样)。
 
 | 服务名 | 用法 |
 |---|---|
@@ -92,7 +98,7 @@ cargo +stable run --locked -p shinki-emu-abi --example cpu_snapshot
 - C++ 适配器可使用 CoreKit 的 Source/SDK/include/shinki_cpu_pool.hpp 管理不可变槽，或用 ABI include 目录中的 shinki_cpu_bytes.hpp 复制带行距的像素。原生层仍负责上锁、选择读回时机及处理错误。
 - 有界缓存、同目录存档替换、字体绑定和批次预读分别启用 resources、storage、text 和 video。构建时同时核对真实产物启用的功能。脚本时钟、资源映射、存档格式与游戏专属策略留在核心。
 
-本文示例使用 [CoreKit 91fd68a7](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/commit/91fd68a72d7d2c2f30826a986572f6d21a23a401) 和 [RoukakuEngine 0ab1e4b5](https://github.com/Project-Shinkirou/RoukakuEngine/commit/0ab1e4b5dbee880bc13bc37de6c20844b2688534)。独立生产者可按需引入下列不暴露其他 Roukaku 类型的媒体工具包。
+本文示例使用 [CoreKit de186c4d](https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit/commit/de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f) 和 [RoukakuEngine 0ab1e4b5](https://github.com/Project-Shinkirou/RoukakuEngine/commit/0ab1e4b5dbee880bc13bc37de6c20844b2688534)。独立生产者可按需引入下列不暴露其他 Roukaku 类型的媒体工具包。
 
 ```toml
 [dependencies]

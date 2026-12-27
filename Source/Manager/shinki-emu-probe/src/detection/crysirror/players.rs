@@ -4,14 +4,8 @@ const SCRIPT_PREFIX: usize = 128 * 1024;
 
 impl<T: DetectionTree> Project<'_, '_, T> {
     pub(super) fn player_projects(&mut self) -> DetectionResult<()> {
-        if let Some(family) = self.unity_profile()? {
-            let format = match family {
-                "cm3d2" => "cm3d2.warc",
-                "com3d2" => "com3d2.warc",
-                "amanatsu" => "amanatsu.il2cpp",
-                _ => "unity.player",
-            };
-            self.scan.matched(family, format)?;
+        if self.unity_player()? {
+            self.scan.matched("unity", "unity.player")?;
         }
         if let Some(format) = self.cocos2d()? {
             self.scan.matched("cocos2d-x", format)?;
@@ -25,31 +19,8 @@ impl<T: DetectionTree> Project<'_, '_, T> {
         Ok(())
     }
 
-    fn unity_profile(&mut self) -> DetectionResult<Option<&'static str>> {
-        const WARC: &[u8] = b"warc\xff\xaa\x45\xf1";
-        if self.has("CM3D2x64_Data/mainData", EntryKind::File)?
-            && self.read("GameData/script.arc", 8)? == WARC
-        {
-            return Ok(Some("cm3d2"));
-        }
-        if self
-            .read("COM3D2x64_Data/app.info", 512)?
-            .split(|&byte| byte == b'\n')
-            .next()
-            .is_some_and(|line| line.trim_ascii() == b"KISS")
-            && self.serialized_file("COM3D2x64_Data/globalgamemanagers")?
-            && (self.read("GameData/script.arc", 8)? == WARC
-                || self.read("GameData/script.arc.bz2", 4)?.starts_with(b"BZh"))
-        {
-            return Ok(Some("com3d2"));
-        }
+    fn unity_player(&mut self) -> DetectionResult<bool> {
         let assembly = self.has("GameAssembly.dll", EntryKind::File)?;
-        if assembly
-            && self.serialized_file("AmanatsuLocation_Data/globalgamemanagers")?
-            && self.has("lib", EntryKind::Directory)?
-        {
-            return Ok(Some("amanatsu"));
-        }
         for path in self.paths("", |path| extension(path, "exe"))? {
             let Some(stem) = path.file_stem().and_then(OsStr::to_str) else {
                 continue;
@@ -66,10 +37,10 @@ impl<T: DetectionTree> Project<'_, '_, T> {
                         4,
                     )? == [0xaf, 0x1b, 0xb1, 0xfa]))
             {
-                return Ok(Some("unity"));
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
     fn serialized_file(&mut self, path: &str) -> DetectionResult<bool> {

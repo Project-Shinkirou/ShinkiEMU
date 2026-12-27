@@ -26,6 +26,9 @@ pub fn validate_dimensions(width: u32, height: u32) -> FamilyResult<()> {
 /// Owned by the renderer during open. Each value is published independently.
 #[derive(Clone, Copy)]
 pub struct GpuServices {
+    pub interop: Option<shinki_emu_abi::GpuInteropV1>,
+    pub interop_d3d12: Option<shinki_emu_abi::GpuInteropD3D12V1>,
+    pub shared_texture: Option<shinki_emu_abi::SharedTextureV1>,
     pub feedback: Option<shinki_emu_abi::GpuPresentationFeedbackV1>,
     pub sprite_sampling: bool,
     pub scene: shinki_emu_abi::GpuSceneServiceV2,

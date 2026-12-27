@@ -989,6 +989,28 @@ impl LoadedFamilyPlugin {
                 1,
                 &gpu.scene,
             ));
+            if let Some(table) = &gpu.interop {
+                services.push(abi::ServiceEntry::new(abi::GPU_INTEROP_SERVICE, 1, table));
+                services.push(abi::ServiceEntry::new(
+                    abi::GPU_INTEROP_IDENTITY_SERVICE,
+                    1,
+                    &abi::GPU_INTEROP_IDENTITY_MARKER,
+                ));
+            }
+            if let Some(table) = &gpu.interop_d3d12 {
+                services.push(abi::ServiceEntry::new(
+                    abi::GPU_INTEROP_D3D12_SERVICE,
+                    1,
+                    table,
+                ));
+            }
+            if let Some(shared) = &gpu.shared_texture {
+                services.push(abi::ServiceEntry::new(
+                    abi::SHARED_TEXTURE_SERVICE,
+                    1,
+                    shared,
+                ));
+            }
             if let Some(feedback) = &gpu.feedback {
                 services.push(abi::ServiceEntry::new(abi::GPU_PRESENTATION_SERVICE, 1, feedback));
             }

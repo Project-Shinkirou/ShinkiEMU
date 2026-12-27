@@ -84,6 +84,29 @@ impl FrameMailboxInner {
         Ok(())
     }
 
+    #[cfg(windows)]
+    pub(super) fn release_shared(&self, epoch: u64) -> Result<(), shinki_emu_abi::Status> {
+        use shinki_emu_abi as abi;
+        let mut state = self.state.lock().map_err(|_| abi::PANICKED)?;
+        if state.session_epoch != Some(epoch) {
+            return Err(abi::STALE_CONTEXT);
+        }
+        if state.scene_output
+            && state
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.origin().is_none_or(|(id, _)| id != u64::MAX))
+        {
+            return Err(abi::INVALID_STATE);
+        }
+        if state.scene_output {
+            state.frame = None;
+            state.scene_output = false;
+            state.displayed = None;
+        }
+        Ok(())
+    }
+
     pub(super) fn publish_gpu(
         &self,
         origin: (u64, u64),
@@ -92,10 +115,31 @@ impl FrameMailboxInner {
         texture: wgpu::Texture,
         lease: Arc<()>,
         has_filtered_assets: bool,
+        identified: Option<(u64, u64)>,
     ) -> Result<(), shinki_emu_abi::Status> {
         let wake = {
             let mut state = self.state.lock().map_err(|_| shinki_emu_abi::PANICKED)?;
-            let identity = state.next_scene_identity(session_epoch)?;
+            let identity = if let Some((output_epoch, generation)) = identified {
+                if state.session_epoch != Some(session_epoch)
+                    || output_epoch == 0
+                    || generation == 0
+                    || state.frame.as_ref().is_some_and(|old| {
+                        let last = old.identity();
+                        !state.scene_output
+                            || (output_epoch, generation) <= (last.output_epoch, last.generation)
+                    })
+                {
+                    return Err(shinki_emu_abi::STALE_CONTEXT);
+                }
+                state.scene_generation = generation;
+                FrameIdentity {
+                    session_epoch,
+                    output_epoch,
+                    generation,
+                }
+            } else {
+                state.next_scene_identity(session_epoch)?
+            };
             state.frame = Some(StageFrame::Gpu(GpuFrame { origin, identity, info, texture, _lease: lease, has_filtered_assets }));
             state.scene_output = true;
             state.gpu_committed.then(|| state.wake.clone()).flatten()
@@ -349,7 +393,13 @@ impl FrameMailbox {
     }
 
     pub fn gpu_service(&self) -> Option<shinki_emu_manager_core::model::GpuServices> {
-        self.inner.gpu.lock().ok()?.available().then(|| super::gpu::service(&self.inner))
+        let gpu = self.inner.gpu.lock().ok()?;
+        gpu.available().then(|| {
+            let mut services = super::gpu::service(&self.inner);
+            gpu.offer_interop(&self.inner, &mut services);
+            services.shared_texture = gpu.shared_service(&self.inner);
+            services
+        })
     }
 
     pub(super) fn configure_gpu_filter(&self, settings: &FilterSettings, path: &Path, active: bool, options: FilterOptions) -> Result<(), String> {
