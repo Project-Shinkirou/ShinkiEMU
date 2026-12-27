@@ -550,7 +550,15 @@ impl ShinkiEmuManagerController {
         }
         let game = self.game(game_id)?;
         let choices = recognition::choices(self.registry.installed(), detections);
-        let saved = self.saved_emulator(game_id)?;
+        // The stored binding still names an offered implementation, but its family
+        // no longer matches the record (for example after a family identifier
+        // rename). Drop it so detection rebinds and rewrites the stored family.
+        let saved = self.saved_emulator(game_id)?.filter(|id| {
+            !choices.iter().any(|choice| {
+                choice.plugin_id == *id
+                    && game.family_id.as_deref() != Some(choice.family_id.as_str())
+            })
+        });
         let detected_family = match detections {
             [detection] if !detection.is_candidate() => Some(detection.family_id.as_str()),
             _ => None,
