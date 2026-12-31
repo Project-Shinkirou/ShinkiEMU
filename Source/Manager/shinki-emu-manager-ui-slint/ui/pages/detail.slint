@@ -26,11 +26,12 @@ component InfoRow {
             color: MaterialPalette.on-surface-variant;
         }
         MaterialText {
+            min-width: 0px;
             horizontal-stretch: 1;
             text: root.value;
             style: MaterialTypography.body-medium;
             color: MaterialPalette.on-surface;
-            wrap: word-wrap;
+            wrap: char-wrap;
             overflow: clip;
         }
     }
@@ -123,6 +124,7 @@ export component DetailPanel {
                 // content and the content to its preferred height. Without
                 // this, the tab layout is squeezed into the window height and
                 // long sections (release cards) shrink or overlap.
+                viewport-width: scroll.visible-width;
                 viewport-height: content.preferred-height;
 
                 content := VerticalLayout {
@@ -205,26 +207,29 @@ export component DetailPanel {
                                     spacing: 6px;
 
                                     MaterialText {
+                                        min-width: 0px;
                                         text: Selection.game.title;
                                         style: MaterialTypography.title-large;
                                         color: MaterialPalette.on-surface;
-                                        wrap: word-wrap;
+                                        wrap: char-wrap;
                                         overflow: clip;
                                     }
                                     if Selection.pinned-release != "" || Selection.game.release-title != "" : MaterialText {
+                                        min-width: 0px;
                                         text: Selection.pinned-release == "" ? Selection.game.release-title
                                             : @tr("发行版本 {}", Selection.pinned-release)
                                                 + (Selection.game.release-title != "" ? " · " + Selection.game.release-title : "");
                                         style: MaterialTypography.body-small;
                                         color: MaterialPalette.on-surface-variant;
-                                        wrap: word-wrap;
+                                        wrap: char-wrap;
                                         overflow: clip;
                                     }
                                     MaterialText {
+                                        min-width: 0px;
                                         text: Selection.game.engine + (Selection.game.emulator != "" ? " · " + Selection.game.emulator : "");
                                         style: MaterialTypography.body-medium;
                                         color: MaterialPalette.on-surface-variant;
-                                        wrap: word-wrap;
+                                        wrap: char-wrap;
                                         overflow: clip;
                                     }
                                     HorizontalLayout {
