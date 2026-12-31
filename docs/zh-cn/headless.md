@@ -16,6 +16,16 @@ description: 核心出帧验收、输入回放、截图基线比较和 Manager �
 > [!NOTE]
 > 历史发行版 [Manager `0.1.0-beta.8`](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.8) 不含独立可执行文件。可以用下方命令从源码构建。
 
+## 原生服务与 Luau 扩展
+
+批量运行和独立 MCP 可在启动时用 `--extension-data <根目录>` 加载可信的 `extensions/*.json` 已启用记录。在线翻译使用 `--translation-profile <TranslationProfile.json>` 和环境变量 `SHINKI_HEADLESS_TRANSLATION_KEY`。Manager MCP 沿用本机扩展开关、翻译开关、当前服务商和系统密钥存储。启用在线翻译后，游戏文本可能发送到所选服务商。
+
+CLI 的 `run.json` 和 MCP 原图响应中的 `services` 列出核心扩展、菜单、可用动作和宿主提供的服务。同步与异步文本替换、原生回调和两版字幕服务复用 Manager 实现。`caption` 保存最近观察到的字幕，报告可能包含游戏原文。默认使用 CPU，`--gpu-scene` 启用离屏渲染，追加 `--gpu-interop` 可在兼容的 DX12 设备上协商资源互操作和共享纹理。实际路径见 `output_frames` 或 MCP 的 `route`。
+
+`--initial-render-extent` 指定启动分辨率，`--core-render-extent` 在打开后动态调整。MCP 的 `game_open` 使用同名下划线字段，也支持 `gpu_scene`、`gpu_interop`、`core_fps_limit` 和 `ack_single_button_modals`。
+
+批量运行可重复传入 `--service-action '10:{"type":"pause","paused":true}'`，在指定 tick 的物理输入前执行。MCP 在 `game_computer.actions` 中传入 `{"type":"service","command":{"type":"pause","paused":true}}`，将 `paused` 设为 `false` 恢复。其他命令包括按已公布编号调用菜单的 `menu`（`control`）、扩展动作 `extension`（`name`）和手柄 `gamepad`（`control` 为 0–19，`value` 为 −1 到 1，归零释放）。物理输入脚本不能回放这些命令，MCP 录制期间会拒绝执行。
+
 ## 用 MCP 操作游戏
 
 在桌面版的 **设置 → 系统 → MCP 服务** 中选择 Codex TOML 或 JSON，复制配置并合并到客户端。开关默认开启，客户端连接时按需启动服务。关闭后，Manager 会拒绝新的游戏会话，正在运行的游戏和独立 Headless 不受影响。

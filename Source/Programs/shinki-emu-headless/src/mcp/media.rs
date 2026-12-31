@@ -112,7 +112,7 @@ pub(super) fn watch(
         }
         let f = t.frame()?;
         let (w, h) = (f.info.width, f.info.height);
-        times.push(json!({"ms":elapsed,"tick":*tick,"frame":t.acquired,"source_size":[w,h],"audio_frame":offset}));
+        times.push(json!({"ms":elapsed,"tick":*tick,"frame":t.acquired,"source_size":[w,h],"audio_frame":offset,"caption":t.services.caption}));
         let img = image::RgbaImage::from_raw(w, h, capture::canonical(&f)?)
             .ok_or_else(|| err("invalid frame"))?;
         let thumb = image::DynamicImage::ImageRgba8(img)

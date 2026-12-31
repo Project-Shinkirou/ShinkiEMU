@@ -81,6 +81,11 @@ impl OffscreenStage {
         self.renderer.mailbox.gpu_scene_service()
     }
 
+    /// Same device-dependent negotiation as the native Manager stage.
+    pub fn native_services(&self) -> Option<GpuServices> {
+        self.renderer.mailbox.gpu_service()
+    }
+
     pub fn set_wake(&self, wake: crate::HostWake) {
         self.renderer.mailbox.set_wake(wake);
     }

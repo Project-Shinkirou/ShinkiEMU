@@ -854,7 +854,27 @@ pub(crate) fn mcp_launch(
         patch_profile.as_ref(),
         &mut configuration,
     )?;
+    let profile = if library
+        .app_state::<bool>(TRANSLATION_ENABLED_KEY)
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false)
+    {
+        library
+            .app_state::<translation::ProviderBook>(translation::TRANSLATION_PROVIDERS_KEY)
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default()
+            .active()
+            .map(|provider| provider.profile.clone())
+    } else {
+        None
+    };
+    let extensions = shinki_emu_manager_core::extensions::ExtensionStore::new(&root).list()?;
     Ok(shinki_emu_headless::mcp::Launch {
+        services: shinki_emu_headless::services::ServiceConfig {
+            extensions,
+            profile,
+            secrets: std::sync::Arc::new(ManagerSecretStore::open().map_err(|e| e.to_string())?),
+        },
         directory,
         plugin,
         configuration,

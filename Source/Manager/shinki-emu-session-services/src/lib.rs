@@ -211,12 +211,12 @@ fn worker() -> FamilyResult<Arc<Worker>> {
     Ok(worker)
 }
 #[derive(Clone)]
-pub(crate) struct TextReplacementBridge {
+pub struct TextReplacementBridge {
     state: Arc<State>,
     _worker: Arc<Worker>,
 }
 impl TextReplacementBridge {
-    pub(crate) fn new(
+    pub fn new(
         epoch: u64,
         profile: Option<TranslationProfile>,
         secrets: Arc<dyn SecretResolver>,
@@ -262,7 +262,7 @@ impl TextReplacementBridge {
             _worker: worker,
         })
     }
-    pub(crate) fn action(&self, session: u64, name: &str) -> Result<(), String> {
+    pub fn action(&self, session: u64, name: &str) -> Result<(), String> {
         let state = &self.state;
         if state.epoch != session
             || state.closed.load(Ordering::Acquire)
@@ -294,7 +294,7 @@ impl TextReplacementBridge {
         }
         Ok(())
     }
-    pub(crate) fn bind_callbacks(&self, queue: Option<shinki_emu_core_host::callbacks::CallQueue>) {
+    pub fn bind_callbacks(&self, queue: Option<shinki_emu_core_host::callbacks::CallQueue>) {
         *self.state.callbacks.lock() = queue;
         if self
             .state
@@ -313,7 +313,16 @@ impl TextReplacementBridge {
             }
         }
     }
-    pub(crate) fn caption(
+    pub fn pump_captions(&self, mailbox: &shinki_emu_render::FrameMailbox) {
+        if let Some((context, sequence, source)) = mailbox.pending_caption() {
+            self.caption(mailbox.clone(), context, sequence, source, None);
+        }
+        for (epoch, history, line) in mailbox.pending_lines() {
+            self.caption(mailbox.clone(), epoch, 0, line.text.clone(), Some((history, line)));
+        }
+    }
+
+    fn caption(
         &self,
         mailbox: shinki_emu_render::FrameMailbox,
         context: u64,
@@ -347,7 +356,7 @@ impl TextReplacementBridge {
         }
     }
 
-    pub(crate) fn sink(&self) -> abi::TextService {
+    pub fn sink(&self) -> abi::TextService {
         abi::TextService {
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
             request: Some(request),
@@ -355,7 +364,7 @@ impl TextReplacementBridge {
             invalidate: Some(invalidate),
         }
     }
-    pub(crate) fn async_sink(&self) -> abi::AsyncTextServiceV1 {
+    pub fn async_sink(&self) -> abi::AsyncTextServiceV1 {
         abi::AsyncTextServiceV1 {
             version: 1,
             size: std::mem::size_of::<abi::AsyncTextServiceV1>() as u32,
@@ -367,12 +376,12 @@ impl TextReplacementBridge {
             invalidate: Some(invalidate),
         }
     }
-    pub(crate) fn cancel(&self) {
+    pub fn cancel(&self) {
         self.state.closed.store(true, Ordering::Release);
         self.state.pending.lock().take();
         self.state.changed.notify_all();
     }
-    pub(crate) fn close(&self) -> FamilyResult<()> {
+    pub fn close(&self) -> FamilyResult<()> {
         self.state.closed.store(true, Ordering::Release);
         let mut pending = self.state.pending.lock();
         pending.take();
@@ -1002,11 +1011,11 @@ fn translation_error(value: shinki_emu_translation::TranslationError) -> FamilyE
 
 /// Application-scoped owner keeps the shared serial VM on one thread across
 /// native session close/reopen, then joins it during Manager teardown.
-pub(crate) struct ExtensionRuntime {
+pub struct ExtensionRuntime {
     _worker: Arc<Worker>,
 }
 impl ExtensionRuntime {
-    pub(crate) fn new() -> FamilyResult<Self> {
+    pub fn new() -> FamilyResult<Self> {
         Ok(Self { _worker: worker()? })
     }
 }

@@ -230,11 +230,11 @@ flowchart LR
 - The official [core catalog](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json) uses v3. Native ZIPs still use the `shinki.emu.core_package.v2` manifest. Loading requires a matching target and CoreKit ABI v4.
 - After directory recognition, VNDB / Bangumi / NextMoe clients query titles, releases, and cover art and cache them locally.
 
-#### Live LLM Translation & Luau Text Extensions (`shinki-emu-translation` & `text_service.rs`)
+#### Live LLM Translation & Luau Text Extensions (`shinki-emu-translation` & `shinki-emu-session-services`)
 
 - `shinki-emu-translation` implements HTTP clients for **OpenAI** (Chat Completions and compatible endpoints), **Anthropic**, and **Google Gemini**. Endpoint validation enforces `https://`, permitting plaintext `http://` exclusively for loopback hosts (`localhost`, `127.0.0.1`, `[::1]`), with a 1 MiB response cap.
 - `TranslationSessionCache` ([`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)) is an **in-memory, single-session FIFO cache** (default cap: 128 entries / 256,000 characters). It never writes to disk or persists across sessions, and clears automatically on session close or context invalidation (load/rollback).
-- `TextReplacementBridge` in Manager's [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) runs enabled local Luau text extensions and `AsyncTranslationService` sequentially on a dedicated `shinki-extensions-luau` thread (single-threaded Tokio runtime + 64 MiB-bounded Luau VM), exposing both the synchronous `HostServices.text` ABI v4 callback and the non-blocking `AsyncTextServiceV1` table to native cores.
+- `TextReplacementBridge` in the shared [`shinki-emu-session-services`](../../Source/Manager/shinki-emu-session-services/src/lib.rs) runs enabled local Luau text extensions and `AsyncTranslationService` sequentially on a dedicated `shinki-extensions-luau` thread (single-threaded Tokio runtime + 64 MiB-bounded Luau VM), exposing both the synchronous `HostServices.text` ABI v4 callback and the non-blocking `AsyncTextServiceV1` table to native cores.
 
 ---
 

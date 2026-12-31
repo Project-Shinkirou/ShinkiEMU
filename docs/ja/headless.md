@@ -16,6 +16,16 @@ description: コアの描画確認、入力リプレイ、null 音声、画像�
 > [!NOTE]
 > 過去の [Manager `0.1.0-beta.8` パッケージ](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.8)には単独実行ファイルが含まれていません。以下のコマンドでソースからビルドしてください。
 
+## ネイティブサービスと Luau 拡張
+
+バッチ実行と単体 MCP では起動時に `--extension-data <root>` を指定すると、信頼済みの `<root>/extensions/*.json` から有効な拡張を読み込みます。オンライン翻訳には `--translation-profile <TranslationProfile.json>` と環境変数 `SHINKI_HEADLESS_TRANSLATION_KEY` を使用します。Manager MCP は本体の拡張設定、翻訳設定、有効なプロバイダーとシステムの秘密情報ストアを使用します。翻訳を有効にするとゲームの文章がプロバイダーに送信される場合があります。
+
+同期・非同期のテキスト置換、コールバック、字幕 v1/v2 は Manager と共通です。`run.json` と MCP の画面応答の `services` にコア拡張、メニュー、アクションと提供サービスを、`caption` に直近の字幕を記録します。既定は CPU です。`--gpu-scene` でオフスクリーン描画を有効にし、対応する DX12 環境では `--gpu-interop` を加えて共有テクスチャを利用できます。実際の出力経路は `output_frames` または `route` で確認できます。
+
+`--initial-render-extent` は起動時、`--core-render-extent` は起動後の解像度です。MCP の `game_open` ではハイフンをアンダースコアに置き換えます。`gpu_scene`、`gpu_interop`、`core_fps_limit`、`ack_single_button_modals` も利用できます。
+
+`--service-action '10:{"type":"pause","paused":true}'` で指定 tick の入力前に一時停止します。MCP の `game_computer.actions` では `{"type":"service","command":{"type":"pause","paused":true}}` を使用し、再開には `false` を指定します。`menu`（公開された `control`）、`extension`（`name`）、`gamepad`（`control` は 0–19、`value` は −1 から 1、解放は 0）も利用できます。物理入力の記録中はサービス操作を受け付けません。
+
 ## MCP で遊ぶ
 
 **設定 → システム → MCP サーバー** で Codex TOML または JSON を選び、設定をコピーしてクライアントに追加します。初期設定はオンです。クライアントが必要に応じて起動します。オフにすると Manager での新規ゲーム起動を拒否します。起動中のゲームや単体版には影響しません。

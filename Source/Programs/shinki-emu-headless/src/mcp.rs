@@ -27,6 +27,7 @@ pub fn client_config(executable: &str) -> (String, String) {
 }
 
 pub struct Launch {
+    pub services: services::ServiceConfig,
     pub directory: PathBuf,
     pub plugin: String,
     pub configuration: Vec<ConfigEntry>,
@@ -35,6 +36,12 @@ type Resolver = fn(&str, &mut FamilyProviderRegistry) -> std::result::Result<Lau
 pub fn standalone(
     core: PathBuf,
 ) -> impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> {
+    standalone_with_services(core, Default::default())
+}
+pub fn standalone_with_services(
+    core: PathBuf,
+    options: services::ServiceOptions,
+) -> impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> {
     move |game, registry, temp| {
         let directory = std::fs::canonicalize(game)?;
         let library = files::library(&core, &temp.join("core"))?;
@@ -42,6 +49,7 @@ pub fn standalone(
         let plugin = p.manager_descriptor().plugin_id.clone();
         registry.register_provider(p).map_err(err)?;
         Ok(Launch {
+            services: options.load()?,
             directory,
             plugin,
             configuration: vec![],
@@ -65,6 +73,16 @@ struct Open {
     /// Opt in to the regular Manager GPU Scene service on an offscreen target.
     #[serde(default)]
     gpu_scene: bool,
+    /// Negotiate native GPU resource sharing. Requires gpu_scene.
+    #[serde(default)]
+    gpu_interop: bool,
+    core_fps_limit: Option<u32>,
+    /// Internal resolution at open, e.g. 1280x720.
+    initial_render_extent: Option<String>,
+    /// Requested dynamic resolution, e.g. 960x540.
+    core_render_extent: Option<String>,
+    #[serde(default)]
+    ack_single_button_modals: bool,
     /// Record physical inputs for CLI replay. game_close returns the JSON script.
     #[serde(default)]
     record: bool,
@@ -83,6 +101,10 @@ struct Computer {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
     Screenshot,
+    /// Dispatch an advertised session service. Unavailable while recording.
+    Service {
+        command: ServiceAction,
+    },
     Move {
         x: u32,
         y: u32,
@@ -208,20 +230,28 @@ impl ServerHandler for Bridge {
 
 // GPU presentation may wake the existing owner before the next observation
 // sample. Commands retain priority and only a deadline advances the host tick.
-fn next_owner_event(timeline: &mut Timeline<'_>, rx: &mpsc::Receiver<Command>)
-    -> Result<std::result::Result<Command, mpsc::RecvTimeoutError>> {
+fn next_owner_event(
+    timeline: &mut Timeline<'_>,
+    rx: &mpsc::Receiver<Command>,
+) -> Result<std::result::Result<Command, mpsc::RecvTimeoutError>> {
     let Some(wake) = timeline.render_wake else {
         return Ok(rx.recv_timeout(timeline.due.saturating_duration_since(Instant::now())));
     };
     wait_owner_event(rx, timeline.due, wake, || timeline.poll())
 }
 
-fn wait_owner_event<T>(rx: &mpsc::Receiver<T>, due: Instant, wake: &FrameWake,
-    mut poll: impl FnMut() -> Result<()>) -> Result<std::result::Result<T, mpsc::RecvTimeoutError>> {
+fn wait_owner_event<T>(
+    rx: &mpsc::Receiver<T>,
+    due: Instant,
+    wake: &FrameWake,
+    mut poll: impl FnMut() -> Result<()>,
+) -> Result<std::result::Result<T, mpsc::RecvTimeoutError>> {
     loop {
         match rx.try_recv() {
             Ok(command) => return Ok(Ok(command)),
-            Err(mpsc::TryRecvError::Disconnected) => return Ok(Err(mpsc::RecvTimeoutError::Disconnected)),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Ok(Err(mpsc::RecvTimeoutError::Disconnected));
+            }
             Err(mpsc::TryRecvError::Empty) => (),
         }
         if Instant::now() >= due {
@@ -229,7 +259,9 @@ fn wait_owner_event<T>(rx: &mpsc::Receiver<T>, due: Instant, wake: &FrameWake,
         }
         poll()?;
         let remaining = due.saturating_duration_since(Instant::now());
-        if !remaining.is_zero() { wake.wait(remaining); }
+        if !remaining.is_zero() {
+            wake.wait(remaining);
+        }
     }
 }
 
@@ -282,17 +314,45 @@ fn play(
             });
         }
     }
+    if args.gpu_interop && !args.gpu_scene {
+        return Err(err("gpu_interop requires gpu_scene"));
+    }
+    let initial_extent = args
+        .initial_render_extent
+        .as_deref()
+        .map(parse_render_extent)
+        .transpose()
+        .map_err(err)?;
+    let extent = args
+        .core_render_extent
+        .as_deref()
+        .map(parse_render_extent)
+        .transpose()
+        .map_err(err)?;
+    validate_controls(
+        registry.extensions(&launch.plugin),
+        &chosen,
+        args.core_fps_limit,
+        initial_extent,
+        extent,
+    )?;
     let epoch = allocate_session_epoch()?;
     let (mut stage, unavailable_reason) = offscreen(args.gpu_scene, epoch);
-    let window = files::HeadlessWindow::new(epoch);
-    let mut session = registry
-        .open_selected(
-            &chosen,
-            open_request(&window, epoch, path, launch.configuration, null, stage.as_ref().and_then(OffscreenStage::service)),
-        )
-        .map_err(err)?;
+    let mut window = files::HeadlessWindow::new(epoch);
+    window.ack_single_button_modals = args.ack_single_button_modals;
+    let mut services = Services::new(epoch, launch.services)?;
+    let mut request = open_request(&window, epoch, path, launch.configuration, null);
+    request.render_extent = initial_extent;
+    services.configure(&mut request, stage.as_ref(), args.gpu_interop);
+    services.describe(
+        registry.extensions(&launch.plugin),
+        registry.session_menu(&launch.plugin),
+    );
+    let mut session = registry.open_selected(&chosen, request).map_err(err)?;
+    let guard = services.bind(&session);
+    apply_controls(&mut session, args.core_fps_limit, extent)?;
     let _ = session.capture_audio(0);
-    let mut timeline = Timeline::start(&mut session, stage.as_mut(), 30000, wake)?;
+    let mut timeline = Timeline::start(&mut session, &mut services, stage.as_mut(), 30000, wake)?;
     let mut log = args.record.then(Vec::new);
     let mut tick = 1;
     let mut observation = LastScreen {
@@ -319,7 +379,14 @@ fn play(
                 let _ = reply.send(result.unwrap_or_else(failure));
             }
             Ok((Op::Act(action), reply)) => {
-                let result = perform(&mut timeline, action, &mut log, &mut tick, &reply, &observation);
+                let result = perform(
+                    &mut timeline,
+                    action,
+                    &mut log,
+                    &mut tick,
+                    &reply,
+                    &observation,
+                );
                 let sent_screen = result.is_ok();
                 if reply.send(result.unwrap_or_else(failure)).is_ok() && sent_screen {
                     observation.frame = timeline.displayed()?;
@@ -333,8 +400,10 @@ fn play(
         }
     };
     drop(timeline);
-    let result = session.close().map_err(Error::from);
+    session.cancel();
+    let result = guard.close().and(session.close().map_err(Error::from));
     drop(session);
+    drop(services);
     drop(stage);
     let shutdown = registry.shutdown().map_err(err);
     if let Some(reply) = closing {
@@ -427,7 +496,10 @@ struct LastScreen<'a> {
     gpu_unavailable_reason: Option<&'a str>,
 }
 
-fn check_pointer_geometry(observed: (FrameIdentity, FrameInfo), current: (FrameIdentity, FrameInfo)) -> Result<()> {
+fn check_pointer_geometry(
+    observed: (FrameIdentity, FrameInfo),
+    current: (FrameIdentity, FrameInfo),
+) -> Result<()> {
     let (old_id, old) = observed;
     let (new_id, new) = current;
     if old_id.session_epoch != new_id.session_epoch
@@ -445,18 +517,21 @@ impl LastScreen<'_> {
         &self,
         (identity, info): (FrameIdentity, FrameInfo),
         offered: bool,
-        origin: Option<(u64,u64)>,
+        origin: Option<(u64, u64)>,
         native_scene: bool,
         counts: OutputFrames,
     ) -> Option<serde_json::Value> {
-        if !self.gpu_requested { return None; }
+        if !self.gpu_requested {
+            return None;
+        }
         let route = match origin {
+            Some((u64::MAX, _)) => "native_texture",
             Some(_) if native_scene => "gpu_scene",
             Some(_) => "native_raster",
             None => "cpu_lease",
         };
         Some(serde_json::json!({
-            "presentation": "offscreen",
+            "presentation": if origin.is_some() { "offscreen" } else { "cpu_lease" },
             "gpu_scene_requested": true,
             "gpu_scene_offered": offered,
             "gpu_scene_unavailable_reason": self.gpu_unavailable_reason,
@@ -489,6 +564,12 @@ fn screen(t: &Timeline<'_>, observation: &LastScreen<'_>) -> Result<CallToolResu
     ) {
         blocks.push(ContentBlock::text(metadata.to_string()));
     }
+    blocks.push(ContentBlock::text(
+        serde_json::json!({
+            "services": t.services.summary, "caption": t.services.caption,
+        })
+        .to_string(),
+    ));
     Ok(CallToolResult::success(blocks))
 }
 fn push(events: &mut Vec<InputMessage>, tick: u64, event: Input) -> Result<()> {
@@ -517,6 +598,15 @@ fn perform(
     reply: &Reply,
     observation: &LastScreen<'_>,
 ) -> Result<CallToolResult> {
+    if log.is_some()
+        && a.actions
+            .iter()
+            .any(|action| matches!(action, Action::Service { .. }))
+    {
+        return Err(err(
+            "service actions cannot be recorded in physical input scripts",
+        ));
+    }
     if a.actions.len() > 64 {
         return Err(err("at most 64 actions"));
     }
@@ -579,6 +669,10 @@ fn perform(
         };
         let pair = match action {
             Action::Screenshot => None,
+            Action::Service { command } => {
+                t.service_action(&command)?;
+                None
+            }
             Action::Wait { duration_ms } => {
                 if duration_ms > 30000 {
                     return Err(err("wait limited to 30 seconds"));
@@ -651,9 +745,17 @@ mod tests {
         let service = tables.scene.base;
         let feedback = tables.feedback.unwrap();
         let mut target = 0;
-        assert_eq!(unsafe { service.create.unwrap()(service.context, epoch, &mut target, ptr::null_mut()) }, abi::OK);
+        assert_eq!(
+            unsafe {
+                service.create.unwrap()(service.context, epoch, &mut target, ptr::null_mut())
+            },
+            abi::OK
+        );
         stage.commit_open().unwrap();
-        assert!(matches!(wake.receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            wake.receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
 
         let (commands, rx) = mpsc::sync_channel(1);
         let (idle, idle_rx) = mpsc::sync_channel(1);
@@ -672,14 +774,23 @@ mod tests {
             let producer = scope.spawn(move || {
                 let ready = idle_rx.recv_timeout(Duration::from_secs(5)).is_ok();
                 let status = if ready {
-                    let extent = abi::Extent { width: 4, height: 2 };
+                    let extent = abi::Extent {
+                        width: 4,
+                        height: 2,
+                    };
                     let frame = abi::GpuSceneFrameV1 {
                         header: abi::Header::of::<abi::GpuSceneFrameV1>(),
-                        sequence: 1, logical: extent, raster: extent,
-                        clear_rgba: [255, 0, 255, 255], commands: ptr::null(), command_count: 0,
+                        sequence: 1,
+                        logical: extent,
+                        raster: extent,
+                        clear_rgba: [255, 0, 255, 255],
+                        commands: ptr::null(),
+                        command_count: 0,
                     };
                     Some(unsafe { submit(context as *mut _, target, &frame, ptr::null_mut()) })
-                } else { None };
+                } else {
+                    None
+                };
                 // No command or additional submission can wake the owner before
                 // it reports the physical receipt (or this bounded failure).
                 let received = receipt_rx.recv_timeout(Duration::from_secs(5)).is_ok();
@@ -687,33 +798,52 @@ mod tests {
                     FrameWake::signal(&command_wake);
                     FrameWake::signal(&command_wake);
                     again_rx.recv_timeout(Duration::from_secs(5)).is_ok()
-                } else { false };
+                } else {
+                    false
+                };
                 let _ = commands.try_send(());
                 FrameWake::signal(&command_wake);
                 (status, received, repeated)
             });
-            let command = wait_owner_event(&rx, Instant::now() + Duration::from_secs(20), &wake, || {
-                if let Some((id, _)) = stage.poll().map_err(Error::Run)? {
-                    assert_eq!(stage.accepted_scene_origin(id), Some((target, 1)));
-                    if let Some(previous) = observed {
-                        assert_eq!(id, previous);
-                        let _ = again.try_send(());
-                    } else {
-                        observed = Some(id);
-                        distinct += 1;
-                        let mut receipt = abi::GpuPresentationInfoV1::default();
-                        let exact: abi::FrameIdentity = id.into();
-                        assert_eq!(unsafe { feedback.query.unwrap()(feedback.context, epoch, &exact, &mut receipt) }, abi::OK);
-                        assert_eq!((receipt.identity, receipt.target, receipt.sequence), (exact, target, 1));
-                        assert_eq!(stage.capture(id).map_err(Error::Run)?.pixels().unwrap(), [255, 0, 255, 255].repeat(8));
-                        let _ = receipt_ready.try_send(());
+            let command =
+                wait_owner_event(&rx, Instant::now() + Duration::from_secs(20), &wake, || {
+                    if let Some((id, _)) = stage.poll().map_err(Error::Run)? {
+                        assert_eq!(stage.accepted_scene_origin(id), Some((target, 1)));
+                        if let Some(previous) = observed {
+                            assert_eq!(id, previous);
+                            let _ = again.try_send(());
+                        } else {
+                            observed = Some(id);
+                            distinct += 1;
+                            let mut receipt = abi::GpuPresentationInfoV1::default();
+                            let exact: abi::FrameIdentity = id.into();
+                            assert_eq!(
+                                unsafe {
+                                    feedback.query.unwrap()(
+                                        feedback.context,
+                                        epoch,
+                                        &exact,
+                                        &mut receipt,
+                                    )
+                                },
+                                abi::OK
+                            );
+                            assert_eq!(
+                                (receipt.identity, receipt.target, receipt.sequence),
+                                (exact, target, 1)
+                            );
+                            assert_eq!(
+                                stage.capture(id).map_err(Error::Run)?.pixels().unwrap(),
+                                [255, 0, 255, 255].repeat(8)
+                            );
+                            let _ = receipt_ready.try_send(());
+                        }
+                    } else if !idle_signaled {
+                        idle_signaled = true;
+                        let _ = idle.try_send(());
                     }
-                } else if !idle_signaled {
-                    idle_signaled = true;
-                    let _ = idle.try_send(());
-                }
-                Ok(())
-            });
+                    Ok(())
+                });
             (command, producer.join().unwrap())
         });
         unsafe { service.destroy.unwrap()(service.context, target) };
@@ -742,11 +872,21 @@ mod tests {
 
     fn observed_frame() -> (FrameIdentity, FrameInfo) {
         (
-            FrameIdentity { session_epoch: 1, output_epoch: 1, generation: 1 },
+            FrameIdentity {
+                session_epoch: 1,
+                output_epoch: 1,
+                generation: 1,
+            },
             FrameInfo {
-                width: 1280, height: 720, logical_width: 960, logical_height: 540,
-                stride: 5120, rows: FrameRowOrder::TopToBottom,
-                format: FrameFormat::Rgba8Srgb { alpha: FrameAlpha::Opaque },
+                width: 1280,
+                height: 720,
+                logical_width: 960,
+                logical_height: 540,
+                stride: 5120,
+                rows: FrameRowOrder::TopToBottom,
+                format: FrameFormat::Rgba8Srgb {
+                    alpha: FrameAlpha::Opaque,
+                },
             },
         )
     }
@@ -774,24 +914,36 @@ mod tests {
     fn explicit_gpu_request_reports_unavailable_service_and_actual_fallback_route() {
         let frame = observed_frame();
         let mut screen = LastScreen {
-            frame, gpu_requested: false, gpu_unavailable_reason: None
+            frame,
+            gpu_requested: false,
+            gpu_unavailable_reason: None,
         };
         let counts = OutputFrames::default();
-        assert!(screen.metadata(frame,false,None,false,counts).is_none());
+        assert!(screen.metadata(frame, false, None, false, counts).is_none());
         screen.gpu_requested = true;
         screen.gpu_unavailable_reason = Some("no adapter");
-        let data = screen.metadata(frame,false,None,false,counts).unwrap();
+        let data = screen.metadata(frame, false, None, false, counts).unwrap();
         assert_eq!(data["gpu_scene_requested"], true);
         assert_eq!(data["gpu_scene_offered"], false);
         assert_eq!(data["gpu_scene_unavailable_reason"], "no adapter");
         assert_eq!(data["route"], "cpu_lease");
         screen.gpu_unavailable_reason = None;
-        let data = screen.metadata(frame,true,Some((3,9)),false,counts).unwrap();
+        let data = screen
+            .metadata(frame, true, Some((3, 9)), false, counts)
+            .unwrap();
         assert_eq!(data["route"], "native_raster");
-        let data = screen.metadata(frame,true,Some((3,9)),true,counts).unwrap();
+        let data = screen
+            .metadata(frame, true, Some((3, 9)), true, counts)
+            .unwrap();
         assert_eq!(data["route"], "gpu_scene");
         assert_eq!(data["target"], 3);
         assert_eq!(data["sequence"], 9);
+        let data = screen
+            .metadata(frame, true, Some((u64::MAX, 10)), true, counts)
+            .unwrap();
+        assert_eq!(data["route"], "native_texture");
+        assert_eq!(data["target"], u64::MAX);
+        assert_eq!(data["sequence"], 10);
     }
 
     #[test]

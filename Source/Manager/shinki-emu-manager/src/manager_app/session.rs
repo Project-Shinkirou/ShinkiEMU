@@ -284,14 +284,8 @@ impl ActiveFamilySession {
     }
     /// Host cadence only controls observation; native producer owns all game time.
     pub(super) fn poll(&mut self) -> Result<bool, String> {
-        if let Some(text)=self.text.as_ref()
-            && let Some((context,sequence,source))=self.mailbox.pending_caption(){
-            text.caption(self.mailbox.clone(),context,sequence,source,None);
-        }
-        if let Some(text)=self.text.as_ref(){
-            for (epoch,history,line) in self.mailbox.pending_lines(){
-                text.caption(self.mailbox.clone(),epoch,0,line.text.clone(),Some((history,line)));
-            }
+        if let Some(text) = &self.text {
+            text.pump_captions(&self.mailbox);
         }
         let session = self.session.as_mut().ok_or("SHINKI_EMU_CORE_CLOSED")?;
         let state = session.state().map_err(|e| e.to_string())?;

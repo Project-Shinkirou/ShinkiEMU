@@ -16,6 +16,8 @@ enum Command {
     Mcp {
         #[arg(long)]
         core: std::path::PathBuf,
+        #[command(flatten)]
+        services: shinki_emu_headless::services::ServiceOptions,
     },
     Compare(shinki_emu_headless::capture::CompareArguments),
     #[cfg(feature = "manager-ui")]
@@ -24,9 +26,9 @@ enum Command {
 fn main() -> std::process::ExitCode {
     match Cli::parse().command {
         #[cfg(feature = "mcp")]
-        Command::Mcp { core } => {
-            shinki_emu_headless::mcp::serve(shinki_emu_headless::mcp::standalone(core))
-        }
+        Command::Mcp { core, services } => shinki_emu_headless::mcp::serve(
+            shinki_emu_headless::mcp::standalone_with_services(core, services),
+        ),
         Command::Compare(arguments) => shinki_emu_headless::capture::compare_cli(arguments),
         Command::Run(arguments) => shinki_emu_headless::run_cli(*arguments),
         Command::Vfs(arguments) => shinki_emu_headless::vfs::run_cli(arguments),

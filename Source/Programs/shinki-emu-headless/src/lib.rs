@@ -4,6 +4,9 @@ mod files;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 mod script;
+pub mod services;
+use services::{ServiceAction, Services};
+use shinki_emu_probe::family::FamilyExtension;
 #[cfg(feature = "manager-ui")]
 pub mod ui;
 pub mod vfs;
@@ -12,11 +15,11 @@ use clap::Args;
 use roukaku_headless_protocol::TICK_DURATION_NS;
 use serde::Serialize;
 use shinki_emu_abi as abi;
-use shinki_emu_render::OffscreenStage;
 use shinki_emu_core_host::{
     LoadedFamilyPlugin, NativeOpenRequest, NativeSession, no_host_services,
 };
 use shinki_emu_manager_core::{NativeCancellation, model::*};
+use shinki_emu_render::OffscreenStage;
 use std::{
     path::PathBuf,
     process::ExitCode,
@@ -68,9 +71,20 @@ pub struct Arguments {
     /// Offer the regular Manager GPU Scene service on a hardware offscreen target.
     #[arg(long)]
     pub gpu_scene: bool,
+    /// Also negotiate native shared resources on supported GPU backends.
+    #[arg(long, requires = "gpu_scene")]
+    pub gpu_interop: bool,
+    #[command(flatten)]
+    pub services: services::ServiceOptions,
+    /// Dispatch a service command at TICK:COMMAND (repeatable).
+    #[arg(long, value_parser = services::parse_action)]
+    pub service_action: Vec<(u64, ServiceAction)>,
     /// Exercise a core's optional render FPS limit without a display clock.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=240))]
     pub core_fps_limit: Option<u32>,
+    /// Set the internal render extent in the native open request (e.g. 1280x720).
+    #[arg(long, value_parser = parse_render_extent)]
+    pub initial_render_extent: Option<(u32, u32)>,
     /// Request a new render extent after opening the core (for example 960x540).
     #[arg(long, value_parser = parse_render_extent)]
     pub core_render_extent: Option<(u32, u32)>,
@@ -118,6 +132,8 @@ pub struct RunReport {
     pub audio_device: String,
     pub presented_samples: u64,
     pub acquired_frames: u64,
+    pub services: serde_json::Value,
+    pub caption: String,
     /// Distinct observed outputs, not VM ticks or physical presentations.
     pub output_frames: OutputFrames,
     pub gpu_scene_requested: bool,
@@ -133,6 +149,7 @@ pub struct OutputFrames {
     pub cpu_lease: u64,
     pub native_raster: u64,
     pub gpu_scene: u64,
+    pub native_texture: u64,
 }
 
 // Keep this owner alive until AFTER NativeSession is closed, including early returns.
@@ -274,6 +291,13 @@ fn run(arguments: Arguments) -> Result<RunReport> {
         .max(ms_ticks(arguments.duration_ms.unwrap_or(0))?)
         .max(script::end_tick(&messages)?)
         .max(1);
+    if arguments
+        .service_action
+        .iter()
+        .any(|(tick, _)| *tick > ticks)
+    {
+        return Err(Error::Run("service action outside run timeline".into()));
+    }
     let mut captures = std::collections::BTreeSet::new();
     for frame in &arguments.capture_frame {
         if *frame == 0 || *frame > ticks {
@@ -355,55 +379,56 @@ fn run(arguments: Arguments) -> Result<RunReport> {
             ),
         });
     }
-    use shinki_emu_probe::family::FamilyExtension;
-    if arguments.core_fps_limit.is_some()
-        && !plugin.extensions().contains(&FamilyExtension::FramePacing)
-    {
-        return Err(Error::Run("core does not support frame pacing".into()));
-    }
-    if arguments.core_render_extent.is_some_and(|extent| {
-        !plugin
-            .extensions()
-            .contains(&FamilyExtension::DynamicRenderExtent)
-            || plugin
-                .manager_descriptor()
-                .render
-                .as_ref()
-                .is_none_or(|support| !support.contains(extent))
-    }) {
-        return Err(Error::Run(
-            "core does not support the requested dynamic render extent".into(),
-        ));
-    }
+    validate_controls(
+        plugin.extensions(),
+        plugin.manager_descriptor(),
+        arguments.core_fps_limit,
+        arguments.initial_render_extent,
+        arguments.core_render_extent,
+    )?;
     let epoch = allocate_session_epoch()?;
     let (mut stage, unavailable_reason) = offscreen(arguments.gpu_scene, epoch);
     let mut window = files::HeadlessWindow::new(epoch);
     window.ack_single_button_modals = arguments.ack_single_button_modals;
-    let mut session = plugin.open(open_request(
+    let mut services = Services::new(epoch, arguments.services.load()?)?;
+    let mut request = open_request(
         &window,
         epoch,
         game_path,
         configuration,
         arguments.audio_device.is_some(),
-        stage.as_ref().and_then(OffscreenStage::service),
-    ))?;
+    );
+    request.render_extent = arguments.initial_render_extent;
+    services.configure(&mut request, stage.as_ref(), arguments.gpu_interop);
+    services.describe(plugin.extensions(), plugin.session_menu());
+    let mut session = plugin.open(request)?;
+    let guard = services.bind(&session);
     let result = (|| {
-        if let Some(fps) = arguments.core_fps_limit {
-            session.update_frame_pacing(abi::FramePacingHint {
-                minimum_interval_ns: 1_000_000_000u64.div_ceil(u64::from(fps)),
-                ..abi::FramePacingHint::default()
-            })?;
-        }
-        if let Some((width, height)) = arguments.core_render_extent {
-            session.request_render_extent(width, height)?;
-        }
-        execute(&mut session, stage.as_mut(), unavailable_reason, &arguments, ticks, &captures, &messages)
+        apply_controls(
+            &mut session,
+            arguments.core_fps_limit,
+            arguments.core_render_extent,
+        )?;
+        execute(
+            &mut session,
+            &mut services,
+            stage.as_mut(),
+            unavailable_reason,
+            &arguments,
+            ticks,
+            &captures,
+            &messages,
+        )
     })();
+    session.cancel();
+    let stopped = guard.close();
     let closed = session.close();
     drop(session);
+    drop(services);
     drop(stage); // Release retained frames/assets before shutting down module resources.
     let shutdown = plugin.shutdown();
     let report = result?;
+    stopped?;
     closed?;
     shutdown?;
     if let Some(directory) = &arguments.copy_out {
@@ -422,7 +447,6 @@ fn open_request(
     game_path: String,
     configuration: Vec<ConfigEntry>,
     null_audio: bool,
-    gpu_scene: Option<GpuServices>,
 ) -> NativeOpenRequest {
     let cancellation = NativeCancellation::new(epoch);
     let mut host = no_host_services(&cancellation);
@@ -444,10 +468,64 @@ fn open_request(
         text_async: None,
         caption: None,
         view: None,
-        gpu_scene,
+        gpu_scene: None,
         cancellation,
         render_extent: None,
     }
+}
+
+fn validate_controls(
+    extensions: &[shinki_emu_probe::family::FamilyExtension],
+    descriptor: &shinki_emu_probe::family::FamilyPluginDescriptor,
+    fps: Option<u32>,
+    initial: Option<(u32, u32)>,
+    extent: Option<(u32, u32)>,
+) -> Result<()> {
+    if fps.is_some_and(|v| !(1..=240).contains(&v)) {
+        return Err(Error::Run("fps must be 1..=240".into()));
+    }
+    if fps.is_some() && !extensions.contains(&FamilyExtension::FramePacing) {
+        return Err(Error::Run("core does not support frame pacing".into()));
+    }
+    if initial.is_some_and(|size| {
+        descriptor
+            .render
+            .as_ref()
+            .is_none_or(|support| !support.contains(size))
+    }) {
+        return Err(Error::Run(
+            "core does not support the requested initial render extent".into(),
+        ));
+    }
+    if extent.is_some_and(|extent| {
+        !extensions.contains(&FamilyExtension::DynamicRenderExtent)
+            || descriptor
+                .render
+                .as_ref()
+                .is_none_or(|support| !support.contains(extent))
+    }) {
+        return Err(Error::Run(
+            "core does not support the requested dynamic render extent".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn apply_controls(
+    session: &mut NativeSession,
+    fps: Option<u32>,
+    extent: Option<(u32, u32)>,
+) -> Result<()> {
+    if let Some(fps) = fps {
+        session.update_frame_pacing(abi::FramePacingHint {
+            minimum_interval_ns: 1_000_000_000u64.div_ceil(u64::from(fps)),
+            ..abi::FramePacingHint::default()
+        })?;
+    }
+    if let Some((width, height)) = extent {
+        session.request_render_extent(width, height)?;
+    }
+    Ok(())
 }
 
 fn parse_render_extent(value: &str) -> std::result::Result<(u32, u32), String> {
@@ -516,13 +594,20 @@ fn frame_wake_coalesces_without_losing_early_notifications() {
     FrameWake::signal(&wake.sender);
     FrameWake::signal(&wake.sender);
     assert!(wake.receiver.try_recv().is_ok());
-    assert!(matches!(wake.receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    assert!(matches!(
+        wake.receiver.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
     FrameWake::signal(&wake.sender);
     wake.wait(Duration::ZERO);
-    assert!(matches!(wake.receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    assert!(matches!(
+        wake.receiver.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
 }
 
 struct Timeline<'a> {
+    services: &'a mut Services,
     session: &'a mut NativeSession,
     due: Instant,
     latest: Option<FrameLease>,
@@ -533,7 +618,13 @@ struct Timeline<'a> {
     acquired: u64,
 }
 impl<'a> Timeline<'a> {
-    fn start(session: &'a mut NativeSession, stage: Option<&'a mut OffscreenStage>, timeout: u64, wake: &'a FrameWake) -> Result<Self> {
+    fn start(
+        session: &'a mut NativeSession,
+        services: &'a mut Services,
+        stage: Option<&'a mut OffscreenStage>,
+        timeout: u64,
+        wake: &'a FrameWake,
+    ) -> Result<Self> {
         let render_wake = stage.as_ref().map(|_| wake);
         if let Some(s) = &stage {
             let sender = wake.sender.clone();
@@ -541,6 +632,7 @@ impl<'a> Timeline<'a> {
             s.commit_open().map_err(Error::Run)?;
         }
         let mut timeline = Timeline {
+            services,
             session,
             due: Instant::now(),
             latest: None,
@@ -563,6 +655,11 @@ impl<'a> Timeline<'a> {
         timeline.due = Instant::now();
         Ok(timeline)
     }
+    fn service_action(&mut self, action: &ServiceAction) -> Result<()> {
+        let id = self.displayed()?.0;
+        self.services.dispatch(self.session, id, action)
+    }
+
     fn send(&mut self, event: &roukaku_headless_protocol::PhysicalInput) -> Result<()> {
         let (identity, info) = self.displayed()?;
         let events = script::events(event, identity, info)?;
@@ -570,6 +667,7 @@ impl<'a> Timeline<'a> {
         Ok(())
     }
     fn poll(&mut self) -> Result<()> {
+        self.services.poll();
         let state = self.session.state()?;
         if state.state == abi::SESSION_FAILED {
             return Err(Error::Run(format!(
@@ -587,13 +685,26 @@ impl<'a> Timeline<'a> {
                 self.latest = None;
                 self.displayed = Some((identity, info));
                 self.acquired += 1;
-                if stage.native_scene() { self.counts.gpu_scene += 1; }
-                else { self.counts.native_raster += 1; }
+                if stage
+                    .accepted_scene_origin(identity)
+                    .is_some_and(|(target, _)| target == u64::MAX)
+                {
+                    self.counts.native_texture += 1;
+                } else if stage.native_scene() {
+                    self.counts.gpu_scene += 1;
+                } else {
+                    self.counts.native_raster += 1;
+                }
             }
             return Ok(());
         }
-        if let FramePoll::Ready(frame) = self.session.acquire_frame(self.latest.as_ref().map(|f| f.identity))? {
-            if let Some(stage) = &self.stage { stage.publish_cpu_lease(frame.clone()).map_err(Error::Run)?; }
+        if let FramePoll::Ready(frame) = self
+            .session
+            .acquire_frame(self.latest.as_ref().map(|f| f.identity))?
+        {
+            if let Some(stage) = &self.stage {
+                stage.publish_cpu_lease(frame.clone()).map_err(Error::Run)?;
+            }
             self.displayed = Some((frame.identity, frame.info));
             self.counts.cpu_lease += 1;
             self.latest = Some(frame);
@@ -602,14 +713,20 @@ impl<'a> Timeline<'a> {
         Ok(())
     }
     fn displayed(&self) -> Result<(FrameIdentity, FrameInfo)> {
-        self.displayed.ok_or_else(|| Error::Run("core produced no displayed frame".into()))
+        self.displayed
+            .ok_or_else(|| Error::Run("core produced no displayed frame".into()))
     }
 
     fn frame(&self) -> Result<FrameLease> {
-        if let Some(frame) = &self.latest { return Ok(frame.clone()); }
+        if let Some(frame) = &self.latest {
+            return Ok(frame.clone());
+        }
         let (identity, _) = self.displayed()?;
-        self.stage.as_ref().ok_or_else(|| Error::Run("no output texture".into()))?
-            .capture(identity).map_err(Error::Run)
+        self.stage
+            .as_ref()
+            .ok_or_else(|| Error::Run("no output texture".into()))?
+            .capture(identity)
+            .map_err(Error::Run)
     }
     fn advance(&mut self) -> Result<()> {
         while Instant::now() < self.due {
@@ -631,6 +748,7 @@ impl<'a> Timeline<'a> {
 
 fn execute(
     session: &mut NativeSession,
+    services: &mut Services,
     stage: Option<&mut OffscreenStage>,
     unavailable_reason: Option<String>,
     args: &Arguments,
@@ -639,7 +757,7 @@ fn execute(
     messages: &[roukaku_headless_protocol::InputMessage],
 ) -> Result<RunReport> {
     let wake = FrameWake::new();
-    let mut timeline = Timeline::start(session, stage, args.startup_timeout_ms, &wake)?;
+    let mut timeline = Timeline::start(session, services, stage, args.startup_timeout_ms, &wake)?;
     let mut report = RunReport {
         schema: "shinki.emu.headless_run.v1",
         core: args.core.clone(),
@@ -648,6 +766,8 @@ fn execute(
         audio_device: args.audio_device.clone().unwrap_or_else(|| "native".into()),
         presented_samples: ticks,
         acquired_frames: 0,
+        services: timeline.services.summary.clone(),
+        caption: String::new(),
         output_frames: OutputFrames::default(),
         gpu_scene_requested: args.gpu_scene,
         gpu_scene_offered: timeline.stage.is_some(),
@@ -660,6 +780,9 @@ fn execute(
     let mut wait_until = 0;
     for tick in 0..=ticks {
         timeline.advance()?;
+        for (_, action) in args.service_action.iter().filter(|(at, _)| *at == tick) {
+            timeline.service_action(action)?;
+        }
         while index < messages.len() && messages[index].tick <= tick && tick >= wait_until {
             let event = &messages[index].event;
             match event {
@@ -708,6 +831,7 @@ fn execute(
                 .into(),
         ));
     }
+    report.caption = timeline.services.caption.clone();
     report.acquired_frames = timeline.acquired;
     report.output_frames = timeline.counts;
     report.consumed_input_messages = index;

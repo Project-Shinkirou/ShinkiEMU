@@ -8,6 +8,16 @@ use shinki_emu_render::{
 #[test]
 #[ignore = "requires a D3D12 adapter and two devices"]
 fn shared_targets_preserve_pixels_and_frame_identity() {
+    verify_shared_targets(false);
+}
+
+#[test]
+#[ignore = "requires WGPU_BACKEND=dx12 and two devices"]
+fn offscreen_shared_targets_preserve_pixels_and_frame_identity() {
+    verify_shared_targets(true);
+}
+
+fn verify_shared_targets(offscreen: bool) {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::DX12;
     let instance = wgpu::Instance::new(desc);
@@ -40,9 +50,23 @@ fn shared_targets_preserve_pixels_and_frame_identity() {
     {
         for mode in [abi::GPU_HOST_OWNED, abi::GPU_CORE_OWNED] {
             let epoch = index as u64 * 10 + u64::from(mode);
-            mailbox.activate(epoch).unwrap();
-            mailbox.commit_gpu_open(epoch).unwrap();
-            let gpu = mailbox.gpu_service().unwrap();
+            let expected = if matches!(format, Format::SrgbView) {
+                [137u8, 188, 255, 255]
+            } else {
+                [64u8, 128, 255, 255]
+            };
+            let mut stage =
+                offscreen.then(|| shinki_emu_render::OffscreenStage::new(epoch).unwrap());
+            let gpu = if let Some(stage) = &stage {
+                stage.commit_open().unwrap();
+                let gpu = stage.native_services().unwrap();
+                assert!(gpu.shared_texture.is_some());
+                gpu
+            } else {
+                mailbox.activate(epoch).unwrap();
+                mailbox.commit_gpu_open(epoch).unwrap();
+                mailbox.gpu_service().unwrap()
+            };
             let mut service = gpu.interop.unwrap();
             service.modes = mode;
             let dx = gpu.interop_d3d12.unwrap();
@@ -91,6 +115,21 @@ fn shared_targets_preserve_pixels_and_frame_identity() {
                 }
                 pq.submit([enc.finish()]);
                 assert!(out.present(target), "{format:?} {mode} present");
+                if let Some(stage) = &mut stage {
+                    let (id, info) = stage.poll().unwrap().unwrap();
+                    assert_eq!((id.output_epoch, id.generation), (oe, g));
+                    assert_eq!((info.width, info.logical_width), (w, 64));
+                    assert_eq!(stage.accepted_scene_origin(id).unwrap().0, u64::MAX);
+                    let captured = stage.capture(id).unwrap();
+                    assert!(
+                        captured
+                            .pixels()
+                            .unwrap()
+                            .chunks_exact(4)
+                            .all(|p| p.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1))
+                    );
+                    continue;
+                }
                 renderer.render(ctx).unwrap();
                 let id = mailbox.displayed_identity().unwrap().unwrap();
                 assert_eq!((id.output_epoch, id.generation), (oe, g));
@@ -98,6 +137,9 @@ fn shared_targets_preserve_pixels_and_frame_identity() {
                     tex = Some(update.texture);
                 }
                 queue.submit([]);
+            }
+            if offscreen {
+                continue;
             }
             let tex = tex.unwrap();
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -123,11 +165,6 @@ fn shared_targets_preserve_pixels_and_frame_identity() {
             buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let data = buffer.slice(..).get_mapped_range().unwrap();
-            let expected = if matches!(format, Format::SrgbView) {
-                [137u8, 188, 255, 255]
-            } else {
-                [64u8, 128, 255, 255]
-            };
             println!("{format:?} owner={mode} rgba={:?}", &data[..4]);
             assert!(
                 data.chunks_exact(4)

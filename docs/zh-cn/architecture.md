@@ -230,11 +230,11 @@ flowchart LR
 - 官方[核心目录](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)采用 v3。原生 ZIP 的清单仍为 `shinki.emu.core_package.v2`，加载时还要匹配目标平台和 CoreKit ABI v4。
 - 作品识别后，可通过 VNDB / Bangumi / NextMoe 客户端检索标题、发行版与封面并写入本地缓存。
 
-#### 实时 LLM 翻译与 Luau 文本扩展（`shinki-emu-translation` & `text_service.rs`）
+#### 实时 LLM 翻译与 Luau 文本扩展（`shinki-emu-translation` & `shinki-emu-session-services`）
 
 - `shinki-emu-translation` 实现 **OpenAI**（支持 Chat Completions 等协议）、**Anthropic** 与 **Google Gemini** 三种 HTTP 接口；URL 校验强制要求 `https://`，明文 `http://` 仅放行本机回环地址（`localhost`、`127.0.0.1`、`[::1]`），单次响应上限 1 MiB。
 - `TranslationSessionCache`（[`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)）是**纯内存、按单次游玩会话隔离的 FIFO 缓存**（默认上限 128 条 / 256,000 字符），不落盘也不跨会话持久化，游戏关闭或上下文失效（读档/回溯）时自动丢弃。
-- Manager 侧 [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) 中的 `TextReplacementBridge` 在独立命名线程 `shinki-extensions-luau`（1 线程 Tokio 运行时 + 64 MiB 内存限制的 Luau VM）上顺序执行用户启用的本地 Luau 文本扩展与 `AsyncTranslationService`，对外同时向核心暴露 ABI v4 的同步 `HostServices.text` 回调与非阻塞 `AsyncTextServiceV1` 服务表。
+- Manager 与 Headless 共用的 [`shinki-emu-session-services`](../../Source/Manager/shinki-emu-session-services/src/lib.rs) 中的 `TextReplacementBridge` 在独立命名线程 `shinki-extensions-luau`（1 线程 Tokio 运行时 + 64 MiB 内存限制的 Luau VM）上顺序执行用户启用的本地 Luau 文本扩展与 `AsyncTranslationService`，对外同时向核心暴露 ABI v4 的同步 `HostServices.text` 回调与非阻塞 `AsyncTextServiceV1` 服务表。
 
 ---
 

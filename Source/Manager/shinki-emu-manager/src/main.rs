@@ -7,7 +7,7 @@ mod metadata_runtime;
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 mod patch_cli;
 mod platform_secret;
-mod text_service;
+use shinki_emu_session_services as text_service;
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use clap::Parser;

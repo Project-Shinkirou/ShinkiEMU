@@ -11,6 +11,8 @@ mcp = ["dep:rmcp","dep:tokio","dep:base64"]
 manager-ui = ["dep:shinki-emu-manager-ui-slint", "dep:slint"]
 
 [dependencies]
+shinki-emu-translation = { path = "../../Providers/shinki-emu-translation" }
+shinki-emu-session-services = { path = "../../Manager/shinki-emu-session-services" }
 shinki-emu-render = { path = "../../Manager/shinki-emu-render" }
 rmcp = { version = "3.7", optional = true, features = ["transport-io"] }
 tokio = { workspace = true, optional = true }

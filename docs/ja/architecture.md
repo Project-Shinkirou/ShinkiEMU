@@ -230,11 +230,11 @@ flowchart LR
 - 公式[コアカタログ](https://project-shinkirou.github.io/data/shinkiemu/v3/cores.json)は v3 です。ネイティブ ZIP のマニフェストは引き続き `shinki.emu.core_package.v2` です。読み込みには対象プラットフォームと CoreKit ABI v4 の一致も必要です。
 - 作品を識別したあとは、VNDB / Bangumi / NextMoe クライアント経由でタイトル、リリース情報、カバー画像を取得し、ローカルキャッシュに保存できます。
 
-#### リアルタイム LLM 翻訳と Luau テキスト拡張（`shinki-emu-translation` & `text_service.rs`）
+#### リアルタイム LLM 翻訳と Luau テキスト拡張（`shinki-emu-translation` & `shinki-emu-session-services`）
 
 - `shinki-emu-translation` は **OpenAI**（Chat Completions 等のプロトコルに対応）、**Anthropic**、**Google Gemini** の 3 種の HTTP API を実装します。URL 検証では原則として `https://` を必須とし、平文の `http://` はローカルループバックアドレス（`localhost`、`127.0.0.1`、`[::1]`）のみ許可します。1 回のレスポンス上限は 1 MiB です。
 - `TranslationSessionCache`（[`cache.rs`](../../Source/Providers/shinki-emu-translation/src/cache.rs)）は**純メモリ上で動作し、1 回のプレイセッションごとに隔離された FIFO キャッシュ**（既定上限 128 件 / 256,000 文字）です。ディスクへの永続化やセッションをまたいだ引き継ぎは行わず、ゲーム終了時やコンテキスト無効化（ロード／巻き戻し）時に自動破棄されます。
-- Manager 側の [`text_service.rs`](../../Source/Manager/shinki-emu-manager/src/text_service.rs) にある `TextReplacementBridge` は、専用の名前付きスレッド `shinki-extensions-luau`（1 スレッド Tokio ランタイム＋64 MiB メモリ上限の Luau VM）上で、ユーザーが有効化したローカル Luau テキスト拡張と `AsyncTranslationService` を順次実行します。コア側には ABI v4 の同期 `HostServices.text` コールバックと非ブロッキング `AsyncTextServiceV1` サービステーブルの双方を公開します。
+- Manager と Headless が共有する [`shinki-emu-session-services`](../../Source/Manager/shinki-emu-session-services/src/lib.rs) にある `TextReplacementBridge` は、専用の名前付きスレッド `shinki-extensions-luau`（1 スレッド Tokio ランタイム＋64 MiB メモリ上限の Luau VM）上で、ユーザーが有効化したローカル Luau テキスト拡張と `AsyncTranslationService` を順次実行します。コア側には ABI v4 の同期 `HostServices.text` コールバックと非ブロッキング `AsyncTextServiceV1` サービステーブルの双方を公開します。
 
 ---
 

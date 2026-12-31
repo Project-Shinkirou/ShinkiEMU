@@ -6,6 +6,7 @@ members = [
     "Source/Manager/shinki-emu-manager-domain",
     "Source/Tools/shinki-emu-patch-model",
     "xtask",
+    "Source/Manager/shinki-emu-session-services",
     "Source/Manager/shinki-emu-render",
     "Source/Manager/shinki-emu-filter",
     "Source/Manager/shinki-emu-core-distribution",

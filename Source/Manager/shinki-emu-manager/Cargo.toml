@@ -25,6 +25,7 @@ store-dmm = ["dep:shinki-emu-dmm"]
 no-core-download = []
 
 [dependencies]
+shinki-emu-session-services = { path = "../shinki-emu-session-services" }
 encoding_rs.workspace = true
 image.workspace = true
 shinki-emu-manager-domain = { path = "../shinki-emu-manager-domain" }

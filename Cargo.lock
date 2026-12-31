@@ -8229,6 +8229,8 @@ dependencies = [
  "shinki-emu-manager-ui-slint",
  "shinki-emu-probe",
  "shinki-emu-render",
+ "shinki-emu-session-services",
+ "shinki-emu-translation",
  "slint",
  "tempfile",
  "thiserror 2.0.21",
@@ -8322,6 +8324,7 @@ dependencies = [
  "shinki-emu-render",
  "shinki-emu-sdk",
  "shinki-emu-self-update",
+ "shinki-emu-session-services",
  "shinki-emu-steam",
  "shinki-emu-store",
  "shinki-emu-translation",
@@ -8603,6 +8606,23 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "shinki-emu-session-services"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "mlua",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "shinki-emu-abi",
+ "shinki-emu-core-host",
+ "shinki-emu-manager-core",
+ "shinki-emu-render",
+ "shinki-emu-translation",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

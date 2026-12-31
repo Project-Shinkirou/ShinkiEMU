@@ -22,7 +22,7 @@ CPU leases remain the default. Request a hardware offscreen stage with
 `--gpu-scene` on either batch runner, or `"gpu_scene": true` in `game_open`
 on either MCP server. If there is no eligible hardware device, the host logs
 the reason and retains CPU output. A core may also choose CPU transport.
-No window is created; gameplay, audio and input clocks are unchanged. The offscreen host offers GPU Scene and its presentation feedback, not native-resource GPU Interop or Shared Texture services.
+No window is created; gameplay, audio and input clocks are unchanged. Add `--gpu-interop` or `gpu_interop: true` alongside GPU Scene to negotiate GPU Interop and Shared Texture on compatible D3D12 devices. These submissions count as `native_texture`.
 
 A rendered Scene, a core-provided native Raster submitted through the service,
 and a CPU lease are counted separately. In MCP the usual PNG is accompanied
@@ -42,6 +42,16 @@ The optional stderr summaries report the count of completed render fences and
 new displayed identities, total render and queue-fence wall times in microseconds,
 and per-interval maxima (every 120 completions or on close). They do not add
 texture readbacks or modify game timing. MCP stdout remains the protocol stream.
+
+## Native services and Luau extensions
+
+Both batch runners and standalone MCP accept `--extension-data <root>` for trusted, enabled Manager records in `<root>/extensions/*.json`. Standalone MCP fixes this root at server startup. For online translation, pass `--translation-profile <TranslationProfile.json>` at startup and provide `SHINKI_HEADLESS_TRANSLATION_KEY` in the process environment. Only use a trusted endpoint. Manager MCP follows the local extension switches, translation setting, active provider card and platform secret store. Enabling translation can send game text to that provider.
+
+The shared worker supports synchronous and asynchronous replacement, native callbacks and caption v1/v2. Inspect `services` in `run.json` or MCP screenshot metadata for enabled extensions, actions with one provider, core extensions, session menu controls and offered GPU tables. Inspect `output_frames` or MCP `route` for actual output. `caption` contains the latest observed text, including any completed translation. Watch samples include captions too. Treat reports as private game data.
+
+Use `--initial-render-extent 1280x720` at open and `--core-render-extent 960x540` for a dynamic change. MCP `game_open` accepts `initial_render_extent`, `core_render_extent`, `core_fps_limit` and `ack_single_button_modals`. Unsupported render and pacing requests fail before open.
+
+Repeat `--service-action '10:{"type":"pause","paused":true}'` and `--service-action '20:{"type":"pause","paused":false}'` to schedule commands before physical inputs at those ticks. In MCP send `{"type":"service","command":{"type":"pause","paused":true}}` in `game_computer.actions`. Other commands include `{"type":"menu","control":N}` with an advertised numeric ID, `{"type":"extension","name":"action.example@1"}` and `{"type":"gamepad","control":0,"value":1}` (controls 0–19, values −1 to 1). Release held controls with value 0. Service commands are rejected during MCP recording because the physical input script cannot replay them.
 
 ## Play over MCP
 
