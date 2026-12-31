@@ -393,11 +393,23 @@ impl FrameMailbox {
     }
 
     pub fn gpu_service(&self) -> Option<shinki_emu_manager_core::model::GpuServices> {
+        self.gpu_services(true)
+    }
+
+    // Offscreen headless exposes the same renderer's Scene transport, not
+    // the independently negotiated native-resource interop contract.
+    pub(super) fn gpu_scene_service(&self) -> Option<shinki_emu_manager_core::model::GpuServices> {
+        self.gpu_services(false)
+    }
+
+    fn gpu_services(&self, include_interop: bool) -> Option<shinki_emu_manager_core::model::GpuServices> {
         let gpu = self.inner.gpu.lock().ok()?;
         gpu.available().then(|| {
             let mut services = super::gpu::service(&self.inner);
-            gpu.offer_interop(&self.inner, &mut services);
-            services.shared_texture = gpu.shared_service(&self.inner);
+            if include_interop {
+                gpu.offer_interop(&self.inner, &mut services);
+                services.shared_texture = gpu.shared_service(&self.inner);
+            }
             services
         })
     }
@@ -467,6 +479,10 @@ impl FrameMailbox {
         }
         Ok(())
     }
+    pub(super) fn accepted_scene_origin(&self, id: FrameIdentity) -> Option<(u64, u64)> {
+        self.inner.feedback(id.session_epoch, Some(id.into())).ok().map(|p| (p.target, p.sequence))
+    }
+
     pub fn displayed_identity(&self) -> Result<Option<FrameIdentity>, String> {
         self.inner.state
             .lock()
