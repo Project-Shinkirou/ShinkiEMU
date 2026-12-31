@@ -39,7 +39,7 @@ Manager 在发送 `INPUT_POINTER_CANCEL` 前会先协商 `shinki.emu.input_point
 
 只读目录识别由独立 crate `shinki-emu-probe`（`Source/Manager/shinki-emu-probe/src/detection/`）实现。`shinki_emu_probe::detection::detect_game_directory(&Path, &NativeCancellation)` 返回 `Result<Vec<EngineDetection>, DetectionError>`；同模块还提供基于抽象只读文件树 trait `DetectionTree` 的 `detect_game_tree`，供 Android SAF 等平台文件提供方复用相同的格式规则与读取预算。匹配结果只含 `family_id` 与 `format`（及可选的声明式匹配信息），不依赖已安装插件，也不使用原生 `FamilyProbeCandidate` 报告。每个家族最多返回一项，按 `family_id` 排序；出现多个家族时交由调用方选择，空数组表示未识别。家族识别、核心实现兼容性与实际运行成功分开判断。
 
-识别范围涵盖游戏根目录及 `Data`、`GameData`、`Data/pack`、`StartData`、`game`、`USRDIR`，目录名不区分大小写。扫描跳过链接和特殊文件，最多枚举 **4,096** 个条目、读取 **1,024** 个文件，总物理读取上限为 **32 MiB**，单个打开的文件句柄累计读取上限为 **16 MiB**；重新打开的解析阶段共用总额度。读取和解析阶段之间会检查取消标志，阻塞中的文件系统调用不会被强行中断。真实 I/O 失败、取消和读取超限返回错误，不返回部分候选，也不能写入未匹配缓存。坏格式和截断候选不命中，但继续检查其他文件。规则变更时递增 `detection::CACHE_VERSION`（当前为 **`26`**），缓存同时跟踪目录内容变化。
+识别范围涵盖游戏根目录及 `Data`、`GameData`、`StartData`、`StartData/GameData`、`Data/pack`、`game`、`USRDIR`，目录名不区分大小写。扫描跳过链接和特殊文件，最多枚举 **4,096** 个条目、读取 **1,024** 个文件，总物理读取上限为 **32 MiB**，单个打开的文件句柄累计读取上限为 **16 MiB**；重新打开的解析阶段共用总额度。读取和解析阶段之间会检查取消标志，阻塞中的文件系统调用不会被强行中断。真实 I/O 失败、取消和读取超限返回错误，不返回部分候选，也不能写入未匹配缓存。坏格式和截断候选不命中，但继续检查其他文件。规则变更时递增 `detection::CACHE_VERSION`（当前为 **`31`**），缓存同时跟踪目录内容变化。
 
 识别流程还会解析 `Select.ini` 首条合法 TAB 分隔记录的活动 append 目录，拒绝越界和链接路径。验证过的 Musica 密钥可用于有界发现归档别名及嵌套别名；补丁回执提供受限的 profile/archive/loose-script 路径。PAZ 的连续 `A`–`Z` 分卷按同一逻辑流读取，沿用上述预算。各项规则覆盖特定格式结构，不代表在不执行程序的条件下能够穷举引擎接受的全部输入。
 
@@ -48,7 +48,7 @@ Manager 在 [`build/engine-families.toml`](../../build/engine-families.toml) 中
 | Family ID | 检查内容 | 覆盖边界 |
 | --- | --- | --- |
 | `fvp` | HCB/BCH 系统描述偏移、入口、标题边界和 syscall 记录 | 无固定 magic；后缀只决定是否尝试结构解析，不能单独命中 |
-| `siglus` | `Scene.pck`/`Scene.chs`、Steam 版 `sceneen.pck`/`scenezh.pck` 结构、可选 `pack_scn`，以及 UTF-8/CP932 `Select.ini` 的首条合法 append | 活动目录缺失或不安全时不回退到后续条目；密钥由启动阶段检查 |
+| `siglus` | `Scene.pck`/`Scene.chs`、Steam 版 `sceneen.pck`/`scenezh.pck` 结构、可选 `pack_scn`，以及根目录、`Data`、`GameData` 或 `StartData/GameData` 中 UTF-8/CP932 `Select.ini` 的首条合法 append | 仅已知场景文件名才接受可选 `pack_scn` 前缀；活动目录缺失或不安全时不回退到后续条目；密钥由启动阶段检查 |
 | `artemis` | PF2/6/8 有界完整索引、`system.ini` 条目及资源范围 | 没有项目入口的 PF 归档不入库 |
 | `musica` | 限量检查 `keys.v2` 标记、脚本和系统归档的目录结构及分卷连续性；补丁回执可声明安全的别名 | 仅列为候选。不读取密钥或解密归档，以已安装核心的原生 probe 为准 |
 | `softpal` | 直接 Sv20 或 PAC 有界索引中的 Sv20/入口；解析 `archive.dat` 初始 profile 路径，包括 `data.pac`/`csv.pac` 内的清单 | 遵循原生引导的 profile 0，不替换后续 profile，不用 EXE/appid 白名单；越界路径和非 PAC 封装保持未知 |

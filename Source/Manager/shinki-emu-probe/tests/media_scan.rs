@@ -160,6 +160,46 @@ fn explicit_disk_set_and_legacy_collection_refresh() {
     assert_eq!(report.games[0].game_ids, ["old"]);
 }
 
+#[test]
+fn siglus_game_data_is_not_a_separate_library_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let data = root.join("gAmEdAtA");
+    fs::create_dir(&data).unwrap();
+    let mut scene = [0_u8; 109];
+    for (offset, value) in [
+        (0, 92_u32),
+        (52, 92),
+        (56, 1),
+        (64, 1),
+        (68, 100),
+        (72, 1),
+        (76, 108),
+        (80, 1),
+        (104, 1),
+    ] {
+        scene[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fs::write(data.join("Scene.pck"), scene).unwrap();
+
+    let report = scan(root, 1);
+    assert_eq!(report.games.len(), 1);
+    assert_eq!(report.games[0].path, fs::canonicalize(root).unwrap());
+    assert_eq!(report.games[0].detections[0].family_id, "siglus");
+    assert!(scan(&data, 0).games.is_empty());
+
+    let mut old = shinki_emu_manager_core::GameRecord::scanned(
+        "old".into(),
+        "GameData".into(),
+        data.to_str().unwrap().into(),
+        0,
+    );
+    old.family_id = Some("siglus".into());
+    let report = scan_known(&data, 0, &[old]);
+    assert!(report.games.is_empty());
+    assert!(report.missing_local_games.contains("old"));
+}
+
 fn umd_sector() -> Vec<u8> {
     let mut sector = vec![0u8; 2048];
     sector[..16].copy_from_slice(b"\x01CD001\x01\0PSP GAME");

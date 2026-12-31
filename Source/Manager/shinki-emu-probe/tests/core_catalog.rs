@@ -27,6 +27,40 @@ fn siglus_steam_language_packs_require_a_valid_scene_index() {
 }
 
 #[test]
+fn siglus_startdata_game_data_layout_matches_outer_root() {
+    use shinki_emu_manager_core::NativeCancellation;
+    use shinki_emu_probe::detection::detect_game_directory;
+    let temp = tempfile::tempdir().unwrap();
+    let nested = temp.path().join("StartData").join("GameData");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("Gameexe.dat"), b"fixture").unwrap();
+    let mut scene = [0_u8; 109];
+    for (offset, value) in [
+        (0, 92_u32),
+        (52, 92),
+        (56, 1),
+        (64, 1),
+        (68, 100),
+        (72, 1),
+        (76, 108),
+        (80, 1),
+        (104, 1),
+    ] {
+        scene[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fs::write(nested.join("Scene.pck"), scene).unwrap();
+    let hits = detect_game_directory(temp.path(), &NativeCancellation::new(0)).unwrap();
+    assert_eq!(
+        hits.iter()
+            .filter(|hit| hit.family_id == "siglus")
+            .count(),
+        1
+    );
+    let resource_hits = detect_game_directory(&nested, &NativeCancellation::new(0)).unwrap();
+    assert!(resource_hits.iter().all(|hit| hit.family_id != "siglus"));
+}
+
+#[test]
 fn luca_pak_installation_requires_a_valid_script_and_parameter_pair() {
     use shinki_emu_manager_core::NativeCancellation;
     use shinki_emu_probe::detection::detect_game_directory;

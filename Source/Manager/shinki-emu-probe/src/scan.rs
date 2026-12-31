@@ -263,7 +263,7 @@ pub fn scan_local<P>(
         patch_profile,
         progress,
     ))?;
-    // Hide superseded collection records without deleting history or settings.
+    // Hide superseded records without deleting history or settings.
     // A directory with its own engine or a patch receipt remains independent.
     let collections: BTreeSet<_> = report
         .games
@@ -276,17 +276,17 @@ pub fn scan_local<P>(
     report.games.retain(|game| {
         if game.detections.is_empty()
             && game.patch_profile.is_none()
-            && collections.contains(&game.path)
             && game.game_ids.iter().all(|id| {
                 request
                     .games
                     .iter()
                     .find(|record| &record.game_id == id)
                     .is_some_and(|record| {
-                        matches!(
-                            record.family_id.as_deref(),
-                            None | Some("psp" | "pc98" | "switch")
-                        )
+                        let family = record.family_id.as_deref();
+                        (collections.contains(&game.path)
+                            && matches!(family, None | Some("psp" | "pc98" | "switch")))
+                            || (crate::detection::is_siglus_game_data(&game.path)
+                                && family == Some("siglus"))
                     })
             })
         {

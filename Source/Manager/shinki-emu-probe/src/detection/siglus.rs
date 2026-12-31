@@ -14,6 +14,9 @@ impl SelectedRoot {
         root: &Path,
         files: &[PathBuf],
     ) -> DetectionResult<Self> {
+        if super::is_siglus_game_data(root) {
+            return Ok(Self::Unavailable);
+        }
         let Some(path) = files.iter().find(|p| {
             p.file_name()
                 .is_some_and(|n| n.eq_ignore_ascii_case("Select.ini"))
@@ -75,28 +78,39 @@ impl SelectedRoot {
         source: &mut Source,
         head: &[u8],
     ) -> Option<ScanResult<()>> {
-        let prefix = if head.starts_with(b"pack_scn") {
-            8
-        } else {
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if !["scene.pck", "scene.chs", "sceneen.pck", "scenezh.pck"]
-                .iter()
-                .any(|candidate| name.eq_ignore_ascii_case(candidate))
-            {
-                return None;
-            }
-            0
-        };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !["scene.pck", "scene.chs", "sceneen.pck", "scenezh.pck"]
+            .iter()
+            .any(|candidate| name.eq_ignore_ascii_case(candidate))
+        {
+            return None;
+        }
+        let prefix = if head.starts_with(b"pack_scn") { 8 } else { 0 };
         let directory = path.parent().unwrap_or(Path::new(""));
         let allowed = match self {
-            Self::Default => {
-                directory.as_os_str().is_empty()
-                    || directory.as_os_str().eq_ignore_ascii_case("data")
-            }
+            Self::Default => is_default_directory(directory),
             Self::Append(active) => directory == active,
             Self::Unavailable => false,
         };
         Some(require(allowed).and_then(|()| validate_scene(scan, source, head, prefix)))
+    }
+}
+
+fn is_default_directory(directory: &Path) -> bool {
+    let mut parts = directory
+        .components()
+        .map(|part| part.as_os_str().to_str())
+        .filter(|part| !part.is_some_and(|part| part == "."));
+    match (parts.next(), parts.next(), parts.next()) {
+        (None, _, _) => true,
+        (Some(first), None, _) => first.is_some_and(|name| {
+            name.eq_ignore_ascii_case("data") || name.eq_ignore_ascii_case("gamedata")
+        }),
+        (Some(first), Some(second), None) => {
+            first.is_some_and(|name| name.eq_ignore_ascii_case("startdata"))
+                && second.is_some_and(|name| name.eq_ignore_ascii_case("gamedata"))
+        }
+        _ => false,
     }
 }
 

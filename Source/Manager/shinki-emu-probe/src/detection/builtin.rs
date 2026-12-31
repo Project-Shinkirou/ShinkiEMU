@@ -210,7 +210,9 @@ fn lookahead_child(parent: &Path, name: &OsStr) -> bool {
             .into_iter()
             .any(|child| name.eq_ignore_ascii_case(child))
     } else {
-        parent.as_os_str().eq_ignore_ascii_case("data") && name.eq_ignore_ascii_case("pack")
+        (parent.as_os_str().eq_ignore_ascii_case("data") && name.eq_ignore_ascii_case("pack"))
+            || (parent.as_os_str().eq_ignore_ascii_case("startdata")
+                && name.eq_ignore_ascii_case("gamedata"))
     }
 }
 
