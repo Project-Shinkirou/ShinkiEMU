@@ -213,17 +213,22 @@ fn next_owner_event(timeline: &mut Timeline<'_>, rx: &mpsc::Receiver<Command>)
     let Some(wake) = timeline.render_wake else {
         return Ok(rx.recv_timeout(timeline.due.saturating_duration_since(Instant::now())));
     };
+    wait_owner_event(rx, timeline.due, wake, || timeline.poll())
+}
+
+fn wait_owner_event<T>(rx: &mpsc::Receiver<T>, due: Instant, wake: &FrameWake,
+    mut poll: impl FnMut() -> Result<()>) -> Result<std::result::Result<T, mpsc::RecvTimeoutError>> {
     loop {
         match rx.try_recv() {
             Ok(command) => return Ok(Ok(command)),
             Err(mpsc::TryRecvError::Disconnected) => return Ok(Err(mpsc::RecvTimeoutError::Disconnected)),
             Err(mpsc::TryRecvError::Empty) => (),
         }
-        if Instant::now() >= timeline.due {
+        if Instant::now() >= due {
             return Ok(Err(mpsc::RecvTimeoutError::Timeout));
         }
-        timeline.poll()?;
-        let remaining = timeline.due.saturating_duration_since(Instant::now());
+        poll()?;
+        let remaining = due.saturating_duration_since(Instant::now());
         if !remaining.is_zero() { wake.wait(remaining); }
     }
 }
@@ -632,6 +637,91 @@ fn perform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a native hardware GPU; no game files"]
+    fn idle_owner_wakes_for_one_committed_offscreen_scene() {
+        use std::ptr;
+        let epoch = 17;
+        let mut stage = OffscreenStage::new(epoch).unwrap();
+        let wake = FrameWake::new();
+        let render_wake = wake.sender.clone();
+        stage.set_wake(Arc::new(move || FrameWake::signal(&render_wake)));
+        let tables = stage.service().unwrap();
+        let service = tables.scene.base;
+        let feedback = tables.feedback.unwrap();
+        let mut target = 0;
+        assert_eq!(unsafe { service.create.unwrap()(service.context, epoch, &mut target, ptr::null_mut()) }, abi::OK);
+        stage.commit_open().unwrap();
+        assert!(matches!(wake.receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+        let (commands, rx) = mpsc::sync_channel(1);
+        let (idle, idle_rx) = mpsc::sync_channel(1);
+        let (receipt_ready, receipt_rx) = mpsc::sync_channel(1);
+        let (again, again_rx) = mpsc::sync_channel(1);
+        let command_wake = wake.sender.clone();
+        // The scoped producer borrows a live host context, just as a native
+        // worker does. It calls submit once; the owner retains the stage until
+        // the producer joins and the target is destroyed.
+        let context = service.context as usize;
+        let submit = service.submit.unwrap();
+        let mut observed = None;
+        let mut distinct = 0;
+        let mut idle_signaled = false;
+        let (command, produced) = std::thread::scope(|scope| {
+            let producer = scope.spawn(move || {
+                let ready = idle_rx.recv_timeout(Duration::from_secs(5)).is_ok();
+                let status = if ready {
+                    let extent = abi::Extent { width: 4, height: 2 };
+                    let frame = abi::GpuSceneFrameV1 {
+                        header: abi::Header::of::<abi::GpuSceneFrameV1>(),
+                        sequence: 1, logical: extent, raster: extent,
+                        clear_rgba: [255, 0, 255, 255], commands: ptr::null(), command_count: 0,
+                    };
+                    Some(unsafe { submit(context as *mut _, target, &frame, ptr::null_mut()) })
+                } else { None };
+                // No command or additional submission can wake the owner before
+                // it reports the physical receipt (or this bounded failure).
+                let received = receipt_rx.recv_timeout(Duration::from_secs(5)).is_ok();
+                let repeated = if received {
+                    FrameWake::signal(&command_wake);
+                    FrameWake::signal(&command_wake);
+                    again_rx.recv_timeout(Duration::from_secs(5)).is_ok()
+                } else { false };
+                let _ = commands.try_send(());
+                FrameWake::signal(&command_wake);
+                (status, received, repeated)
+            });
+            let command = wait_owner_event(&rx, Instant::now() + Duration::from_secs(20), &wake, || {
+                if let Some((id, _)) = stage.poll().map_err(Error::Run)? {
+                    assert_eq!(stage.accepted_scene_origin(id), Some((target, 1)));
+                    if let Some(previous) = observed {
+                        assert_eq!(id, previous);
+                        let _ = again.try_send(());
+                    } else {
+                        observed = Some(id);
+                        distinct += 1;
+                        let mut receipt = abi::GpuPresentationInfoV1::default();
+                        let exact: abi::FrameIdentity = id.into();
+                        assert_eq!(unsafe { feedback.query.unwrap()(feedback.context, epoch, &exact, &mut receipt) }, abi::OK);
+                        assert_eq!((receipt.identity, receipt.target, receipt.sequence), (exact, target, 1));
+                        assert_eq!(stage.capture(id).map_err(Error::Run)?.pixels().unwrap(), [255, 0, 255, 255].repeat(8));
+                        let _ = receipt_ready.try_send(());
+                    }
+                } else if !idle_signaled {
+                    idle_signaled = true;
+                    let _ = idle.try_send(());
+                }
+                Ok(())
+            });
+            (command, producer.join().unwrap())
+        });
+        unsafe { service.destroy.unwrap()(service.context, target) };
+        command.unwrap().unwrap();
+        assert_eq!(produced, (Some(abi::OK), true, true));
+        assert_eq!(distinct, 1);
+    }
+
     #[test]
     fn client_configs_preserve_paths_and_stdio_argument() {
         let path = r"C:\Program Files\蜃気楼\Manager.exe";
