@@ -166,36 +166,36 @@ export component AssemblySection {
                 }
             }
         }
-        Rectangle {
-            height: 1px;
-            background: MaterialPalette.outline-variant;
-        }
-        if Assembly.busy : LinearProgressIndicator { indeterminate: true; }
-        HorizontalLayout {
+        VerticalLayout {
+            vertical-stretch: 0;
             padding-left: root.pad;
             padding-right: max(root.pad, root.width - root.inner - root.pad);
             spacing: 8px;
-            MaterialText {
-                horizontal-stretch: 1;
-                text: Assembly.status != "" ? Assembly.status
-                    : Assembly.base == "" ? @tr("请选择在线版本或本地基础包")
-                    : Assembly.count == 0 ? @tr("请至少选择一个核心")
-                    : root.narrow ? @tr("导出后需外部签名") : @tr("导出后请使用外部工具签名和安装。");
-                style: MaterialTypography.body-medium;
-                color: Assembly.failed ? MaterialPalette.error : MaterialPalette.on-surface-variant;
-                wrap: word-wrap;
-                max-height: 64px;
-                overflow: elide;
-                vertical-alignment: center;
+            Rectangle {
+                height: 1px;
+                background: MaterialPalette.outline-variant;
             }
-            if Assembly.exported && !Assembly.busy : TextButton {
-                text: root.narrow ? @tr("打开目录") : @tr("打开输出目录");
-                clicked => { Assembly.action("open", 0); }
+            if Assembly.busy : LinearProgressIndicator { indeterminate: true; }
+            HorizontalLayout {
+                spacing: 8px;
+                MaterialText {
+                    horizontal-stretch: 1;
+                    text: Assembly.status != "" ? Assembly.status
+                        : Assembly.base == "" ? @tr("请选择在线版本或本地基础包")
+                        : Assembly.count == 0 ? @tr("请至少选择一个核心")
+                        : root.narrow ? @tr("导出后需外部签名") : @tr("导出后请使用外部工具签名和安装。");
+                    style: MaterialTypography.body-medium;
+                    color: Assembly.failed ? MaterialPalette.error : MaterialPalette.on-surface-variant;
+                    wrap: word-wrap;
+                    max-height: 64px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if Assembly.exported && !Assembly.busy : TextButton {
+                    text: root.narrow ? @tr("打开目录") : @tr("打开输出目录");
+                    clicked => { Assembly.action("open", 0); }
+                }
             }
-        }
-        HorizontalLayout {
-            padding-left: root.pad;
-            padding-right: max(root.pad, root.width - root.inner - root.pad);
             Actions { ready: root.ready; compact: root.narrow; }
         }
     }
