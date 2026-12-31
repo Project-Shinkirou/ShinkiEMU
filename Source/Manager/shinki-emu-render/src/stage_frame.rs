@@ -529,7 +529,6 @@ impl FrameMailbox {
             .map(|state| state.visible_frame().cloned())
     }
 
-    #[cfg(target_env = "ohos")]
     pub(super) fn snapshot(&self) -> Result<Option<(FrameLease, Option<(u64, u64)>)>, String> {
         Ok(match self.stage_snapshot()? {
             Some(StageFrame::Cpu(frame, origin)) => Some((frame, origin)),

@@ -10,16 +10,27 @@ use shinki_emu_manager_core::model::{FrameAlpha, FrameFormat, FrameIdentity, Fra
 use super::FrameMailbox;
 
 pub(super) fn compute_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    descriptor.backends = wgpu::Backends::VULKAN;
-    let instance = wgpu::Instance::new(descriptor);
+    #[cfg(target_env = "ohos")]
+    let instance = {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::VULKAN;
+        wgpu::Instance::new(descriptor)
+    };
+    #[cfg(not(target_env = "ohos"))]
+    let instance = wgpu::Instance::new(
+        wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
-    .map_err(|error| format!("SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: {error}"))?;
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-        .map_err(|error| format!("SHINKI_EMU_OHOS_FILTERS_UNAVAILABLE: {error}"))
+    .map_err(|error| format!("SHINKI_EMU_OFFSCREEN_FILTERS_UNAVAILABLE: {error}"))?;
+    let required_features = adapter.features() & shinki_emu_filter::FilterEngine::format4_features();
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features,
+        ..Default::default()
+    }))
+    .map_err(|error| format!("SHINKI_EMU_OFFSCREEN_FILTERS_UNAVAILABLE: {error}"))
 }
 
 /// sRGB encoding of each linear 8-bit channel value.

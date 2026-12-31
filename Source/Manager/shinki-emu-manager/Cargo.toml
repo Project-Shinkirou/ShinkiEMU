@@ -105,7 +105,7 @@ libc.workspace = true
 shinki-emu-headless = { path = "../../Programs/shinki-emu-headless" }
 open = "5.3"
 ctrlc.workspace = true
-slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu", "unstable-winit-030", "raw-window-handle-06"] }
+slint = { workspace = true, features = ["backend-winit", "renderer-femtovg-wgpu", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
 winit.workspace = true
 
 # Store sign-in runs in the system webview: WebView2 (Windows) and

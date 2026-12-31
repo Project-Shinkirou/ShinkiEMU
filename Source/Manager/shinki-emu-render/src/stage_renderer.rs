@@ -4,9 +4,10 @@ use std::{
 };
 use std::time::Instant;
 
-#[cfg(target_env = "ohos")]
-use crate::{SoftwareFrameBuffer, StageImageUpdate};
-use crate::{FilterApplyState, FilterEvent, ShinkiUnderlayRenderer, StageTextureUpdate, WgpuFrameContext};
+use crate::{
+    FilterApplyState, FilterEvent, ShinkiUnderlayRenderer, SoftwareFrameBuffer, StageImageUpdate,
+    StageTextureUpdate, WgpuFrameContext,
+};
 use shinki_emu_filter::{
     FilterError, FilterOptions, Lanczos3, PreparedFilter, gpu_checked,
     filter_perf::{FilterPerfCapture, FilterPerfSnapshot},
@@ -28,7 +29,6 @@ mod gpu;
 mod gpu_assets;
 #[path = "stage_pixels.rs"]
 mod pixels;
-#[cfg(target_env = "ohos")]
 #[path = "stage_software.rs"]
 mod software;
 use filter::{ActiveFilter, PendingFilter};
@@ -70,9 +70,7 @@ pub struct ManagerStageRenderer {
     filter_event: Option<FilterEvent>,
     profile_enabled: bool,
     profile_capture: Option<Box<FilterPerfCapture>>,
-    #[cfg(target_env = "ohos")]
     software: software::SoftwarePresentation,
-    #[cfg(target_env = "ohos")]
     offscreen: Option<(wgpu::Device, wgpu::Queue)>,
 }
 
@@ -114,9 +112,7 @@ impl ManagerStageRenderer {
             filter_event: None,
             profile_enabled: false,
             profile_capture: None,
-            #[cfg(target_env = "ohos")]
             software: software::SoftwarePresentation::default(),
-            #[cfg(target_env = "ohos")]
             offscreen: None,
         }
     }
@@ -358,12 +354,27 @@ impl ManagerStageRenderer {
         }
         self.uploaded_identity = Some(identity);
         self.window_scale_dirty = true;
-        #[cfg(target_env = "ohos")]
-        {
+        if self.offscreen.is_some() {
             // The software presenter reads fresh contents even when the texture
             // allocation survives across frames.
             self.texture_dirty = true;
         }
+        Ok(())
+    }
+
+    /// Initialize a hardware offscreen WGPU device so `take_stage_image_update`
+    /// renders full GPU scenes, asset upscaling, and WGSL filters without a window.
+    pub fn enable_offscreen_wgpu(&mut self) -> Result<(), String> {
+        if self.offscreen.is_some() {
+            return Ok(());
+        }
+        let (device, queue) = software::compute_device()?;
+        self.wait_for_offscreen_output = true;
+        self.setup(WgpuFrameContext {
+            device: &device,
+            queue: &queue,
+        })?;
+        self.offscreen = Some((device, queue));
         Ok(())
     }
 }
@@ -613,7 +624,6 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.render_frame(context, &frame)
     }
 
-    #[cfg(target_env = "ohos")]
     fn take_stage_image_update(
         &mut self,
         buffer: &mut dyn SoftwareFrameBuffer,
@@ -660,11 +670,8 @@ impl ShinkiUnderlayRenderer for ManagerStageRenderer {
         self.failed_filter_extent = None;
         self.filter_event = None;
         self.profile_capture = None;
-        #[cfg(target_env = "ohos")]
-        {
-            self.software = software::SoftwarePresentation::default();
-            self.offscreen = None;
-        }
+        self.software = software::SoftwarePresentation::default();
+        self.offscreen = None;
         Ok(())
     }
 }

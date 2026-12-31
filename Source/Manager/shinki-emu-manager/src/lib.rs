@@ -35,6 +35,8 @@ pub use host::{
     HostError, HostExit, KeyCaptureState, ManagerController, SnackbarOutcome, close_requested, run_manager,
     run_manager_with_initial_state,
 };
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+pub use host::{HeadlessLiveConfig, HeadlessLiveReport, LiveAction, run_manager_headless};
 
 // Android (NativeActivity) and OHOS (NAPI) load the Manager as a cdylib; the
 // application modules and their entrypoints come from the shared binary root.

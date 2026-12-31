@@ -301,3 +301,53 @@ pub(super) fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     }
     result
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+pub(super) fn run_headless_live(
+    args: crate::HeadlessLiveArgs,
+) -> Result<shinki_emu_manager::HeadlessLiveReport, Box<dyn std::error::Error>> {
+    initialize_network_crypto();
+    shinki_emu_manager::startup::begin();
+    let data_dir = platform_data_dir()?;
+    fs::create_dir_all(&data_dir)?;
+    let filter = match std::env::var("RUST_LOG") {
+        Ok(filter) => filter,
+        Err(std::env::VarError::NotPresent) => "warn".to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    shinki_emu_manager::diagnostics::install(&data_dir.join("diagnostics"), &filter)?;
+    let actions: Vec<shinki_emu_manager::LiveAction> = match &args.script {
+        Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+        None => Vec::new(),
+    };
+    let mailbox = FrameMailbox::new();
+    let controller = ShinkiEmuManagerController::open(mailbox.clone())?;
+    let mut renderer = ManagerStageRenderer::new(
+        mailbox,
+        shinki_emu_manager::filter_platform::configured_dxc_path(),
+        shinki_emu_manager::filter_platform::options(),
+    );
+    if !args.no_gpu {
+        if let Err(error) = renderer.enable_offscreen_wgpu() {
+            eprintln!("headless-live offscreen WGPU unavailable, using CPU stage: {error}");
+        }
+    }
+    let config = shinki_emu_manager::HeadlessLiveConfig {
+        width: args.width,
+        height: args.height,
+        fps: args.fps,
+        page: args.page,
+        settings_category: args.settings_category,
+        theme: args.theme,
+        language: args.language,
+        settle_frames: args.settle_frames,
+        output: args.output,
+        video_out: args.video_out,
+        save_frames: args.save_frames,
+        record_all: args.record_all,
+        actions,
+    };
+    Ok(shinki_emu_manager::run_manager_headless(
+        controller, renderer, config,
+    )?)
+}

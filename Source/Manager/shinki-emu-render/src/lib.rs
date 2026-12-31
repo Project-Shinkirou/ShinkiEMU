@@ -33,7 +33,6 @@ pub struct StageTextureUpdate {
 
 /// A software-presented stage with CPU pixels, with the same
 /// geometry as [`StageTextureUpdate`].
-#[cfg(target_env = "ohos")]
 pub struct StageImageUpdate {
     pub has_pixels: bool,
     pub logical_width: u32,
@@ -44,7 +43,6 @@ pub struct StageImageUpdate {
 }
 
 /// Writable RGBA8 storage owned by the software presenter.
-#[cfg(target_env = "ohos")]
 pub trait SoftwareFrameBuffer {
     /// Returns exactly `width * height * 4` writable bytes.
     fn rgba8(&mut self, width: u32, height: u32) -> &mut [u8];
@@ -88,11 +86,12 @@ pub trait ShinkiUnderlayRenderer: 'static {
     fn render(&mut self, context: WgpuFrameContext<'_>) -> Result<(), String>;
     /// Converts the newest stage frame for the software renderer; None when
     /// the shown image is current.
-    #[cfg(target_env = "ohos")]
     fn take_stage_image_update(
         &mut self,
-        buffer: &mut dyn SoftwareFrameBuffer,
-    ) -> Result<Option<StageImageUpdate>, String>;
+        _buffer: &mut dyn SoftwareFrameBuffer,
+    ) -> Result<Option<StageImageUpdate>, String> {
+        Err("SHINKI_EMU_SOFTWARE_PRESENTATION_UNAVAILABLE".into())
+    }
     fn teardown(&mut self) -> Result<(), String>;
 }
 

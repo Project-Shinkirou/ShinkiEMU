@@ -29,16 +29,16 @@ struct Arguments {
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
 #[derive(clap::Subcommand)]
 enum Command {
-    /// Run a core and capture frames without creating a window.
+    /// Run a core or the live/synthetic Manager without creating a window.
     #[cfg(not(target_os = "ios"))]
-    Headless(shinki_emu_headless::Arguments),
+    Headless(HeadlessCommand),
     /// Play installed games over MCP stdio, using normal player settings.
     #[cfg(not(target_os = "ios"))]
     Mcp,
     /// List or read resources from a core's read-only VFS.
     #[cfg(not(target_os = "ios"))]
     Vfs(shinki_emu_headless::vfs::Arguments),
-    /// Render the Manager UI with synthetic data and no OS window.
+    /// Render the Manager UI with synthetic data and no OS window (alias for `headless ui`).
     HeadlessUi(shinki_emu_headless::ui::Arguments),
     /// Apply trusted offline file patches without starting the GUI or a game session.
     Patch {
@@ -47,6 +47,60 @@ enum Command {
     },
     #[command(flatten)]
     Extension(ExtensionCommand),
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+#[derive(clap::Args)]
+#[command(subcommand_negates_reqs = true, args_conflicts_with_subcommands = true)]
+pub(crate) struct HeadlessCommand {
+    #[command(subcommand)]
+    pub mode: Option<HeadlessMode>,
+    #[command(flatten)]
+    pub core_run: Option<shinki_emu_headless::Arguments>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+#[derive(clap::Subcommand)]
+pub(crate) enum HeadlessMode {
+    /// Run a single core and capture frames without creating a window (same as passing --core directly).
+    Core(Box<shinki_emu_headless::Arguments>),
+    /// Run the real Manager (library, cores, VFS browser, filters, patches) without an OS window.
+    Live(HeadlessLiveArgs),
+    /// Render the Manager UI with synthetic data and no OS window.
+    Ui(Box<shinki_emu_headless::ui::Arguments>),
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+#[derive(clap::Args)]
+pub(crate) struct HeadlessLiveArgs {
+    #[arg(long, default_value_t = 1920)]
+    pub width: u32,
+    #[arg(long, default_value_t = 1080)]
+    pub height: u32,
+    #[arg(long, default_value_t = 60)]
+    pub fps: u32,
+    #[arg(long)]
+    pub page: Option<String>,
+    #[arg(long)]
+    pub settings_category: Option<String>,
+    #[arg(long, value_parser = ["dark", "light"])]
+    pub theme: Option<String>,
+    #[arg(long, value_parser = ["zh-CN", "zh-cn", "en", "ja"])]
+    pub language: Option<String>,
+    #[arg(long, default_value_t = 90)]
+    pub settle_frames: u32,
+    #[arg(long)]
+    pub script: Option<std::path::PathBuf>,
+    #[arg(long)]
+    pub output: std::path::PathBuf,
+    #[arg(long)]
+    pub video_out: Option<std::path::PathBuf>,
+    #[arg(long)]
+    pub save_frames: bool,
+    #[arg(long)]
+    pub record_all: bool,
+    #[arg(long)]
+    pub no_gpu: bool,
 }
 
 #[cfg(not(any(target_os = "android", target_env = "ohos")))]
@@ -97,7 +151,30 @@ fn main() -> ExitCode {
             #[cfg(not(target_os = "ios"))]
             Command::Mcp => shinki_emu_headless::mcp::manager(manager_app::mcp_launch),
             #[cfg(not(target_os = "ios"))]
-            Command::Headless(arguments) => shinki_emu_headless::run_manager_cli(arguments),
+            Command::Headless(command) => match command.mode {
+                Some(HeadlessMode::Core(arguments)) => shinki_emu_headless::run_manager_cli(*arguments),
+                Some(HeadlessMode::Ui(arguments)) => shinki_emu_headless::ui::run_cli(*arguments),
+                Some(HeadlessMode::Live(arguments)) => match manager_app::run_headless_live(arguments) {
+                    Ok(report) => {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&report).unwrap_or_default()
+                        );
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("{error}");
+                        ExitCode::FAILURE
+                    }
+                },
+                None => match command.core_run {
+                    Some(arguments) => shinki_emu_headless::run_manager_cli(arguments),
+                    None => {
+                        eprintln!("Specify --core/--game-dir/--output or a subcommand (`live`, `core`, `ui`). Run `headless --help` for usage.");
+                        ExitCode::from(2)
+                    }
+                },
+            },
             Command::HeadlessUi(arguments) => shinki_emu_headless::ui::run_cli(arguments),
             #[cfg(not(target_os = "ios"))]
             Command::Vfs(arguments) => shinki_emu_headless::vfs::run_cli(arguments),

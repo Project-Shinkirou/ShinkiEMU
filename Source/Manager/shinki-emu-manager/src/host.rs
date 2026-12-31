@@ -43,9 +43,24 @@ mod settings_callbacks;
 #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
 #[path = "host_assembly.rs"]
 mod assembly;
-#[cfg(target_env = "ohos")]
 #[path = "host_software_frame.rs"]
 mod software_frame;
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+#[path = "host_headless.rs"]
+mod headless;
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+pub use headless::{HeadlessLiveConfig, HeadlessLiveReport, LiveAction, run_manager_headless};
+
+pub(super) fn is_headless_live() -> bool {
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+    {
+        headless::is_active()
+    }
+    #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
+    {
+        false
+    }
+}
 #[path = "host_store_callbacks.rs"]
 mod store_callbacks;
 #[path = "host_web_login.rs"]

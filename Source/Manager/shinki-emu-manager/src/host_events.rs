@@ -61,6 +61,19 @@ pub(super) fn current_window_state(window: &slint::Window) -> Result<WindowState
                 suspended: window.is_minimized() == Some(true),
             }
         })
+        .or_else(|| {
+            super::is_headless_live().then(|| {
+                let size = window.size();
+                WindowState {
+                    width: size.width,
+                    height: size.height,
+                    scale_factor: f64::from(window.scale_factor()).max(1.0),
+                    focused: true,
+                    visible: true,
+                    suspended: false,
+                }
+            })
+        })
         .ok_or_else(|| "SHINKI_EMU_WINDOW_UNAVAILABLE".to_owned())
 }
 

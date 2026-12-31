@@ -118,6 +118,7 @@ pub(super) fn set_icon(
             }
             Ok(())
         })
+        .or_else(|| super::is_headless_live().then_some(Ok(())))
         .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())?
 }
 
@@ -280,6 +281,20 @@ pub(super) fn execute(
                 result.minimized = u32::from(minimized);
             }
             Ok(acknowledge_window_command(command, result, true))
+        })
+        .or_else(|| {
+            super::is_headless_live().then(|| {
+                let size = window.window().size();
+                let mut result = WindowOutcome {
+                    valid_fields: abi::WINDOW_RESULT_SIZE | abi::WINDOW_RESULT_VISIBILITY,
+                    width: size.width,
+                    height: size.height,
+                    visible: 1,
+                    ..WindowOutcome::default()
+                };
+                result.fullscreen = abi::FULLSCREEN_WINDOWED;
+                Ok(acknowledge_window_command(command, result, true))
+            })
         })
         .ok_or_else(|| "SHINKI_EMU_HOST_WINDOW_UNAVAILABLE".to_owned())?
 }
