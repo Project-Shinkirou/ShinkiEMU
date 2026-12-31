@@ -5,7 +5,7 @@ description: Windowless core acceptance, input replay, baseline comparisons, and
 
 # Headless execution and Manager screenshots
 
-`shinki-emu-headless` drives automated core acceptance and documentation/portal UI screenshots using Manager's C ABI v4 loader, native session owner, and immutable CPU frame leases. Input scripts directly use `roukaku.user_input_sequence.v1` from `roukaku-headless-protocol` at the workspace's pinned RoukakuEngine revision without introducing a second input protocol.
+`shinki-emu-headless` drives automated core acceptance and documentation/portal UI screenshots using Manager's C ABI v4 loader, native session owner, and immutable CPU frame leases or an opt-in hardware GPU Scene target. Input scripts directly use `roukaku.user_input_sequence.v1` from `roukaku-headless-protocol` at the workspace's pinned RoukakuEngine revision without introducing a second input protocol.
 
 | Use case | Standalone runner | Manager subcommand |
 |---|---|---|
@@ -15,6 +15,33 @@ description: Windowless core acceptance, input replay, baseline comparisons, and
 
 > [!NOTE]
 > The historical [Manager `0.1.0-beta.8` packages](https://github.com/Project-Shinkirou/ShinkiEMU/releases/tag/manager-v0.1.0-beta.8) did not include the standalone executable. Build the runner from source using the commands below.
+
+## Hardware Scene output
+
+CPU leases remain the default. Request a hardware offscreen stage with
+`--gpu-scene` on either batch runner, or `"gpu_scene": true` in `game_open`
+on either MCP server. If there is no eligible hardware device, the host logs
+the reason and retains CPU output. A core may also choose CPU transport.
+No window is created; gameplay, audio and input clocks are unchanged. The offscreen host offers GPU Scene and its presentation feedback, not native-resource GPU Interop or Shared Texture services.
+
+A rendered Scene, a core-provided native Raster submitted through the service,
+and a CPU lease are counted separately. In MCP the usual PNG is accompanied
+by identity, whether the GPU Scene service was offered, and actual route metadata
+when requested, including the initialization failure reason if unavailable.
+Pointer actions use the last returned screenshot's raster/logical geometry;
+changes require observing again, not suppressing already-pressed button releases.
+A receipt means
+the offscreen target finished on the device, not that a monitor scanned it out.
+Pixels are read back for screenshots, sampled observation and pixel assertions,
+not ordinary polling or input. Use the same core, save, Skip settings and story
+interval to measure pages per wall-clock second; frame count alone does not
+establish a speedup. Presentation wakes on new mailbox output; the native observation
+schedule remains 60 Hz. For performance diagnosis, set
+`SHINKI_EMU_HEADLESS_GPU_TIMING=1` before launching the runner or MCP server.
+The optional stderr summaries report the count of completed render fences and
+new displayed identities, total render and queue-fence wall times in microseconds,
+and per-interval maxima (every 120 completions or on close). They do not add
+texture readbacks or modify game timing. MCP stdout remains the protocol stream.
 
 ## Play over MCP
 
@@ -72,7 +99,7 @@ Native size, position, mode, visibility, and minimize requests operate on a cohe
 
 Headless stops on modal dialogs and reports their caption and message by default. Pass `--ack-single-button-modals` in isolated runs to press the only button, including on error notices. Choices and text input still require interaction. Keep logs private because they may include game text.
 
-`--configuration` reads Manager's `ConfigEntry` JSON array—for example `[{"id":"profile_path","value":{"String":"key.toml"}}]`—using the field IDs declared by the selected core. `--startup-timeout-ms` defaults to `30000` and begins waiting for the first complete CPU frame after native `open` returns. The runner does not silently disable rendering, scripts, audio, or video to pass acceptance; any GPU or audio device required by the core must remain available.
+`--configuration` reads Manager's `ConfigEntry` JSON array—for example `[{"id":"profile_path","value":{"String":"key.toml"}}]`—using the field IDs declared by the selected core. `--startup-timeout-ms` defaults to `30000` and begins waiting for the first completed output frame after native `open` returns. The runner does not silently disable rendering, scripts, audio, or video to pass acceptance; any GPU or audio device required by the core must remain available.
 
 ### Runtime control and artifact export flags
 
