@@ -5,7 +5,7 @@ The Manager scanner reports candidate family `stcm2` (display label `STCM2`) wit
 ## Inputs and rule
 
 - Select a readable export root containing a regular 16 KiB `control.nacp` and a direct `romfs` directory. The scanner does not interpret the title or release metadata.
-- The conventional `romfs/script.cpk` and `romfs/STORY_01.CPK` paths select the script-bank candidates; names alone never establish a match. The plain CPK and TOC `@UTF` tables must have valid structure, bounded offsets and member extents.
+- The conventional `romfs/script.cpk` and `romfs/STORY_01.CPK` paths select the flat script-bank candidates. The named `romfs/CONTENTS` layout requires regular `SYSTEM.cpk` and `STORY.cpk` files and applies the same script-bank witness to `STORY.cpk`. Names alone never establish a match; the core validates the companion catalog and all runtime resources. Canonical nested paths use the underlying filesystem resolution, without descending into unrelated folders. The plain CPK and TOC `@UTF` tables must have valid structure, bounded offsets and member extents.
 - At least two nonoverlapping members in the first eight TOC rows of the same bank must have STCM2L v2 headers with consistent export-table and collection-link boundaries. The scanner reads raw headers or the verbatim prefix stored in a CRILAYLA member. No bulk archive reads, decompression, or key handling.
 - The additional per-bank limits are 4 KiB for the CPK header table, 128 KiB for the TOC, and 8 MiB for each member's declared stored and expanded spans. The shared scanner still enforces its existing I/O, enumeration, cancellation and read limits.
 

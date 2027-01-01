@@ -137,6 +137,126 @@ fn recognizes_both_export_layouts_at_the_launch_root_only() {
     }
 }
 
+fn nested_export(root: &Path) -> PathBuf {
+    let contents = export(root).join("CONTENTS");
+    fs::create_dir_all(&contents).unwrap();
+    // An ordinary CPK companion is enough for candidate discovery. Native
+    // SYSTEM catalog linkage is checked by the core, not synthesized here.
+    fs::write(
+        contents.join("SYSTEM.cpk"),
+        bank(&[(0, vec![0; EXPANDED as usize])]),
+    ).unwrap();
+    contents
+}
+
+#[test]
+fn recognizes_nested_engine_layout_at_export_root() {
+    let library = tempfile::tempdir().unwrap();
+    let root = library.path().join("arbitrary");
+    let contents = nested_export(&root);
+    fs::write(contents.join("STORY.cpk"), bank(&pair())).unwrap();
+    assert!(matches(&root).unwrap());
+    assert!(!matches(library.path()).unwrap());
+    assert!(!matches(&root.join(ROMFS)).unwrap());
+    assert!(!matches(&contents).unwrap());
+}
+
+#[test]
+fn nested_layout_requires_regular_pair_and_distinct_script_witnesses() {
+    let root = tempfile::tempdir().unwrap();
+    let romfs = export(root.path());
+    let other = romfs.join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("SYSTEM.cpk"), bank(&pair())).unwrap();
+    fs::write(other.join("STORY.cpk"), bank(&pair())).unwrap();
+    assert!(!matches(root.path()).unwrap());
+
+    let contents = romfs.join("CONTENTS");
+    fs::create_dir_all(&contents).unwrap();
+    let story = contents.join("STORY.cpk");
+    let system = contents.join("SYSTEM.cpk");
+    fs::write(&story, bank(&pair())).unwrap();
+    assert!(!matches(root.path()).unwrap());
+    fs::create_dir(&system).unwrap();
+    assert!(!matches(root.path()).unwrap());
+    fs::remove_dir(&system).unwrap();
+    fs::write(&system, bank(&[(0, vec![0; EXPANDED as usize])])).unwrap();
+
+    for invalid in [
+        bank(&[(0, vec![0; EXPANDED as usize]), (512, vec![0; EXPANDED as usize])]),
+        bank(&[(0, script(true))]),
+        bank(&[(0, script(true)), (0, script(true))]),
+        b"CPK ".to_vec(),
+    ] {
+        fs::write(&story, invalid).unwrap();
+        assert!(!matches(root.path()).unwrap());
+    }
+    fs::write(&story, bank(&pair())).unwrap();
+    assert!(matches(root.path()).unwrap());
+}
+
+#[test]
+fn nested_probe_preserves_budget_and_io_failure() {
+    use crate::detection::{DetectionFile, DetectionTree};
+    use std::{ffi::OsString, io};
+
+    struct UnreadableCompanion;
+    impl DetectionTree for UnreadableCompanion {
+        fn entries(
+            &self,
+            path: &Path,
+            limit: usize,
+            visit: &mut dyn FnMut(OsString, EntryKind) -> DetectionResult<()>,
+        ) -> DetectionResult<()> {
+            LocalTree.entries(path, limit, visit)
+        }
+
+        fn kind(&self, path: &Path) -> io::Result<EntryKind> {
+            LocalTree.kind(path)
+        }
+
+        fn open(&self, path: &Path) -> io::Result<Option<(DetectionFile, u64)>> {
+            if path.file_name().is_some_and(|name| name == "SYSTEM.cpk") {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            LocalTree.open(path)
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    fs::write(nested_export(root.path()).join("STORY.cpk"), bank(&pair())).unwrap();
+    let cancellation = NativeCancellation::new(0);
+    let mut scan = Scan {
+        tree: &LocalTree,
+        cancellation: &cancellation,
+        matches: Vec::new(),
+        image_count: 0,
+        entries: 0,
+        files: MAX_FILES - 1,
+        read_bytes: 0,
+    };
+    assert!(matches!(
+        scan.stcm2(root.path(), &[CONTROL.into()], &[ROMFS.into()]),
+        Err(DetectionError::ReadLimit)
+    ));
+    assert!(scan.matches.is_empty());
+
+    let mut scan = Scan {
+        tree: &UnreadableCompanion,
+        cancellation: &cancellation,
+        matches: Vec::new(),
+        image_count: 0,
+        entries: 0,
+        files: 1,
+        read_bytes: 0,
+    };
+    assert!(matches!(
+        scan.stcm2(root.path(), &[CONTROL.into()], &[ROMFS.into()]),
+        Err(DetectionError::Io(error)) if error.kind() == io::ErrorKind::PermissionDenied
+    ));
+    assert!(scan.matches.is_empty());
+}
+
 #[test]
 fn library_scan_returns_launch_roots_not_child_romfs() {
     use crate::{
@@ -154,6 +274,9 @@ fn library_scan_returns_launch_roots_not_child_romfs() {
         fs::write(export(&root).join(name), bank(&pair())).unwrap();
         expected.push(fs::canonicalize(root).unwrap());
     }
+    let nested = library.path().join("export-2");
+    fs::write(nested_export(&nested).join("STORY.cpk"), bank(&pair())).unwrap();
+    expected.push(fs::canonicalize(nested).unwrap());
     let mut cache = ProbeCache::load(library.path(), DeclaredRules::default());
     let report = scan_local(
         &mut cache,
