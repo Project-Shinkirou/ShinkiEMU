@@ -40,10 +40,23 @@ jobs:
           $version = $env:RELEASE_TAG
           $scope = (git for-each-ref --format='%(contents:trailers:key=Release-Scope,valueonly)' "refs/tags/$version" | Out-String).Trim()
           if (!$scope) { $scope = 'all' }
-          if ($scope -cnotin @('all', 'no-ios')) { throw 'Unknown release scope in the tag annotation.' }
+          if ($scope -cnotin @('all', 'no-ios', 'web')) { throw 'Unknown release scope in the tag annotation.' }
           $bundledCores = (git for-each-ref --format='%(contents:trailers:key=Bundled-Cores,valueonly)' "refs/tags/$version" | Out-String).Trim()
           if (!$bundledCores) { $bundledCores = 'none' }
           if ($bundledCores -cne 'none') { throw 'Manager releases always ship 0-core base iOS/OHOS bundles; assemble cores via assemble-mobile.yml or shinki-pack.' }
+          if ($scope -ceq 'web') {
+            if ($version -cne '1.0.1' -or (git cat-file -t "refs/tags/$version") -cne 'tag') {
+              throw 'Expected the annotated 1.0.1 Web hotfix tag.'
+            }
+            python3 .github/scripts/publish-web.py plan $sourceCommit $version
+            "source_commit=$sourceCommit" >> $env:GITHUB_OUTPUT
+            "version=$version" >> $env:GITHUB_OUTPUT
+            "release_tag=$version" >> $env:GITHUB_OUTPUT
+            "release_scope=web" >> $env:GITHUB_OUTPUT
+            "bundled_cores=none" >> $env:GITHUB_OUTPUT
+            "Manager Web $version from $sourceCommit" >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
           $identity = cargo xtask release --component manager --dry-run --version $version --scope $scope --bundled-cores $bundledCores | ConvertFrom-Json
           if ($identity.release_tag -cne $env:RELEASE_TAG -or $identity.source_commit -cne $sourceCommit) {
             throw 'Invalid Manager tag or source commit.'
@@ -76,6 +89,7 @@ jobs:
           "Manager release $($identity.release_tag) from $sourceCommit (metadata $metadataCommit)" >> $env:GITHUB_STEP_SUMMARY
   build:
     needs: select
+    if: needs.select.outputs.release_scope != 'web'
     strategy:
       max-parallel: 2
       fail-fast: false
@@ -153,6 +167,7 @@ jobs:
           if-no-files-found: error
   mobile:
     needs: select
+    if: needs.select.outputs.release_scope != 'web'
     strategy:
       max-parallel: 2
       fail-fast: false
@@ -276,6 +291,7 @@ jobs:
           if-no-files-found: error
   dmg:
     needs: [select, build]
+    if: needs.select.outputs.release_scope != 'web'
     runs-on: macos-26-intel
     env:
       VERSION: ${{ needs.select.outputs.version }}
@@ -304,8 +320,32 @@ jobs:
     needs: select
     uses: ./.github/workflows/manager-web.yml
 
+  publish-web:
+    needs: [select, web]
+    if: needs.select.outputs.release_scope == 'web'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.select.outputs.source_commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: manager-web
+          path: bundle
+      - name: Verify Web release and publish without changing the latest native release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+          RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+        run: python3 .github/scripts/publish-web.py publish "$SOURCE_COMMIT" "$RELEASE_TAG" "$GITHUB_REPOSITORY" bundle
+
   publish:
     needs: [select, build, mobile, dmg, web]
+    if: needs.select.outputs.release_scope != 'web'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
