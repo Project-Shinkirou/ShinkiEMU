@@ -63,7 +63,7 @@ One game runs per server. MCP uses the real game location and may update player 
 
 Call these tools in order. Coordinates are pixels from the top left of the returned PNG. The game keeps running between calls. During a transition, wait or request another screenshot.
 
-Optional `game_status` reports the native session state, its output epoch, counts of host-observed frames and the last host-accepted frame identity, size and known delivery route. The frame can be absent or from a different output epoch; even a matching epoch does not guarantee the native UI is unchanged. This passive query neither captures pixels nor establishes new click coordinates. It does not report gameplay choices, input readiness, or action consumption. All `game_computer` and screenshot responses remain unchanged.
+Optional `game_status` reports the last native state sampled by the ordinary owner, its output epoch and sample age, counts of host-observed frames and the last host-accepted frame identity, size and known delivery route. It does not enqueue an owner command, wake the owner, query the native core or deliver callbacks. Missing state or native failure returns a fixed error category without native error text. The frame can be absent or from a different output epoch; even a matching epoch does not guarantee the native UI is unchanged. This passive query neither captures pixels nor establishes new click coordinates. It does not report gameplay choices, input readiness, or action consumption. All `game_computer` and screenshot responses remain unchanged.
 
 | Tool | Arguments |
 | --- | --- |

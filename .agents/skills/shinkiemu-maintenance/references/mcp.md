@@ -15,7 +15,7 @@ For tests, include `"audio_device":"nullaudiodevice"` in `game_open`. Stop if un
 
 Use `game_listen` for recent played WAV audio. Use `game_watch` for upcoming PNG thumbnails or `game_observe` for thumbnails with matching audio. Try `{"duration_ms":2000,"frames":4}` for either visual tool. Read the JSON timing and audio status before interpreting the media. Cores that handle audio privately cannot supply host PCM. Use a full-size screenshot for click coordinates.
 
-Optional `game_status` reports native session state and metadata of the last host-accepted frame without capturing pixels. It is not a visual observation, does not establish click coordinates, and does not establish native input readiness, choices or action consumption. Continue to use screenshots for visual decisions.
+Optional `game_status` reports cached state from the last ordinary owner sample, its age, and metadata of the last host-accepted frame without capturing pixels, querying the core or waking the owner. It is not a visual observation, does not establish click coordinates, and does not establish native input readiness, choices or action consumption. Continue to use screenshots for visual decisions.
 
 ## Play from screenshots
 

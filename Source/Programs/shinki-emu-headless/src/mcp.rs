@@ -140,7 +140,6 @@ enum Op {
     Watch(Clip, bool),
     Open(Open),
     Act(Computer),
-    Status,
     Close,
 }
 type Reply = oneshot::Sender<CallToolResult>;
@@ -149,6 +148,7 @@ type Command = (Op, Reply);
 struct Bridge {
     tx: mpsc::SyncSender<Command>,
     owner_wake: mpsc::SyncSender<()>,
+    observation: ObservationMailbox,
     tool_router: ToolRouter<Self>,
 }
 impl Bridge {
@@ -188,10 +188,10 @@ impl Bridge {
         }
     }
     #[tool(
-        description = "Passively report native session state and the last host-accepted frame metadata without pixels. This is not a screenshot, a gameplay wait/choice query, or input readiness."
+        description = "Passively report the last ordinarily sampled native session state, sample age and host-accepted frame metadata without pixels. This is not a screenshot, a gameplay wait/choice query, or input readiness."
     )]
     async fn game_status(&self) -> CallToolResult {
-        self.request(Op::Status).await
+        status(&self.observation)
     }
     #[tool(
         description = "Return recent played host audio as 48 kHz stereo PCM WAV, up to 5000 ms."
@@ -278,6 +278,7 @@ fn play(
     rx: &mpsc::Receiver<Command>,
     wake: &FrameWake,
     initial: &mut Option<Reply>,
+    mailbox: &ObservationMailbox,
 ) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut registry = FamilyProviderRegistry::new();
@@ -371,6 +372,8 @@ fn play(
     if initial.take().unwrap().send(shown).is_err() {
         return Ok(());
     }
+    timeline.observation_mailbox = Some(mailbox.clone());
+    timeline.publish_observation(false);
     let closing = loop {
         match next_owner_event(&mut timeline, rx)? {
             Ok((_, reply)) if reply.is_closed() => continue,
@@ -384,9 +387,6 @@ fn play(
             Ok((Op::Watch(a, audio), reply)) => {
                 let result = media::watch(&mut timeline, a, audio, &mut tick, &reply);
                 let _ = reply.send(result.unwrap_or_else(failure));
-            }
-            Ok((Op::Status, reply)) => {
-                let _ = reply.send(status(&mut timeline).unwrap_or_else(failure));
             }
             Ok((Op::Act(action), reply)) => {
                 let result = perform(
@@ -441,6 +441,8 @@ pub fn serve(
     let (tx, rx) = mpsc::sync_channel::<Command>(1);
     let wake = FrameWake::new();
     let owner_wake = wake.sender.clone();
+    let observation = ObservationMailbox::default();
+    let owner_observation = observation.clone();
     let owner = std::thread::Builder::new()
         .name("shinki-mcp-owner".into())
         .stack_size(8 * 1024 * 1024)
@@ -454,7 +456,7 @@ pub fn serve(
                     continue;
                 };
                 let mut initial = Some(reply);
-                let r = play(&resolve, args, &rx, &wake, &mut initial);
+                let r = play(&resolve, args, &rx, &wake, &mut initial, &owner_observation);
                 if let Err(error) = r {
                     if let Some(reply) = initial {
                         let _ = reply.send(failure(error));
@@ -474,6 +476,7 @@ pub fn serve(
         let service = Bridge {
             tx,
             owner_wake,
+            observation,
             tool_router: Bridge::tool_router(),
         };
         runtime.block_on(async move {
@@ -558,26 +561,36 @@ impl LastScreen<'_> {
 /// current native UI state. Do not capture or update LastScreen here.
 fn accepted_frame_metadata(
     displayed: Option<(FrameIdentity, FrameInfo)>,
-    output_epoch: u64,
-    origin: Option<(u64, u64)>,
-    native_scene: bool,
-    cpu_lease: bool,
+    output_epoch: Option<u64>,
+    displayed_origin: Option<DisplayedOrigin>,
 ) -> serde_json::Value {
     let Some((identity, info)) = displayed else {
         return serde_json::Value::Null;
     };
-    let route = match origin {
-        Some((u64::MAX, _)) => "native_texture",
-        Some(_) if native_scene => "gpu_scene",
-        Some(_) => "native_raster",
-        None if cpu_lease => "cpu_lease",
-        None => "unknown",
+    let (route, origin) = match displayed_origin {
+        Some(DisplayedOrigin::CpuLease) => ("cpu_lease", None),
+        Some(DisplayedOrigin::Offscreen {
+            origin: Some((u64::MAX, sequence)),
+            ..
+        }) => ("native_texture", Some((u64::MAX, sequence))),
+        Some(DisplayedOrigin::Offscreen {
+            origin: Some(origin),
+            native_scene,
+        }) => (
+            if native_scene {
+                "gpu_scene"
+            } else {
+                "native_raster"
+            },
+            Some(origin),
+        ),
+        _ => ("unknown", None),
     };
     serde_json::json!({
         "session_epoch": identity.session_epoch,
         "output_epoch": identity.output_epoch,
         "generation": identity.generation,
-        "matches_session_output_epoch": identity.output_epoch == output_epoch,
+        "matches_sampled_output_epoch": output_epoch.map(|epoch| identity.output_epoch == epoch),
         "route": route,
         "target": origin.map(|v| v.0),
         "sequence": origin.map(|v| v.1),
@@ -587,49 +600,53 @@ fn accepted_frame_metadata(
 }
 
 fn status_result(
-    state: u32,
-    output_epoch: u64,
+    sample: Option<SessionObservation>,
+    now: Instant,
     frame: serde_json::Value,
     counts: OutputFrames,
+    poll_failed: bool,
 ) -> CallToolResult {
+    let error_kind = match sample {
+        None => Some("session_state_unavailable"),
+        Some(sample) if sample.state == abi::SESSION_FAILED => Some("native_session_failed"),
+        _ if poll_failed => Some("owner_poll_failed"),
+        _ => None,
+    };
     let metadata = serde_json::json!({
-        "session_state": state,
-        "session_output_epoch": output_epoch,
+        "sampled_session_state": sample.map(|s| s.state),
+        "sampled_session_output_epoch": sample.map(|s| s.output_epoch),
+        "sample_age_ms": sample.map(|s| now.saturating_duration_since(s.sampled)
+            .as_millis().min(u64::MAX as u128) as u64),
         "last_accepted_frame": frame,
         "observed_frames": counts,
+        "error_kind": error_kind,
     });
     let content = vec![ContentBlock::text(metadata.to_string())];
-    if state == abi::SESSION_FAILED {
+    if error_kind.is_some() {
         CallToolResult::error(content)
     } else {
         CallToolResult::success(content)
     }
 }
 
-fn status(t: &mut Timeline<'_>) -> Result<CallToolResult> {
-    // Sample the native session and retain only previously accepted display
-    // metadata. State and display are not an atomic interaction snapshot.
-    let state = t.session.state()?;
-    let stage = t.stage.as_deref();
-    let origin = t
-        .displayed
-        .and_then(|(identity, _)| stage.and_then(|s| s.accepted_scene_origin(identity)));
+fn status(mailbox: &ObservationMailbox) -> CallToolResult {
+    // No command, wake, native session handle, capture or extra owner poll.
+    // Copy the ordinary owner's most recent recorded observations; even a
+    // matching output epoch does not establish native interaction readiness.
+    let snapshot = mailbox.read();
+    let sample = snapshot.and_then(|s| s.sample);
     let frame = accepted_frame_metadata(
-        t.displayed,
-        state.output_epoch,
-        origin,
-        stage.is_some_and(OffscreenStage::native_scene),
-        t.latest.as_ref().is_some_and(|f| {
-            t.displayed
-                .is_some_and(|(identity, _)| f.identity == identity)
-        }),
+        snapshot.and_then(|s| s.displayed),
+        sample.map(|s| s.output_epoch),
+        snapshot.and_then(|s| s.displayed_origin),
     );
-    Ok(status_result(
-        state.state,
-        state.output_epoch,
+    status_result(
+        sample,
+        Instant::now(),
         frame,
-        t.counts,
-    ))
+        snapshot.map_or_else(OutputFrames::default, |s| s.counts),
+        snapshot.is_some_and(|s| s.poll_failed),
+    )
 }
 
 fn screen(t: &Timeline<'_>, observation: &LastScreen<'_>) -> Result<CallToolResult> {
@@ -839,27 +856,45 @@ mod tests {
             rows: FrameRowOrder::TopToBottom,
         };
         let displayed = Some((identity, info));
-        let current = accepted_frame_metadata(displayed, 3, Some((7, 9)), true, false);
+        let current = accepted_frame_metadata(
+            displayed,
+            Some(3),
+            Some(DisplayedOrigin::Offscreen {
+                origin: Some((7, 9)),
+                native_scene: true,
+            }),
+        );
         assert_eq!(current["session_epoch"], 17);
         assert_eq!(current["output_epoch"], 3);
         assert_eq!(current["generation"], 5);
-        assert_eq!(current["matches_session_output_epoch"], true);
+        assert_eq!(current["matches_sampled_output_epoch"], true);
         assert_eq!(current["route"], "gpu_scene");
         assert_eq!(current["target"], 7);
         assert_eq!(current["sequence"], 9);
-        let stale = accepted_frame_metadata(displayed, 4, None, false, false);
-        assert_eq!(stale["matches_session_output_epoch"], false);
+        let stale = accepted_frame_metadata(displayed, Some(4), None);
+        assert_eq!(stale["matches_sampled_output_epoch"], false);
         assert_eq!(stale["route"], "unknown");
         assert!(stale["target"].is_null());
         assert!(stale["sequence"].is_null());
-        let cpu = accepted_frame_metadata(displayed, 3, None, false, true);
+        let cpu = accepted_frame_metadata(displayed, Some(3), Some(DisplayedOrigin::CpuLease));
         assert_eq!(cpu["route"], "cpu_lease");
-        assert!(accepted_frame_metadata(None, 3, None, false, false).is_null());
+        assert!(accepted_frame_metadata(None, Some(3), None).is_null());
+        assert!(
+            accepted_frame_metadata(displayed, None, None)["matches_sampled_output_epoch"]
+                .is_null()
+        );
+        let sampled = Instant::now();
+        let sample = SessionObservation {
+            state: abi::SESSION_RUNNING,
+            output_epoch: 3,
+            sampled,
+        };
         let response = serde_json::to_value(status_result(
-            abi::SESSION_RUNNING,
-            3,
+            Some(sample),
+            sampled + Duration::from_millis(125),
             current,
             OutputFrames::default(),
+            false,
         ))
         .unwrap();
         let content = response["content"].as_array().unwrap();
@@ -867,16 +902,101 @@ mod tests {
         assert_eq!(content[0]["type"], "text");
         let payload: serde_json::Value =
             serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(payload["session_state"], abi::SESSION_RUNNING);
+        assert_eq!(payload["sampled_session_state"], abi::SESSION_RUNNING);
+        assert_eq!(payload["sample_age_ms"], 125);
         assert_eq!(payload["last_accepted_frame"]["generation"], 5);
         let failed = serde_json::to_value(status_result(
-            abi::SESSION_FAILED,
-            3,
+            Some(SessionObservation {
+                state: abi::SESSION_FAILED,
+                ..sample
+            }),
+            sampled,
             serde_json::Value::Null,
             OutputFrames::default(),
+            true,
         ))
         .unwrap();
         assert_eq!(failed["isError"], true);
+        let payload: serde_json::Value =
+            serde_json::from_str(failed["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["error_kind"], "native_session_failed");
+        assert!(!payload.as_object().unwrap().contains_key("error_message"));
+        assert!(!payload.as_object().unwrap().contains_key("core_error"));
+        let unavailable = serde_json::to_value(status_result(
+            None,
+            sampled,
+            serde_json::Value::Null,
+            OutputFrames::default(),
+            false,
+        ))
+        .unwrap();
+        assert_eq!(unavailable["isError"], true);
+        let payload: serde_json::Value =
+            serde_json::from_str(unavailable["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["error_kind"], "session_state_unavailable");
+        assert!(payload["sample_age_ms"].is_null());
+        let poll_failed = serde_json::to_value(status_result(
+            Some(sample),
+            sampled,
+            serde_json::Value::Null,
+            OutputFrames::default(),
+            true,
+        ))
+        .unwrap();
+        assert_eq!(poll_failed["isError"], true);
+        let payload: serde_json::Value =
+            serde_json::from_str(poll_failed["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["error_kind"], "owner_poll_failed");
+    }
+
+    #[test]
+    fn passive_status_never_queues_or_wakes_owner() {
+        // No native core or game is open. Publish the small value an ordinary
+        // owner poll would record, and exercise the real MCP handler.
+        let (commands, rx) = mpsc::sync_channel(1);
+        let wake = FrameWake::new();
+        let mailbox = ObservationMailbox::default();
+        let bridge = Bridge {
+            tx: commands,
+            owner_wake: wake.sender.clone(),
+            observation: mailbox.clone(),
+            tool_router: Bridge::tool_router(),
+        };
+        let sampled = Instant::now();
+        mailbox.publish(Some(PassiveObservation {
+            sample: Some(SessionObservation {
+                state: abi::SESSION_RUNNING,
+                output_epoch: 3,
+                sampled,
+            }),
+            displayed: None,
+            displayed_origin: None,
+            counts: OutputFrames::default(),
+            poll_failed: false,
+        }));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        for _ in 0..16 {
+            let response = serde_json::to_value(runtime.block_on(bridge.game_status())).unwrap();
+            let payload: serde_json::Value =
+                serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(payload["sampled_session_state"], abi::SESSION_RUNNING);
+            assert!(payload["last_accepted_frame"].is_null());
+            assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            assert!(matches!(
+                wake.receiver.try_recv(),
+                Err(mpsc::TryRecvError::Empty)
+            ));
+        }
+        mailbox.publish(None);
+        let after_close = serde_json::to_value(runtime.block_on(bridge.game_status())).unwrap();
+        assert_eq!(after_close["isError"], true);
+        assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            wake.receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
     }
 
     #[test]
