@@ -1,7 +1,8 @@
 import {
-    FilterChip, TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
+    IconButton, FilterChip, TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
     HorizontalDivider, MaterialPalette, MaterialText, MaterialTypography,
 } from "@material";
+import { SelectionMark } from "../../components/select.slint";
 import { Selection } from "../../globals.slint";
 import { Icons } from "../../icons.slint";
 import { Theme } from "../../theme.slint";
@@ -155,18 +156,21 @@ export component MetadataSection {
         }
 
         Panel {
-            SectionTitle {
-                text: Selection.pinned-release == "" ? @tr("发行版本")
-                    : @tr("发行版本 · 已指定 {}", Selection.pinned-release);
-                description: Selection.vndb-id == "" ? @tr("先关联 VNDB 作品") : Selection.releases.length == 0 && !Selection.releases-busy
-                    ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。")
-                    : Selection.releases.length > 0 ? @tr("选择发行版本以匹配兼容性记录，再次点击已选版本可取消。") : "";
-            }
             HorizontalLayout {
-                alignment: start;
-                TonalButton {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    SectionTitle {
+                        text: Selection.pinned-release == "" ? @tr("发行版本")
+                            : @tr("发行版本 · 已指定 {}", Selection.pinned-release);
+                        description: Selection.vndb-id == "" ? @tr("先关联 VNDB 作品") : Selection.releases.length == 0 && !Selection.releases-busy
+                            ? @tr("先获取版本列表，再指定用于匹配兼容性记录的发行版本。") : "";
+                    }
+                }
+                IconButton {
                     icon: Icons.download;
-                    text: @tr("获取版本列表");
+                    tooltip: @tr("获取版本列表");
                     enabled: !Selection.metadata-busy && Selection.vndb-id != "";
                     clicked => { Selection.fetch-releases(); }
                 }
@@ -184,6 +188,7 @@ export component MetadataSection {
             if Selection.releases.length > 0 : VerticalLayout {
                 spacing: 0px;
                 if Selection.releases.length > 2 || root.release-search != "" : TextField {
+                    height: 56px;
                     label: @tr("筛选语言、平台、发行商或 rID");
                     leading-icon: Icons.search;
                     text <=> root.release-search;
@@ -193,7 +198,7 @@ export component MetadataSection {
                     spacing: 6px;
                     padding-top: 8px;
                     padding-bottom: 8px;
-                    vertical-stretch: 0;
+                    height: 64px;
                     FilterChip { text: @tr("官方"); checked <=> root.only-official; }
                     FilterChip { text: @tr("补丁"); checked <=> root.only-patches; }
                     FilterChip { text: "Steam"; checked <=> root.only-steam; }
@@ -207,32 +212,73 @@ export component MetadataSection {
                         && (!root.only-steam || release.steam)
                         && (root.release-search == "" || release.search.to-lowercase().replace-all(root.release-search.to-lowercase(), "") != release.search.to-lowercase());
                     HorizontalDivider { }
-                    SelectableTile {
-                        show-selection: true;
-                        radius: 0px;
-                        wrap-text: true;
-                        text: release.title == "" ? @tr("标题未知") : release.title;
-                        supporting-text: @tr("发行版本 {}", release.id)
-                            + " · " + (release.platforms == "" ? @tr("平台未知") : release.platforms)
-                            + (release.released == "" ? "" : " · " + release.released)
-                            + (release.attributes == "" ? "" : "\n" + release.attributes);
-                        selected: Selection.pinned-release == release.id;
-                        accessible-description: self.selected ? @tr("取消指定版本") : @tr("指定此版本");
-                        enabled: !Selection.metadata-busy;
-                        clicked => { root.toggle-release(release.id); }
-                    }
-                    if release.notes != "" : HorizontalLayout {
-                        alignment: start;
-                        TextButton {
-                            text: root.expanded-release == release.id ? @tr("收起备注") : @tr("发行备注");
+                    HorizontalLayout {
+                        height: 56px;
+                        entry := Rectangle {
+                            horizontal-stretch: 1;
+                            property <bool> pinned: Selection.pinned-release == release.id;
+                            background: self.pinned ? MaterialPalette.secondary-container
+                                : touch.has-hover || focus.has-focus ? MaterialPalette.on-surface.with-alpha(MaterialPalette.state-layer-opacity-hover) : transparent;
+                            border-radius: 8px;
+                            accessible-role: list-item;
+                            accessible-label: release.title + " · " + release.id + " · " + release.attributes;
+                            accessible-enabled: !Selection.metadata-busy;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: self.pinned;
+                            accessible-description: self.pinned ? @tr("取消指定版本") : @tr("指定此版本");
+                            accessible-action-default => { if !Selection.metadata-busy { root.toggle-release(release.id); } }
+                            SelectionMark { x: 8px; y: 18px; selected: entry.pinned; }
+                            MaterialText {
+                                x: 38px; y: 6px; height: 22px;
+                                width: max(0px, parent.width - 46px);
+                                text: (release.title == "" ? @tr("标题未知") : release.title);
+                                style: MaterialTypography.title-small;
+                                color: MaterialPalette.on-surface;
+                                overflow: elide;
+                            }
+                            MaterialText {
+                                x: 38px; y: 29px; height: 20px;
+                                width: max(0px, parent.width - 46px);
+                                text: release.id + (release.summary == "" ? "" : " · " + release.summary)
+                                    + (release.platforms == "" ? "" : " · " + release.platforms)
+                                    + (release.released == "" ? "" : " · " + release.released);
+                                style: MaterialTypography.body-small;
+                                color: release.steam-match ? MaterialPalette.primary : MaterialPalette.on-surface-variant;
+                                overflow: elide;
+                            }
+                            focus := FocusScope {
+                                enabled: !Selection.metadata-busy;
+                                key-pressed(e) => {
+                                    if e.text == Key.Return || e.text == " " {
+                                        root.toggle-release(release.id);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
+                            touch := TouchArea {
+                                enabled: !Selection.metadata-busy;
+                                clicked => { root.toggle-release(release.id); }
+                            }
+                        }
+                        IconButton {
+                            icon: root.expanded-release == release.id ? Icons.expand-less : Icons.expand-more;
+                            tooltip: root.expanded-release == release.id ? @tr("收起备注") : @tr("发行备注");
                             clicked => { root.expanded-release = root.expanded-release == release.id ? "" : release.id; }
                         }
                     }
-                    if root.expanded-release == release.id : MaterialText {
-                        text: release.notes;
-                        wrap: word-wrap;
-                        style: MaterialTypography.body-medium;
-                        color: MaterialPalette.on-surface-variant;
+                    if root.expanded-release == release.id : VerticalLayout {
+                        padding: 10px;
+                        MaterialText {
+                            text: release.title + "\n" + @tr("发行版本 {}", release.id)
+                                + " · " + (release.platforms == "" ? @tr("平台未知") : release.platforms)
+                                + (release.released == "" ? "" : " · " + release.released)
+                                + (release.attributes == "" ? "" : "\n" + release.attributes)
+                                + (release.notes == "" ? "" : "\n" + release.notes);
+                            wrap: word-wrap;
+                            style: MaterialTypography.body-medium;
+                            color: MaterialPalette.on-surface-variant;
+                        }
                     }
                 }
             }
