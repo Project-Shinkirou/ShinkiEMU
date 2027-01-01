@@ -123,6 +123,10 @@ async fn request(call: api::HttpCall, timeout: u64) -> Result<Value, String> {
 async fn apply(action: ProviderAction, epoch: u32) -> Result<(), String> {
     use ProviderAction::*;
     let mut v = current().await?;
+    if epoch != GENERATION.get() {
+        return Ok(());
+    }
+    let sample = matches!(&action, TestSample(..));
     let mut saved = false;
     match action {
         Save(id, name, preset, form, key) => {
@@ -167,22 +171,43 @@ async fn apply(action: ProviderAction, epoch: u32) -> Result<(), String> {
             v.bangumi = Some(token.into());
         }
         ClearToken => v.bangumi = None,
-        Test(id, form, key) => {
-            let profile = translation::test_profile(
-                &v.book,
-                &id,
-                &translation::translation_form(&form),
-                key.is_empty(),
-            )?;
+        Test(id, form, key) | TestSample(id, form, key) => {
+            STATUS.with_borrow_mut(|s| s.test_for = id.to_string());
+            let form = translation::translation_form(&form);
+            let profile = if sample {
+                translation::sample_test_profile(&v.book, &id, &form, key.is_empty())?
+            } else {
+                translation::test_profile(&v.book, &id, &form, key.is_empty())?
+            };
             let token = if key.is_empty() {
                 v.keys.resolve(&profile.secret_reference)?
             } else {
                 key.to_string()
             };
+            if sample {
+                STATUS.with_borrow_mut(|s| s.status = tr!("正在测试翻译…").into());
+                render_status();
+                // Match the native connection test. Never send game text or
+                // persist an unsaved profile/key while testing the editor.
+                let started = js_sys::Date::now();
+                let input = TranslationRequest::plain("おはよう、今日もいい天気だね。", []);
+                let call = api::translation_call(&profile, &token, &input)
+                    .map_err(|e| translation::sample_translation_failure(&e))?;
+                let response = request(call, profile.timeout_ms).await?;
+                if epoch != GENERATION.get() {
+                    return Ok(());
+                }
+                let text = api::parse_translation(&profile, &response)
+                    .map_err(|e| translation::sample_translation_failure(&e))?;
+                let latency = (js_sys::Date::now() - started) as u64;
+                STATUS.with_borrow_mut(|s| {
+                    s.status = tr!("翻译测试成功（{latency} ms）：{text}", latency = latency, text = text);
+                });
+                return Ok(());
+            }
             let call = api::models_call(&profile, &token)
                 .map_err(|e| translation::connection_failure(&e))?;
             STATUS.with_borrow_mut(|s| {
-                s.test_for = id.to_string();
                 s.models.clear();
                 s.status = tr!("正在获取模型列表…").into()
             });
@@ -222,13 +247,20 @@ fn provider(action: ProviderAction) {
         return;
     }
     let epoch = GENERATION.get();
+    let sample = matches!(&action, ProviderAction::TestSample(..));
     spawn_local(async move {
         let result = apply(action, epoch).await;
         BUSY.set(false);
         if epoch == GENERATION.get()
             && let Err(error) = result
         {
-            STATUS.with_borrow_mut(|s| s.status = host::message(&error));
+            STATUS.with_borrow_mut(|s| {
+                s.status = if sample {
+                    tr!("翻译测试失败：{error}", error = host::message(&error))
+                } else {
+                    host::message(&error)
+                }
+            });
             shinki("error", &error)
         }
         render_status();
