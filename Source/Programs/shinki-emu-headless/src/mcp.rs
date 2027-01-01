@@ -140,6 +140,7 @@ enum Op {
     Watch(Clip, bool),
     Open(Open),
     Act(Computer),
+    Status,
     Close,
 }
 type Reply = oneshot::Sender<CallToolResult>;
@@ -185,6 +186,12 @@ impl Bridge {
             _ = context.ct.cancelled() => failure("cancelled"),
             response = self.request(Op::Act(a)) => response,
         }
+    }
+    #[tool(
+        description = "Passively report native session state and the last host-accepted frame metadata without pixels. This is not a screenshot, a gameplay wait/choice query, or input readiness."
+    )]
+    async fn game_status(&self) -> CallToolResult {
+        self.request(Op::Status).await
     }
     #[tool(
         description = "Return recent played host audio as 48 kHz stereo PCM WAV, up to 5000 ms."
@@ -378,6 +385,9 @@ fn play(
                 let result = media::watch(&mut timeline, a, audio, &mut tick, &reply);
                 let _ = reply.send(result.unwrap_or_else(failure));
             }
+            Ok((Op::Status, reply)) => {
+                let _ = reply.send(status(&mut timeline).unwrap_or_else(failure));
+            }
             Ok((Op::Act(action), reply)) => {
                 let result = perform(
                     &mut timeline,
@@ -542,6 +552,84 @@ impl LastScreen<'_> {
             "output_size": [info.width, info.height], "observed_frames": counts,
         }))
     }
+}
+
+/// An accepted frame belongs to the owner's publication history, not the
+/// current native UI state. Do not capture or update LastScreen here.
+fn accepted_frame_metadata(
+    displayed: Option<(FrameIdentity, FrameInfo)>,
+    output_epoch: u64,
+    origin: Option<(u64, u64)>,
+    native_scene: bool,
+    cpu_lease: bool,
+) -> serde_json::Value {
+    let Some((identity, info)) = displayed else {
+        return serde_json::Value::Null;
+    };
+    let route = match origin {
+        Some((u64::MAX, _)) => "native_texture",
+        Some(_) if native_scene => "gpu_scene",
+        Some(_) => "native_raster",
+        None if cpu_lease => "cpu_lease",
+        None => "unknown",
+    };
+    serde_json::json!({
+        "session_epoch": identity.session_epoch,
+        "output_epoch": identity.output_epoch,
+        "generation": identity.generation,
+        "matches_session_output_epoch": identity.output_epoch == output_epoch,
+        "route": route,
+        "target": origin.map(|v| v.0),
+        "sequence": origin.map(|v| v.1),
+        "logical_size": [info.logical_width, info.logical_height],
+        "output_size": [info.width, info.height],
+    })
+}
+
+fn status_result(
+    state: u32,
+    output_epoch: u64,
+    frame: serde_json::Value,
+    counts: OutputFrames,
+) -> CallToolResult {
+    let metadata = serde_json::json!({
+        "session_state": state,
+        "session_output_epoch": output_epoch,
+        "last_accepted_frame": frame,
+        "observed_frames": counts,
+    });
+    let content = vec![ContentBlock::text(metadata.to_string())];
+    if state == abi::SESSION_FAILED {
+        CallToolResult::error(content)
+    } else {
+        CallToolResult::success(content)
+    }
+}
+
+fn status(t: &mut Timeline<'_>) -> Result<CallToolResult> {
+    // Sample the native session and retain only previously accepted display
+    // metadata. State and display are not an atomic interaction snapshot.
+    let state = t.session.state()?;
+    let stage = t.stage.as_deref();
+    let origin = t
+        .displayed
+        .and_then(|(identity, _)| stage.and_then(|s| s.accepted_scene_origin(identity)));
+    let frame = accepted_frame_metadata(
+        t.displayed,
+        state.output_epoch,
+        origin,
+        stage.is_some_and(OffscreenStage::native_scene),
+        t.latest.as_ref().is_some_and(|f| {
+            t.displayed
+                .is_some_and(|(identity, _)| f.identity == identity)
+        }),
+    );
+    Ok(status_result(
+        state.state,
+        state.output_epoch,
+        frame,
+        t.counts,
+    ))
 }
 
 fn screen(t: &Timeline<'_>, observation: &LastScreen<'_>) -> Result<CallToolResult> {
@@ -731,6 +819,65 @@ fn perform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_status_has_only_real_accepted_frame_metadata() {
+        let identity = FrameIdentity {
+            session_epoch: 17,
+            output_epoch: 3,
+            generation: 5,
+        };
+        let info = FrameInfo {
+            width: 4,
+            height: 2,
+            logical_width: 4,
+            logical_height: 2,
+            stride: 16,
+            format: FrameFormat::Rgba8Srgb {
+                alpha: FrameAlpha::Opaque,
+            },
+            rows: FrameRowOrder::TopToBottom,
+        };
+        let displayed = Some((identity, info));
+        let current = accepted_frame_metadata(displayed, 3, Some((7, 9)), true, false);
+        assert_eq!(current["session_epoch"], 17);
+        assert_eq!(current["output_epoch"], 3);
+        assert_eq!(current["generation"], 5);
+        assert_eq!(current["matches_session_output_epoch"], true);
+        assert_eq!(current["route"], "gpu_scene");
+        assert_eq!(current["target"], 7);
+        assert_eq!(current["sequence"], 9);
+        let stale = accepted_frame_metadata(displayed, 4, None, false, false);
+        assert_eq!(stale["matches_session_output_epoch"], false);
+        assert_eq!(stale["route"], "unknown");
+        assert!(stale["target"].is_null());
+        assert!(stale["sequence"].is_null());
+        let cpu = accepted_frame_metadata(displayed, 3, None, false, true);
+        assert_eq!(cpu["route"], "cpu_lease");
+        assert!(accepted_frame_metadata(None, 3, None, false, false).is_null());
+        let response = serde_json::to_value(status_result(
+            abi::SESSION_RUNNING,
+            3,
+            current,
+            OutputFrames::default(),
+        ))
+        .unwrap();
+        let content = response["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1);
+        assert_eq!(content[0]["type"], "text");
+        let payload: serde_json::Value =
+            serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["session_state"], abi::SESSION_RUNNING);
+        assert_eq!(payload["last_accepted_frame"]["generation"], 5);
+        let failed = serde_json::to_value(status_result(
+            abi::SESSION_FAILED,
+            3,
+            serde_json::Value::Null,
+            OutputFrames::default(),
+        ))
+        .unwrap();
+        assert_eq!(failed["isError"], true);
+    }
 
     #[test]
     #[ignore = "requires a native hardware GPU; no game files"]
