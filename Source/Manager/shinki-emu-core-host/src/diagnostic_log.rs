@@ -153,18 +153,15 @@ impl Log {
         level: Level,
         target: &str,
         event: &str,
-        mut fields: BTreeMap<String, Value>,
+        fields: BTreeMap<String, Value>,
         mirror_stdout: bool,
     ) {
-        for (name, value) in &mut fields {
-            if private_field(name) {
-                *value = Value::String("[redacted]".into());
-            } else if let Some(text) = value.as_str()
-                && let Some(redacted) = redact_locations(text)
-            {
-                *value = Value::String(redacted);
-            }
-        }
+        let fields = sanitize_fields(fields);
+        let target = if private_identifier(target) {
+            "[redacted-target]"
+        } else {
+            target
+        };
         let timestamp = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .unwrap_or_default();
@@ -250,6 +247,51 @@ impl Visit for Fields {
     }
 }
 
+// Native identifiers are strings, not necessarily trusted static metadata.
+// Ordinary semantic names remain unchanged unless the existing classifiers
+// recognize locations or apparent inline credentials.
+fn private_identifier(name: &str) -> bool {
+    redact_locations(name).is_some()
+        || name
+            .split_once('=')
+            .is_some_and(|(key, _)| private_field(key))
+        || name
+            .split_once(": ")
+            .is_some_and(|(key, _)| private_field(key))
+}
+
+fn sanitize_fields(fields: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    let mut sanitized = BTreeMap::new();
+    let mut renamed = Vec::new();
+    for (name, mut value) in fields {
+        if private_field(&name) {
+            value = Value::String("[redacted]".into());
+        } else if let Some(text) = value.as_str()
+            && let Some(redacted) = redact_locations(text)
+        {
+            value = Value::String(redacted);
+        }
+        if private_identifier(&name) {
+            renamed.push(value);
+        } else {
+            sanitized.insert(name, value);
+        }
+    }
+    // Reserve ordinary names first. Distinct aliases avoid losing separately
+    // observed values when two private names redact alike or aliases collide.
+    let mut ordinal = 1;
+    for value in renamed {
+        loop {
+            let alias = format!("[redacted-name-{ordinal}]");
+            ordinal += 1;
+            if let std::collections::btree_map::Entry::Vacant(entry) = sanitized.entry(alias) {
+                entry.insert(value);
+                break;
+            }
+        }
+    }
+    sanitized
+}
 fn private_field(name: &str) -> bool {
     name.split(|character: char| !character.is_ascii_alphanumeric())
         .any(|part| {
@@ -500,10 +542,27 @@ mod file_only_tests {
             .find(|r| r["event"] == "fixture.native.error")
             .unwrap();
         assert_eq!(native["schema"], SCHEMA);
+        assert_eq!(native["target"], "fixture");
         assert_eq!(native["level"], "ERROR");
         assert_eq!(native["fields"]["message"], "read [path] failed");
         assert_eq!(native["fields"]["private_token"], "[redacted]");
         assert_eq!(native["fields"]["session_epoch"], 42);
+        let private = records
+            .iter()
+            .find(|r| r["event"] == "fixture.private.names")
+            .unwrap();
+        assert_eq!(private["target"], "[redacted-target]");
+        assert!(!log.contains("private-fixture"));
+        assert!(!log.contains("inline-fixture-secret"));
+        assert!(!stdout.contains("fixture.private.names"));
+        let fields = private["fields"].as_object().unwrap();
+        assert_eq!(fields["normal_count"], 7);
+        assert_eq!(fields["[redacted-name-1]"], 9);
+        assert_eq!(fields["[redacted-name-2]"], 11);
+        assert_eq!(fields["[redacted-name-3]"], 12);
+        assert_eq!(fields["[redacted-name-4]"], "[redacted]");
+        assert_eq!(fields["dropped_fields"], 0);
+        assert_eq!(fields.len(), 6);
         let host = records
             .iter()
             .find(|r| r["event"] == "fixture.host.owner")
@@ -547,8 +606,30 @@ mod file_only_tests {
             field_count: fields.len(),
         };
         let sink = crate::family_diagnostics::sink();
+        let private_fields = [
+            (b"C:\\private-fixture\\a".as_slice(), 11),
+            (b"C:\\private-fixture\\b".as_slice(), 12),
+            (b"[redacted-name-1]".as_slice(), 9),
+            (b"normal_count".as_slice(), 7),
+            (b"token=inline-fixture-secret".as_slice(), 13),
+        ]
+        .map(|(name, unsigned)| abi::LogField {
+            name: abi::Bytes::new(name),
+            kind: abi::FIELD_U64,
+            reserved: 0,
+            text: abi::Bytes::new(b""),
+            signed: 0,
+            unsigned,
+            number: 0.0,
+        });
         // The real process-lifetime typed ABI bridge, not a direct log writer.
         unsafe {
+            sink.emit.unwrap()(sink.context, &record);
+            record.event = abi::Bytes::new(b"fixture.private.names");
+            record.target = abi::Bytes::new(b"C:\\private-fixture\\target");
+            record.message = abi::Bytes::new(b"");
+            record.fields = private_fields.as_ptr();
+            record.field_count = private_fields.len();
             sink.emit.unwrap()(sink.context, &record);
             record.level = abi::LOG_DEBUG;
             record.event = abi::Bytes::new(b"fixture.filtered");
