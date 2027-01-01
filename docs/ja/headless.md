@@ -46,6 +46,12 @@ description: コアの描画確認、入力リプレイ、null 音声、画像�
 | `game_observe` | `{"duration_ms":2000,"frames":4}` |
 | `game_close` | `{}` |
 
+ホストのフレームを厳密に指定する場合は、`game_open` または `game_computer` のフルサイズスクリーンショットの JSON メタデータから `expected_frame` オブジェクトを次の `game_computer` リクエストにコピーします（省略時は従来通り）。このオプションは owner スレッドで直近に返したスクリーンショットと現在受理済みのフレームの session、output epoch、generation、両サイズを比較します。同じリクエスト内の通常の入力送信は同一フレームに限ります。サイズが変わらないアニメーションやホバーでも generation が変わる場合、送信を停止し、新フレームへ自動で入力を結び直しません。ゲームを停止させたり、入力がゲーム内で消費されたことを証明したりするものではありません。
+
+任意の `input_dispatch` レシートは `not_dispatched`、`partial_dispatch`、`dispatched` と、試行したホスト呼び出し・OK が返った数を記録します。OK はゲーム内の入力消費を意味しません。MCP が対にするクリック・キーの押下が OK を返し、通常のリリースが妨げられた場合、既存契約に従ってキャンセルまたはリリースを行います。gamepad 値など明示的に保持したサービス操作のリリースは従来通り呼び出し側で管理します。古いコアの互換リリースはゲーム内の動作を起こす可能性があります。クリーンアップの成否は独立して記録し、再試行しません。クライアントが取り消したリクエストには後続レシートを返せません。期限切れや部分送信後は token を指定せず再撮影してから判断し、自動で同じ入力を再送しないでください。リプレイプロトコルは期限切れやポインターのキャンセルを表現できないため、strict frame binding は現時点で `record:true` に対応しません。通常の記録動作は変わりません。
+
+Token は同一の稼働中 MCP 接続・プロセス内のみ有効です。切断または再起動後は破棄してください。同一プロセスでゲームを閉じて開き直すと session epoch が変わります。last_generated_pair（自動ペア開始前は null）の down と up は not_attempted、attempted_non_ok、returned_ok のいずれかです。down の失敗でも副作用はあり得るため、解放の合成や再試行は行いません。up の失敗は解放試行であり完了ではなく、再試行しません。down が OK を返し、フレームの不一致・待機エラー・取消で up を送れない場合は既存の cleanup を使います。release_status は not_needed、host_returned_ok、hold_state_unknown のいずれかで、解放・cleanup のホスト OK はゲーム消費やロールバックを証明しません。
+
 無音テストではゲームのコピーを使い、`game_open` の `audio_device` に `nullaudiodevice` を指定します。省略時は通常再生です。
 
 `game_listen` は直近最大 5000 ミリ秒のホスト PCM を 48 kHz ステレオ WAV で返します。`game_watch` と `game_observe` は次の 100–5000 ミリ秒に 2–8 枚の PNG（最大 640 × 360）を取得します。入力座標には `game_computer` の原寸画像を使います。JSON に経過ミリ秒と音声フレーム位置を記録します。`game_observe` は対応する音声も返します。PCM の欠落やリセットは `audio` で確認できます。クライアント側の MCP 音声対応が必要です。
