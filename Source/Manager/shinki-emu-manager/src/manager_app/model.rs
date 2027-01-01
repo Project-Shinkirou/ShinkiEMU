@@ -413,6 +413,7 @@ impl ShinkiEmuManagerController {
         let (problem, provider_access) = self.game_problem(game, detections, selected_plugin);
         let pinned = self.pinned_releases.get(&game.game_id);
         let info = library::SelectionInfo {
+            steam_app_id: self.steam_app_ids.get(&game.game_id).copied(),
             record: metadata,
             vn: Self::vndb_id(linked),
             linked: !linked.is_empty(),

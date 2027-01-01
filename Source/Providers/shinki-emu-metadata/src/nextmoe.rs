@@ -341,6 +341,7 @@ fn release_rows(list: NextmoeListResponse<NextmoeRelease>) -> Vec<MetadataReleas
             title: item.title.filter(|value| !value.trim().is_empty()),
             released: item.date.filter(|value| !value.trim().is_empty()),
             platforms,
+            ..MetadataRelease::default()
         });
     }
     releases
@@ -688,6 +689,20 @@ mod tests {
         assert!(!is_nextmoe_id(""));
         assert!(!is_nextmoe_id("v86"));
         assert!(!is_nextmoe_id("86/path"));
+    }
+
+    #[test]
+    fn nextmoe_release_keeps_vndb_reference_without_inventing_details() {
+        let releases = parse_releases(
+            br#"{"items":[{"id":"42","platform":"win","refs":[{"source":"vndb","external_id":"r19"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(releases[0].release_id, "r19");
+        assert_eq!(releases[0].platforms, ["win"]);
+        assert_eq!(releases[0].official, None);
+        assert_eq!(releases[0].patch, None);
+        assert!(releases[0].languages.is_empty());
+        assert!(releases[0].steam_app_ids.is_empty());
     }
 
     #[test]

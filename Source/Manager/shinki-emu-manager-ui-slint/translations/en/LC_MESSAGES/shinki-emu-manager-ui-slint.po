@@ -4186,3 +4186,42 @@ msgstr "Translation succeeded ({latency} ms): {text}"
 
 msgid "翻译测试失败：{error}"
 msgstr "Translation failed: {error}"
+
+msgid "Steam 匹配"
+msgstr "Steam match"
+
+msgid "非官方"
+msgstr "Unofficial"
+
+msgid "本体"
+msgstr "Base game"
+
+msgid "体验版"
+msgstr "Trial"
+
+msgid "部分内容"
+msgstr "Partial"
+
+msgid "完整内容"
+msgstr "Complete"
+
+msgid "繁体中文"
+msgstr "Traditional Chinese"
+
+msgid "日语"
+msgstr "Japanese"
+
+msgid "英语"
+msgstr "English"
+
+msgid "机翻"
+msgstr "Machine translated"
+
+msgid "筛选语言、平台、发行商或 rID"
+msgstr "Filter by language, platform, publisher or rID"
+
+msgid "收起备注"
+msgstr "Hide notes"
+
+msgid "发行备注"
+msgstr "Release notes"

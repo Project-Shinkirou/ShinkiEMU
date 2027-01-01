@@ -49,6 +49,7 @@ pub(crate) use library::mcp_launch;
 mod metadata;
 mod metadata_actions;
 mod metadata_auto_link;
+mod steam;
 mod metadata_sync;
 mod model;
 mod navigation;
@@ -160,6 +161,7 @@ struct ShinkiEmuManagerController {
     match_candidates: BTreeMap<String, (String, MetadataRecord)>,
     /// Games waiting for an automatic VNDB search, submitted one at a time.
     auto_link_queue: VecDeque<String>,
+    steam_app_ids: BTreeMap<String, u32>,
     auto_link: Option<metadata_auto_link::AutoLinkRequest>,
     /// Games whose automatic search already ran; persisted, never retried.
     auto_link_attempted: BTreeSet<String>,

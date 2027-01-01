@@ -34,6 +34,7 @@ pub enum MetadataCommandKind {
     /// installation can be pinned to a specific game version. VNDB is the
     /// authoritative source; Bangumi returns an empty list for this.
     FetchReleases(String),
+    SteamReleases(u32),
 }
 
 #[derive(Debug)]
@@ -187,6 +188,13 @@ async fn execute(
             .map_err(|error| error.to_string())?;
         return Ok(MetadataPayload::Synced(Box::new(outcome)));
     }
+    if let MetadataCommandKind::SteamReleases(app_id) = &command.kind {
+        return vndb_client(vndb)?
+            .fetch_steam_releases(*app_id)
+            .await
+            .map(MetadataPayload::Releases)
+            .map_err(|e| e.to_string());
+    }
     if let MetadataCommandKind::Fetch(id) = &command.kind {
         return fetch_work(command, id, vndb, nextmoe).await;
     }
@@ -292,7 +300,7 @@ async fn execute_provider(
             .await
             .map(MetadataPayload::Search)
             .map_err(|error| error.to_string()),
-        MetadataCommandKind::Fetch(_) | MetadataCommandKind::SyncBangumi(_) | MetadataCommandKind::Sync { .. } => {
+        MetadataCommandKind::SteamReleases(_) | MetadataCommandKind::Fetch(_) | MetadataCommandKind::SyncBangumi(_) | MetadataCommandKind::Sync { .. } => {
             Err("SHINKI_EMU_METADATA_PROVIDER_MISMATCH".into())
         }
         MetadataCommandKind::FetchReleases(remote_id) => provider

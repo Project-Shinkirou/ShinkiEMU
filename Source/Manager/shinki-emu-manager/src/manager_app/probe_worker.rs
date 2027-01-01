@@ -50,6 +50,7 @@ pub(super) use shinki_emu_probe::documents::DocumentLocation as SafProbe;
 #[derive(Default)]
 pub(super) struct ScanReport {
     pub(super) games: Vec<GameProbe>,
+    pub(super) steam_app_ids: BTreeMap<PathBuf, u32>,
     pub(super) unrecognized_root: Option<UnrecognizedRoot>,
     pub(super) missing_local_games: BTreeSet<String>,
     pub(super) skipped_io: usize,
@@ -211,6 +212,7 @@ pub(super) fn scan(
         volume.validate()?;
         return Ok(report);
     }
+    report.steam_app_ids = steam::discover(report.games.iter().map(|game| game.path.as_path()));
     report.cache_error = cache.save().err();
     Ok(report)
 }

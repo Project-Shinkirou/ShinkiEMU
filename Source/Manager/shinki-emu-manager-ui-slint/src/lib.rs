@@ -190,6 +190,15 @@ pub struct ReleaseViewModel {
     pub title: String,
     pub platforms: Vec<String>,
     pub released: Option<String>,
+    pub languages: Vec<String>,
+    pub mtl_languages: Vec<String>,
+    pub official: Option<bool>,
+    pub patch: Option<bool>,
+    pub release_type: Option<String>,
+    pub producers: Vec<String>,
+    pub notes: Option<String>,
+    pub steam_app_ids: Vec<u32>,
+    pub steam_match: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

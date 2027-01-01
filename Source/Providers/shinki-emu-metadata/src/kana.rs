@@ -53,29 +53,185 @@ pub fn parse_works(bytes: &[u8]) -> Result<Vec<MetadataRecord>, MetadataError> {
         serde_json::from_slice(bytes).map_err(|_| MetadataError::SchemaMismatch("vndb-kana"))?;
     Ok(rows.results.into_iter().map(convert_record).collect())
 }
-pub fn parse_releases(bytes: &[u8]) -> Result<Vec<MetadataRelease>, MetadataError> {
-    #[derive(Deserialize)]
-    struct Release {
-        id: String,
-        title: Option<String>,
-        alttitle: Option<String>,
-        released: Option<String>,
-        platforms: Option<Vec<String>>,
+const RELEASE_FIELDS: &str = concat!(
+    "id,title,alttitle,released,platforms,languages.lang,languages.mtl,",
+    "vns.id,vns.rtype,extlinks.id,extlinks.name,official,patch,producers.name,notes",
+);
+
+fn release_request(filters: Value) -> Value {
+    json!({
+        "filters": filters,
+        "fields": RELEASE_FIELDS,
+        "sort": "released",
+        "reverse": true,
+        "results": 100,
+    })
+}
+
+pub fn release_query(vn_id: &str) -> Value {
+    release_request(release_filter(vn_id))
+}
+
+pub fn steam_release_query(app_id: u32) -> Value {
+    release_request(json!(["extlink", "=", ["steam", app_id]]))
+}
+
+#[derive(Deserialize)]
+struct ReleaseLanguage {
+    lang: String,
+    mtl: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseWork {
+    #[serde(deserialize_with = "vn_id")]
+    id: String,
+    rtype: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseLink {
+    name: String,
+    id: Value,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    id: String,
+    title: Option<String>,
+    alttitle: Option<String>,
+    released: Option<String>,
+    platforms: Option<Vec<String>>,
+    languages: Option<Vec<ReleaseLanguage>>,
+    official: Option<bool>,
+    patch: Option<bool>,
+    vns: Option<Vec<ReleaseWork>>,
+    extlinks: Option<Vec<ReleaseLink>>,
+    producers: Option<Vec<VisualNovelDeveloper>>,
+    notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ReleasePage {
+    more: Option<bool>,
+    results: Vec<Release>,
+}
+
+impl Release {
+    fn convert(self, requested_vn: Option<&str>) -> MetadataRelease {
+        let works = self.vns.unwrap_or_default();
+        let work = match requested_vn {
+            Some(vn) => works.iter().find(|w| w.id == vn),
+            None if works.len() == 1 => works.first(),
+            None => None,
+        };
+        let release_type = work.and_then(|w| w.rtype.clone());
+        let mut steam_app_ids = Vec::new();
+        for link in self.extlinks.unwrap_or_default() {
+            if link.name != "steam" {
+                continue;
+            }
+            let id = match link.id {
+                Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+                Value::String(s) => s.parse::<u32>().ok(),
+                _ => None,
+            };
+            if let Some(id) = id
+                && id != 0
+                && !steam_app_ids.contains(&id)
+            {
+                steam_app_ids.push(id);
+            }
+        }
+        let mut languages = Vec::new();
+        let mut mtl_languages = Vec::new();
+        for language in self.languages.unwrap_or_default() {
+            if language.mtl == Some(true) {
+                mtl_languages.push(language.lang.clone());
+            }
+            languages.push(language.lang);
+        }
+        MetadataRelease {
+            release_id: self.id,
+            title: self.title.or(self.alttitle),
+            released: self.released,
+            platforms: self.platforms.unwrap_or_default(),
+            languages,
+            mtl_languages,
+            official: self.official,
+            patch: self.patch,
+            release_type,
+            vn_ids: works.into_iter().map(|w| w.id).collect(),
+            steam_app_ids,
+            producers: self
+                .producers
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|p| p.name.or(p.original))
+                .collect(),
+            notes: self
+                .notes
+                .map(|n| plain_description(&n))
+                .filter(|n| !n.is_empty()),
+        }
     }
-    let rows: Rows<Release> =
-        serde_json::from_slice(bytes).map_err(|_| MetadataError::SchemaMismatch("vndb-kana"))?;
-    Ok(rows
+}
+
+fn release_page(bytes: &[u8]) -> Result<ReleasePage, MetadataError> {
+    serde_json::from_slice(bytes).map_err(|_| MetadataError::SchemaMismatch("vndb-kana"))
+}
+
+pub fn parse_releases(bytes: &[u8]) -> Result<Vec<MetadataRelease>, MetadataError> {
+    releases_for(bytes, None)
+}
+
+pub fn parse_releases_for(
+    bytes: &[u8],
+    vn_id: &str,
+) -> Result<Vec<MetadataRelease>, MetadataError> {
+    releases_for(bytes, Some(vn_id))
+}
+
+fn releases_for(
+    bytes: &[u8],
+    requested_vn: Option<&str>,
+) -> Result<Vec<MetadataRelease>, MetadataError> {
+    Ok(release_page(bytes)?
         .results
         .into_iter()
         .filter(|r| crate::fields::is_vndb_release_id(&r.id))
-        .map(|r| MetadataRelease {
-            release_id: r.id,
-            title: r.title.or(r.alttitle),
-            released: r.released,
-            platforms: r.platforms.unwrap_or_default(),
+        .map(|r| r.convert(requested_vn))
+        .filter(|r| {
+            requested_vn.is_none_or(|id| r.vn_ids.is_empty() || r.vn_ids.iter().any(|v| v == id))
         })
         .collect())
 }
+
+/// Steam automatic matching may only use complete, unambiguous provider responses.
+/// Never silently drop malformed hits: that could turn several hits into one.
+pub fn parse_steam_releases(
+    bytes: &[u8],
+    app_id: u32,
+) -> Result<Vec<MetadataRelease>, MetadataError> {
+    let page = release_page(bytes)?;
+    if app_id == 0 || page.more != Some(false) {
+        return Err(MetadataError::SchemaMismatch("vndb-steam-page"));
+    }
+    page.results
+        .into_iter()
+        .map(|r| {
+            let release = r.convert(None);
+            if !crate::fields::is_vndb_release_id(&release.release_id)
+                || release.vn_ids.is_empty()
+                || !release.steam_app_ids.contains(&app_id)
+            {
+                return Err(MetadataError::SchemaMismatch("vndb-steam-release"));
+            }
+            Ok(release)
+        })
+        .collect()
+}
+
 // vn's VisualNovelTitle normalizes zh-Hans and zh-Hant to the same enum.
 // Decode the queried work fields directly to retain the provider's exact tags.
 #[derive(Deserialize)]
@@ -270,5 +426,128 @@ pub fn plain_description(text: &str) -> String {
             return next;
         }
         current = next;
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    fn page() -> Value {
+        json!({
+            "more": false,
+            "results": [{
+                "id": "r10",
+                "title": null,
+                "alttitle": "Bundle",
+                "platforms": ["win"],
+                "languages": [
+                    {"lang":"zh-Hans","mtl":true},
+                    {"lang":"zh-Hant","mtl":false},
+                    {"lang":"ja"}
+                ],
+                "producers": [{"name":"Example Studio"}],
+                "notes": "[b]Edition 2[/b] [spoiler]hidden[/spoiler]",
+                "official": true,
+                "patch": true,
+                "vns":[{"id":"v18","rtype":"partial"},{"id":"v17","rtype":"complete"}],
+                "extlinks":[
+                    {"name":"steam","id":"123"},
+                    {"name":"steam","id":123},
+                    {"name":"steam","id":124},
+                    {"name":"steamdb","id":125},
+                    {"name":"other","id":null}
+                ]
+            }]
+        })
+    }
+
+    #[test]
+    fn steam_and_vn_queries_share_the_same_release_fields() {
+        let by_app = steam_release_query(123);
+        let by_vn = release_query("v17");
+        assert_eq!(by_app["filters"], json!(["extlink", "=", ["steam", 123]]));
+        assert_eq!(by_vn["filters"], release_filter("v17"));
+        assert_eq!(by_vn["fields"], by_app["fields"]);
+        assert_eq!(by_vn["results"], 100);
+        let fields = by_vn["fields"]
+            .as_str()
+            .unwrap()
+            .split(',')
+            .collect::<Vec<_>>();
+        for field in [
+            "languages.lang",
+            "languages.mtl",
+            "vns.rtype",
+            "vns.id",
+            "patch",
+            "official",
+            "extlinks.id",
+            "extlinks.name",
+            "producers.name",
+            "notes",
+        ] {
+            assert!(fields.contains(&field), "missing {field}");
+        }
+    }
+
+    #[test]
+    fn release_details_are_specific_to_the_requested_work() {
+        let bytes = serde_json::to_vec(&page()).unwrap();
+        let item = parse_releases_for(&bytes, "v17").unwrap().remove(0);
+        assert_eq!(item.title.as_deref(), Some("Bundle"));
+        assert_eq!(item.release_type.as_deref(), Some("complete"));
+        assert_eq!(item.official, Some(true));
+        assert_eq!(item.patch, Some(true));
+        assert_eq!(item.languages, ["zh-Hans", "zh-Hant", "ja"]);
+        assert_eq!(item.mtl_languages, ["zh-Hans"]);
+        assert_eq!(item.steam_app_ids, [123, 124]);
+        assert_eq!(item.notes.as_deref(), Some("Edition 2"));
+        assert_eq!(item.producers, ["Example Studio"]);
+        assert_eq!(item.vn_ids, ["v18", "v17"]);
+        assert_eq!(
+            parse_releases_for(&bytes, "v18").unwrap()[0]
+                .release_type
+                .as_deref(),
+            Some("partial")
+        );
+        assert!(parse_releases_for(&bytes, "v19").unwrap().is_empty());
+        assert_eq!(
+            parse_steam_releases(&bytes, 123).unwrap()[0].release_type,
+            None
+        );
+    }
+
+    #[test]
+    fn older_records_keep_unknown_details() {
+        let release: MetadataRelease = serde_json::from_value(json!({
+            "release_id":"r10","platforms":[]
+        }))
+        .unwrap();
+        let parsed = parse_releases(br#"{"results":[{"id":"r10"}]}"#).unwrap();
+        assert_eq!(parsed, [release]);
+        assert_eq!(parsed[0].official, None);
+        assert_eq!(parsed[0].patch, None);
+        assert!(parsed[0].languages.is_empty());
+        assert!(parsed[0].steam_app_ids.is_empty());
+    }
+
+    #[test]
+    fn steam_lookup_rejects_partial_pages_and_malformed_candidates() {
+        let mut response = page();
+        assert!(parse_steam_releases(&serde_json::to_vec(&response).unwrap(), 125).is_err());
+        for more in [json!(true), Value::Null] {
+            response["more"] = more;
+            assert!(parse_steam_releases(&serde_json::to_vec(&response).unwrap(), 123).is_err());
+        }
+        for bad in [
+            json!({"id":"r11"}),
+            json!({"id":"v9","vns":[{"id":"v17"}],"extlinks":[{"name":"steam","id":"123"}]}),
+            json!({"id":"r11","vns":[{"id":"v17"}],"extlinks":[{"name":"steam","id":"1234"}]}),
+        ] {
+            let mut response = page();
+            response["results"].as_array_mut().unwrap().push(bad);
+            assert!(parse_steam_releases(&serde_json::to_vec(&response).unwrap(), 123).is_err());
+        }
     }
 }

@@ -200,6 +200,15 @@ impl ShinkiEmuManagerController {
             .external_identities(&game.game_id)
             .map_err(|error| error.to_string())?;
         let remote_id = Self::vndb_id(&identities).ok_or("SHINKI_EMU_VNDB_IDENTITY_REQUIRED")?;
+        // Existing libraries can open the release list before their first
+        // scan in this session. Resolve the hint once on explicit request,
+        // never during rendering, and do not auto-pin a manual lookup.
+        if !self.steam_app_ids.contains_key(&game.game_id) {
+            let path = Path::new(&game.location);
+            if let Some(&id) = steam::discover(std::iter::once(path)).get(path) {
+                self.steam_app_ids.insert(game.game_id.clone(), id);
+            }
+        }
         self.queue_metadata(
             &game,
             MetadataProviderId::Vndb,
@@ -212,6 +221,7 @@ impl ShinkiEmuManagerController {
     pub(super) fn pin_release(&mut self, release_id: &str) -> Result<ManagerViewModel, String> {
         let game = self.selected_game()?;
         if release_id.is_empty() {
+            self.mark_auto_link_attempted(&game.game_id)?;
             self.library
                 .set_game_release(&game.game_id, None)
                 .map_err(|error| error.to_string())?;

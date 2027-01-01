@@ -4182,3 +4182,42 @@ msgstr "翻訳テスト成功（{latency} ms）：{text}"
 
 msgid "翻译测试失败：{error}"
 msgstr "翻訳テスト失敗：{error}"
+
+msgid "Steam 匹配"
+msgstr "Steam 一致"
+
+msgid "非官方"
+msgstr "非公式"
+
+msgid "本体"
+msgstr "本編"
+
+msgid "体验版"
+msgstr "体験版"
+
+msgid "部分内容"
+msgstr "一部収録"
+
+msgid "完整内容"
+msgstr "完全版"
+
+msgid "繁体中文"
+msgstr "繁体字中国語"
+
+msgid "日语"
+msgstr "日本語"
+
+msgid "英语"
+msgstr "英語"
+
+msgid "机翻"
+msgstr "機械翻訳"
+
+msgid "筛选语言、平台、发行商或 rID"
+msgstr "言語・プラットフォーム・発売元・rID で絞り込み"
+
+msgid "收起备注"
+msgstr "備考を閉じる"
+
+msgid "发行备注"
+msgstr "リリースの備考"

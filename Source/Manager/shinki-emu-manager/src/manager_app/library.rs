@@ -197,6 +197,7 @@ impl ShinkiEmuManagerController {
             .exclude_game(game_id)
             .map_err(|error| error.to_string())?;
         self.auto_link_queue.retain(|id| id != game_id);
+        self.steam_app_ids.remove(game_id);
         if self.navigation.selected_case_id.as_deref() == Some(game_id) {
             self.navigation.selected_case_id = None;
         }
@@ -455,6 +456,7 @@ impl ShinkiEmuManagerController {
             pending_metadata: BTreeMap::new(),
             match_candidates: BTreeMap::new(),
             auto_link_queue: VecDeque::new(),
+            steam_app_ids: BTreeMap::new(),
             auto_link: None,
             auto_link_attempted,
             metadata_tokens: BTreeMap::new(),

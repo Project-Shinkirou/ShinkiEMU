@@ -30,6 +30,13 @@ fn release_selection_tracks_the_saved_pin() {
             ..Default::default()
         })
         .collect();
+    model.selection.releases[0].steam_app_ids = vec![324160];
+    model.selection.releases[0].steam_match = true;
+    model.selection.releases[0].languages = vec!["zh-Hans".into(), "en".into()];
+    model.selection.releases[0].official = Some(true);
+    model.selection.releases[0].patch = Some(false);
+    model.selection.releases[1].official = Some(true);
+    model.selection.releases[1].patch = Some(true);
     adapter.apply(&model);
     window.show().unwrap();
     window.global::<App>().set_page("game-settings".into());
@@ -51,6 +58,9 @@ fn release_selection_tracks_the_saved_pin() {
         common::click_item(&surface, &row);
     };
     draw();
+    for label in ["Steam 324160", "简体中文", "官方 · 本体", "官方 · 补丁"] {
+        assert!(common::has_label_containing(&surface, label), "{label}");
+    }
     click("r1");
     draw();
     assert_eq!(*requests.borrow(), ["r1"]);

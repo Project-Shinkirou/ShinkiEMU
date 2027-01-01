@@ -171,6 +171,7 @@ pub struct SelectionInfo<'a> {
     pub bound: bool,
     pub missing_core: bool,
     pub can_open: bool,
+    pub steam_app_id: Option<u32>,
     pub releases: &'a [MetadataRelease],
     pub pinned: Option<(&'a str, &'a str)>,
     pub history: &'a [PlaySessionRecord],
@@ -189,6 +190,15 @@ impl GameView<'_> {
                 title: r.title.clone().unwrap_or_default(),
                 platforms: r.platforms.clone(),
                 released: r.released.clone(),
+                languages: r.languages.clone(),
+                mtl_languages: r.mtl_languages.clone(),
+                official: r.official,
+                patch: r.patch,
+                release_type: r.release_type.clone(),
+                producers: r.producers.clone(),
+                notes: r.notes.clone(),
+                steam_app_ids: r.steam_app_ids.clone(),
+                steam_match: info.steam_app_id.is_some_and(|id| r.steam_app_ids.contains(&id)),
             })
             .collect();
         // An old pin may precede the cached release list.
@@ -200,6 +210,12 @@ impl GameView<'_> {
                 ..Default::default()
             });
         }
+        releases.sort_by_key(|r| (
+            r.release_id != id,
+            !r.steam_match,
+            r.patch == Some(true),
+            r.official != Some(true),
+        ));
         let release_title = releases
             .iter()
             .find(|r| r.release_id == id)

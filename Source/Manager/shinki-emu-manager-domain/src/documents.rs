@@ -267,6 +267,7 @@ pub fn project(
                     missing_core: !ready && !hits.is_empty(),
                     can_open: !v["scan"].is_object(),
                     history: &history.history,
+                    steam_app_id: None,
                     releases: &work.releases,
                     pinned: pinned_ref,
                 },

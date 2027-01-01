@@ -889,6 +889,7 @@ impl ShinkiEmuManagerController {
         let mut imported = shinki_emu_manager_domain::ImportBatch::default();
         let mut warnings = 0;
         let mut batch_previous = BTreeMap::new();
+        let mut steam_updates = Vec::new();
         self.library
             .begin_batch()
             .map_err(|error| error.to_string())?;
@@ -923,6 +924,12 @@ impl ShinkiEmuManagerController {
                         for (id, state) in previous {
                             batch_previous.entry(id).or_insert(state);
                         }
+                        let app_id = report.steam_app_ids.get(&path).copied();
+                        for id in &ids {
+                            if app_id.is_some() || self.steam_app_ids.contains_key(id) {
+                                steam_updates.push((id.clone(), app_id));
+                            }
+                        }
                         imported.record(ids, was_added);
                     }
                     Err(error) => {
@@ -950,6 +957,10 @@ impl ShinkiEmuManagerController {
             }
         }
         loop_result?;
+        // Do not dispatch metadata requests until the scan transaction commits.
+        if automatic.is_none() {
+            self.enqueue_steam_links(steam_updates);
+        }
         let added = imported.added;
         if warnings > 0 {
             tracing::warn!(

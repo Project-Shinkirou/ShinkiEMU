@@ -1,5 +1,5 @@
 import {
-    TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
+    FilterChip, TextField, FilledButton, TonalButton, TextButton, OutlineButton, LinearProgressIndicator,
     HorizontalDivider, MaterialPalette, MaterialText, MaterialTypography,
 } from "@material";
 import { Selection } from "../../globals.slint";
@@ -10,6 +10,22 @@ import { SectionTitle, Panel, InfoRow, SelectableTile } from "./parts.slint";
 export component MetadataSection {
     in property <bool> narrow;
     in-out property <string> query: Selection.game.title;
+    property <string> release-search;
+    property <string> expanded-release;
+    property <string> release-work: Selection.game.id + "/" + Selection.vndb-id;
+    property <bool> only-official;
+    property <bool> only-patches;
+    property <bool> only-steam;
+    function reset-filters() {
+        root.release-search = "";
+        root.only-official = false;
+        root.only-patches = false;
+        root.only-steam = false;
+    }
+    changed release-work => {
+        root.reset-filters();
+        root.expanded-release = "";
+    }
     property <bool> can-search: !Selection.metadata-busy && root.query != "";
 
     function search() {
@@ -167,8 +183,30 @@ export component MetadataSection {
             }
             if Selection.releases.length > 0 : VerticalLayout {
                 spacing: 0px;
+                if Selection.releases.length > 2 || root.release-search != "" : TextField {
+                    label: @tr("筛选语言、平台、发行商或 rID");
+                    leading-icon: Icons.search;
+                    text <=> root.release-search;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    vertical-stretch: 0;
+                    FilterChip { text: @tr("官方"); checked <=> root.only-official; }
+                    FilterChip { text: @tr("补丁"); checked <=> root.only-patches; }
+                    FilterChip { text: "Steam"; checked <=> root.only-steam; }
+                }
+                if root.only-official || root.only-patches || root.only-steam || root.release-search != "" : HorizontalLayout {
+                    alignment: start;
+                    TextButton { text: @tr("清除筛选"); clicked => { root.reset-filters(); } }
+                }
                 for release[index] in Selection.releases : VerticalLayout {
-                    if index > 0 : HorizontalDivider { }
+                    visible: (!root.only-official || release.official) && (!root.only-patches || release.patch)
+                        && (!root.only-steam || release.steam)
+                        && (root.release-search == "" || release.search.to-lowercase().replace-all(root.release-search.to-lowercase(), "") != release.search.to-lowercase());
+                    HorizontalDivider { }
                     SelectableTile {
                         show-selection: true;
                         radius: 0px;
@@ -176,11 +214,25 @@ export component MetadataSection {
                         text: release.title == "" ? @tr("标题未知") : release.title;
                         supporting-text: @tr("发行版本 {}", release.id)
                             + " · " + (release.platforms == "" ? @tr("平台未知") : release.platforms)
-                            + (release.released == "" ? "" : " · " + release.released);
+                            + (release.released == "" ? "" : " · " + release.released)
+                            + (release.attributes == "" ? "" : "\n" + release.attributes);
                         selected: Selection.pinned-release == release.id;
                         accessible-description: self.selected ? @tr("取消指定版本") : @tr("指定此版本");
                         enabled: !Selection.metadata-busy;
                         clicked => { root.toggle-release(release.id); }
+                    }
+                    if release.notes != "" : HorizontalLayout {
+                        alignment: start;
+                        TextButton {
+                            text: root.expanded-release == release.id ? @tr("收起备注") : @tr("发行备注");
+                            clicked => { root.expanded-release = root.expanded-release == release.id ? "" : release.id; }
+                        }
+                    }
+                    if root.expanded-release == release.id : MaterialText {
+                        text: release.notes;
+                        wrap: word-wrap;
+                        style: MaterialTypography.body-medium;
+                        color: MaterialPalette.on-surface-variant;
                     }
                 }
             }

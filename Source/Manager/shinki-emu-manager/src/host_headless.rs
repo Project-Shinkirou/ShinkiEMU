@@ -543,6 +543,36 @@ pub fn run_manager_headless<C: ManagerController, R: ShinkiUnderlayRenderer>(
                 }
                 Err(error) => terminate_game(&controller, &weak_adapter, window, error),
             }
+            let _ = controller.borrow_mut().take_game_icon();
+            let _ = controller.borrow_mut().take_game_pointer();
+            loop {
+                let Some(request) = controller.borrow_mut().take_window_request() else {
+                    break;
+                };
+                if let crate::window_service::WindowCommand::Title(title) = &request.command {
+                    window.global::<Session>().set_title(title.as_str().into());
+                }
+                if !matches!(
+                    request.command,
+                    crate::window_service::WindowCommand::Pointer(_)
+                ) {
+                    let outcome = crate::window_service::WindowOutcome {
+                        valid_fields: shinki_emu_abi::WINDOW_RESULT_SIZE
+                            | shinki_emu_abi::WINDOW_RESULT_MODE
+                            | shinki_emu_abi::WINDOW_RESULT_POSITION
+                            | shinki_emu_abi::WINDOW_RESULT_VISIBILITY
+                            | shinki_emu_abi::WINDOW_RESULT_MINIMIZED,
+                        fullscreen: shinki_emu_abi::FULLSCREEN_WINDOWED,
+                        width: config.width,
+                        height: config.height,
+                        x: 0,
+                        y: 0,
+                        visible: 1,
+                        minimized: 0,
+                    };
+                    let _ = controller.borrow_mut().respond_window(&request, Ok(outcome));
+                }
+            }
         }
 
         if window.global::<App>().get_page().as_str() == "browser" {

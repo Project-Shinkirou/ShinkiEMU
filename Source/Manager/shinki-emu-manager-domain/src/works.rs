@@ -321,7 +321,7 @@ impl Work {
                 if self.vn.as_deref() != Some(key) {
                     return Err("SHINKI_EMU_METADATA_MATCH_GAME_MISMATCH".into());
                 }
-                self.releases = kana::parse_releases(bytes).map_err(|e| e.to_string())?;
+                self.releases = kana::parse_releases_for(bytes, key).map_err(|e| e.to_string())?;
             }
             _ => return Err("SHINKI_EMU_METADATA_INVALID_REQUEST".into()),
         }
@@ -387,7 +387,7 @@ impl Request<'_> {
                     "fetch" => ("vn", kana::work_query(json!(["id", "=", value]), None)),
                     _ => (
                         "release",
-                        json!({"filters":kana::release_filter(value),"fields":"id,title,alttitle,released,platforms","sort":"released","reverse":true,"results":100}),
+                        kana::release_query(value),
                     ),
                 };
                 (format!("https://api.vndb.org/kana/{endpoint}"), body, 1000)

@@ -955,6 +955,43 @@ fn choice(value: &ChoiceViewModel) -> Choice {
 }
 
 fn release(value: &ReleaseViewModel) -> Release {
+    let mut parts: Vec<String> = Vec::new();
+    if value.steam_match {
+        parts.push(tr!("Steam 匹配").into());
+    }
+    for id in &value.steam_app_ids {
+        parts.push(format!("Steam {id}"));
+    }
+    if let Some(official) = value.official {
+        parts.push(if official { tr!("官方") } else { tr!("非官方") }.into());
+    }
+    if let Some(patch) = value.patch {
+        parts.push(if patch { tr!("补丁") } else { tr!("本体") }.into());
+    }
+    match value.release_type.as_deref() {
+        Some("trial") => parts.push(tr!("体验版").into()),
+        Some("partial") => parts.push(tr!("部分内容").into()),
+        Some("complete") => parts.push(tr!("完整内容").into()),
+        _ => {}
+    }
+    for code in &value.languages {
+        let mut language: String = match code.as_str() {
+            "zh-Hans" => tr!("简体中文").into(),
+            "zh-Hant" => tr!("繁体中文").into(),
+            "ja" => tr!("日语").into(),
+            "en" => tr!("英语").into(),
+            _ => code.clone(),
+        };
+        if value.mtl_languages.contains(code) {
+            language.push_str(&format!(" ({})", tr!("机翻")));
+        }
+        parts.push(language);
+    }
+    parts.extend(value.producers.iter().cloned());
+    let attributes = parts.join(" · ");
+    let search = format!("{} {} {} {} {} {}", value.release_id, value.title,
+        value.platforms.join(" "), value.languages.join(" "), attributes,
+        value.released.as_deref().unwrap_or_default());
     Release {
         id: value.release_id.as_str().into(),
         title: value.title.as_str().into(),
@@ -962,6 +999,12 @@ fn release(value: &ReleaseViewModel) -> Release {
         // card wraps instead of eliding it.
         platforms: value.platforms.join(" · ").into(),
         released: value.released.as_deref().unwrap_or_default().into(),
+        attributes: attributes.into(),
+        search: search.into(),
+        notes: value.notes.as_deref().unwrap_or_default().into(),
+        official: value.official == Some(true),
+        patch: value.patch == Some(true),
+        steam: !value.steam_app_ids.is_empty(),
     }
 }
 

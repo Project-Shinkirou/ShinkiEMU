@@ -124,7 +124,7 @@ pub struct CoverAsset {
 /// A concrete release / version of a visual novel, keyed by VNDB release id
 /// (`rID`). Used to disambiguate a local installation down to a specific
 /// game version so compatibility can be reported per-version.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MetadataRelease {
     /// VNDB release id (`rID`, e.g. "r123").
     pub release_id: String,
@@ -134,6 +134,24 @@ pub struct MetadataRelease {
     pub released: Option<String>,
     /// Target platforms (e.g. "win", "linux").
     pub platforms: Vec<String>,
+    /// Exact provider language tags, including zh-Hans and zh-Hant.
+    #[serde(default)]
+    pub languages: Vec<String>,
+    /// Only language entries explicitly marked as machine translations.
+    #[serde(default)]
+    pub mtl_languages: Vec<String>,
+    /// Independent flags. A patch may itself be official.
+    pub official: Option<bool>,
+    pub patch: Option<bool>,
+    /// VNDB assigns trial, partial or complete separately for each VN in a release.
+    pub release_type: Option<String>,
+    #[serde(default)]
+    pub vn_ids: Vec<String>,
+    #[serde(default)]
+    pub steam_app_ids: Vec<u32>,
+    #[serde(default)]
+    pub producers: Vec<String>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

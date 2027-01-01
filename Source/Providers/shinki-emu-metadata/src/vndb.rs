@@ -1,11 +1,6 @@
-use std::sync::Arc;
-
 use serde_json::{Value, json};
-use tokio::{
-    sync::{Mutex, MutexGuard},
-    time::Instant,
-};
-use vn::{Vndb, http::Endpoint, model::Response};
+use tokio::{sync::Mutex, time::Instant};
+use vn::{http::Endpoint, model::Response};
 
 use crate::{
     CoverAsset, CoverFetcher, CoverPolicy, MetadataError, MetadataLicenseManifest,
@@ -14,7 +9,7 @@ use crate::{
 
 const SHINKI_EMU_USER_AGENT: &str = "ShinkiEMU (https://github.com/Project-Shinkirou/ShinkiEMU)";
 pub use crate::kana::plain_description;
-use crate::kana::{KanaWork, convert_record, release_filter, work_query};
+use crate::kana::{self, KanaWork, convert_record, work_query};
 
 #[derive(Debug, Clone)]
 pub struct VndbProviderConfig {
@@ -24,9 +19,8 @@ pub struct VndbProviderConfig {
 }
 
 pub struct VndbProvider {
-    work_client: reqwest12::Client,
+    client: reqwest12::Client,
     work_url: reqwest12::Url,
-    release_client: Arc<Vndb>,
     next_request: Mutex<Instant>,
     cover_fetcher: CoverFetcher,
     config: VndbProviderConfig,
@@ -43,22 +37,16 @@ impl VndbProvider {
             minimum_request_delay_ms = config.minimum_request_delay.as_millis(),
             "metadata provider created"
         );
-        let work_client = reqwest12::Client::builder()
+        let client = reqwest12::Client::builder()
             .use_rustls_tls()
             .https_only(true)
             .timeout(config.timeout)
             .user_agent(SHINKI_EMU_USER_AGENT)
             .build()
             .map_err(|error| map_vndb_error(error.into()))?;
-        let release_client = Vndb::builder()
-            .max_concurrent_requests(1)
-            .timeout(config.timeout)
-            .user_agent(SHINKI_EMU_USER_AGENT)
-            .build();
         Ok(Self {
-            work_client,
+            client,
             work_url: Endpoint::VisualNovel.url(),
-            release_client,
             next_request: Mutex::new(Instant::now()),
             cover_fetcher: CoverFetcher::new(CoverPolicy::default())?,
             config,
@@ -69,12 +57,24 @@ impl VndbProvider {
         self.config.license.permit_vndb()
     }
 
-    // Both transports share a single admission slot and cooldown. With the
-    // typed release client, success is visible only after body decoding.
-    async fn wait_for_request(&self) -> MutexGuard<'_, Instant> {
-        let next_request = self.next_request.lock().await;
+    // Work and release queries share a single admission slot and cooldown.
+    async fn post(
+        &self,
+        url: reqwest12::Url,
+        body: &Value,
+    ) -> Result<reqwest12::Response, MetadataError> {
+        let mut next_request = self.next_request.lock().await;
         tokio::time::sleep_until(*next_request).await;
-        next_request
+        let response = self
+            .client
+            .post(url)
+            .json(body)
+            .send()
+            .await
+            .and_then(reqwest12::Response::error_for_status)
+            .map_err(|error| map_vndb_error(error.into()))?;
+        *next_request = Instant::now() + self.config.minimum_request_delay;
+        Ok(response)
     }
 
     async fn query_works(
@@ -82,18 +82,9 @@ impl VndbProvider {
         filter: Value,
         limit: Option<u8>,
     ) -> Result<Vec<MetadataRecord>, MetadataError> {
-        let body = work_query(filter, limit);
-        let mut next_request = self.wait_for_request().await;
         let response = self
-            .work_client
-            .post(self.work_url.clone())
-            .json(&body)
-            .send()
-            .await
-            .and_then(reqwest12::Response::error_for_status)
-            .map_err(|error| map_vndb_error(error.into()))?;
-        *next_request = Instant::now() + self.config.minimum_request_delay;
-        drop(next_request);
+            .post(self.work_url.clone(), &work_query(filter, limit))
+            .await?;
         let response: Response<KanaWork> = response.json().await.map_err(|error| {
             if error.is_decode() {
                 MetadataError::SchemaMismatch("vndb-kana")
@@ -104,47 +95,36 @@ impl VndbProvider {
         Ok(response.into_iter().map(convert_record).collect())
     }
 
-    /// Query the concrete releases (rIDs) of a VN, newest first, so the local
-    /// installation can be pinned to a specific version.
     async fn query_releases(
         &self,
-        vn_id: &vn::VisualNovelId,
+        body: Value,
+        parse: impl FnOnce(&[u8]) -> Result<Vec<MetadataRelease>, MetadataError>,
     ) -> Result<Vec<MetadataRelease>, MetadataError> {
-        let mut next_request = self.wait_for_request().await;
-        let response = self
-            .release_client
-            .post()
-            .release()
-            .filters(vn::http::JsonQueryFilter::new(release_filter(
-                &vn_id.to_string(),
-            )))
-            .raw_fields([
-                "id".to_owned(),
-                "title".to_owned(),
-                "alttitle".to_owned(),
-                "released".to_owned(),
-                "platforms".to_owned(),
-            ])
-            .sort(vn::model::release::SortReleaseBy::Released)
-            .reverse()
-            .results(100)
-            .send()
+        let url = self
+            .work_url
+            .join("release")
+            .map_err(|_| MetadataError::InvalidRequest("vndb-release-url"))?;
+        let response = self.post(url, &body).await?;
+        let bytes = response
+            .bytes()
             .await
-            .map_err(map_vndb_error);
-        if response.is_ok() || matches!(&response, Err(MetadataError::SchemaMismatch("vndb-kana")))
-        {
-            *next_request = Instant::now() + self.config.minimum_request_delay;
+            .map_err(|error| map_vndb_error(error.into()))?;
+        parse(&bytes)
+    }
+
+    /// Look up a local Steam AppID without sending the installation path.
+    pub async fn fetch_steam_releases(
+        &self,
+        app_id: u32,
+    ) -> Result<Vec<MetadataRelease>, MetadataError> {
+        self.authorize()?;
+        if app_id == 0 {
+            return Err(MetadataError::InvalidRequest("steam-app-id"));
         }
-        drop(next_request);
-        let response = response?;
-        let mut releases = response
-            .results
-            .into_iter()
-            .map(convert_release)
-            .collect::<Vec<_>>();
-        releases
-            .sort_by_key(|release| std::cmp::Reverse(release.released.clone().unwrap_or_default()));
-        Ok(releases)
+        self.query_releases(kana::steam_release_query(app_id), |bytes| {
+            kana::parse_steam_releases(bytes, app_id)
+        })
+        .await
     }
 }
 
@@ -196,7 +176,11 @@ impl MetadataProvider for VndbProvider {
         }
         let id = vn::VisualNovelId::new(remote_id)
             .ok_or_else(|| MetadataError::InvalidRemoteId(remote_id.to_owned()))?;
-        self.query_releases(&id).await
+        let id = id.to_string();
+        self.query_releases(kana::release_query(&id), |bytes| {
+            kana::parse_releases_for(bytes, &id)
+        })
+        .await
     }
 }
 
@@ -204,15 +188,6 @@ fn is_vndb_id(value: &str) -> bool {
     value.strip_prefix('v').is_some_and(|digits| {
         !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
     })
-}
-
-fn convert_release(value: vn::model::release::Release) -> MetadataRelease {
-    MetadataRelease {
-        release_id: value.id.to_string(),
-        title: value.title.or(value.alttitle),
-        released: value.released,
-        platforms: value.platforms.unwrap_or_default(),
-    }
 }
 
 fn map_vndb_error(error: vn::error::Error) -> MetadataError {
@@ -243,6 +218,7 @@ fn map_vndb_error(error: vn::error::Error) -> MetadataError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn work_response_keeps_exact_title_languages_and_search_aliases() {
@@ -293,7 +269,7 @@ mod tests {
     #[test]
     fn release_filter_uses_the_vn_filter() {
         assert_eq!(
-            release_filter("v17"),
+            kana::release_filter("v17"),
             serde_json::json!(["vn", "=", ["id", "=", "v17"]])
         );
     }
@@ -340,7 +316,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn work_queries_preserve_kana_wire_contract_and_request_pacing() {
+    async fn queries_preserve_kana_wire_contract_and_request_pacing() {
         use crate::ReleaseUse;
         use std::time::Duration;
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -375,7 +351,7 @@ mod tests {
             .work_url
             .set_port(Some(listener.local_addr().unwrap().port()))
             .unwrap();
-        provider.work_client = reqwest12::Client::builder()
+        provider.client = reqwest12::Client::builder()
             .use_rustls_tls()
             .https_only(true)
             .no_proxy()
@@ -399,6 +375,13 @@ mod tests {
                 "image": {"url": "https://unused.invalid/img", "thumbnail": "https://unused.invalid/thumb",
                     "dims": [640, 480], "thumbnail_dims": [320, 240], "sexual": 0, "violence": 0}
             }]}).to_string();
+            let releases = json!({"more": false, "results": [{
+                "id": "r19", "title": "Sample", "languages": [{"lang": "zh-Hans", "mtl": false}],
+                "vns": [{"id": "v17", "rtype": "complete"}],
+                "extlinks": [{"name": "steam", "id": "412"}],
+                "official": true, "patch": false
+            }]})
+            .to_string();
             let mut receipt = Vec::new();
             for (status, payload) in [
                 ("200 OK", response.as_str()),
@@ -406,12 +389,15 @@ mod tests {
                 ("401 Unauthorized", ""),
                 ("429 Too Many Requests", ""),
                 ("200 OK", "{not-json"),
+                ("200 OK", releases.as_str()),
+                ("200 OK", releases.as_str()),
             ] {
                 let (stream, _) = listener.accept().await.unwrap();
                 let mut stream = BufReader::new(acceptor.accept(stream).await.unwrap());
                 let mut line = String::new();
                 stream.read_line(&mut line).await.unwrap();
-                assert_eq!(line.trim_end(), "POST /kana/vn HTTP/1.1");
+                let path = if receipt.len() < 5 { "vn" } else { "release" };
+                assert_eq!(line.trim_end(), format!("POST /kana/{path} HTTP/1.1"));
                 let mut length = None;
                 let mut has_user_agent = false;
                 loop {
@@ -463,7 +449,15 @@ mod tests {
             provider.search(&search).await,
             Err(MetadataError::LicenseBlocked(_))
         ));
+        assert!(matches!(
+            provider.fetch_steam_releases(412).await,
+            Err(MetadataError::LicenseBlocked(_))
+        ));
         provider.config.license.release_use = ReleaseUse::NonCommercial;
+        assert!(matches!(
+            provider.fetch_steam_releases(0).await,
+            Err(MetadataError::InvalidRequest(_))
+        ));
         search.title = "Game".into();
         let results = provider.search(&search).await.unwrap();
         assert_eq!(results.len(), 1);
@@ -495,6 +489,10 @@ mod tests {
             "unexpected malformed-response result: {malformed:?}"
         );
 
+        let releases = provider.fetch_releases("v17").await.unwrap();
+        assert_eq!(releases[0].languages, ["zh-Hans"]);
+        assert_eq!(releases[0].release_type.as_deref(), Some("complete"));
+        assert_eq!(provider.fetch_steam_releases(412).await.unwrap(), releases);
         let receipt = tokio::time::timeout(provider.config.timeout, server)
             .await
             .unwrap()
@@ -534,7 +532,10 @@ mod tests {
         assert_eq!(receipt[0].1["results"], 7);
         assert!(receipt[0].1.get("sort").is_none());
         assert!(receipt[1].0 >= deadline && receipt[1].0 - receipt[0].0 >= delay);
-        for (_, body) in &receipt[1..] {
+        assert_eq!(receipt[5].1, kana::release_query("v17"));
+        assert_eq!(receipt[6].1, kana::steam_release_query(412));
+        assert!(receipt[6].0 - receipt[5].0 >= delay);
+        for (_, body) in &receipt[1..5] {
             assert_eq!(body["filters"], json!(["id", "=", "v17"]));
             assert_eq!(body["fields"], receipt[0].1["fields"]);
             assert!(body.get("sort").is_none());

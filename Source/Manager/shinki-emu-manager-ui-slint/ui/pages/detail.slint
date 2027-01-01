@@ -12,6 +12,7 @@ import { Segments } from "../components/segments.slint";
 import { GameMenu, GameNav, CompatPill, BrowserPoster } from "../components/cover-card.slint";
 import { RecommendedBanner } from "./game-settings/emulator-section.slint";
 import { SelectableTile } from "./game-settings/parts.slint";
+import { Browser } from "./browser.slint";
 
 component InfoRow {
     in property <string> label;
@@ -120,12 +121,9 @@ export component DetailPanel {
             scroll := ScrollView {
                 width: 100%;
                 height: 100%;
-                // The panel scrolls as one page: size the viewport to the
-                // content and the content to its preferred height. Without
-                // this, the tab layout is squeezed into the window height and
-                // long sections (release cards) shrink or overlap.
-                viewport-width: scroll.visible-width;
-                viewport-height: content.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: content.preferred-height;
 
                 content := VerticalLayout {
                     width: scroll.visible-width;
@@ -306,7 +304,7 @@ export component DetailPanel {
                                     }
                                 }
                                 MaterialText {
-                                    horizontal-stretch: 1;
+                                    width: max(0px, scroll.visible-width - 2 * root.pad - 26px);
                                     text: Selection.game.problem != "" ? Selection.game.problem : @tr("暂时无法启动");
                                     style: MaterialTypography.body-medium;
                                     color: MaterialPalette.error;
@@ -319,7 +317,7 @@ export component DetailPanel {
                             if Selection.game.provider-access == "unmappable" && Settings.android-storage-access-available : HorizontalLayout {
                                 padding-left: 26px;
                                 MaterialText {
-                                    horizontal-stretch: 1;
+                                    width: max(0px, scroll.visible-width - 2 * root.pad - 26px);
                                     text: @tr("共享存储权限不适用于这个文件提供程序。");
                                     style: MaterialTypography.body-medium;
                                     color: MaterialPalette.on-surface-variant;
@@ -342,6 +340,7 @@ export component DetailPanel {
                         spacing: 12px;
 
                         if Selection.game.description != "" : MaterialText {
+                            width: max(0px, scroll.visible-width - 2 * root.pad);
                             text: Selection.game.description;
                             style: MaterialTypography.body-medium;
                             color: MaterialPalette.on-surface;
@@ -350,7 +349,36 @@ export component DetailPanel {
                         }
                         InfoRow { label: @tr("游玩时长"); value: Selection.game.play-time != "" ? Selection.game.play-time : @tr("未开始"); }
                         InfoRow { label: @tr("上次游玩"); value: Selection.game.last-played != "" ? Selection.game.last-played : @tr("从未"); }
-                        if Selection.game.folder-name != "" : InfoRow { label: @tr("文件夹名称"); value: Selection.game.folder-name; }
+                        if Selection.game.folder-name != "" : HorizontalLayout {
+                            spacing: 12px;
+                            MaterialText {
+                                width: 72px;
+                                text: @tr("文件夹名称");
+                                style: MaterialTypography.body-medium;
+                                color: MaterialPalette.on-surface-variant;
+                                vertical-alignment: center;
+                            }
+                            MaterialText {
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                text: Selection.game.folder-name;
+                                style: MaterialTypography.body-medium;
+                                color: MaterialPalette.on-surface;
+                                wrap: char-wrap;
+                                overflow: clip;
+                                vertical-alignment: center;
+                            }
+                            if Browser.available : VerticalLayout {
+                                alignment: center;
+                                IconButton {
+                                    icon: Icons.folder-open;
+                                    tooltip: @tr("文件浏览");
+                                    accessible-label: @tr("文件浏览");
+                                    enabled: Selection.game.launchable;
+                                    clicked => { Browser.open(Selection.game.id); }
+                                }
+                            }
+                        }
                         if Selection.game.developer != "" : InfoRow { label: @tr("开发商"); value: Selection.game.developer; }
                         if Selection.game.release-date != "" : InfoRow { label: @tr("发售日"); value: Selection.game.release-date; }
                         if Selection.game.platforms != "" : InfoRow { label: @tr("平台"); value: Selection.game.platforms; }
@@ -360,6 +388,7 @@ export component DetailPanel {
                         if Selection.game.developer == "" && Selection.game.description == "" && Selection.game.release-date == "" : Card {
                             SectionTitle { text: @tr("作品资料"); }
                             MaterialText {
+                                width: max(0px, scroll.visible-width - 2 * root.pad - 32px);
                                 text: Selection.metadata-status != "" ? Selection.metadata-status : @tr("尚未关联作品资料。");
                                 style: MaterialTypography.body-medium;
                                 color: MaterialPalette.on-surface-variant;
@@ -425,6 +454,7 @@ export component DetailPanel {
                                     }
                                 }
                                 if Selection.compat.release-id != "" || Selection.compat.emulator-label != "" : MaterialText {
+                                    width: max(0px, scroll.visible-width - 2 * root.pad - 32px);
                                     text: Selection.compat.release-id == "" ? Selection.compat.emulator-label
                                         : Selection.compat.emulator-label == "" ? @tr("发行版本 {}", Selection.compat.release-id)
                                         : @tr("发行版本 {0} · {1}", Selection.compat.release-id, Selection.compat.emulator-label);
@@ -434,6 +464,7 @@ export component DetailPanel {
                                     overflow: clip;
                                 }
                                 if Selection.compat.notes != "" : MaterialText {
+                                    width: max(0px, scroll.visible-width - 2 * root.pad - 32px);
                                     text: Selection.compat.notes;
                                     style: MaterialTypography.body-medium;
                                     color: MaterialPalette.on-surface;
@@ -441,6 +472,7 @@ export component DetailPanel {
                                     overflow: clip;
                                 }
                                 if Selection.compat.hint != "" : MaterialText {
+                                    width: max(0px, scroll.visible-width - 2 * root.pad - 32px);
                                     text: Selection.compat.hint;
                                     style: MaterialTypography.body-medium;
                                     color: MaterialPalette.on-surface-variant;
@@ -599,6 +631,7 @@ export component DetailPanel {
                                 }
                             }
                             if Selection.bangumi-summary != "" : MaterialText {
+                                width: max(0px, scroll.visible-width - 2 * root.pad - 32px);
                                 text: Selection.bangumi-summary;
                                 style: MaterialTypography.body-small;
                                 color: MaterialPalette.on-surface-variant;

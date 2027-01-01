@@ -464,7 +464,8 @@ component Folders inherits Rectangle {
 
 component ToolActions inherits Rectangle {
     background: MaterialPalette.surface-container;
-    VerticalLayout {
+    preferred-height: actions-body.preferred-height;
+    actions-body := VerticalLayout {
         padding: 12px;
         spacing: 6px;
         TextButton { text: @tr("预览"); enabled: Browser.current >= 0;
@@ -752,7 +753,19 @@ export component BrowserPage inherits Rectangle {
             width: min(parent.width, 292px); height: min(parent.height,430px);
             x: parent.width - self.width; y: 0;
             background: MaterialPalette.surface-container;
-            ScrollView { VerticalLayout { ToolActions {} } }
+            actions-scroll := ScrollView {
+                width: 100%;
+                height: 100%;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: actions-menu.preferred-height;
+                actions-menu := ToolActions {
+                    x: 0px;
+                    y: 0px;
+                    width: actions-scroll.visible-width;
+                    height: self.preferred-height;
+                }
+            }
         }
         if Browser.pane == "tree" : Folders { compact: root.compact; x: 0; width: min(292px,root.width * 0.84); }
         if Browser.pane == "preview" : Preview { width: parent.width; height: parent.height; }
