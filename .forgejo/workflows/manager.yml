@@ -1,0 +1,80 @@
+name: Manager release candidates
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+*']
+permissions:
+  contents: read
+env:
+  VERSION: ${{ github.ref_name }}
+  SOURCE_COMMIT: ${{ github.sha }}
+  GIT_TERMINAL_PROMPT: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '2'
+  PYTHONUTF8: '1'
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      metadata: ${{ steps.pin.outputs.metadata }}
+    steps:
+      - name: Check the public release tag and pin the catalog
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          org=https://github.com/Project-Shinkirou
+          # The public tag is annotated, the Forgejo trigger is a lightweight tag.
+          public=$(git ls-remote --exit-code "$org/ShinkiEMU.git" "refs/tags/$VERSION^{}" | cut -f1)
+          test "$public" = "$SOURCE_COMMIT"
+          metadata=$(git ls-remote --exit-code "$org/shinki-metadata.git" refs/heads/main | cut -f1)
+          [[ "$metadata" =~ ^[0-9a-f]{40}$ ]]
+          echo "metadata=$metadata" >> "$GITHUB_OUTPUT"
+          echo "Manager $VERSION at $SOURCE_COMMIT, metadata $metadata"
+
+  candidate:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, platform: windows }
+          - { runner: ubuntu-latest, platform: linux }
+          - { runner: macos-latest, platform: macos }
+          - { runner: ios-latest, platform: ios }
+          - { runner: android-latest, platform: android-compile }
+          - { runner: ohos-latest, platform: ohos }
+          - { runner: ubuntu-latest, platform: web }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Start the candidate clock
+        shell: bash
+        run: echo "STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Check out the matching commit from Forgejo
+        uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+        with:
+          ref: ${{ github.sha }}
+          path: manager
+          persist-credentials: false
+      - name: Build the reviewed Manager commit
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          METADATA_COMMIT: ${{ needs.select.outputs.metadata }}
+        run: |
+          set -euo pipefail
+          cd manager
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          bash .forgejo/manager.sh
+      - name: Retain verified candidates and timing
+        uses: https://github.com/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        with:
+          name: manager-${{ matrix.platform }}-${{ github.ref_name }}
+          path: manager/candidate/
+          if-no-files-found: error
+          retention-days: 7
