@@ -3,6 +3,7 @@
 from hashlib import file_digest
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from urllib.parse import quote
@@ -15,6 +16,51 @@ PLATFORMS = {
     'aarch64-unknown-linux-ohos': 'ohos-aarch64-debug-test-signed.hap',
 }
 MAC_TARGETS = {'x86_64-apple-darwin', 'aarch64-apple-darwin'}
+RECOVERY_REPO = 'Project-Shinkirou/ShinkiEMU'
+RECOVERY_TAG = '1.0.0'
+RECOVERY_SHA = '6272bd60205a3a410e6736b4d0fb4678376e1c5c'
+RECOVERY_RUN = 53117910090
+
+
+def recovery_inputs(repo):
+    """Accept only the original release run with a complete native matrix."""
+    if repo != RECOVERY_REPO:
+        raise ValueError('wrong recovery repository')
+    base = f'repos/{repo}/actions/runs/{RECOVERY_RUN}'
+    run = api(base)
+    if (run['repository']['full_name'], run['head_repository']['full_name'],
+        run['path'], run['event'], run['head_branch'], run['head_sha'],
+        run['status'], run['conclusion']) != (
+            repo, repo, '.github/workflows/release.yml', 'push', RECOVERY_TAG, RECOVERY_SHA,
+            'completed', 'failure'):
+        raise ValueError('unexpected original release run')
+    jobs = api(base + '/jobs?per_page=100')
+    if jobs['total_count'] != len(jobs['jobs']):
+        raise ValueError('incomplete release job list')
+    states = {job['name']: job['conclusion'] for job in jobs['jobs']}
+    if (len(states) != len(jobs['jobs']) or states.get('web / package') != 'failure'
+            or states.get('publish') != 'skipped'
+            or any(states.get(job) != 'success' for job in ('select', 'dmg'))):
+        raise ValueError('unexpected release job state')
+    targets = PLATFORMS.keys() | MAC_TARGETS
+    for target in targets:
+        prefix = 'mobile (' if target.startswith('aarch64-') and target not in MAC_TARGETS else 'build ('
+        matches = [state for name, state in states.items()
+                   if name.startswith(prefix) and target in name[len(prefix):-1].split(', ')]
+        if matches != ['success']:
+            raise ValueError(f'expected a successful build for {target}')
+    items = api(base + '/artifacts?per_page=100')
+    required = {'release-files-manager@' + t for t in targets} | {'manager-macos-dmg'}
+    if (items['total_count'] != len(items['artifacts']) or len(items['artifacts']) != len(required)
+            or {a['name'] for a in items['artifacts']} != required):
+        raise ValueError('incomplete or unexpected native artifact set')
+    for a in items['artifacts']:
+        if (a['expired'] or a['size_in_bytes'] <= 0
+                or a['workflow_run']['head_sha'] != RECOVERY_SHA
+                or a['workflow_run']['id'] != RECOVERY_RUN
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}', a['digest'] or '')):
+            raise ValueError(f'invalid recovery artifact: {a["name"]}')
+    return ','.join(str(a['id']) for a in items['artifacts'])
 
 
 def package_paths(root, dmg, plan):
@@ -61,7 +107,7 @@ def api(path, body=None, method='POST'):
     return json.loads(gh('api', path, *(() if body is None else ('--method', method, '--input', '-')), body=body))
 
 
-def publish(repo, plan, paths):
+def publish(repo, plan, paths, *, native_recovery=False):
     tag, commit = plan['release_tag'], plan['source_commit']
     if repo != 'Project-Shinkirou/ShinkiEMU':
         raise ValueError('automatic publication is only for the Manager owner')
@@ -86,6 +132,8 @@ def publish(repo, plan, paths):
 {ios}
 - OpenHarmony: HAP signed with the SDK test PKI.{core_notes}
 '''
+    if native_recovery:
+        notes += '\nThis release contains the native Manager packages only. The Web build is not included.\n'
     pages = gh('api', '--paginate', '--slurp', f'{base}/releases?per_page=100')
     releases = [r for page in json.loads(pages) for r in page if r['tag_name'] == tag]
     if len(releases) > 1 or any(not r['draft'] or r['target_commitish'] != commit for r in releases):
@@ -110,12 +158,28 @@ def publish(repo, plan, paths):
     print(release['html_url'])
 
 
-if __name__ == '__main__':
-    _, repo, expected_tag, plan_file, root, dmg = sys.argv
-    plan = json.loads(Path(plan_file).read_bytes())
+def release_paths(plan, expected_tag, root, dmg, native_recovery):
     if plan['release_tag'] != expected_tag or plan['release_scope'] not in {'all', 'no-ios'} or plan['component'] != 'manager':
         raise ValueError('release plan does not match the event tag')
-    paths = package_paths(Path(root), Path(dmg), plan)
-    from web_release import verify
-    paths.extend(verify(Path("bundle"), plan["source_commit"], expected_tag))
-    publish(repo, plan, paths)
+    if native_recovery and (expected_tag, plan['version'], plan['source_commit'], plan['release_scope'],
+                            plan['bundled_cores'], plan['prerelease']) != (
+            RECOVERY_TAG, RECOVERY_TAG, RECOVERY_SHA, 'all', 'none', False):
+        raise ValueError('native recovery is limited to the original Manager 1.0.0 release')
+    paths = package_paths(root, dmg, plan)
+    if not native_recovery:
+        from web_release import verify
+        paths.extend(verify(Path("bundle"), plan["source_commit"], expected_tag))
+    return paths
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--recovery-inputs']:
+        print(recovery_inputs(sys.argv[2]))
+        sys.exit(0)
+    native_recovery = sys.argv[1:2] == ['--recover-native-1.0.0']
+    repo, expected_tag, plan_file, root, dmg = sys.argv[2 if native_recovery else 1:]
+    plan = json.loads(Path(plan_file).read_bytes())
+    paths = release_paths(plan, expected_tag, Path(root), Path(dmg), native_recovery)
+    if native_recovery:
+        recovery_inputs(repo)
+    publish(repo, plan, paths, native_recovery=native_recovery)

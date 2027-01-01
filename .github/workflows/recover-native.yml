@@ -1,0 +1,68 @@
+name: Recover Manager 1.0.0 native release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: manager-release-refs/tags/1.0.0
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'Project-Shinkirou/ShinkiEMU' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_TAG: 1.0.0
+      SOURCE_COMMIT: 6272bd60205a3a410e6736b4d0fb4678376e1c5c
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: recovery
+          persist-credentials: false
+      - name: Check the original release run and select its exact native artifacts
+        id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(python3 recovery/.github/scripts/publish-manager.py --recovery-inputs "$GITHUB_REPOSITORY")
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/1.0.0
+          path: source
+          persist-credentials: false
+      - name: Verify the immutable source and generate its full native release plan
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          cargo xtask release --component manager --version "$RELEASE_TAG" --scope all --bundled-cores none --dry-run > release-plan.json
+          jq -e --arg sha "$SOURCE_COMMIT" --arg tag "$RELEASE_TAG" \
+            '.source_commit == $sha and .release_tag == $tag and (.targets | length) == 7' release-plan.json
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53117910090
+          artifact-ids: ${{ steps.inputs.outputs.ids }}
+          path: prepared
+          merge-multiple: false
+          digest-mismatch: error
+      - name: Verify all seven source receipts including both macOS architectures
+        working-directory: source
+        run: |
+          set -euo pipefail
+          root=".work/release/$RELEASE_TAG"
+          mkdir -p "$root"
+          while IFS= read -r target; do
+            mv "../prepared/release-files-manager@$target" "$root/$target"
+          done < <(jq -r '.targets[]' release-plan.json)
+          cargo xtask release --component manager --version "$RELEASE_TAG" --scope all --bundled-cores none --verify
+      - name: Publish only the six verified native assets
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 ../recovery/.github/scripts/publish-manager.py --recover-native-1.0.0
+          "$GITHUB_REPOSITORY" "$RELEASE_TAG" release-plan.json ".work/release/$RELEASE_TAG"
+          "../prepared/manager-macos-dmg/ShinkiEMU-Manager-$RELEASE_TAG-macos-universal.dmg"
