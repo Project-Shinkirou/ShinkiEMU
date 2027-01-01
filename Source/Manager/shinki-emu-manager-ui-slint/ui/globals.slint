@@ -552,6 +552,8 @@ export global Settings {
     callback save-translation-provider(string, string, string, TranslationForm, string);
     // id, form, API key ("" uses the key stored for id).
     callback test-translation(string, TranslationForm, string);
+    // id, form, API key ("" uses the key stored for id) — runs a live sample translation.
+    callback test-translation-sample(string, TranslationForm, string);
     callback activate-translation-provider(string);
     callback duplicate-translation-provider(string);
     callback delete-translation-provider(string);

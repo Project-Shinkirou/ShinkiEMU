@@ -351,3 +351,38 @@ pub(super) fn run_headless_live(
         controller, renderer, config,
     )?)
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+pub(super) fn run_test_translation(
+    sample: Option<String>,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    initialize_network_crypto();
+    let mailbox = FrameMailbox::new();
+    let controller = ShinkiEmuManagerController::open(mailbox)?;
+    let profile = controller
+        .profile()?
+        .ok_or("no active translation provider configured")?;
+    let secrets: std::sync::Arc<dyn SecretResolver> =
+        std::sync::Arc::new(ManagerSecretStore::open().map_err(|error| error.to_string())?);
+    let client = shinki_emu_translation::TranslationClient::new(profile.clone(), secrets)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let input = sample
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("おはよう、今日もいい天気だね。");
+    let result = runtime.block_on(client.test_translation(input))?;
+    Ok(serde_json::json!({
+        "provider": result.provider_identity,
+        "base_url": profile.base_url,
+        "openai_api": profile.openai_api,
+        "model": profile.model,
+        "target_language": profile.target_language,
+        "latency_ms": result.latency_ms,
+        "sample": input,
+        "translated": result.translated,
+    }))
+}

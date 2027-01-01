@@ -238,6 +238,15 @@ pub trait ManagerController: 'static {
         form: &shinki_emu_manager_ui_slint::TranslationFormViewModel,
         secret: &str,
     ) -> Result<ManagerViewModel, String>;
+    /// Send a sample dialogue line through the form's endpoint, protocol, and model.
+    fn test_translation_sample(
+        &mut self,
+        _provider_id: &str,
+        _form: &shinki_emu_manager_ui_slint::TranslationFormViewModel,
+        _secret: &str,
+    ) -> Result<ManagerViewModel, String> {
+        Err("SHINKI_EMU_TRANSLATION_TEST_UNAVAILABLE".into())
+    }
     /// Translate game sessions through card `provider_id`.
     fn activate_translation_provider(
         &mut self,

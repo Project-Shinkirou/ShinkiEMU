@@ -267,6 +267,9 @@ fn install_settings<C: ManagerController>(
         Test(id, form, secret) => {
             w.run(|c| c.test_translation_connection(&id, &translation_form(&form), &secret))
         }
+        TestSample(id, form, secret) => {
+            w.run(|c| c.test_translation_sample(&id, &translation_form(&form), &secret))
+        }
         Activate(id) => w.run(|c| c.activate_translation_provider(&id)),
         Duplicate(id) => w.run(|c| c.duplicate_translation_provider(&id)),
         Delete(id) => w.run(|c| c.delete_translation_provider(&id)),

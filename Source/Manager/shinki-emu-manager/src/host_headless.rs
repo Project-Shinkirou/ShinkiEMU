@@ -520,6 +520,10 @@ pub fn run_manager_headless<C: ManagerController, R: ShinkiUnderlayRenderer>(
                     }
                     let visible = game_window_active(&*controller.borrow());
                     apply_session_progress(window, &weak_adapter, model, visible);
+                    let session = window.global::<Session>();
+                    if session.get_active() != visible {
+                        session.set_active(visible);
+                    }
                 }
                 Err(error) => terminate_game(&controller, &weak_adapter, window, error),
             }
@@ -532,6 +536,10 @@ pub fn run_manager_headless<C: ManagerController, R: ShinkiUnderlayRenderer>(
                     }
                     let visible = game_window_active(&*controller.borrow());
                     apply_session_progress(window, &weak_adapter, model, visible);
+                    let session = window.global::<Session>();
+                    if session.get_active() != visible {
+                        session.set_active(visible);
+                    }
                 }
                 Err(error) => terminate_game(&controller, &weak_adapter, window, error),
             }

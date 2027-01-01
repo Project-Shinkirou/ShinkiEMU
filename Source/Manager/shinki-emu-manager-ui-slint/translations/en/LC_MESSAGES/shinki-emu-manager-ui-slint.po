@@ -4165,3 +4165,24 @@ msgstr "Show preview"
 
 msgid "文件信息"
 msgstr "File information"
+
+msgid "测试翻译"
+msgstr "Test translation"
+
+msgid "接口拒绝请求（HTTP {code}），请检查模型名称与接口协议（Chat Completions / Responses）"
+msgstr "The endpoint rejected the request (HTTP {code}); check the model name and API protocol (Chat Completions / Responses)"
+
+msgid "返回格式无法解析，请检查接口协议与模型名称"
+msgstr "Could not parse the response; check the API protocol and model name"
+
+msgid "请求超时，请检查网络或调大超时时间"
+msgstr "Request timed out; check the network or increase the timeout"
+
+msgid "正在测试翻译…"
+msgstr "Testing translation…"
+
+msgid "翻译测试成功（{latency} ms）：{text}"
+msgstr "Translation succeeded ({latency} ms): {text}"
+
+msgid "翻译测试失败：{error}"
+msgstr "Translation failed: {error}"

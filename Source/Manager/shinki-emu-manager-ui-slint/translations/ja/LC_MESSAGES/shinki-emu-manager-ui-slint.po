@@ -4161,3 +4161,24 @@ msgstr "プレビューを表示"
 
 msgid "文件信息"
 msgstr "ファイル情報"
+
+msgid "测试翻译"
+msgstr "翻訳テスト"
+
+msgid "接口拒绝请求（HTTP {code}），请检查模型名称与接口协议（Chat Completions / Responses）"
+msgstr "リクエストが拒否されました（HTTP {code}）。モデル名と API プロトコル（Chat Completions / Responses）を確認してください"
+
+msgid "返回格式无法解析，请检查接口协议与模型名称"
+msgstr "応答の形式を解析できません。API プロトコルとモデル名を確認してください"
+
+msgid "请求超时，请检查网络或调大超时时间"
+msgstr "リクエストがタイムアウトしました。ネットワークを確認するかタイムアウト時間を延ばしてください"
+
+msgid "正在测试翻译…"
+msgstr "翻訳をテスト中…"
+
+msgid "翻译测试成功（{latency} ms）：{text}"
+msgstr "翻訳テスト成功（{latency} ms）：{text}"
+
+msgid "翻译测试失败：{error}"
+msgstr "翻訳テスト失敗：{error}"

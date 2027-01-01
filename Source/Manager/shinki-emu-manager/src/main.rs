@@ -51,23 +51,26 @@ enum Command {
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
 #[derive(clap::Args)]
-#[command(subcommand_negates_reqs = true, args_conflicts_with_subcommands = true)]
 pub(crate) struct HeadlessCommand {
     #[command(subcommand)]
-    pub mode: Option<HeadlessMode>,
-    #[command(flatten)]
-    pub core_run: Option<shinki_emu_headless::Arguments>,
+    pub mode: HeadlessMode,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
 #[derive(clap::Subcommand)]
 pub(crate) enum HeadlessMode {
-    /// Run a single core and capture frames without creating a window (same as passing --core directly).
+    /// Run a single core and capture frames without creating a window (also invoked via `headless --core ...`).
     Core(Box<shinki_emu_headless::Arguments>),
     /// Run the real Manager (library, cores, VFS browser, filters, patches) without an OS window.
     Live(HeadlessLiveArgs),
     /// Render the Manager UI with synthetic data and no OS window.
     Ui(Box<shinki_emu_headless::ui::Arguments>),
+    /// Run a live sample translation against the active configured translation provider.
+    TestTranslation {
+        /// Optional sample line to translate.
+        #[arg(long)]
+        sample: Option<String>,
+    },
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
@@ -137,7 +140,15 @@ pub(crate) enum ExtensionCommand {
 fn main() -> ExitCode {
     #[cfg(target_os = "windows")]
     attach_parent_console();
-    let arguments = match Arguments::try_parse() {
+    let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if raw_args.get(1).and_then(|s| s.to_str()) == Some("headless")
+        && let Some(next) = raw_args.get(2).and_then(|s| s.to_str())
+        && next.starts_with('-')
+        && !matches!(next, "-h" | "--help" | "-V" | "--version")
+    {
+        raw_args.insert(2, std::ffi::OsString::from("core"));
+    }
+    let arguments = match Arguments::try_parse_from(raw_args) {
         Ok(arguments) => arguments,
         Err(error) => {
             let success = !error.use_stderr();
@@ -152,9 +163,9 @@ fn main() -> ExitCode {
             Command::Mcp => shinki_emu_headless::mcp::manager(manager_app::mcp_launch),
             #[cfg(not(target_os = "ios"))]
             Command::Headless(command) => match command.mode {
-                Some(HeadlessMode::Core(arguments)) => shinki_emu_headless::run_manager_cli(*arguments),
-                Some(HeadlessMode::Ui(arguments)) => shinki_emu_headless::ui::run_cli(*arguments),
-                Some(HeadlessMode::Live(arguments)) => match manager_app::run_headless_live(arguments) {
+                HeadlessMode::Core(arguments) => shinki_emu_headless::run_manager_cli(*arguments),
+                HeadlessMode::Ui(arguments) => shinki_emu_headless::ui::run_cli(*arguments),
+                HeadlessMode::Live(arguments) => match manager_app::run_headless_live(arguments) {
                     Ok(report) => {
                         println!(
                             "{}",
@@ -167,13 +178,21 @@ fn main() -> ExitCode {
                         ExitCode::FAILURE
                     }
                 },
-                None => match command.core_run {
-                    Some(arguments) => shinki_emu_headless::run_manager_cli(arguments),
-                    None => {
-                        eprintln!("Specify --core/--game-dir/--output or a subcommand (`live`, `core`, `ui`). Run `headless --help` for usage.");
-                        ExitCode::from(2)
+                HeadlessMode::TestTranslation { sample } => {
+                    match manager_app::run_test_translation(sample) {
+                        Ok(report) => {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&report).unwrap_or_default()
+                            );
+                            ExitCode::SUCCESS
+                        }
+                        Err(error) => {
+                            eprintln!("{error}");
+                            ExitCode::FAILURE
+                        }
                     }
-                },
+                }
             },
             Command::HeadlessUi(arguments) => shinki_emu_headless::ui::run_cli(arguments),
             #[cfg(not(target_os = "ios"))]

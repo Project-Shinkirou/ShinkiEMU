@@ -92,6 +92,32 @@ pub fn connection_failure(error: &TranslationError) -> String {
     }
 }
 
+pub fn sample_translation_failure(error: &TranslationError) -> String {
+    match error {
+        TranslationError::HttpStatus(code @ (401 | 403)) => tr!(
+            "API Key 无效或没有权限（HTTP {code}），请检查密钥",
+            code = code
+        ),
+        TranslationError::HttpStatus(code @ (400 | 404 | 405)) => tr!(
+            "接口拒绝请求（HTTP {code}），请检查模型名称与接口协议（Chat Completions / Responses）",
+            code = code
+        ),
+        TranslationError::HttpStatus(code) => {
+            tr!("服务返回 HTTP {code}，请稍后再试", code = code)
+        }
+        TranslationError::Protocol(_) => {
+            tr!("返回格式无法解析，请检查接口协议与模型名称").into()
+        }
+        TranslationError::Timeout => tr!("请求超时，请检查网络或调大超时时间").into(),
+        TranslationError::Transport => tr!("无法连接到服务，请检查网络和 Base URL").into(),
+        TranslationError::SecretUnavailable => tr!("读取 API Key 失败，请重新填写").into(),
+        TranslationError::InvalidApiKey => {
+            tr!("API Key 格式无效，请检查密钥中是否包含空格或换行").into()
+        }
+        other => other.to_string(),
+    }
+}
+
 pub fn profile_from_form(form: &TranslationFormViewModel) -> Result<TranslationProfile, String> {
     let provider = match form.provider.as_str() {
         "openai" => TranslationProvider::OpenAi,
@@ -351,4 +377,18 @@ pub fn test_profile(
         profile.secret_reference = TEST_SECRET_REFERENCE.into()
     }
     Ok(profile)
+}
+
+/// Like `test_profile`, but requires an actual model name so a sample
+/// translation request validates endpoint, protocol, and model end-to-end.
+pub fn sample_test_profile(
+    book: &ProviderBook,
+    id: &str,
+    form: &TranslationFormViewModel,
+    use_saved: bool,
+) -> Result<TranslationProfile, String> {
+    if form.model.trim().is_empty() {
+        return Err("SHINKI_EMU_TRANSLATION_MODEL_REQUIRED".into());
+    }
+    test_profile(book, id, form, use_saved)
 }

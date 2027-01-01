@@ -166,14 +166,47 @@ impl ShinkiEmuManagerController {
         self.model()
     }
 
+    pub(super) fn test_translation_sample(
+        &mut self,
+        provider_id: &str,
+        form: &TranslationFormViewModel,
+        secret: &str,
+    ) -> Result<ManagerViewModel, String> {
+        self.connection_test.take();
+        let profile = shinki_emu_manager_domain::translation::sample_test_profile(
+            &self.provider_book()?,
+            provider_id,
+            form,
+            secret.is_empty(),
+        )?;
+        let secrets: Arc<dyn SecretResolver> = if secret.is_empty() {
+            Arc::new(platform_secrets()?)
+        } else {
+            Arc::new(FormSecret(secret.to_owned()))
+        };
+        let wake = self
+            .host_wake
+            .clone()
+            .ok_or("SHINKI_EMU_HOST_WAKE_REQUIRED")?;
+        self.connection_test = Some(connection_test::ConnectionTest::start_sample(
+            profile, secrets, wake,
+        )?);
+        self.translation_test_for = provider_id.into();
+        self.translation_status = tr!("正在测试翻译…").into();
+        self.model()
+    }
+
     pub(super) fn poll_connection_test(&mut self) -> bool {
-        let result = self.connection_test.as_ref().and_then(|test| test.poll());
-        let Some(result) = result else {
+        let Some((kind, result)) = self
+            .connection_test
+            .as_ref()
+            .and_then(|test| test.poll().map(|r| (test.kind(), r)))
+        else {
             return false;
         };
         self.connection_test.take();
         match result {
-            Ok(result) => {
+            Ok(connection_test::TestOutcome::Models(result)) => {
                 self.translation_status = tr!(
                     "连接成功（{latency} ms，{models} 个可用模型）",
                     latency = result.latency_ms,
@@ -181,12 +214,31 @@ impl ShinkiEmuManagerController {
                 );
                 self.translation_models = result.models;
             }
+            Ok(connection_test::TestOutcome::Sample(result)) => {
+                self.translation_status = tr!(
+                    "翻译测试成功（{latency} ms）：{text}",
+                    latency = result.latency_ms,
+                    text = result.translated
+                );
+            }
             Err(error) => {
                 let reason = match &error {
-                    connection_test::TestFailure::Provider(error) => connection_failure(error),
+                    connection_test::TestFailure::Provider(error) => match kind {
+                        connection_test::TestKind::Models => connection_failure(error),
+                        connection_test::TestKind::Sample => {
+                            shinki_emu_manager_domain::translation::sample_translation_failure(
+                                error,
+                            )
+                        }
+                    },
                     connection_test::TestFailure::Stopped => tr!("测试中断，请重试").into(),
                 };
-                self.translation_status = tr!("连接失败：{error}", error = reason);
+                self.translation_status = match kind {
+                    connection_test::TestKind::Models => tr!("连接失败：{error}", error = reason),
+                    connection_test::TestKind::Sample => {
+                        tr!("翻译测试失败：{error}", error = reason)
+                    }
+                };
             }
         }
         true

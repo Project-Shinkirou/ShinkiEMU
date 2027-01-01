@@ -449,6 +449,7 @@ component ProviderEditorSheet inherits Rectangle {
     changed dirty => { if root.active { ProviderEditor.dirty = root.dirty; } }
     property <bool> narrow: sheet.width < 480px;
     property <bool> can-fetch: root.base-url != "" && (root.secret != "" || !root.is-new);
+    property <bool> can-test-sample: root.can-fetch && root.model != "" && root.language != "";
 
     function choose-model(value: string) {
         root.model = value;
@@ -734,15 +735,20 @@ component ProviderEditorSheet inherits Rectangle {
                                 selected(value) => { root.choose-model(value); }
                                 extra => { root.model-manual-chosen = true; }
                             }
-                            VerticalLayout {
+                            HorizontalLayout {
                                 horizontal-stretch: 0;
-                                alignment: start;
+                                spacing: 8px;
                                 padding-top: 8px;
                                 TonalButton {
                                     text: @tr("获取模型");
                                     icon: Icons.refresh;
                                     enabled: root.can-fetch;
                                     clicked => { Settings.test-translation(root.source.id, root.form, root.secret); }
+                                }
+                                TonalButton {
+                                    text: @tr("测试翻译");
+                                    enabled: root.can-test-sample;
+                                    clicked => { Settings.test-translation-sample(root.source.id, root.form, root.secret); }
                                 }
                             }
                         }
@@ -758,11 +764,17 @@ component ProviderEditorSheet inherits Rectangle {
                         }
                         if root.narrow : HorizontalLayout {
                             alignment: end;
+                            spacing: 8px;
                             TonalButton {
                                 text: @tr("获取模型");
                                 icon: Icons.refresh;
                                 enabled: root.can-fetch;
                                 clicked => { Settings.test-translation(root.source.id, root.form, root.secret); }
+                            }
+                            TonalButton {
+                                text: @tr("测试翻译");
+                                enabled: root.can-test-sample;
+                                clicked => { Settings.test-translation-sample(root.source.id, root.form, root.secret); }
                             }
                         }
                         if root.model-manual : FormField {

@@ -212,6 +212,7 @@ use shinki_emu_manager_ui_slint::{BangumiProgress, Dialogs, Notices, Patch, Tran
 signals!(bind_providers,Settings,ProviderAction,{
     on_save_translation_provider=>Save(id:Text,name:Text,preset:Text,form:TranslationForm,secret:Text),
     on_test_translation=>Test(id:Text,form:TranslationForm,secret:Text),
+    on_test_translation_sample=>TestSample(id:Text,form:TranslationForm,secret:Text),
     on_activate_translation_provider=>Activate(id:Text),
     on_duplicate_translation_provider=>Duplicate(id:Text),
     on_delete_translation_provider=>Delete(id:Text),

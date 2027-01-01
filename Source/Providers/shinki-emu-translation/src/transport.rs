@@ -109,6 +109,19 @@ impl<R: SecretResolver + ?Sized> TranslationClient<R> {
         })
     }
 
+    /// Verify that the configured endpoint, protocol, and model can complete a
+    /// real translation request using a short sample line.
+    pub async fn test_translation(&self, sample: &str) -> Result<TranslationResult, TranslationError> {
+        let text = sample.trim();
+        let text = if text.is_empty() {
+            "おはよう、今日もいい天気だね。"
+        } else {
+            text
+        };
+        let request = TranslationRequest::plain(text, []);
+        self.translate(&request).await
+    }
+
     async fn send(&self, call: HttpCall) -> Result<Value, TranslationError> {
         let mut builder = match &call.body {
             Some(body) => self.client.post(call.url).json(body),
