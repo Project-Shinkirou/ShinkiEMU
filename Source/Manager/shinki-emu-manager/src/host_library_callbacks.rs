@@ -416,6 +416,13 @@ fn install_patch<C: ManagerController>(
     window: &shinki_emu_manager_ui_slint::ManagerWindow,
 ) {
     use shinki_emu_manager_domain::commands::{PatchAction::*, bind_patch};
+    // Native-only: the browser cannot write to a local game directory.
+    let w = wiring.clone();
+    window
+        .global::<shinki_emu_manager_ui_slint::Patch>()
+        .on_install_game_config(move |game_id, path, digest| {
+            w.run(|c| c.install_game_config(game_id.as_str(), path.as_str(), digest.as_str()))
+        });
     let w = wiring.clone();
     bind_patch(window, move |event| match event {
         Search(query) => w.run(|c| c.search_patch_games(query.as_str())),

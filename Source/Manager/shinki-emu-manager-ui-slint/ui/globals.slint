@@ -339,6 +339,10 @@ export struct PatchState {
     output-directory: string,
     in-place: bool,
     has-backup: bool,
+    config-path: string,
+    config-sha256: string,
+    config-folder: string,
+    config-exists: bool,
     // The failed run's transaction was rolled back.
     rolled-back: bool,
 }
@@ -392,6 +396,7 @@ export global Patch {
     callback set-link-filter(string);
     callback select-game(string);
     callback select-recipe(string);
+    callback install-game-config(string, string, string);
     callback pick-script();
     // "patch" | "output"
     callback pick-directory(string);

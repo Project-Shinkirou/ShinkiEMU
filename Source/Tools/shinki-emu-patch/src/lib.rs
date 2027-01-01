@@ -14,6 +14,10 @@ mod download;
 mod download_policy;
 mod error;
 #[cfg(not(target_os = "emscripten"))]
+mod game_config;
+#[cfg(not(target_os = "emscripten"))]
+pub use game_config::{game_config, install_game_config};
+#[cfg(not(target_os = "emscripten"))]
 mod inplace;
 #[cfg(not(target_os = "emscripten"))]
 mod package;

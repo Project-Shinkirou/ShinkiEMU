@@ -76,6 +76,7 @@ impl ManagerController for ShinkiEmuManagerController {
         fn set_patch_link_filter(&mut self, filter: &str) -> ModelResult;
         fn select_patch_game(&mut self, game_id: &str) -> ModelResult;
         fn select_patch_recipe(&mut self, id: &str) -> ModelResult;
+        fn install_game_config(&mut self, game_id: &str, path: &str, sha256: &str) -> ModelResult;
         fn set_patch_mode(&mut self, in_place: bool) -> ModelResult;
         fn restore_patch(&mut self) -> ModelResult;
         fn set_patch_script(&mut self, path: &Path) -> ModelResult;

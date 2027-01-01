@@ -395,6 +395,10 @@ pub struct PatchStateViewModel {
     pub output_directory: String,
     pub in_place: bool,
     pub has_backup: bool,
+    pub config_path: String,
+    pub config_sha256: String,
+    pub config_folder: String,
+    pub config_exists: bool,
     pub downloads: Vec<PatchDownloadViewModel>,
     pub checks: Vec<PatchCheckViewModel>,
     /// The failed run's transaction was rolled back; no game or output files were kept.

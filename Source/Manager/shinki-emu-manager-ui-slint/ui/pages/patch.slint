@@ -647,6 +647,51 @@ component StepRow {
     }
 }
 
+component GameConfigPanel inherits Panel {
+    in property <string> identity: Patch.game.id + "|" + Patch.state.config-path + "|" + Patch.state.config-sha256 + "|" + Patch.state.config-folder;
+    property <string> confirmed;
+    property <bool> confirming: root.confirmed == root.identity && !Patch.state.config-exists;
+    SectionTitle {
+        text: @tr("发行版配置文件");
+        description: Patch.state.config-exists
+            ? @tr("游戏目录已有 config.toml，保留现有文件。")
+            : @tr("从已同步的社区资料库安装 config.toml。仅适用于下方作品、发行版和核心。");
+    }
+    MaterialText {
+        text: Patch.state.config-path + " · CC0-1.0";
+        style: MaterialTypography.body-medium;
+        color: MaterialPalette.on-surface-variant;
+        wrap: word-wrap;
+    }
+    if root.confirming : MaterialText {
+        text: @tr("确认将文件写入这个游戏目录？") + "\n" + Patch.state.config-folder
+            + "\nSHA-256  " + Patch.state.config-sha256;
+        style: MaterialTypography.body-small;
+        color: MaterialPalette.on-surface-variant;
+        wrap: word-wrap;
+    }
+    if !Patch.state.config-exists : HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-sm;
+        TonalButton {
+            text: root.confirming ? @tr("确认安装") : @tr("安装配置文件");
+            enabled: Patch.state.can-start;
+            clicked => {
+                if root.confirming {
+                    root.confirmed = "";
+                    Patch.install-game-config(Patch.game.id, Patch.state.config-path, Patch.state.config-sha256);
+                } else {
+                    root.confirmed = root.identity;
+                }
+            }
+        }
+        if root.confirming : TextButton {
+            text: @tr("取消");
+            clicked => { root.confirmed = ""; }
+        }
+    }
+}
+
 export component PatchPage {
     in property <bool> compact;
 
@@ -976,6 +1021,8 @@ export component PatchPage {
                     }
                 }
             }
+
+            if root.step == 2 && Patch.state.config-path != "" : GameConfigPanel { }
 
             if Patch.state.has-backup && !root.locked : Panel {
                 SectionTitle { text: @tr("恢复原文件"); description: @tr("还原最近一次原位覆盖，修改过的补丁文件不会被覆盖。"); }

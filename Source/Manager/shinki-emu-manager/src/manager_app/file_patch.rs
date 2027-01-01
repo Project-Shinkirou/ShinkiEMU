@@ -548,7 +548,52 @@ impl ShinkiEmuManagerController {
         Ok(GameRecord { location, ..game })
     }
 
-    fn patch_game_path<'a>(&'a self, game: &'a GameRecord) -> Result<&'a Path, String> {
+    /// Configs are not interchangeable between members of an engine family.
+    /// Do not infer a release from a lone compatibility report or a work ID.
+    pub(super) fn patch_config(
+        &self,
+        game_id: &str,
+        vn: &str,
+    ) -> Option<&shinki_emu_metadata::IndexedFile> {
+        let catalog = self.metadata_catalog.as_ref()?;
+        let release = self.pinned_releases.get(game_id)?;
+        let plugin = &self.candidates.get(game_id)?.plugin_id;
+        shinki_emu_patch::game_config(&catalog.index, vn, &release.release_id, plugin)
+    }
+
+    pub(super) fn install_game_config(
+        &mut self,
+        game_id: &str,
+        path: &str,
+        sha256: &str,
+    ) -> Result<ManagerViewModel, String> {
+        const CHANGED: &str = "SHINKI_EMU_PATCH_CHANGED: game configuration selection changed";
+        self.ensure_owner_idle()?;
+        if self.patch_busy() || self.startup_busy() || !self.cores_ready() {
+            return Err(patch_busy_error());
+        }
+        let game = self.patch_game()?;
+        if game.game_id != game_id {
+            return Err(CHANGED.into());
+        }
+        let identities = self.library.external_identities(game_id).map_err(|e| e.to_string())?;
+        let vn = Self::vndb_id(&identities).ok_or(CHANGED)?;
+        let entry = self.patch_config(game_id, vn).ok_or(CHANGED)?;
+        if entry.path != path || entry.sha256 != sha256 {
+            return Err(CHANGED.into());
+        }
+        let catalog = self.metadata_catalog.as_ref().ok_or(CHANGED)?;
+        let release = self.pinned_releases.get(game_id).ok_or(CHANGED)?;
+        let plugin = &self.candidates.get(game_id).ok_or(CHANGED)?.plugin_id;
+        shinki_emu_patch::install_game_config(
+            &catalog.root, &catalog.index, self.patch_game_path(&game)?, vn,
+            &release.release_id, plugin,
+        ).map_err(|e| e.to_string())?;
+        self.show_snackbar(tr!("已将 config.toml 保存到游戏目录"), None);
+        self.model()
+    }
+
+    pub(super) fn patch_game_path<'a>(&'a self, game: &'a GameRecord) -> Result<&'a Path, String> {
         #[cfg(any(
             windows,
             target_os = "macos",

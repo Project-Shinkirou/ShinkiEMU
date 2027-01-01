@@ -1107,6 +1107,10 @@ fn patch_state(value: &PatchStateViewModel) -> PatchState {
         output_directory: value.output_directory.as_str().into(),
         in_place: value.in_place,
         has_backup: value.has_backup,
+        config_path: value.config_path.as_str().into(),
+        config_sha256: value.config_sha256.as_str().into(),
+        config_folder: value.config_folder.as_str().into(),
+        config_exists: value.config_exists,
         rolled_back: value.rolled_back,
     }
 }

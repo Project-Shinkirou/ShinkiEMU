@@ -85,3 +85,7 @@ cargo xtask metadata intake --kind patch --event event.json --out .work/patch-ca
 ```
 
 Schemas are exported to `shinki-metadata/schema/` directly from Rust DTOs—never hand-maintain a duplicate schema. `build`, `build-runtime`, and `intake` require an output directory that does not yet exist. For external core versioning rules, see [Release & Maintainer Runbook](release-runbook.md#package-and-release).
+
+## Install a release configuration
+
+After syncing metadata, link the exact VNDB title and release and select the matching core. In **File patches**, choose the game. When the v3 index includes its `resources/<vid>/<rid>/<logical-core>/config.toml`, **Install configuration** shows the destination and SHA-256 for confirmation. This native action uses the synced copy offline, verifies its size, hash and TOML, and creates only `config.toml` in the selected game folder. An existing file is never replaced. Older snapshots, Web and editions without an exact match do not offer the action. The configuration files are CC0-1.0.

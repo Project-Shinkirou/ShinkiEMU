@@ -144,6 +144,15 @@ impl ShinkiEmuManagerController {
                 };
                 if patch_selected {
                     (patch.recipes, patch.hint) = self.patch_choices(&game.game_id, linked)?;
+                    if let Some(entry) = Self::vndb_id(linked)
+                        .and_then(|vn| self.patch_config(&game.game_id, vn))
+                        && let Ok(folder) = self.patch_game_path(&game)
+                    {
+                        patch.state.config_path.clone_from(&entry.path);
+                        patch.state.config_sha256.clone_from(&entry.sha256);
+                        patch.state.config_folder = dunce::simplified(folder).display().to_string();
+                        patch.state.config_exists = folder.join("config.toml").symlink_metadata().is_ok();
+                    }
                     patch.game = row.clone();
                 }
                 if patch_listed {

@@ -8,6 +8,27 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "发行版配置文件"
+msgstr "Release configuration"
+
+msgid "已将 config.toml 保存到游戏目录"
+msgstr "Saved config.toml in the game folder"
+
+msgid "游戏目录已有 config.toml，保留现有文件。"
+msgstr "The existing config.toml in the game folder will be kept."
+
+msgid "从已同步的社区资料库安装 config.toml。仅适用于下方作品、发行版和核心。"
+msgstr "Install config.toml from the synced community catalog for the title, release and core shown below."
+
+msgid "确认将文件写入这个游戏目录？"
+msgstr "Save the file in this game folder?"
+
+msgid "确认安装"
+msgstr "Confirm installation"
+
+msgid "安装配置文件"
+msgstr "Install configuration"
+
 msgid "核心"
 msgstr "Cores"
 

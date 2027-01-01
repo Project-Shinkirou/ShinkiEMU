@@ -85,3 +85,7 @@ cargo xtask metadata intake --kind patch --event event.json --out .work/patch-ca
 ```
 
 Schema 由 Rust DTO 自动导出至 `shinki-metadata/schema/`，请勿手工维护第二份 schema。`build`、`build-runtime` 和 `intake` 需要尚未创建的输出目录。外部核心版本规则详见[发布与维护手册](release-runbook.md#打包与发布)。
+
+## 安装发行版配置文件
+
+同步资料库后，关联准确的 VNDB 作品和发行版，并选定相应核心。在「文件补丁」中选择游戏。如果 v3 索引包含该版本的 `resources/<vid>/<rid>/<逻辑核心>/config.toml`，点击「安装配置文件」可查看目标目录和 SHA-256。确认后，原生 Manager 从同步缓存离线读取文件，复核大小、哈希和 TOML 格式，仅在游戏目录新建 `config.toml`，保留已有文件。旧快照、Web 端或没有精确匹配时不会显示此操作。配置文件采用 CC0-1.0。
