@@ -7,7 +7,7 @@ license.workspace = true
 
 [features]
 default = ["manager-ui", "mcp"]
-mcp = ["dep:rmcp","dep:tokio","dep:base64"]
+mcp = ["dep:rmcp","dep:tokio","dep:base64","dep:tracing","shinki-emu-core-host/diagnostic-log"]
 manager-ui = ["dep:shinki-emu-manager-ui-slint", "dep:slint"]
 
 [dependencies]
@@ -17,6 +17,7 @@ shinki-emu-render = { path = "../../Manager/shinki-emu-render" }
 rmcp = { version = "3.7", optional = true, features = ["transport-io"] }
 tokio = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 shinki-emu-probe = { path = "../../Manager/shinki-emu-probe" }
 shinki-emu-core-host = { path = "../../Manager/shinki-emu-core-host" }
 shinki-emu-manager-ui-slint = { path = "../../Manager/shinki-emu-manager-ui-slint", optional = true }

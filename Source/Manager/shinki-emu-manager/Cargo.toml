@@ -34,7 +34,7 @@ shinki-emu-filter = { path = "../shinki-emu-filter" }
 shinki-emu-core-distribution = { path = "../shinki-emu-core-distribution" }
 shinki-emu-self-update = { path = "../shinki-emu-self-update" }
 shinki-emu-probe = { path = "../shinki-emu-probe" }
-shinki-emu-core-host = { path = "../shinki-emu-core-host" }
+shinki-emu-core-host = { path = "../shinki-emu-core-host", features = ["diagnostic-log"] }
 shinki-emu-http.workspace = true
 shinki-emu-manager-core = { path = "../shinki-emu-manager-core", features = ["luau"] }
 shinki-emu-manager-ui-slint = { path = "../shinki-emu-manager-ui-slint" }
@@ -49,7 +49,6 @@ shinki-emu-store = { path = "../../Providers/shinki-emu-store" }
 shinki-emu-steam = { path = "../../Providers/shinki-emu-steam", optional = true }
 shinki-emu-dlsite = { path = "../../Providers/shinki-emu-dlsite", optional = true }
 shinki-emu-dmm = { path = "../../Providers/shinki-emu-dmm", optional = true }
-file-rotate = "0.8.0"
 roukaku-media-core = { workspace = true }
 roukaku-platform.workspace = true
 clap.workspace = true

@@ -5,6 +5,8 @@ mod audio;
 pub use audio::AudioPreview;
 pub mod callbacks;
 mod family_diagnostics;
+#[cfg(feature = "diagnostic-log")]
+pub mod diagnostic_log;
 mod family_loader;
 pub use family_loader::{BrowserSession, Entry, Format};
 mod file_tree;

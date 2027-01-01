@@ -34,7 +34,7 @@ enum Command {
     Headless(HeadlessCommand),
     /// Play installed games over MCP stdio, using normal player settings.
     #[cfg(not(target_os = "ios"))]
-    Mcp,
+    Mcp(shinki_emu_headless::mcp::DiagnosticsOptions),
     /// List or read resources from a core's read-only VFS.
     #[cfg(not(target_os = "ios"))]
     Vfs(shinki_emu_headless::vfs::Arguments),
@@ -160,7 +160,10 @@ fn main() -> ExitCode {
         return match command {
             Command::Patch { command } => patch_cli::run(command),
             #[cfg(not(target_os = "ios"))]
-            Command::Mcp => shinki_emu_headless::mcp::manager(manager_app::mcp_launch),
+            Command::Mcp(diagnostics) => shinki_emu_headless::mcp::manager_with_diagnostics(
+                manager_app::mcp_launch,
+                diagnostics,
+            ),
             #[cfg(not(target_os = "ios"))]
             Command::Headless(command) => match command.mode {
                 HeadlessMode::Core(arguments) => shinki_emu_headless::run_manager_cli(*arguments),
@@ -275,4 +278,17 @@ fn attach_parent_console() {
             windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
         )
     };
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios", target_env = "ohos"))))]
+#[test]
+fn mcp_diagnostics_startup_argument() {
+    let Some(Command::Mcp(diagnostics)) =
+        Arguments::try_parse_from(["manager", "mcp"]).unwrap().command
+    else { panic!("expected MCP") };
+    assert!(diagnostics.diagnostics_dir.is_none());
+    let Some(Command::Mcp(diagnostics)) =
+        Arguments::try_parse_from(["manager", "mcp", "--diagnostics-dir", "reports"]).unwrap().command
+    else { panic!("expected MCP") };
+    assert_eq!(diagnostics.diagnostics_dir, Some("reports".into()));
 }

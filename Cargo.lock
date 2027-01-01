@@ -8147,8 +8147,10 @@ dependencies = [
 name = "shinki-emu-core-host"
 version = "0.1.0"
 dependencies = [
+ "file-rotate",
  "libloading 0.9.0",
  "parking_lot 0.13.0",
+ "serde",
  "serde_json",
  "shinki-emu-abi",
  "shinki-emu-input",
@@ -8157,6 +8159,7 @@ dependencies = [
  "shinki-emu-sdk",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "tracing-subscriber",
 ]
@@ -8235,6 +8238,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "zip 9.1.0",
 ]
 
@@ -8271,7 +8275,6 @@ dependencies = [
  "directories",
  "dunce",
  "encoding_rs",
- "file-rotate",
  "fontique",
  "futures-util",
  "gilrs",
