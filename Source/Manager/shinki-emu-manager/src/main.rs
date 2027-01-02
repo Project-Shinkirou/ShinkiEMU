@@ -34,7 +34,7 @@ enum Command {
     Headless(HeadlessCommand),
     /// Play installed games over MCP stdio, using normal player settings.
     #[cfg(not(target_os = "ios"))]
-    Mcp,
+    Mcp(shinki_emu_headless::mcp::DiagnosticsOptions),
     /// Preview, stage or activate a local native core package.
     #[cfg(not(target_os = "ios"))]
     CorePackage {
@@ -187,7 +187,7 @@ fn main() -> ExitCode {
         return match command {
             Command::Patch { command } => patch_cli::run(command),
             #[cfg(not(target_os = "ios"))]
-            Command::Mcp => manager_app::run_mcp(),
+            Command::Mcp(diagnostics) => manager_app::run_mcp(diagnostics),
             #[cfg(not(target_os = "ios"))]
             Command::CorePackage { command } => manager_app::run_package_command(command),
             #[cfg(not(target_os = "ios"))]
@@ -304,4 +304,17 @@ fn attach_parent_console() {
             windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
         )
     };
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios", target_env = "ohos"))))]
+#[test]
+fn mcp_diagnostics_startup_argument() {
+    let Some(Command::Mcp(diagnostics)) =
+        Arguments::try_parse_from(["manager", "mcp"]).unwrap().command
+    else { panic!("expected MCP") };
+    assert!(diagnostics.diagnostics_dir.is_none());
+    let Some(Command::Mcp(diagnostics)) =
+        Arguments::try_parse_from(["manager", "mcp", "--diagnostics-dir", "reports"]).unwrap().command
+    else { panic!("expected MCP") };
+    assert_eq!(diagnostics.diagnostics_dir, Some("reports".into()));
 }

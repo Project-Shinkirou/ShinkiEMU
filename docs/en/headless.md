@@ -59,6 +59,8 @@ Under **Settings → System → MCP server**, choose Codex TOML or JSON and copy
 
 Start `shinki-emu-manager mcp` with an existing library selection and supply the library ID or exact title. Use an ID for duplicate titles. Or start `shinki-emu-headless mcp --core <path>` with a trusted local core and supply an absolute game directory. Both serve MCP over stdio. For a UI-free build use `--no-default-features --features mcp`.
 
+For diagnostics, optionally append `--diagnostics-dir <private-output-directory>` to either MCP command. The host writes the existing redacted, rotating `shinkiemu.jsonl` log in a fresh per-process subdirectory (its name is reported on stderr); stdout remains reserved for MCP. The default filter is `info` or an explicit `RUST_LOG`. Records include native diagnostics that reach the CoreKit sink and actual host session-owner lifecycle events. Native records without an epoch are not assigned a guessed session. Logs are off by default, remain local, and should be reviewed before sharing; the host retains up to eight rotated files per process.
+
 One game runs per server. MCP uses the real game location and may update player saves. Use the in-game menus for history and saves. Exiting the server closes the game. The isolation and null audio flags below apply to batch runs.
 
 Call these tools in order. Coordinates are pixels from the top left of the returned PNG. The game keeps running between calls. During a transition, wait or request another screenshot.
@@ -75,6 +77,12 @@ Optional `game_status` reports the last native state sampled by the ordinary own
 | `game_watch` | `{"duration_ms":1000,"frames":4}` |
 | `game_observe` | `{"duration_ms":2000,"frames":4}` |
 | `game_close` | `{}` |
+
+For strict host-frame binding, copy the `expected_frame` object from a full-size `game_open` or `game_computer` screenshot's JSON metadata into the next `game_computer` request (omit it to retain existing behavior). This opt-in compares session, output epoch, generation and both sizes against the last returned screenshot and the current accepted frame on the owner thread. Every normal dispatch in that request must match that same frame. An animation or hover may change the generation without changing geometry; in that case the request stops instead of retargeting the input. It neither freezes the game nor proves semantic input consumption.
+
+The optional `input_dispatch` receipt reports `not_dispatched`, `partial_dispatch`, or `dispatched`, with attempted host calls and calls that returned OK. A host call returning OK is not evidence that a game consumed the input. If an MCP-generated click/key down returned OK and the normal release is prevented, the owner performs existing cancellation/release cleanup; explicit held service controls (such as gamepad values) remain caller-managed. On older cores a legacy release can have game effects. Cleanup success/failure is reported separately, not silently retried. A client-cancelled request cannot receive a later receipt. After stale or partial dispatch, observe again without a token before deciding what to do; do not automatically replay. Strict frame binding is not yet supported during `record:true` because the replay protocol cannot express stale dispatch or pointer cancellation; ordinary recording remains unchanged.
+
+The token is scoped to one live MCP server connection/process: discard it after disconnect or restart. A close/reopen in the same process changes the session epoch. The receipt also includes last_generated_pair (null when no generated pair was started), with down and up each not_attempted, attempted_non_ok, or returned_ok. A failed down callback may have produced side effects, so no synthetic release or retry follows it. A failed up callback is an attempted release, not a completed pair; no automatic retry follows it. If down returned OK but freshness/wait/cancellation prevents up, the existing cleanup path is used. release_status reports not_needed, host_returned_ok, or hold_state_unknown; neither release nor cleanup host OK proves game consumption or rollback.
 
 For silent tests, set `audio_device` to `nullaudiodevice` in `game_open`. Omit it for normal playback. Use a separate test copy.
 

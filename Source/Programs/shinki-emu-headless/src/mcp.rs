@@ -60,7 +60,18 @@ pub fn manager(
         + Send
         + 'static,
 ) -> ExitCode {
-    serve(move |game, registry, _| resolve(game, registry).map_err(Error::Run))
+    manager_with_diagnostics(resolve, DiagnosticsOptions::default())
+}
+pub fn manager_with_diagnostics(
+    resolve: impl Fn(&str, &mut FamilyProviderRegistry) -> std::result::Result<Launch, String>
+        + Send
+        + 'static,
+    options: DiagnosticsOptions,
+) -> ExitCode {
+    serve_with_diagnostics(
+        move |game, registry, _| resolve(game, registry).map_err(Error::Run),
+        options,
+    )
 }
 fn err(e: impl std::fmt::Display) -> Error {
     Error::Run(e.to_string())
@@ -98,6 +109,10 @@ struct Computer {
     actions: Vec<Action>,
     /// Optional checkpoint name for the returned frame in a recorded script.
     checkpoint: Option<String>,
+    /// Optional exact token from the most recent full screenshot. Strict
+    /// mode stops dispatching when the owner's accepted frame changes, even
+    /// at identical geometry. Omit for existing physical-input behavior.
+    expected_frame: Option<ExpectedFrame>,
 }
 #[derive(serde::Deserialize, rmcp::schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
@@ -136,6 +151,8 @@ enum Mouse {
     Right,
     Middle,
 }
+mod diagnostics;
+pub use diagnostics::Options as DiagnosticsOptions;
 mod media;
 use media::{Clip, Listen};
 enum Op {
@@ -176,7 +193,7 @@ impl Bridge {
         self.request(Op::Open(o)).await
     }
     #[tool(
-        description = "Operate the game with pixel coordinates from the last screenshot (origin top left), then see the new screen. Use physical keys such as Space, Enter, ArrowDown. Wait briefly during transitions."
+        description = "Operate the game with pixel coordinates from the last screenshot (origin top left), then see the new screen. Optional expected_frame is scoped to this live connection and stops stale dispatch against the accepted host frame; partial dispatch is not consumption. Use physical keys such as Space, Enter, ArrowDown. Wait briefly during transitions."
     )]
     async fn game_computer(
         &self,
@@ -282,6 +299,7 @@ fn play(
     wake: &FrameWake,
     initial: &mut Option<Reply>,
     mailbox: &ObservationMailbox,
+    diagnostics_enabled: bool,
 ) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut registry = FamilyProviderRegistry::new();
@@ -348,6 +366,7 @@ fn play(
         extent,
     )?;
     let epoch = allocate_session_epoch()?;
+    let mut diagnostic_scope = diagnostics::SessionScope::new(diagnostics_enabled, epoch);
     let (mut stage, unavailable_reason) = offscreen(args.gpu_scene, epoch);
     let mut window = files::HeadlessWindow::new(epoch);
     window.ack_single_button_modals = args.ack_single_button_modals;
@@ -360,19 +379,24 @@ fn play(
         registry.session_menu(&launch.plugin),
     );
     let mut session = registry.open_selected(&chosen, request).map_err(err)?;
+    diagnostic_scope.opened();
     let guard = services.bind(&session);
     apply_controls(&mut session, args.core_fps_limit, extent)?;
     let _ = session.capture_audio(0);
     let mut timeline = Timeline::start(&mut session, &mut services, stage.as_mut(), 30000, wake)?;
     let mut log = args.record.then(Vec::new);
+    let pointer_cancel_supported = registry
+        .extensions(&launch.plugin)
+        .contains(&FamilyExtension::InputPointerCancel);
     let mut tick = 1;
     let mut observation = LastScreen {
         frame: timeline.displayed()?,
         gpu_requested: args.gpu_scene,
         gpu_unavailable_reason: unavailable_reason.as_deref(),
     };
-    let shown = screen(&timeline, &observation)?;
-    if initial.take().unwrap().send(shown).is_err() {
+    let shown = screen(&timeline, &observation, None)?;
+    observation.frame = shown.frame;
+    if initial.take().unwrap().send(shown.reply).is_err() {
         return Ok(());
     }
     timeline.observation_mailbox = Some(mailbox.clone());
@@ -392,6 +416,7 @@ fn play(
                 let _ = reply.send(result.unwrap_or_else(failure));
             }
             Ok((Op::Act(action), reply)) => {
+                let mut guard = action.expected_frame.map(FrameGuard::new);
                 let result = perform(
                     &mut timeline,
                     action,
@@ -399,10 +424,21 @@ fn play(
                     &mut tick,
                     &reply,
                     &observation,
+                    &mut guard,
+                    pointer_cancel_supported,
                 );
-                let sent_screen = result.is_ok();
-                if reply.send(result.unwrap_or_else(failure)).is_ok() && sent_screen {
-                    observation.frame = timeline.displayed()?;
+                match result {
+                    Ok(shown) => {
+                        if reply.send(shown.reply).is_ok() {
+                            observation.frame = shown.frame;
+                        }
+                    }
+                    Err(error) => {
+                        let _ = reply.send(match &guard {
+                            Some(guard) => guard.failure(error),
+                            None => failure(error),
+                        });
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break None,
@@ -414,11 +450,16 @@ fn play(
     };
     drop(timeline);
     session.cancel();
-    let result = guard.close().and(session.close().map_err(Error::from));
+    let services_closed = guard.close();
+    let native_closed = session.close().map_err(Error::from);
+    let services_ok = services_closed.is_ok();
+    let native_ok = native_closed.is_ok();
+    let result = services_closed.and(native_closed);
     drop(session);
     drop(services);
     drop(stage);
     let shutdown = registry.shutdown().map_err(err);
+    diagnostic_scope.cleaned(services_ok, native_ok, shutdown.is_ok());
     if let Some(reply) = closing {
         let response = result.and(shutdown).and_then(|_| match log {
             Some(mut events) => {
@@ -441,6 +482,23 @@ fn play(
 pub fn serve(
     resolve: impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> + Send + 'static,
 ) -> ExitCode {
+    serve_with_diagnostics(resolve, DiagnosticsOptions::default())
+}
+
+pub fn serve_with_diagnostics(
+    resolve: impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> + Send + 'static,
+    options: DiagnosticsOptions,
+) -> ExitCode {
+    // Install before the owner resolves or opens a native library.
+    // Keep the file guard alive through the existing owner.join().
+    let _diagnostics = match options.install() {
+        Ok(log) => log,
+        Err(code) => {
+            eprintln!("{code}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let diagnostics_enabled = _diagnostics.is_some();
     let (tx, rx) = mpsc::sync_channel::<Command>(1);
     let wake = FrameWake::new();
     let owner_wake = wake.sender.clone();
@@ -459,8 +517,22 @@ pub fn serve(
                     continue;
                 };
                 let mut initial = Some(reply);
-                let r = play(&resolve, args, &rx, &wake, &mut initial, &owner_observation);
+                let r = play(
+                    &resolve,
+                    args,
+                    &rx,
+                    &wake,
+                    &mut initial,
+                    &owner_observation,
+                    diagnostics_enabled,
+                );
                 if let Err(error) = r {
+                    if diagnostics_enabled {
+                        tracing::error!(
+                            event = "shinki.emu.mcp.owner_failed",
+                            diagnostic_code = "SHINKI_EMU_MCP_OWNER_FAILED",
+                        );
+                    }
                     if let Some(reply) = initial {
                         let _ = reply.send(failure(error));
                     } else {
@@ -510,6 +582,191 @@ struct LastScreen<'a> {
     frame: (FrameIdentity, FrameInfo),
     gpu_requested: bool,
     gpu_unavailable_reason: Option<&'a str>,
+}
+
+/// A token identifies exactly the accepted full-size host frame, not a Core
+/// interaction revision, acknowledgement of input consumption, or permission
+/// to operate a game. A newer generation at identical size is still stale.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    serde::Deserialize,
+    serde::Serialize,
+    rmcp::schemars::JsonSchema,
+)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct ExpectedFrame {
+    session_epoch: u64,
+    output_epoch: u64,
+    generation: u64,
+    output_size: [u32; 2],
+    logical_size: [u32; 2],
+}
+
+impl ExpectedFrame {
+    fn from_frame((id, info): (FrameIdentity, FrameInfo)) -> Self {
+        Self {
+            session_epoch: id.session_epoch,
+            output_epoch: id.output_epoch,
+            generation: id.generation,
+            output_size: [info.width, info.height],
+            logical_size: [info.logical_width, info.logical_height],
+        }
+    }
+}
+
+struct FrameGuard {
+    expected: ExpectedFrame,
+    stale: bool,
+    attempted: usize,
+    returned_ok: usize,
+    cleanup: Option<(&'static str, bool)>,
+    last_pair: Option<PairDispatch>,
+}
+
+struct PairDispatch {
+    down: &'static str,
+    up: &'static str,
+}
+
+// A non-OK host callback does not establish absence of side effects.
+fn pair_step(
+    guard: &mut Option<FrameGuard>,
+    down: bool,
+    send: impl FnOnce(&mut Option<FrameGuard>) -> Result<()>,
+) -> Result<()> {
+    if down {
+        if let Some(guard) = guard.as_mut() {
+            guard.last_pair = Some(PairDispatch {
+                down: "not_attempted",
+                up: "not_attempted",
+            });
+            guard.cleanup = None;
+        }
+    }
+    let before = guard.as_ref().map(|guard| guard.attempted);
+    let result = send(guard);
+    if let Some(guard) = guard.as_mut() {
+        let status = if result.is_ok() {
+            "returned_ok"
+        } else if before != Some(guard.attempted) {
+            "attempted_non_ok"
+        } else {
+            "not_attempted"
+        };
+        if let Some(pair) = guard.last_pair.as_mut() {
+            if down {
+                pair.down = status;
+            } else {
+                pair.up = status;
+            }
+        }
+    }
+    result
+}
+
+impl FrameGuard {
+    fn new(expected: ExpectedFrame) -> Self {
+        Self {
+            expected,
+            stale: false,
+            attempted: 0,
+            returned_ok: 0,
+            cleanup: None,
+            last_pair: None,
+        }
+    }
+
+    fn check(&mut self, frame: (FrameIdentity, FrameInfo)) -> Result<()> {
+        if self.stale || self.expected != ExpectedFrame::from_frame(frame) {
+            self.stale = true;
+            return Err(err("expected_frame is stale; observe again"));
+        }
+        Ok(())
+    }
+
+    fn begin(
+        &mut self,
+        observed: (FrameIdentity, FrameInfo),
+        current: (FrameIdentity, FrameInfo),
+        recording: bool,
+    ) -> Result<()> {
+        // Replay v1 has no frame guard, stale result, or PointerCancel event.
+        // Do not silently produce a different recording for an opt-in request.
+        if recording {
+            return Err(err("expected_frame with record=true is not yet supported"));
+        }
+        self.check(observed)?;
+        self.check(current)
+    }
+
+    // Run the check and the dispatch in the same owner turn, passing exactly
+    // the checked identity to the callback, never a replacement frame.
+    fn dispatch(
+        &mut self,
+        frame: (FrameIdentity, FrameInfo),
+        send: impl FnOnce((FrameIdentity, FrameInfo)) -> Result<()>,
+    ) -> Result<()> {
+        self.check(frame)?;
+        self.attempted += 1;
+        let result = send(frame);
+        if result.is_ok() {
+            self.returned_ok += 1;
+        }
+        result
+    }
+
+    // Cleanup is the existing physical release/cancellation contract, not a
+    // retried game action. It may itself fail; retain that separate fact.
+    fn cleanup(&mut self, kind: &'static str, release: impl FnOnce() -> Result<()>) -> Result<()> {
+        let result = release();
+        self.cleanup = Some((kind, result.is_ok()));
+        result
+    }
+
+    fn receipt(&self, complete: bool) -> serde_json::Value {
+        let outcome = if self.attempted == 0 {
+            "not_dispatched"
+        } else if complete {
+            "dispatched"
+        } else {
+            "partial_dispatch"
+        };
+        serde_json::json!({
+            "outcome": outcome,
+            "stale_expected_frame": self.stale,
+            "host_dispatch_calls_attempted": self.attempted,
+            "host_dispatch_calls_returned_ok": self.returned_ok,
+            "last_generated_pair": self.last_pair.as_ref().map(|pair| {
+                let release_returned_ok = pair.up == "returned_ok"
+                    || self.cleanup.is_some_and(|(_, ok)| ok);
+                serde_json::json!({
+                    "down": pair.down,
+                    "up": pair.up,
+                    "release_status": if release_returned_ok {
+                        "host_returned_ok"
+                    } else if pair.down == "not_attempted" {
+                        "not_needed"
+                    } else {
+                        "hold_state_unknown"
+                    }
+                })
+            }),
+            "cleanup": self.cleanup.map(|(kind, ok)| serde_json::json!({"kind": kind, "host_call_returned_ok": ok})),
+            "game_consumption": "not_observed",
+        })
+    }
+
+    fn failure(&self, error: Error) -> CallToolResult {
+        CallToolResult::error(vec![ContentBlock::text(
+            serde_json::json!({"error": error.to_string(), "input_dispatch": self.receipt(false)})
+                .to_string(),
+        )])
+    }
 }
 
 fn check_pointer_geometry(
@@ -652,7 +909,15 @@ fn status(mailbox: &ObservationMailbox) -> CallToolResult {
     )
 }
 
-fn screen(t: &Timeline<'_>, observation: &LastScreen<'_>) -> Result<CallToolResult> {
+struct ScreenResponse {
+    reply: CallToolResult,
+    frame: (FrameIdentity, FrameInfo),
+}
+fn screen(
+    t: &Timeline<'_>,
+    observation: &LastScreen<'_>,
+    guard: Option<&FrameGuard>,
+) -> Result<ScreenResponse> {
     let f = t.frame()?;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png).write_image(
@@ -675,10 +940,19 @@ fn screen(t: &Timeline<'_>, observation: &LastScreen<'_>) -> Result<CallToolResu
     blocks.push(ContentBlock::text(
         serde_json::json!({
             "services": t.services.summary, "caption": t.services.caption,
+            "expected_frame": ExpectedFrame::from_frame((f.identity, f.info)),
         })
         .to_string(),
     ));
-    Ok(CallToolResult::success(blocks))
+    if let Some(guard) = guard {
+        blocks.push(ContentBlock::text(
+            serde_json::json!({"input_dispatch": guard.receipt(true)}).to_string(),
+        ));
+    }
+    Ok(ScreenResponse {
+        reply: CallToolResult::success(blocks),
+        frame: (f.identity, f.info),
+    })
 }
 fn push(events: &mut Vec<InputMessage>, tick: u64, event: Input) -> Result<()> {
     let m = InputMessage {
@@ -698,6 +972,75 @@ fn coord(value: u32, limit: u32) -> Result<u16> {
     }
     Ok((value as f64 * 65535. / limit.saturating_sub(1).max(1) as f64).round() as u16)
 }
+fn send_input(
+    t: &mut Timeline<'_>,
+    event: Input,
+    tick: u64,
+    log: &mut Option<Vec<InputMessage>>,
+    guard: &mut Option<FrameGuard>,
+) -> Result<()> {
+    let message = InputMessage {
+        schema: USER_INPUT_SEQUENCE_SCHEMA.into(),
+        session: "game".into(),
+        sequence: log.as_ref().map_or(1, |l| l.len() as u64 + 1),
+        tick,
+        event,
+    };
+    message.validate().map_err(err)?;
+    if let Some(guard) = guard {
+        let frame = t.displayed()?;
+        let events = script::events(&message.event, frame.0, frame.1)?;
+        guard.dispatch(frame, |(identity, _)| {
+            t.session.input(&events, Some(identity))?;
+            Ok(())
+        })?;
+    } else {
+        t.send(&message.event)?;
+    }
+    if let Some(log) = log.as_mut() {
+        log.push(message);
+    }
+    Ok(())
+}
+
+// Use the same negotiated cancellation and legacy release path as the GUI.
+// This is a best-effort cleanup of an already dispatched down, not another
+// click against a new frame. The legacy release may have game effects.
+fn cleanup_event(
+    release: &Input,
+    frame: (FrameIdentity, FrameInfo),
+    pointer_cancel_supported: bool,
+) -> Result<(&'static str, Vec<FamilyEvent>)> {
+    let events = script::events(release, frame.0, frame.1)?;
+    match events.as_slice() {
+        [
+            FamilyEvent::PointerButton {
+                button,
+                state: KeyState::Released,
+                ..
+            },
+        ] => Ok((
+            if pointer_cancel_supported {
+                "pointer_cancel"
+            } else {
+                "legacy_pointer_release"
+            },
+            vec![FamilyEvent::PointerCancel {
+                button: *button,
+                legacy_position: None,
+                displayed: Some(frame.0),
+            }],
+        )),
+        [
+            FamilyEvent::Key {
+                state: KeyState::Released,
+                ..
+            },
+        ] => Ok(("key_release", events)),
+        _ => Err(err("expected a held input release")),
+    }
+}
+
 fn perform(
     t: &mut Timeline<'_>,
     a: Computer,
@@ -705,7 +1048,12 @@ fn perform(
     tick: &mut u64,
     reply: &Reply,
     observation: &LastScreen<'_>,
-) -> Result<CallToolResult> {
+    guard: &mut Option<FrameGuard>,
+    pointer_cancel_supported: bool,
+) -> Result<ScreenResponse> {
+    if let Some(guard) = guard {
+        guard.begin(observation.frame, t.displayed()?, log.is_some())?;
+    }
     if log.is_some()
         && a.actions
             .iter()
@@ -750,25 +1098,22 @@ fn perform(
                 }
                 Ok(())
             };
-        let (_, info) = t.displayed()?;
-        if t.displayed()?.0.output_epoch != displayed.output_epoch {
+        let frame = t.displayed()?;
+        let (_, info) = frame;
+        // Reject a changed frame before interpreting coordinates on its new
+        // raster size. The dispatch check still owns the actual send.
+        if let Some(guard) = guard.as_mut()
+            && matches!(&action, Action::Move { .. } | Action::Click { .. })
+        {
+            guard.check(frame)?;
+        }
+        if frame.0.output_epoch != displayed.output_epoch {
+            if let Some(guard) = guard.as_mut() {
+                guard.check(frame)?;
+            }
             return Err(err("display changed; observe again"));
         }
-        let mut send = |t: &mut Timeline<'_>, event: Input, n: u64| -> Result<()> {
-            let message = InputMessage {
-                schema: USER_INPUT_SEQUENCE_SCHEMA.into(),
-                session: "game".into(),
-                sequence: log.as_ref().map_or(1, |l| l.len() as u64 + 1),
-                tick: n,
-                event,
-            };
-            message.validate().map_err(err)?;
-            t.send(&message.event)?;
-            if let Some(log) = log.as_mut() {
-                log.push(message)
-            }
-            Ok(())
-        };
+
         let pointer = |x, y| {
             Ok::<_, Error>(Input::PointerMove {
                 x: coord(x, info.width)?,
@@ -778,7 +1123,13 @@ fn perform(
         let pair = match action {
             Action::Screenshot => None,
             Action::Service { command } => {
-                t.service_action(&command)?;
+                if let Some(guard) = guard {
+                    guard.dispatch(t.displayed()?, |(identity, _)| {
+                        t.services.dispatch(t.session, identity, &command)
+                    })?;
+                } else {
+                    t.service_action(&command)?;
+                }
                 None
             }
             Action::Wait { duration_ms } => {
@@ -789,19 +1140,25 @@ fn perform(
                 None
             }
             Action::Move { x, y } => {
-                check_pointer_geometry(observation.frame, t.displayed()?)?;
-                send(t, pointer(x, y)?, *tick)?;
+                if guard.is_none() {
+                    check_pointer_geometry(observation.frame, t.displayed()?)?;
+                }
+                send_input(t, pointer(x, y)?, *tick, log, guard)?;
                 None
             }
             Action::Scroll { delta_x, delta_y } => {
-                send(t, Input::Wheel { delta_x, delta_y }, *tick)?;
+                send_input(t, Input::Wheel { delta_x, delta_y }, *tick, log, guard)?;
                 None
             }
             Action::Click { x, y, button } => {
-                check_pointer_geometry(observation.frame, t.displayed()?)?;
-                send(t, pointer(x, y)?, *tick)?;
+                if guard.is_none() {
+                    check_pointer_geometry(observation.frame, t.displayed()?)?;
+                }
+                send_input(t, pointer(x, y)?, *tick, log, guard)?;
                 wait(t, tick, 3, true)?;
-                check_pointer_geometry(observation.frame, t.displayed()?)?;
+                if guard.is_none() {
+                    check_pointer_geometry(observation.frame, t.displayed()?)?;
+                }
                 let button = match button.unwrap_or(Mouse::Left) {
                     Mouse::Left => PointerButton::Primary,
                     Mouse::Right => PointerButton::Secondary,
@@ -822,9 +1179,26 @@ fn perform(
             )),
         };
         if let Some([down, up]) = pair {
-            send(t, down, *tick)?;
+            if guard.is_some() && reply.is_closed() {
+                return Err(err("cancelled"));
+            }
+            pair_step(guard, true, |guard| send_input(t, down, *tick, log, guard))?;
             let r = wait(t, tick, 3, false);
-            send(t, up, *tick)?;
+            if let Some(guard) = guard.as_mut() {
+                let frame = t.displayed()?;
+                let freshness = guard.check(frame);
+                if r.is_err() || freshness.is_err() || reply.is_closed() {
+                    let (kind, events) = cleanup_event(&up, frame, pointer_cancel_supported)?;
+                    guard.cleanup(kind, || {
+                        t.session.input(&events, Some(frame.0))?;
+                        Ok(())
+                    })?;
+                    r?;
+                    freshness?;
+                    return Err(err("cancelled"));
+                }
+            }
+            pair_step(guard, false, |guard| send_input(t, up, *tick, log, guard))?;
             r?;
         }
         wait(t, tick, 2, true)?;
@@ -833,7 +1207,7 @@ fn perform(
     if let (Some(events), Some(id)) = (log, a.checkpoint) {
         push(events, *tick, Input::Checkpoint { id })?
     }
-    screen(t, observation)
+    screen(t, observation, guard.as_ref())
 }
 
 #[cfg(test)]
@@ -1123,6 +1497,14 @@ mod tests {
     }
 
     #[test]
+    fn game_open_cannot_enable_local_diagnostics() {
+        assert!(serde_json::from_value::<Open>(serde_json::json!({"game": "fixture"})).is_ok());
+        assert!(serde_json::from_value::<Open>(serde_json::json!({
+            "game": "fixture", "diagnostics_dir": "reports"
+        })).is_err());
+    }
+
+    #[test]
     fn client_configs_preserve_paths_and_stdio_argument() {
         let path = r"C:\Program Files\蜃気楼\Manager.exe";
         let (toml, json) = client_config(path);
@@ -1178,6 +1560,302 @@ mod tests {
         current.0 = observed.0;
         current.0.session_epoch += 1;
         assert!(check_pointer_geometry(observed, current).is_err());
+    }
+
+    #[test]
+    fn expected_frame_is_optional_and_matches_exact_screenshot_identity() {
+        let legacy: Computer =
+            serde_json::from_value(serde_json::json!({"actions":[{"type":"click", "x":1, "y":2}]}))
+                .unwrap();
+        assert!(legacy.expected_frame.is_none());
+        let observed = observed_frame();
+        let token = ExpectedFrame::from_frame(observed);
+        let guarded: Computer = serde_json::from_value(serde_json::json!({
+            "expected_frame": token,
+            "actions":[{"type":"click", "x":1, "y":2}]
+        }))
+        .unwrap();
+        assert_eq!(guarded.expected_frame, Some(token));
+        for stale in [
+            (
+                FrameIdentity {
+                    generation: 2,
+                    ..observed.0
+                },
+                observed.1,
+            ),
+            (
+                FrameIdentity {
+                    session_epoch: 2,
+                    ..observed.0
+                },
+                observed.1,
+            ),
+            (
+                FrameIdentity {
+                    output_epoch: 2,
+                    ..observed.0
+                },
+                observed.1,
+            ),
+            (
+                observed.0,
+                FrameInfo {
+                    logical_width: 900,
+                    ..observed.1
+                },
+            ),
+            (
+                observed.0,
+                FrameInfo {
+                    width: 1200,
+                    ..observed.1
+                },
+            ),
+        ] {
+            let mut guard = FrameGuard::new(token);
+            assert!(guard.begin(observed, stale, false).is_err());
+            assert!(
+                guard
+                    .dispatch(stale, |_| panic!("must not dispatch stale frame"))
+                    .is_err()
+            );
+            assert_eq!(guard.receipt(false)["outcome"], "not_dispatched");
+            assert_eq!(guard.receipt(false)["stale_expected_frame"], true);
+        }
+        let mut guard = FrameGuard::new(token);
+        assert!(guard.begin(observed, observed, true).is_err());
+        assert_eq!(guard.receipt(false)["host_dispatch_calls_attempted"], 0);
+
+        // A token for the owner's current frame but not the returned
+        // screenshot also cannot authorize a pointer operation.
+        let newer = (
+            FrameIdentity {
+                generation: 2,
+                ..observed.0
+            },
+            observed.1,
+        );
+        let mut guard = FrameGuard::new(ExpectedFrame::from_frame(newer));
+        assert!(guard.begin(observed, newer, false).is_err());
+    }
+
+    #[test]
+    fn expected_frame_partial_dispatch_and_cleanup_are_not_consumption() {
+        let old = observed_frame();
+        let newer = (
+            FrameIdentity {
+                generation: 2,
+                ..old.0
+            },
+            old.1,
+        );
+        let mut guard = FrameGuard::new(ExpectedFrame::from_frame(old));
+        guard.begin(old, old, false).unwrap();
+        guard.dispatch(old, |(identity, info)| {
+            let events = script::events(&Input::PointerButton { button: PointerButton::Primary, state: ButtonState::Pressed }, identity, info)?;
+            assert!(matches!(events.as_slice(), [FamilyEvent::PointerButton { state: KeyState::Pressed, displayed: Some(id), .. }] if *id == old.0));
+            Ok(())
+        }).unwrap();
+        let up = Input::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Released,
+        };
+        assert!(
+            guard
+                .dispatch(newer, |_| panic!("must not rebind down/up to newer frame"))
+                .is_err()
+        );
+        assert!(
+            guard
+                .dispatch(old, |_| panic!("must not retry stale request"))
+                .is_err()
+        );
+        let (kind, events) = cleanup_event(&up, newer, true).unwrap();
+        assert_eq!(kind, "pointer_cancel");
+        assert!(
+            matches!(events.as_slice(), [FamilyEvent::PointerCancel { displayed: Some(id), legacy_position: None, .. }] if *id == newer.0)
+        );
+        assert_eq!(
+            cleanup_event(&up, newer, false).unwrap().0,
+            "legacy_pointer_release"
+        );
+        guard.cleanup(kind, || Ok(())).unwrap();
+        let receipt = guard.receipt(false);
+        assert_eq!(receipt["outcome"], "partial_dispatch");
+        assert_eq!(receipt["host_dispatch_calls_attempted"], 1);
+        assert_eq!(receipt["host_dispatch_calls_returned_ok"], 1);
+        assert_eq!(receipt["cleanup"]["host_call_returned_ok"], true);
+        assert_eq!(receipt["game_consumption"], "not_observed");
+    }
+
+    #[test]
+    fn expected_frame_host_dispatch_and_cleanup_errors_are_explicit() {
+        let frame = observed_frame();
+        let mut guard = FrameGuard::new(ExpectedFrame::from_frame(frame));
+        guard.dispatch(frame, |_| Ok(())).unwrap();
+        assert_eq!(guard.receipt(true)["outcome"], "dispatched");
+        assert_eq!(guard.receipt(true)["game_consumption"], "not_observed");
+        assert!(guard.dispatch(frame, |_| Err(err("native error"))).is_err());
+        assert_eq!(guard.receipt(false)["host_dispatch_calls_attempted"], 2);
+        assert_eq!(guard.receipt(false)["host_dispatch_calls_returned_ok"], 1);
+
+        let key_up = Input::Keyboard {
+            physical_key: "Space".into(),
+            logical_key: None,
+            state: ButtonState::Released,
+            repeat: false,
+        };
+        let (kind, events) = cleanup_event(&key_up, frame, true).unwrap();
+        assert_eq!(kind, "key_release");
+        assert!(matches!(
+            events.as_slice(),
+            [FamilyEvent::Key {
+                state: KeyState::Released,
+                ..
+            }]
+        ));
+        assert!(guard.cleanup(kind, || Err(err("cleanup failed"))).is_err());
+        assert_eq!(
+            guard.receipt(false)["cleanup"]["host_call_returned_ok"],
+            false
+        );
+    }
+
+    #[test]
+    fn expected_frame_generated_pair_non_ok_is_not_a_rollback() {
+        let frame = observed_frame();
+        let mut guard = Some(FrameGuard::new(ExpectedFrame::from_frame(frame)));
+        assert!(
+            pair_step(&mut guard, true, |guard| {
+                guard
+                    .as_mut()
+                    .unwrap()
+                    .dispatch(frame, |_| Err(err("down ABI failed")))
+            })
+            .is_err()
+        );
+        let receipt = guard.as_ref().unwrap().receipt(false);
+        assert_eq!(receipt["last_generated_pair"]["down"], "attempted_non_ok");
+        assert_eq!(receipt["last_generated_pair"]["up"], "not_attempted");
+        assert_eq!(
+            receipt["last_generated_pair"]["release_status"],
+            "hold_state_unknown"
+        );
+        assert_eq!(receipt["host_dispatch_calls_attempted"], 1);
+        assert!(receipt["cleanup"].is_null());
+
+        let mut guard = Some(FrameGuard::new(ExpectedFrame::from_frame(frame)));
+        pair_step(&mut guard, true, |guard| {
+            guard.as_mut().unwrap().dispatch(frame, |_| Ok(()))
+        })
+        .unwrap();
+        assert!(
+            pair_step(&mut guard, false, |guard| {
+                guard
+                    .as_mut()
+                    .unwrap()
+                    .dispatch(frame, |_| Err(err("up ABI failed")))
+            })
+            .is_err()
+        );
+        let receipt = guard.as_ref().unwrap().receipt(false);
+        assert_eq!(receipt["outcome"], "partial_dispatch");
+        assert_eq!(receipt["last_generated_pair"]["down"], "returned_ok");
+        assert_eq!(receipt["last_generated_pair"]["up"], "attempted_non_ok");
+        assert_eq!(
+            receipt["last_generated_pair"]["release_status"],
+            "hold_state_unknown"
+        );
+        assert_eq!(receipt["host_dispatch_calls_attempted"], 2);
+        assert!(receipt["cleanup"].is_null());
+        assert_eq!(receipt["game_consumption"], "not_observed");
+
+        let mut guard = Some(FrameGuard::new(ExpectedFrame::from_frame(frame)));
+        pair_step(&mut guard, true, |guard| {
+            guard.as_mut().unwrap().dispatch(frame, |_| Ok(()))
+        })
+        .unwrap();
+        let guard = guard.as_mut().unwrap();
+        assert!(
+            guard
+                .cleanup("key_release", || Err(err("cleanup ABI failed")))
+                .is_err()
+        );
+        let receipt = guard.receipt(false);
+        assert_eq!(receipt["last_generated_pair"]["up"], "not_attempted");
+        assert_eq!(
+            receipt["last_generated_pair"]["release_status"],
+            "hold_state_unknown"
+        );
+        assert_eq!(receipt["cleanup"]["host_call_returned_ok"], false);
+    }
+
+    #[test]
+    fn expected_frame_pair_step_preserves_legacy_dispatch_and_cleanup_receipts() {
+        let mut legacy = None;
+        let mut calls = 0;
+        for down in [true, false] {
+            pair_step(&mut legacy, down, |guard| {
+                assert!(guard.is_none());
+                calls += 1;
+                Ok(())
+            })
+            .unwrap();
+        }
+        assert_eq!(calls, 2);
+        assert!(legacy.is_none());
+
+        let frame = observed_frame();
+        let mut guard = Some(FrameGuard::new(ExpectedFrame::from_frame(frame)));
+        pair_step(&mut guard, true, |guard| {
+            guard.as_mut().unwrap().dispatch(frame, |_| Ok(()))
+        })
+        .unwrap();
+        let guard = guard.as_mut().unwrap();
+        guard.cleanup("pointer_cancel", || Ok(())).unwrap();
+        let receipt = guard.receipt(false);
+        assert_eq!(receipt["last_generated_pair"]["down"], "returned_ok");
+        assert_eq!(receipt["last_generated_pair"]["up"], "not_attempted");
+        assert_eq!(
+            receipt["last_generated_pair"]["release_status"],
+            "host_returned_ok"
+        );
+        assert_eq!(receipt["game_consumption"], "not_observed");
+    }
+
+    #[test]
+    fn expected_frame_does_not_cancel_caller_held_service_state() {
+        // Explicit service holds may span requests. The guard must stop a
+        // stale follow-up without inventing a release of the caller's hold.
+        let frame = observed_frame();
+        let later = (
+            FrameIdentity {
+                generation: 2,
+                ..frame.0
+            },
+            frame.1,
+        );
+        let mut guard = FrameGuard::new(ExpectedFrame::from_frame(frame));
+        let mut held = false;
+        guard
+            .dispatch(frame, |_| {
+                held = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            guard
+                .dispatch(later, |_| {
+                    held = false;
+                    Ok(())
+                })
+                .is_err()
+        );
+        assert!(held);
+        assert_eq!(guard.receipt(false)["outcome"], "partial_dispatch");
+        assert!(guard.receipt(false)["cleanup"].is_null());
+        assert!(guard.receipt(false)["last_generated_pair"].is_null());
     }
 
     #[test]
