@@ -32,6 +32,8 @@ CLI 的 `run.json` 和 MCP 原图响应中的 `services` 列出核心扩展、�
 
 桌面版运行 `shinki-emu-manager mcp`，在 `game_open` 中传入已选好核心的游戏库 ID 或完整标题。重名时使用 ID。独立版运行 `shinki-emu-headless mcp --core <核心路径>`，传入游戏目录。只加载可信的本地核心。两个命令都使用 stdio，标准输出留给 MCP 客户端。无界面构建可使用 `--no-default-features --features mcp`。
 
+如需诊断，可为任一 MCP 命令附加 `--diagnostics-dir <私有输出目录>`。宿主在每次进程独立的子目录写入现有脱敏、轮转的 `shinkiemu.jsonl` 日志（子目录名通过 stderr 提示）；stdout 仍专用于 MCP。过滤级别默认 `info` 或显式 `RUST_LOG`。日志包含实际到达 CoreKit 接口的 native 诊断与宿主 session owner 生命周期事件，不为没有 epoch 的 native 记录猜测所属会话。默认不开启，日志仅保留本地，每个进程至多保留八个轮转文件，分享前仍需检查。
+
 每个 Server 同时运行一个游戏。操作仅作用于游戏画面。MCP 在原游戏路径使用正常配置，游戏可写入实际存档。回看和存读档请操作游戏内菜单。关闭 Server 会关闭游戏。下文的临时隔离与空音频命令参数仅适用于批量测试。
 
 依次调用以下工具。坐标以返回的 PNG 左上角为原点，按实际像素计算。游戏在调用间继续运行，遇到黑场可再次截图或稍等。

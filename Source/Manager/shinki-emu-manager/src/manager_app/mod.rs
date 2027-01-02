@@ -45,7 +45,9 @@ mod package_cli;
 pub(super) use package_cli::run as run_package_command;
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
-pub(super) fn run_mcp() -> std::process::ExitCode {
+pub(super) fn run_mcp(
+    diagnostics: shinki_emu_headless::mcp::DiagnosticsOptions,
+) -> std::process::ExitCode {
     let lease = match platform_data_dir()
         .and_then(|root| library_lease::LibraryLease::shared(&root))
     {
@@ -56,9 +58,10 @@ pub(super) fn run_mcp() -> std::process::ExitCode {
         }
     };
     let root = lease.root().to_owned();
-    let result = shinki_emu_headless::mcp::manager(move |name, registry| {
-        mcp_launch(&root, name, registry)
-    });
+    let result = shinki_emu_headless::mcp::manager_with_diagnostics(
+        move |name, registry| mcp_launch(&root, name, registry),
+        diagnostics,
+    );
     drop(lease);
     result
 }

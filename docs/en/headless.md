@@ -59,6 +59,8 @@ Under **Settings → System → MCP server**, choose Codex TOML or JSON and copy
 
 Start `shinki-emu-manager mcp` with an existing library selection and supply the library ID or exact title. Use an ID for duplicate titles. Or start `shinki-emu-headless mcp --core <path>` with a trusted local core and supply an absolute game directory. Both serve MCP over stdio. For a UI-free build use `--no-default-features --features mcp`.
 
+For diagnostics, optionally append `--diagnostics-dir <private-output-directory>` to either MCP command. The host writes the existing redacted, rotating `shinkiemu.jsonl` log in a fresh per-process subdirectory (its name is reported on stderr); stdout remains reserved for MCP. The default filter is `info` or an explicit `RUST_LOG`. Records include native diagnostics that reach the CoreKit sink and actual host session-owner lifecycle events. Native records without an epoch are not assigned a guessed session. Logs are off by default, remain local, and should be reviewed before sharing; the host retains up to eight rotated files per process.
+
 One game runs per server. MCP uses the real game location and may update player saves. Use the in-game menus for history and saves. Exiting the server closes the game. The isolation and null audio flags below apply to batch runs.
 
 Call these tools in order. Coordinates are pixels from the top left of the returned PNG. The game keeps running between calls. During a transition, wait or request another screenshot.

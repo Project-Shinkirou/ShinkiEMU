@@ -15,6 +15,10 @@ serde_json.workspace = true
 shinki-emu-probe = { path = "../shinki-emu-probe" }
 thiserror.workspace = true
 tracing.workspace = true
+file-rotate = { version = "0.8.0", optional = true }
+serde = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"], optional = true }
 
 [target.'cfg(not(target_env = "ohos"))'.dependencies]
 shinki-emu-sdk = { workspace = true, features = ["device-audio", "audio", "vfs"] }
@@ -24,6 +28,7 @@ shinki-emu-sdk = { workspace = true, features = ["runtime", "audio", "vfs"] }
 
 [features]
 test-fixtures = []
+diagnostic-log = ["dep:file-rotate", "dep:serde", "dep:time", "dep:tracing-subscriber"]
 
 [dev-dependencies]
 tempfile.workspace = true

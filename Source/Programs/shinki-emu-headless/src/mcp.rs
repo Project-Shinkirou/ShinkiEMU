@@ -60,7 +60,18 @@ pub fn manager(
         + Send
         + 'static,
 ) -> ExitCode {
-    serve(move |game, registry, _| resolve(game, registry).map_err(Error::Run))
+    manager_with_diagnostics(resolve, DiagnosticsOptions::default())
+}
+pub fn manager_with_diagnostics(
+    resolve: impl Fn(&str, &mut FamilyProviderRegistry) -> std::result::Result<Launch, String>
+        + Send
+        + 'static,
+    options: DiagnosticsOptions,
+) -> ExitCode {
+    serve_with_diagnostics(
+        move |game, registry, _| resolve(game, registry).map_err(Error::Run),
+        options,
+    )
 }
 fn err(e: impl std::fmt::Display) -> Error {
     Error::Run(e.to_string())
@@ -140,6 +151,8 @@ enum Mouse {
     Right,
     Middle,
 }
+mod diagnostics;
+pub use diagnostics::Options as DiagnosticsOptions;
 mod media;
 use media::{Clip, Listen};
 enum Op {
@@ -286,6 +299,7 @@ fn play(
     wake: &FrameWake,
     initial: &mut Option<Reply>,
     mailbox: &ObservationMailbox,
+    diagnostics_enabled: bool,
 ) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut registry = FamilyProviderRegistry::new();
@@ -352,6 +366,7 @@ fn play(
         extent,
     )?;
     let epoch = allocate_session_epoch()?;
+    let mut diagnostic_scope = diagnostics::SessionScope::new(diagnostics_enabled, epoch);
     let (mut stage, unavailable_reason) = offscreen(args.gpu_scene, epoch);
     let mut window = files::HeadlessWindow::new(epoch);
     window.ack_single_button_modals = args.ack_single_button_modals;
@@ -364,6 +379,7 @@ fn play(
         registry.session_menu(&launch.plugin),
     );
     let mut session = registry.open_selected(&chosen, request).map_err(err)?;
+    diagnostic_scope.opened();
     let guard = services.bind(&session);
     apply_controls(&mut session, args.core_fps_limit, extent)?;
     let _ = session.capture_audio(0);
@@ -434,11 +450,16 @@ fn play(
     };
     drop(timeline);
     session.cancel();
-    let result = guard.close().and(session.close().map_err(Error::from));
+    let services_closed = guard.close();
+    let native_closed = session.close().map_err(Error::from);
+    let services_ok = services_closed.is_ok();
+    let native_ok = native_closed.is_ok();
+    let result = services_closed.and(native_closed);
     drop(session);
     drop(services);
     drop(stage);
     let shutdown = registry.shutdown().map_err(err);
+    diagnostic_scope.cleaned(services_ok, native_ok, shutdown.is_ok());
     if let Some(reply) = closing {
         let response = result.and(shutdown).and_then(|_| match log {
             Some(mut events) => {
@@ -461,6 +482,23 @@ fn play(
 pub fn serve(
     resolve: impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> + Send + 'static,
 ) -> ExitCode {
+    serve_with_diagnostics(resolve, DiagnosticsOptions::default())
+}
+
+pub fn serve_with_diagnostics(
+    resolve: impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> + Send + 'static,
+    options: DiagnosticsOptions,
+) -> ExitCode {
+    // Install before the owner resolves or opens a native library.
+    // Keep the file guard alive through the existing owner.join().
+    let _diagnostics = match options.install() {
+        Ok(log) => log,
+        Err(code) => {
+            eprintln!("{code}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let diagnostics_enabled = _diagnostics.is_some();
     let (tx, rx) = mpsc::sync_channel::<Command>(1);
     let wake = FrameWake::new();
     let owner_wake = wake.sender.clone();
@@ -479,8 +517,22 @@ pub fn serve(
                     continue;
                 };
                 let mut initial = Some(reply);
-                let r = play(&resolve, args, &rx, &wake, &mut initial, &owner_observation);
+                let r = play(
+                    &resolve,
+                    args,
+                    &rx,
+                    &wake,
+                    &mut initial,
+                    &owner_observation,
+                    diagnostics_enabled,
+                );
                 if let Err(error) = r {
+                    if diagnostics_enabled {
+                        tracing::error!(
+                            event = "shinki.emu.mcp.owner_failed",
+                            diagnostic_code = "SHINKI_EMU_MCP_OWNER_FAILED",
+                        );
+                    }
                     if let Some(reply) = initial {
                         let _ = reply.send(failure(error));
                     } else {
@@ -1442,6 +1494,14 @@ mod tests {
         command.unwrap().unwrap();
         assert_eq!(produced, (Some(abi::OK), true, true));
         assert_eq!(distinct, 1);
+    }
+
+    #[test]
+    fn game_open_cannot_enable_local_diagnostics() {
+        assert!(serde_json::from_value::<Open>(serde_json::json!({"game": "fixture"})).is_ok());
+        assert!(serde_json::from_value::<Open>(serde_json::json!({
+            "game": "fixture", "diagnostics_dir": "reports"
+        })).is_err());
     }
 
     #[test]
