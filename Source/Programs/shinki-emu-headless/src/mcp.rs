@@ -32,7 +32,6 @@ pub struct Launch {
     pub plugin: String,
     pub configuration: Vec<ConfigEntry>,
 }
-type Resolver = fn(&str, &mut FamilyProviderRegistry) -> std::result::Result<Launch, String>;
 pub fn standalone(
     core: PathBuf,
 ) -> impl Fn(&str, &mut FamilyProviderRegistry, &Path) -> Result<Launch> {
@@ -56,7 +55,11 @@ pub fn standalone_with_services(
         })
     }
 }
-pub fn manager(resolve: Resolver) -> ExitCode {
+pub fn manager(
+    resolve: impl Fn(&str, &mut FamilyProviderRegistry) -> std::result::Result<Launch, String>
+        + Send
+        + 'static,
+) -> ExitCode {
     serve(move |game, registry, _| resolve(game, registry).map_err(Error::Run))
 }
 fn err(e: impl std::fmt::Display) -> Error {
