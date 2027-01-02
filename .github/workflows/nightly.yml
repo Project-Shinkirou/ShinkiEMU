@@ -32,6 +32,8 @@ jobs:
           git fetch --tags origin
           commit=$(git rev-parse HEAD)
           version=$(python3 .github/scripts/nightly-identity.py "$commit" | sed -n '1p')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
             test "$(git rev-parse "refs/tags/$version^{commit}")" = "$commit"
           else
