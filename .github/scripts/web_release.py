@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import tomllib
 import zipfile
@@ -27,19 +28,37 @@ def native_version():
     return tomllib.loads(Path("Source/Manager/shinki-emu-manager/Cargo.toml").read_text("utf8"))["package"]["version"]
 
 
+def release_version(tag):
+    """Product version encoded by a release tag, or None for non-release tags."""
+    version = native_version()
+    if tag == WEB_HOTFIX and version == NATIVE_BASE:
+        return WEB_HOTFIX
+    if tag == version:
+        return tag
+    prefix = version + "-"
+    if tag.startswith(prefix) and re.fullmatch(r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*", tag[len(prefix):]):
+        return tag
+    return None
+
+
+def stamped_version(tag):
+    release = release_version(tag)
+    return release if release is not None and release != native_version() else None
+
+
 def archive_name(tag):
     # Older native updaters treat any ShinkiEMU-Manager-* asset as a native update.
-    if tag == WEB_HOTFIX:
+    if stamped_version(tag) is not None:
         return f"ShinkiEMU-Web-Manager-{tag}.zip"
     return f"ShinkiEMU-Manager-{tag}-web.zip"
 
 
 def identity(commit, tag):
-    version = native_version()
-    if tag == WEB_HOTFIX and version == NATIVE_BASE:
-        version = WEB_HOTFIX
-    if tag not in (version, "preview-" + commit, "web-" + commit):
-        raise ValueError("Web version mismatch")
+    version = release_version(tag)
+    if version is None:
+        if tag not in ("preview-" + commit, "web-" + commit):
+            raise ValueError("Web version mismatch")
+        version = native_version()
     return dict(schema="shinki.manager.web.v1", repository="Project-Shinkirou/ShinkiEMU",
                 commit=commit, tag=tag, version=version, abi_layout="53484b4900040002")
 
@@ -58,7 +77,7 @@ def verify(folder, commit, tag):
             if "/" in name and name.split("/")[0] not in ("pkg", "effects"):
                 raise ValueError(name)
             data = z.read(name)
-            if name == "index.html" and tag == WEB_HOTFIX:
+            if name == "index.html" and release_version(tag) is not None:
                 if data.count(b'name="manager-version"') != 1 or f'name="manager-version" content="{tag}"'.encode() not in data:
                     raise ValueError("wrong Web product version")
             if not data or (name.endswith(".wasm") and not data.startswith(b"\0asm")):
@@ -74,19 +93,20 @@ def verify(folder, commit, tag):
 def package(src, folder, commit, tag):
     folder.mkdir(parents=True)
     archive = folder / archive_name(tag)
+    stamped = stamped_version(tag)
     files = {}
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as z:
         for path in sorted(src.rglob("*")):
             name = path.relative_to(src).as_posix()
             if path.is_file() and not name.startswith("v2/"):
                 data = path.read_bytes()
-                if name == "index.html" and tag == WEB_HOTFIX:
+                if name == "index.html" and stamped is not None:
                     # web.py starts with the native version. Stamp only the Web
                     # product metadata, before computing any manifest hashes.
-                    before = f'name="manager-version" content="{NATIVE_BASE}"'.encode()
-                    if native_version() != NATIVE_BASE or data.count(before) != 1:
-                        raise ValueError("unexpected Web hotfix base")
-                    data = data.replace(before, f'name="manager-version" content="{tag}"'.encode())
+                    before = f'name="manager-version" content="{native_version()}"'.encode()
+                    if data.count(before) != 1:
+                        raise ValueError("unexpected Web base version")
+                    data = data.replace(before, f'name="manager-version" content="{stamped}"'.encode())
                 files[name] = digest(data)
                 z.writestr(name, data)
         z.writestr("manager.json", json.dumps(dict(identity(commit, tag), files=files)))
