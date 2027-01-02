@@ -48,6 +48,10 @@ Manager `0.4.0` 以降、iOS と OpenHarmony は **2 段階リリース・組み
 
 [組織のリリースタグ規則](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#release-tags)に従い、Manager と独自実装コアは製品 SemVer をそのまま使い、外部コアは `<上流バージョン>-shinki-<連番>` とします。外部コアパッケージおよびカタログには上流来歴・コミット要約・審査済み連番を保持します。
 
+### main からの Manager nightly 自動公開
+
+`main` への push ごとに `Manager nightly` が起動します。この workflow はコミットを `{version}-nightly.{UTC のコミット時刻}` と名付け、必要なら注釈付き tag を作成し、その tag で `Manager release` を開始します。nightly tag を手で push する必要はありません。公開される GitHub Release は prerelease です。nightly の Android ビルドは最新の審査済み非公開入力 tag を再利用し、コミット時刻からより大きい `versionCode` を割り当てます。正式な Manager 公開は、従来どおり明示したバージョン tag と同名の非公開入力 tag を使います。
+
 ### タグによる Manager 公開
 
 非公開の入力リポジトリに[同名のタグとロック済み入力](../../xtask/README.md#private-mobile-build-inputs)を準備します（0 コア iOS / OHOS 構成では Android KiriKiri ホスト入力 ZIP と `mobile-inputs.json` のみ必要）。Android・iOS 実機・OHOS はそれぞれ GitHub ホストの Linux・macOS・Windows ランナーでビルドします。

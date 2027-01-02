@@ -2,9 +2,10 @@ name: Manager release
 on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
 concurrency:
-  group: manager-release-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ contains(github.ref, '-nightly.') && 'manager-nightly-release' || format('manager-release-{0}', github.ref) }}
+  cancel-in-progress: ${{ contains(github.ref, '-nightly.') }}
 permissions:
   contents: read
 env:
@@ -22,14 +23,18 @@ jobs:
       bundled_cores: ${{ steps.select.outputs.bundled_cores }}
       source_commit: ${{ steps.select.outputs.source_commit }}
       metadata_commit: ${{ steps.select.outputs.metadata_commit }}
+      reuse_inputs: ${{ steps.select.outputs.reuse_inputs }}
+      android_version_code: ${{ steps.select.outputs.android_version_code }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the tag to name a commit already on main
+      - name: Require a tag that names a commit already on main
         shell: bash
-        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - id: select
         shell: pwsh
         env:
@@ -86,6 +91,17 @@ jobs:
           "release_tag=$($identity.release_tag)" >> $env:GITHUB_OUTPUT
           "release_scope=$scope" >> $env:GITHUB_OUTPUT
           "bundled_cores=$($identity.bundled_cores)" >> $env:GITHUB_OUTPUT
+          $reuse = 'false'
+          $androidCode = ''
+          if ($identity.release_tag -match '^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{14}$') {
+            $reuse = 'true'
+            $androidCode = (python3 .github/scripts/nightly-identity.py $sourceCommit | Select-Object -Last 1)
+            if ($identity.release_tag -cne (python3 .github/scripts/nightly-identity.py $sourceCommit | Select-Object -First 1)) {
+              throw 'Nightly tag does not match this main commit.'
+            }
+          }
+          "reuse_inputs=$reuse" >> $env:GITHUB_OUTPUT
+          "android_version_code=$androidCode" >> $env:GITHUB_OUTPUT
           "Manager release $($identity.release_tag) from $sourceCommit (metadata $metadataCommit)" >> $env:GITHUB_STEP_SUMMARY
   build:
     needs: select
@@ -182,6 +198,8 @@ jobs:
       RELEASE_SCOPE: ${{ needs.select.outputs.release_scope }}
       BUNDLED_CORES: ${{ needs.select.outputs.bundled_cores }}
       SOURCE_COMMIT: ${{ needs.select.outputs.source_commit }}
+      REUSE_INPUTS: ${{ needs.select.outputs.reuse_inputs }}
+      ANDROID_VERSION_CODE: ${{ needs.select.outputs.android_version_code }}
       INPUT_BUNDLE: ${{ matrix.bundle }}
     defaults:
       run:
@@ -212,18 +230,36 @@ jobs:
           GIT_LFS_SKIP_SMUDGE: '1'
         with:
           repository: Project-Shinkirou/ShinkiEMU-Release-Inputs
-          ref: refs/tags/${{ needs.select.outputs.release_tag }}
+          ref: ${{ needs.select.outputs.reuse_inputs == 'true' && 'refs/heads/main' || format('refs/tags/{0}', needs.select.outputs.release_tag) }}
           path: private-release-inputs
           ssh-key: ${{ secrets.MANAGER_RELEASE_INPUT_SSH_KEY }}
           persist-credentials: true
+          fetch-depth: 0
       - name: Fetch and verify the Android Java host bundle
         if: matrix.target == 'aarch64-linux-android'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $inputsTag = $env:RELEASE_TAG
+          $inputsCommit = $env:SOURCE_COMMIT
+          if ($env:REUSE_INPUTS -eq 'true') {
+            git -C private-release-inputs fetch --tags --force
+            $newest = git -C private-release-inputs for-each-ref --sort=-creatordate --format='%(refname:short)' refs/tags | Select-Object -First 1
+            if (!$newest) { throw 'No reviewed mobile input tag is available for this nightly.' }
+            git -C private-release-inputs checkout --detach "refs/tags/$newest"
+            $identity = python3 -B .github/scripts/select-nightly-inputs.py private-release-inputs
+            $inputsTag = $identity[0]
+            $inputsCommit = $identity[1]
+            if ($inputsTag -cne $newest) { throw 'Reviewed input tag does not match mobile-inputs.json.' }
+          }
           git -C private-release-inputs lfs pull --include="$env:INPUT_BUNDLE" --exclude=""
-          python -B .github/scripts/mobile-release-inputs.py --store private-release-inputs `
-            --tag $env:RELEASE_TAG --commit $env:SOURCE_COMMIT --target $env:TARGET --scope $env:RELEASE_SCOPE --bundled-cores $env:BUNDLED_CORES `
-            --output (Join-Path $env:RUNNER_TEMP 'manager-release-inputs') --env $env:GITHUB_ENV
+          $inputArgs = @(
+            '-B', '.github/scripts/mobile-release-inputs.py', '--store', 'private-release-inputs',
+            '--tag', $inputsTag, '--commit', $inputsCommit, '--target', $env:TARGET, '--scope', $env:RELEASE_SCOPE,
+            '--bundled-cores', $env:BUNDLED_CORES, '--output', (Join-Path $env:RUNNER_TEMP 'manager-release-inputs'),
+            '--env', $env:GITHUB_ENV
+          )
+          if ($env:REUSE_INPUTS -eq 'true') { $inputArgs += @('--android-version-code', $env:ANDROID_VERSION_CODE) }
+          python @inputArgs
       - uses: actions/setup-java@v6
         if: matrix.target == 'aarch64-linux-android'
         with:
@@ -319,6 +355,8 @@ jobs:
   web:
     needs: select
     uses: ./.github/workflows/manager-web.yml
+    with:
+      release_tag: ${{ needs.select.outputs.release_tag }}
 
   publish-web:
     needs: [select, web]

@@ -46,6 +46,10 @@ Android Manager 通用 APK 包含 `arm64-v8a` 与 `x86_64` 两个 ABI。测试�
 
 按[组织的发行标签规则](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#release-tags)命名：Manager 和自研核心直接用 SemVer，外部核心用 `<上游版本>-shinki-<维护序号>`。外部核心包和目录仍保留完整的来源、摘要与审查序号。
 
+### 从 main 自动发布 Manager nightly
+
+每次推送到 `main` 都会启动 `Manager nightly`。该流程按 `{version}-nightly.{提交的 UTC 时间}` 命名，必要时创建附注 tag，并在该 tag 上启动 `Manager release`。维护者不必再手动推送 nightly tag。公开的 GitHub Release 为 prerelease。Nightly 的 Android 构建复用最新已审核的私有输入 tag，并用提交时间生成更高的 `versionCode`。正式 Manager 发布仍使用明确的版本 tag 和同名私有输入 tag。
+
 ### 通过 tag 发布 Manager
 
 在私有输入仓准备[同名 tag 与锁定输入](../../xtask/README.md#private-mobile-build-inputs)（当前 0 核心 iOS/OHOS 发布仅需准备 Android KiriKiri 宿主输入 ZIP 与 `mobile-inputs.json`）。Android、iOS 真机和 OHOS 分别用 GitHub 托管 Linux、macOS 和 Windows 构建，不注册本地工作站。

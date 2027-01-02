@@ -123,6 +123,7 @@ def install(store, tag, commit, target, scope, bundled_cores, output, env_file):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundled-cores', choices=('configured', 'none'), default='configured')
+    parser.add_argument('--android-version-code', type=int)
     parser.add_argument('--store', type=Path, required=True)
     parser.add_argument('--tag', required=True)
     parser.add_argument('--commit', required=True)
@@ -132,3 +133,8 @@ if __name__ == '__main__':
     parser.add_argument('--env', type=Path, required=True)
     args = parser.parse_args()
     install(args.store, args.tag, args.commit, args.target, args.scope, args.bundled_cores, args.output, args.env)
+    if args.android_version_code is not None:
+        if args.target != 'aarch64-linux-android' or not 91 <= args.android_version_code <= 2**31 - 1:
+            raise SystemExit('nightly Android versionCode override is invalid')
+        with args.env.open('a', encoding='utf-8', newline='\n') as env:
+            env.write(f'SHINKI_EMU_ANDROID_VERSION_CODE={args.android_version_code}\n')

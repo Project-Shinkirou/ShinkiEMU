@@ -1,0 +1,48 @@
+name: Manager nightly
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: manager-nightly
+  cancel-in-progress: true
+permissions:
+  contents: write
+  actions: write
+jobs:
+  start:
+    if: github.repository == 'Project-Shinkirou/ShinkiEMU'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Require the current main HEAD
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+      - name: Create the nightly tag from this commit and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          commit=$(git rev-parse HEAD)
+          version=$(python3 .github/scripts/nightly-identity.py "$commit" | sed -n '1p')
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            test "$(git rev-parse "refs/tags/$version^{commit}")" = "$commit"
+          else
+            git tag -a "$version" "$commit" -m "Manager $version"$'\n\n'"Release-Scope: all"$'\n'"Bundled-Cores: none"
+            git push origin "refs/tags/$version"
+          fi
+          if draft=$(gh release view "$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == "false" ]]; then
+              echo "Nightly $version is already published for $commit"
+              exit 0
+            fi
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "refs/tags/$version"
+          echo "Started Manager release for $version at $commit"

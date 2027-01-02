@@ -46,6 +46,10 @@ Use `SHINKI_EMU_MANAGER_FEATURES` to append comma-separated Cargo features durin
 
 Follow the [organization tag convention](https://github.com/Project-Shinkirou/.github/blob/main/CHARTER.md#release-tags): Manager and first-party cores use bare SemVer, while external cores use `<upstream-version>-shinki-<sequence>`. External core packages and catalog entries retain full provenance digests and reviewed sequences.
 
+### Publish Manager nightlies from main
+
+Each push to `main` starts `Manager nightly`. That workflow names the commit `{version}-nightly.{UTC commit time}`, creates the annotated tag if it is missing, and starts `Manager release` on that tag. Maintainers do not push nightly tags by hand. The published GitHub Release is a prerelease. Nightly Android builds reuse the newest reviewed private input tag and assign a higher `versionCode` from the commit time. Stable Manager releases still use an explicit version tag and a matching private input tag.
+
 ### Publish Manager by tag
 
 Prepare the matching tag and locked inputs in the private input repository ([private mobile build inputs](../../xtask/README.md#private-mobile-build-inputs)—current 0-core iOS/OHOS releases require only the Android KiriKiri host input ZIPs and `mobile-inputs.json`). GitHub-hosted Linux, macOS, and Windows runners build Android, iOS device, and OHOS respectively; no local workstation or self-hosted runner is required.
