@@ -105,6 +105,9 @@ shinki-emu-abi = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit
 shinki-emu-build = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "df6b96652c9a7f23f2545df878a3d6420396ad05" }
 shinki-emu-sdk = { git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit", rev = "df6b96652c9a7f23f2545df878a3d6420396ad05", default-features = false }
 
+[patch."https://github.com/Project-Shinkirou/RoukakuEngine"]
+roukaku-platform = { path = "vendor/patches/roukaku-platform" }
+
 [patch.crates-io]
 i-slint-backend-android-activity = { path = "ThirdParty/slint-android" }
 mlua-sys = { git = "https://github.com/mlua-rs/mlua", rev = "ff96ed786295cae96f43ef1372bd22be0fbf7866" }
