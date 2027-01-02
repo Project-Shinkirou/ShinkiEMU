@@ -46,7 +46,7 @@ mod softpal;
 mod stcm2;
 // Change when the recognition/traversal rules change, independently of core pins.
 // Future cache consumers must also invalidate on directory-content changes.
-pub const CACHE_VERSION: u32 = 31;
+pub const CACHE_VERSION: u32 = 32;
 
 pub(crate) fn is_siglus_game_data(path: &Path) -> bool {
     path.file_name()

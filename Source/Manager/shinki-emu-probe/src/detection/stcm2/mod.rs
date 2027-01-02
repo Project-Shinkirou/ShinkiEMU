@@ -53,7 +53,39 @@ impl<T: DetectionTree> Scan<'_, T> {
                 return self.matched("stcm2", "stcm2l.cpk");
             }
         }
+        // The engine also opens the named CONTENTS layout at the same export
+        // root. Resolve canonical paths through the tree, preserving the host
+        // filesystem's spelling rules; do not scan unrelated CPK directories.
+        let contents = romfs.join("CONTENTS");
+        let system = contents.join("SYSTEM.cpk");
+        let story = contents.join("STORY.cpk");
+        if self.stcm2_kind(&contents, EntryKind::Directory)?
+            && self.stcm2_kind(&system, EntryKind::File)?
+            && self.stcm2_kind(&story, EntryKind::File)?
+        {
+            // Both regular banks must be available. The linked SYSTEM
+            // catalog and runtime resources remain the core's responsibility.
+            self.count_file()?;
+            if self.open(&system, 0)?.is_none() {
+                return Ok(());
+            }
+            self.count_file()?;
+            if let Some(mut source) = self.open(&story, 0)?
+                && self.stcm2_bank(&mut source)?
+            {
+                return self.matched("stcm2", "stcm2l.cpk");
+            }
+        }
         Ok(())
+    }
+
+    fn stcm2_kind(&mut self, path: &Path, expected: EntryKind) -> DetectionResult<bool> {
+        self.checkpoint()?;
+        match self.tree.kind(path) {
+            Ok(kind) => Ok(kind == expected),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
     }
 
     fn stcm2_bank(&mut self, source: &mut Source) -> DetectionResult<bool> {
