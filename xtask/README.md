@@ -64,7 +64,7 @@ Android packaging checks the pinned [production certificate](../Platforms/Androi
 
 ### Private mobile build inputs
 
-Before pushing a Manager tag, stage its reviewed mobile inputs in `Project-Shinkirou/ShinkiEMU-Release-Inputs` under the same tag. Track the ZIPs with Git LFS. Each ZIP contains the target's `inputs/` tree and `input-lock.json`. Use `android-universal.zip`, `ios-arm64-device.zip` and `ohos-arm64.zip` for configured builds. For an explicit empty iOS/OHOS combination, set `Bundled-Cores: none` on the Manager tag and supply only the Android host input ZIP.
+Before pushing a stable Manager tag, stage its reviewed mobile inputs in `Project-Shinkirou/ShinkiEMU-Release-Inputs` under the same tag. Automatic nightlies reuse the newest reviewed input tag and do not require a new private tag for every `main` commit. Track the ZIPs with Git LFS. Each ZIP contains the target's `inputs/` tree and `input-lock.json`. Use `android-universal.zip`, `ios-arm64-device.zip` and `ohos-arm64.zip` for configured builds. For an explicit empty iOS/OHOS combination, set `Bundled-Cores: none` on the Manager tag and supply only the Android host input ZIP.
 
 The private tag contains `mobile-inputs.json` with `tag`, the tagged **Manager** `source_commit`, `android_version_code`, and `targets` for the required input ZIPs. Each target receipt has the ZIP's byte `size` and lowercase `sha256`. Use a version code strictly greater than the last APK's. Do not put production keys, developer profiles, SDK installers or game files in this repository.
 

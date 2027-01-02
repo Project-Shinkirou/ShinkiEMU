@@ -1,6 +1,11 @@
 name: Web Manager package
 on:
   workflow_call:
+    inputs:
+      release_tag:
+        description: Manager release tag when the caller is a tag or nightly dispatch
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       source_commit:
@@ -38,6 +43,7 @@ jobs:
           test "$commit" = "$GITHUB_SHA" || test "$GITHUB_REF_TYPE" = tag
           tag="preview-$commit"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then tag="web-$commit"; fi
+          if [[ -n "${{ inputs.release_tag }}" ]]; then tag="${{ inputs.release_tag }}"; fi
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
           python3 .github/scripts/web_release.py .work/player/web bundle "$commit" "$tag"
           jq -r '"digest=" + .sha256' bundle/manager-web.json >> "$GITHUB_OUTPUT"
