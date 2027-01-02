@@ -47,7 +47,13 @@ CLI 的 `run.json` 和 MCP 原图响应中的 `services` 列出核心扩展、�
 | `game_observe` | `{"duration_ms":2000,"frames":4}` |
 | `game_close` | `{}` |
 
-可选的 `game_status` 返回普通 owner 最近一次采样的原生会话状态、输出 epoch、距采样的时间，以及宿主观测的帧计数和最后接受帧的标识、尺寸及已知输出路径。它不向 owner 入队命令或唤醒 owner，不额外查询 Core 或交付回调。状态缺失或原生失败时只返回固定错误类别，不包含原生错误文本。可能尚无帧，也可能与当前输出 epoch 不同；即使 epoch 一致，也不能保证原生 UI 未发生变化。本查询不捕获像素，不更新点击坐标，也不报告游戏选项、输入是否可用或动作是否已消费。`game_computer` 的响应保持不变。
+可选的 `game_status` 返回普通 owner 最近一次采样的原生会话状态、输出 epoch、距采样的时间，以及宿主观测的帧计数和最后接受帧的标识、尺寸及已知输出路径。它不向 owner 入队命令或唤醒 owner，不额外查询 Core 或交付回调。状态缺失或原生失败时只返回固定错误类别，不包含原生错误文本。可能尚无帧，也可能与当前 output epoch 不同；即使 epoch 一致，也不能保证原生 UI 未发生变化。本查询不捕获像素，不更新点击坐标，也不报告游戏选项、输入是否可用或动作是否已消费。`game_computer` 的响应保持不变。
+
+如需严格绑定宿主帧，将 `game_open` 或 `game_computer` 返回的全尺寸截图 JSON 元数据中的 `expected_frame` 对象复制到下一次 `game_computer` 请求（省略则保持既有行为）。此可选机制在 owner 线程对比最后返回截图与当前已接受帧的 session、output epoch、generation 和两种尺寸。该请求的每次正常派发均需匹配同一帧。动画或悬停可能在尺寸不变时改变 generation；此时停止派发，不会自行改绑输入。它不会冻结游戏，也不证明游戏语义上的输入消费。
+
+可选的 `input_dispatch` 回执返回 `not_dispatched`、`partial_dispatch` 或 `dispatched`，并分别报告尝试的宿主调用及返回 OK 的调用数。返回 OK 不代表游戏已经消费输入。若 MCP 自动配对的 click/key 按下事件返回 OK，且正常释放被阻止，owner 使用原有取消／释放合同清理；显式保持的 service 控件（如 gamepad 数值）仍由调用方管理。旧 Core 的兼容释放可能产生游戏效果。清理成功或失败独立报告，不自动重试。客户端已取消的请求无法收到后续回执。帧过期或部分派发后，应省略 token 重新观察再决定操作，不自动重放。回放协议目前不能表达帧过期或指针取消，因此 strict frame binding 暂不支持 `record:true`；普通录像行为不变。
+
+Token 仅适用于同一存活的 MCP 连接及进程；断开或重启后必须丢弃，同一进程内关闭并重开游戏则改变 session epoch。回执的 last_generated_pair（未开始自动配对时为 null）分别报告 down、up 的 not_attempted、attempted_non_ok 或 returned_ok。down 回调失败可能已经产生副作用，因此不会合成释放或重试；up 回调失败代表释放已尝试，而非配对完成，也不自动重试。down 返回 OK 后，若帧过期、等待错误或取消阻止 up，则走已有清理路径。release_status 为 not_needed、host_returned_ok 或 hold_state_unknown；释放或清理的宿主 OK 均不证明游戏消费或回滚。
 
 静音测试请使用游戏副本，在 `game_open` 中指定 `audio_device` 为 `nullaudiodevice`。省略时沿用正常播放方式。
 
